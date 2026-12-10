@@ -314,6 +314,11 @@ export class PostaRelay {
   inflight = new Set<string>();
   /** Nonces seen by this instance (the storage keeps them across restarts). */
   nonces = new Set<string>();
+  /** Runs of this instance, one after another (cron, alarm, /v1/run): a
+   * second run starts when the one before it has finished, so two runs
+   * never read and claim the same plans side by side. Across instances
+   * (a restart) the durable claim (`runner`) and `recover` apply. */
+  private runChain: Promise<void> = Promise.resolve();
   private keys: any = null;
 
   constructor(ctx: any, env: any) {
@@ -495,7 +500,7 @@ export class PostaRelay {
         if (old.state !== "held") return { result: "refused", reason: "started" };
       }
       if (p.lease) {
-        const r = await this.giveLease(p.lease);
+        const r = await this.giveLease(p.lease, id);
         if (r) return { result: "refused", reason: r };
       }
       const now = hooks.now();
@@ -520,25 +525,34 @@ export class PostaRelay {
     }
   }
 
-  private async giveLease(l: any): Promise<string | null> {
+  /** Stores the lease a hold brings; `holding` is the plan being held (the
+   * caller has it in `inflight`). */
+  private async giveLease(l: any, holding: string): Promise<string | null> {
     if (!l || typeof l.channelId !== "string" || typeof l.gen !== "number" || !l.tokens) {
       return "bad lease";
     }
     const key = `lease:${l.channelId}`;
-    const old = await this.storage.get(key);
-    if (old && old.gen > l.gen) return "stale lease";
-    if (old && old.gen === l.gen) return old.taken ? "stale lease" : null; // a repeated hold
-    for (const r of await this.plans()) {
-      if (r.channelId === l.channelId && (r.state === "running" || this.inflight.has(r.id))) {
-        return "busy";
+    // The lease lock, taken before any await (as `takeLease`): a run checks
+    // it before it claims a plan, so no run reads this channel's tokens
+    // while they are replaced.
+    if (this.inflight.has(key)) return "busy";
+    this.inflight.add(key);
+    try {
+      const old = await this.storage.get(key);
+      if (old && old.gen > l.gen) return "stale lease";
+      if (old && old.gen === l.gen) return old.taken ? "stale lease" : null; // a repeated hold
+      for (const r of await this.plans()) {
+        if (r.id === holding && r.state === "held") continue;
+        if (r.channelId === l.channelId && (r.state === "running" || this.inflight.has(r.id))) {
+          return "busy";
+        }
       }
+      const sealed = await this.seal(l.tokens);
+      await this.storage.put(key, { gen: l.gen, refreshed: false, sealed });
+      return null;
+    } finally {
+      this.inflight.delete(key);
     }
-    await this.storage.put(key, {
-      gen: l.gen,
-      refreshed: false,
-      sealed: await this.seal(l.tokens),
-    });
-    return null;
   }
 
   async take(p: any): Promise<any> {
@@ -620,14 +634,20 @@ export class PostaRelay {
     const ch = p && p.channelId;
     const key = `lease:${ch}`;
     const lockId = `lease:${ch}`;
+    // The lock is taken before any await, then running plans are looked
+    // for: a run checks this lock before it claims a plan of the channel,
+    // so either the run sees the lock and leaves the plan for later, or
+    // this sees the run's plan in `inflight` and answers busy. (Taking the
+    // lock only after the look-up left a window in which a run could start
+    // refreshing with the tokens being handed back.)
     if (this.inflight.has(lockId)) return { result: "busy" };
-    for (const r of await this.plans()) {
-      if (r.channelId === ch && (r.state === "running" || this.inflight.has(r.id))) {
-        return { result: "busy" };
-      }
-    }
     this.inflight.add(lockId);
     try {
+      for (const r of await this.plans()) {
+        if (r.channelId === ch && (r.state === "running" || this.inflight.has(r.id))) {
+          return { result: "busy" };
+        }
+      }
       const l = await this.storage.get(key);
       if (!l) return { result: "none" };
       const tokens = await this.open(l.sealed);
@@ -655,8 +675,15 @@ export class PostaRelay {
   }
 
   /** One run: due plans are executed (each by one run only), plans left
-   * running by an instance that is gone are recovered. */
-  async run(): Promise<void> {
+   * running by an instance that is gone are recovered. Runs of this
+   * instance go one after another. */
+  run(): Promise<void> {
+    const next = this.runChain.then(() => this.runOnce());
+    this.runChain = next.catch(() => {});
+    return next;
+  }
+
+  private async runOnce(): Promise<void> {
     const budget = { left: RUN_BUDGET, used: 0 };
     const now = hooks.now();
     const records = (await this.plans()).sort((a, b) => a.nextAt - b.nextAt);
@@ -668,6 +695,9 @@ export class PostaRelay {
         continue;
       }
       if (r.nextAt > now) continue;
+      // The channel's sign-in is being handed back or replaced: later.
+      // Checked and claimed with no await in between (see `takeLease`).
+      if (this.inflight.has(`lease:${r.channelId}`)) continue;
       this.inflight.add(r.id);
       try {
         await this.execute(r.id, budget);
@@ -969,7 +999,10 @@ export class PostaRelay {
     budget.used++;
     if (built.init.method === "NOOP") return { status: 200, text: "{}" };
     const ctl = new AbortController();
-    const timer = setTimeout(() => ctl.abort(), FETCH_TIMEOUT_MS);
+    const timer: any = setTimeout(() => ctl.abort(), FETCH_TIMEOUT_MS);
+    // Under Node (tests) a request that never answers must not keep the
+    // process alive; Workers' timers have no `unref`.
+    if (timer && typeof timer.unref === "function") timer.unref();
     try {
       const resp = await hooks.fetch(built.url, { ...built.init, signal: ctl.signal, redirect: "manual" });
       let text = "";
@@ -1017,10 +1050,13 @@ export class PostaRelay {
     scope.accessToken = tokens.accessToken;
     scope.refreshToken = tokens.refreshToken;
     // Saved at once: the old refresh token may already be retired.
+    // Sealed first, then read and written with nothing but storage in
+    // between (the lease lock and `inflight` already keep takes out).
     const key = `lease:${plan.channelId}`;
+    const sealed = await this.seal(tokens);
     const cur = (await this.storage.get(key)) || lease;
     cur.refreshed = true;
-    cur.sealed = await this.seal(tokens);
+    cur.sealed = sealed;
     await this.storage.put(key, cur);
     return null;
   }

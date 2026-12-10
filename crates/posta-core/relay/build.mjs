@@ -11,8 +11,12 @@ import { fileURLToPath } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
 
+/** LF line endings, whatever the checkout did (`.gitattributes` asks for
+ * LF; this keeps the build and the check right without it too). */
+export const lf = (s) => s.replace(/\r\n/g, "\n");
+
 export function build() {
-  const ts = readFileSync(join(here, "worker.ts"), "utf8");
+  const ts = lf(readFileSync(join(here, "worker.ts"), "utf8"));
   const js = stripTypeScriptTypes(ts, { mode: "strip" });
   return "// Generated from worker.ts by build.mjs. Do not edit.\n" + js;
 }
@@ -21,7 +25,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const out = build();
   const path = join(here, "worker.js");
   if (process.argv.includes("--check")) {
-    if (readFileSync(path, "utf8") !== out) {
+    if (lf(readFileSync(path, "utf8")) !== out) {
       console.error("worker.js is stale: run node crates/posta-core/relay/build.mjs");
       process.exit(1);
     }

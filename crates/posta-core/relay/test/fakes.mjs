@@ -20,14 +20,49 @@ export class FakeStorage {
     this.failPutAfter = null;
     /** Every put, in order: [key, value]. */
     this.log = [];
+    /** Storage operations so far, in order: [op, key or prefix]. */
+    this.ops = [];
+    this.gates = [];
+  }
+  /** Stops the first later operation for which `match(op, key, n)` is true
+   * (`n` counts operations from now) until `release()` is called:
+   * `{reached, release}`, `reached` resolving when it has stopped there.
+   * Tests use it to put another event exactly at that point. */
+  pauseAt(match) {
+    let reached;
+    let release;
+    const g = {
+      match,
+      from: this.ops.length,
+      reached: new Promise((r) => (reached = r)),
+      released: new Promise((r) => (release = r)),
+    };
+    g.hit = reached;
+    this.gates.push(g);
+    const cancel = () => {
+      const i = this.gates.indexOf(g);
+      if (i >= 0) this.gates.splice(i, 1);
+    };
+    return { reached: g.reached, release, cancel };
+  }
+  async gate(op, key) {
+    await tick();
+    this.ops.push([op, key]);
+    const n = this.ops.length - 1;
+    const g = this.gates.find((x) => x.match(op, key, n - x.from));
+    if (g) {
+      this.gates.splice(this.gates.indexOf(g), 1);
+      g.hit();
+      await g.released;
+    }
   }
   async get(k) {
-    await tick();
+    await this.gate("get", k);
     const v = this.map.get(k);
     return v === undefined ? undefined : structuredClone(v);
   }
   async put(k, v) {
-    await tick();
+    await this.gate("put", k);
     this.puts++;
     if (this.failPutAfter !== null && this.puts > this.failPutAfter) {
       throw new Error("storage stopped (simulated crash)");
@@ -36,11 +71,11 @@ export class FakeStorage {
     this.log.push([k, structuredClone(v)]);
   }
   async delete(k) {
-    await tick();
+    await this.gate("delete", k);
     return this.map.delete(k);
   }
   async list({ prefix }) {
-    await tick();
+    await this.gate("list", prefix);
     return new Map(
       [...this.map]
         .filter(([k]) => k.startsWith(prefix))
