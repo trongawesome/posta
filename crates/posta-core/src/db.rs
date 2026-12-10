@@ -177,7 +177,7 @@ pub fn media_row(r: &Row) -> rusqlite::Result<Media> {
 }
 
 pub const POST_COLS: &str = "id, group_id, channel_id, parent_id, content, media, settings, status, \
-     publish_at, published_at, release_url, error, send_from, created_at, updated_at";
+     publish_at, published_at, release_url, error, send_from, created_at, updated_at, delay_minutes";
 
 pub fn post_row(r: &Row) -> rusqlite::Result<Post> {
     let media: String = r.get(5)?;
@@ -200,6 +200,7 @@ pub fn post_row(r: &Row) -> rusqlite::Result<Post> {
         send_from: SendFrom::parse(&r.get::<_, String>(12)?),
         created_at: parse_ts(&r.get::<_, String>(13)?)?,
         updated_at: parse_ts(&r.get::<_, String>(14)?)?,
+        delay_minutes: r.get::<_, i64>(15)?.max(0) as u32,
     })
 }
 

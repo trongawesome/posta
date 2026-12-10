@@ -1429,3 +1429,68 @@ async fn restart_in_the_middle_of_polling_resumes_without_resending() {
         assert_eq!(body(&r), json!({"publish_id": "v_pub_file~1"}));
     }
 }
+
+// ------------------------------------------------------------ revoke
+
+/// Removing a TikTok channel calls "Revoke a User Access Token"
+/// (developers.tiktok.com/doc/oauth-revoke-a-user-access-token): a form
+/// POST with client_key, client_secret and the access token; `{}` on success.
+#[tokio::test]
+async fn removing_the_channel_revokes_the_token_first() {
+    let t = T::new().await;
+    let ch = t.connect().await;
+    let token = t.secrets(&ch.id)["accessToken"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    Mock::given(method("POST"))
+        .and(path("/v2/oauth/revoke/"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({})))
+        .mount(&t.fake.server)
+        .await;
+    let info = t
+        .posta
+        .providers()
+        .await
+        .into_iter()
+        .find(|p| p.id == "tiktok")
+        .unwrap();
+    assert!(info.revokes_access);
+
+    let r = t.posta.disconnect_channel(&ch.id).await.unwrap();
+    assert!(r.revoke_supported && r.revoked, "{r:?}");
+    let reqs = t.fake.requests("/v2/oauth/revoke/").await;
+    assert_eq!(reqs.len(), 1);
+    assert_eq!(
+        header(&reqs[0], "content-type"),
+        "application/x-www-form-urlencoded"
+    );
+    let f = form(&reqs[0]);
+    assert_eq!(f["client_key"], CK);
+    assert_eq!(f["client_secret"], CS);
+    assert_eq!(f["token"], token);
+    assert!(t.posta.get_channel(&ch.id).await.is_err());
+}
+
+#[tokio::test]
+async fn a_refused_revoke_still_removes_the_channel() {
+    let t = T::new().await;
+    let ch = t.connect().await;
+    Mock::given(method("POST"))
+        .and(path("/v2/oauth/revoke/"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "error": "invalid_request",
+            "error_description": "The request parameters are malformed.",
+            "log_id": "202206221854370101130062072500FFA2"
+        })))
+        .mount(&t.fake.server)
+        .await;
+    let r = t.posta.disconnect_channel(&ch.id).await.unwrap();
+    assert!(r.revoke_supported && !r.revoked);
+    assert!(
+        r.revoke_error.as_deref().unwrap().contains("malformed"),
+        "{r:?}"
+    );
+    assert!(t.posta.get_channel(&ch.id).await.is_err());
+    assert!(t.posta.channels().await.unwrap().is_empty());
+}

@@ -119,6 +119,15 @@ pub struct ProviderInfo {
     /// Sign-in details for `oauth` providers.
     #[serde(default)]
     pub oauth: Option<OAuthInfo>,
+    /// Removing a channel asks the platform to end Posta's access
+    /// (`Provider::revoke`). When false, the person has to remove Posta in
+    /// the platform's own settings. Addition (0.3).
+    #[serde(default)]
+    pub revokes_access: bool,
+    /// How the platform counts characters, in words (`Provider::length_rule`).
+    /// Addition (0.3).
+    #[serde(default)]
+    pub counted_as: String,
 }
 
 /// What the user needs to know to create their developer app.
@@ -341,6 +350,10 @@ pub struct Post {
     pub send_from: SendFrom,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
+    /// For a thread reply: minutes to wait after the previous post of the
+    /// thread is published. 0 for first posts. Addition (0.3).
+    #[serde(default)]
+    pub delay_minutes: u32,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -376,6 +389,113 @@ pub struct ThreadItem {
     /// published. Extension to the contract; defaults to 0.
     #[serde(default)]
     pub delay_minutes: Option<u32>,
+}
+
+/// One reply of a saved thread, for `Posta::save_thread`. With `id`, an
+/// existing reply of that thread (edited and moved to this place); without,
+/// a new reply. Addition (0.3).
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ThreadEdit {
+    #[serde(default)]
+    pub id: Option<String>,
+    pub content: String,
+    /// Media library ids.
+    #[serde(default)]
+    pub media: Vec<String>,
+    /// Wait this many minutes after the previous post is published (default 0).
+    #[serde(default)]
+    pub delay_minutes: Option<u32>,
+}
+
+/// A text's length as a platform counts it (`Posta::character_count`).
+/// Addition (0.3).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct CharacterCount {
+    pub count: usize,
+    /// The limit for this post; 0 means no limit.
+    pub max: usize,
+    /// How the platform counts, in words.
+    pub counted_as: String,
+}
+
+/// One problem `validate_post_all` found. Addition (0.3).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct PostProblem {
+    /// The error code `create_post` would fail with (`invalid`,
+    /// `media_host_required`, `not_found`, ...).
+    pub code: String,
+    pub message: String,
+    /// Which post: 0 for the first post, n for the n-th thread reply; absent
+    /// when it concerns the channel's post as a whole.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub post_index: Option<usize>,
+}
+
+/// Every problem of one channel's post (`validate_post_all`). Addition (0.3).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ChannelCheck {
+    pub channel_id: String,
+    pub problems: Vec<PostProblem>,
+}
+
+/// A post's thread on its channel and the same post on the group's other
+/// channels (`Posta::post_family`). Addition (0.3).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct PostFamily {
+    /// The whole thread on the post's channel, first post first.
+    pub thread: Vec<Post>,
+    /// The first posts of the same group on other channels.
+    pub siblings: Vec<Post>,
+}
+
+/// Filters and paging for `Posta::query_posts`. Addition (0.3).
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct PostQuery {
+    #[serde(default)]
+    pub from: Option<DateTime<Utc>>,
+    #[serde(default)]
+    pub to: Option<DateTime<Utc>>,
+    #[serde(default)]
+    pub status: Option<PostStatus>,
+    #[serde(default)]
+    pub channel_id: Option<String>,
+    /// Leave thread replies out.
+    #[serde(default)]
+    pub roots_only: bool,
+    /// Most items to return; `None` for all.
+    #[serde(default)]
+    pub limit: Option<usize>,
+    #[serde(default)]
+    pub offset: usize,
+}
+
+/// One page of a list, with the number of matching items. Addition (0.3).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Page<T> {
+    pub items: Vec<T>,
+    pub total: usize,
+}
+
+/// What removing a channel did on the platform's side. Addition (0.3).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ChannelRemoval {
+    /// The platform has a documented way to end Posta's access and Posta
+    /// tried it.
+    pub revoke_supported: bool,
+    /// The platform confirmed it ended Posta's access.
+    pub revoked: bool,
+    /// Why revoking failed, when it was tried and failed. The channel is
+    /// removed from Posta either way.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub revoke_error: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]

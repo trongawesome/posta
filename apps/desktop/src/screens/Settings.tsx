@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Check, Copy } from "lucide-react";
 import * as api from "../lib/api";
-import { routeHref, type SettingsTab as Tab } from "../lib/store";
+import { routeHref, useStore, type SettingsTab as Tab } from "../lib/store";
 import type { StorageSettings } from "../lib/types";
 import { Button, ErrorNote, IconButton, PageHeader, Spinner, TextField, Toggle, useToast } from "../components/ui";
 
@@ -139,7 +139,107 @@ function General() {
           </div>
         )}
       </Section>
+      <SignInPage />
     </>
+  );
+}
+
+/** The built-in address (oauth::DEFAULT_SIGN_IN_PAGE_URL in the core). */
+const BUILT_IN_SIGN_IN_PAGE = "https://posta.undivided.app/oauth/";
+
+/** Advanced: the https:// page LinkedIn, Facebook and Instagram send the browser back to. */
+function SignInPage() {
+  const toast = useToast();
+  // The connect screens read the address from ProviderInfo.oauth: refetch it after a change.
+  const { reloadChannels } = useStore();
+  const [current, setCurrent] = useState<string | null | undefined>(undefined);
+  const [draft, setDraft] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState<"save" | "reset" | "off" | null>(null);
+  const [confirmOff, setConfirmOff] = useState(false);
+  useEffect(() => {
+    api
+      .signInPageUrl()
+      .then((u) => {
+        setCurrent(u);
+        setDraft(u ?? "");
+      })
+      .catch((e: Error) => setError(e.message));
+  }, []);
+  const apply = async (kind: "save" | "reset" | "off", url: string | null) => {
+    setBusy(kind);
+    setError(null);
+    try {
+      const now = await api.setSignInPageUrl(url);
+      setCurrent(now);
+      setDraft(now ?? "");
+      setConfirmOff(false);
+      void reloadChannels();
+      toast(kind === "off" ? "Sign-in page turned off" : kind === "reset" ? "Using the built-in sign-in page" : "Sign-in page saved");
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(null);
+    }
+  };
+  const changed = current !== undefined && draft.trim() !== (current ?? "") && !!draft.trim();
+  return (
+    <Section
+      title="Advanced: sign-in page"
+      description="LinkedIn, Facebook and Instagram only send you back to an https:// address after you sign in. That address is a small page that passes the sign-in to Posta on this computer. It is the redirect address you register in those developer apps."
+    >
+      {current === undefined && !error ? (
+        <Spinner />
+      ) : (
+        <form
+          className="flex flex-col gap-3"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (changed) void apply("save", draft.trim());
+          }}
+        >
+          <p className="text-[12px]" role="status">
+            {current === null ? (
+              <span className="text-st-review">Turned off. LinkedIn, Facebook and Instagram can’t be connected until you set an address.</span>
+            ) : current === BUILT_IN_SIGN_IN_PAGE ? (
+              <span className="text-muted">Using the built-in page.</span>
+            ) : (
+              <span className="text-muted">Using your own page.</span>
+            )}
+          </p>
+          <TextField
+            label="Address"
+            value={draft}
+            onChange={(v) => {
+              setDraft(v);
+              setError(null);
+            }}
+            placeholder={BUILT_IN_SIGN_IN_PAGE}
+            hint="If you change it, change the redirect address in each of those developer apps too, or sign-in fails. Channels already connected keep working."
+            invalid={!!error}
+          />
+          {error && <ErrorNote message={error} />}
+          <div className="flex flex-wrap items-center gap-2">
+            <Button type="submit" variant="primary" busy={busy === "save"} disabled={!changed}>
+              Save
+            </Button>
+            <Button busy={busy === "reset"} disabled={current === BUILT_IN_SIGN_IN_PAGE} onClick={() => void apply("reset", null)}>
+              Use the built-in page
+            </Button>
+            {current !== null && (
+              <Button
+                variant={confirmOff ? "danger" : "ghost"}
+                busy={busy === "off"}
+                onBlur={() => setConfirmOff(false)}
+                onClick={() => (confirmOff ? void apply("off", "") : setConfirmOff(true))}
+              >
+                {confirmOff ? "Turn off: those platforms can’t connect" : "Turn off"}
+              </Button>
+            )}
+          </div>
+        </form>
+      )}
+    </Section>
   );
 }
 
@@ -151,7 +251,8 @@ function MediaHosting() {
   const [form, setForm] = useState<StorageSettings>(EMPTY_STORAGE);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [test, setTest] = useState<{ ok: boolean; message: string } | null>(null);
-  const [busy, setBusy] = useState<"test" | "save" | null>(null);
+  const [busy, setBusy] = useState<"test" | "save" | "forget" | null>(null);
+  const [confirmForget, setConfirmForget] = useState(false);
 
   useEffect(() => {
     api
@@ -199,6 +300,23 @@ function MediaHosting() {
       setSaved(clean());
       setForm((f) => ({ ...f, secretKey: "" }));
       toast("Media hosting saved");
+    } catch (e) {
+      setTest({ ok: false, message: (e as Error).message });
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const forget = async () => {
+    if (!confirmForget) return setConfirmForget(true);
+    setBusy("forget");
+    try {
+      await api.clearStorageSettings();
+      setSaved(null);
+      setForm(EMPTY_STORAGE);
+      setTest(null);
+      setConfirmForget(false);
+      toast("Bucket forgotten");
     } catch (e) {
       setTest({ ok: false, message: (e as Error).message });
     } finally {
@@ -266,6 +384,25 @@ function MediaHosting() {
             <p className="ml-1 text-[12px] text-muted">{missing ? "Fill in the endpoint, region, bucket and both keys." : "The test uploads a tiny file, fetches it and deletes it."}</p>
           </div>
           <p className="text-[12px] text-muted">The keys are stored on this computer. Posta only uses them to upload and delete files in this bucket.</p>
+          {saved && (
+            <div className="flex flex-col gap-2 border-t border-line pt-4">
+              <div className="flex items-center gap-2">
+                <Button variant={confirmForget ? "danger" : "ghost"} busy={busy === "forget"} onClick={() => void forget()}>
+                  {confirmForget ? "Forget the bucket and its keys" : "Forget this bucket"}
+                </Button>
+                {confirmForget && (
+                  <Button variant="ghost" onClick={() => setConfirmForget(false)}>
+                    Keep it
+                  </Button>
+                )}
+              </div>
+              {confirmForget && (
+                <p className="text-[12px] text-ink" role="status">
+                  Posta deletes these settings and keys from this computer. Files already in the bucket stay there, and the bucket and its keys still exist with your storage provider. Posts with media for platforms that need a bucket can’t be sent until you set one up again.
+                </p>
+              )}
+            </div>
+          )}
         </form>
       )}
     </Section>

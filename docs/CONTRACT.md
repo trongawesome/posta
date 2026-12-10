@@ -91,3 +91,30 @@ Other:
 Same names as the core methods, snake_case, each taking one `args` object and returning the JSON type above: `providers`, `channels`, `add_channel`, `remove_channel`, `create_post`, `update_post`, `delete_post`, `get_post`, `list_posts`, `import_media`, `list_media`, `delete_media`, `scheduler_status`, `late_posts`, `resolve_late`. The desktop app starts `run_scheduler` on launch.
 
 Frontend calls them only through `apps/desktop/src/lib/api.ts`, which has a mock implementation used when not running inside Tauri (plain `pnpm dev` in a browser).
+
+## Additions 0.3
+
+All additive; existing calls and JSON keep their shape.
+
+Types (camelCase JSON):
+
+- `Post.delayMinutes: u32` (replies: minutes after the post before; 0 for roots and old rows).
+- `ProviderInfo.revokesAccess: bool` (removing a channel asks the platform to end Posta's access) and `ProviderInfo.countedAs: String` (how the platform counts characters, in words).
+- `ThreadEdit {id?, content, media: [mediaId], delayMinutes?}`, `CharacterCount {count, max?, countedAs}`, `PostProblem {code, message, postIndex?}` (0 = first post, 1.. = replies), `ChannelCheck {channelId, problems}`, `PostFamily {thread: [Post], siblings: [Post]}`, `PostQuery {from?, to?, status?, channelId?, rootsOnly, limit?, offset}`, `Page<T> {items, total}`, `ChannelRemoval {revokeSupported, revoked, revokeError?}`.
+
+Core (`Posta`):
+
+- `save_thread(root_id, Vec<ThreadEdit>) -> Vec<Post>`: replaces a saved post's replies in one transaction. Items with an `id` keep that reply (edited and moved); items without one are added; replies not listed are deleted. Times are recomputed from the root and each delay. Refused (`invalid`) for a reply id as root, unknown or repeated ids, anything already publishing or published, posts handed to the platform, and platforms without threads or media. Replies of scheduled posts are checked like `create_post`.
+- `post_family(id) -> PostFamily`: the thread in order, and the same post on other channels (same group).
+- `query_posts(&PostQuery) -> Page<Post>`: `list_posts` with filters, `limit`/`offset` and a total.
+- `list_media_page(limit, offset) -> Page<Media>`.
+- `character_count(channel_id, text, settings, is_reply) -> CharacterCount`: the count the core validates with (after per-platform text conversion).
+- `validate_post_all(&NewPost) -> Vec<ChannelCheck>`: every problem per channel and per post in the thread, instead of the first one. Drafts are checked as if scheduled.
+- `disconnect_channel(id) -> ChannelRemoval`: asks the platform to revoke access where `revokesAccess` (TikTok only today), then removes the channel as before, whatever the platform answered. `remove_channel` now calls it.
+- `Provider::length_rule()`, `Provider::supports_revoke()` (default false) and `Provider::revoke(ctx, secrets)` (default: not supported). Existing providers compile unchanged.
+
+Tauri commands added: `save_thread {rootId, items}`, `post_family {id}`, `validate_post_all {post}`, `disconnect_channel {id}`, `sign_in_page_url {}`, `set_sign_in_page_url {url}` (`null` resets to the built-in page, `""` turns it off).
+
+MCP: `list_posts` and `list_media` now page in the database (`query_posts`, `list_media_page`) with the same `limit`/`offset`/`total`; `get_post` shows reply `delayMinutes` and the other channels' copies; `update_post` takes `thread: [{id?, content, mediaIds?, delayMinutes?}]` on the first post of a thread (applied after the other changes, not in the same transaction); `validate_post` returns every problem; character counts come from the core.
+
+CLI: `posta bucket show | set | test | clear`. `set` takes the secret from `--secret-from-stdin` or `POSTA_BUCKET_SECRET_ACCESS_KEY` (never a flag); nothing prints the secret.

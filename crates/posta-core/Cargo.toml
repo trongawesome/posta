@@ -16,7 +16,11 @@ image = { version = "0.25", default-features = false, features = ["jpeg", "png",
 infer = "0.19"
 percent-encoding = "2"
 posta-text = { path = "../posta-text" }
-keyring = { version = "3", features = ["apple-native", "windows-native", "linux-native"] }
+# macOS Keychain, Windows Credential Manager, and on Linux (and the BSDs) the
+# Secret Service over D-Bus (GNOME Keyring, KWallet), which keeps entries
+# across reboots. `crypto-rust` encrypts secrets on the bus; `vendored`
+# builds libdbus in, so no D-Bus development package is needed to build.
+keyring = { version = "3", features = ["apple-native", "windows-native", "sync-secret-service", "crypto-rust", "vendored"] }
 regex = "1"
 reqwest = { version = "0.13", features = ["json", "multipart", "query"] }
 rusqlite = { version = "0.37", features = ["bundled"] }

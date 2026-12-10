@@ -12,6 +12,7 @@ import type {
   BucketConfig,
   Channel,
   ChannelProblem,
+  ChannelRemoval,
   ConnectOutcome,
   LateAction,
   Media,
@@ -64,7 +65,12 @@ export const providers = (): Promise<ProviderInfo[]> => call("providers");
 export const channels = (): Promise<Channel[]> => call("channels");
 export const addChannel = (provider: string, fields: Record<string, string>): Promise<Channel> =>
   call("add_channel", { provider, fields });
-export const removeChannel = (id: string): Promise<void> => call("remove_channel", { id });
+/**
+ * Removes a channel and its posts. Where the platform documents a way
+ * (ProviderInfo.revokesAccess), Posta first asks it to end Posta's access;
+ * the result says whether that worked.
+ */
+export const removeChannel = (id: string): Promise<ChannelRemoval> => call("disconnect_channel", { id });
 
 export const createPost = (post: NewPost): Promise<Post[]> => call("create_post", post);
 export const updatePost = (id: string, patch: PostPatch): Promise<Post> => call("update_post", { id, patch });
@@ -92,13 +98,6 @@ export const setChannelDisabled = (id: string, disabled: boolean): Promise<Chann
 export const attempts = (postId: string): Promise<Attempt[]> => call("attempts", { id: postId });
 
 // ---------------------------------------------------------------- browser sign-in (posta-core 0.2)
-
-export class NotAvailableError extends PostaError {
-  constructor(what: string) {
-    super("not_available", `${what} isn’t available in this version of Posta yet.`);
-    this.name = "NotAvailableError";
-  }
-}
 
 async function providerInfo(id: string): Promise<ProviderInfo> {
   const p = (await providers()).find((x) => x.id === id);
@@ -208,82 +207,81 @@ export async function settingOptions(channelId: string, tool: string): Promise<{
     .map((o) => ({ value: String(o.value), label: String(o.label ?? o.value) }));
 }
 
+/** What TikTok's posting screen must show for the account (the core's `creator_info` tool). */
+export interface CreatorInfo {
+  nickname: string | null;
+  username: string | null;
+  avatarUrl: string | null;
+  privacyLevelOptions: { value: string; label: string }[];
+  commentDisabled: boolean;
+  duetDisabled: boolean;
+  stitchDisabled: boolean;
+  maxVideoPostDurationSec: number | null;
+}
+
+/** Runs the provider's `creator_info` tool for a channel. */
+export async function creatorInfo(channelId: string): Promise<CreatorInfo> {
+  const o = (await call("run_provider_tool", { channelId, tool: "creator_info", input: {} })) as Record<string, unknown> | null;
+  const str = (v: unknown) => (typeof v === "string" && v ? v : null);
+  const opts = Array.isArray(o?.privacyLevelOptions) ? (o!.privacyLevelOptions as { value: unknown; label?: unknown }[]) : [];
+  return {
+    nickname: str(o?.nickname),
+    username: str(o?.username),
+    avatarUrl: str(o?.avatarUrl),
+    privacyLevelOptions: opts.map((x) => ({ value: String(x.value), label: String(x.label ?? x.value) })),
+    commentDisabled: o?.commentDisabled === true,
+    duetDisabled: o?.duetDisabled === true,
+    stitchDisabled: o?.stitchDisabled === true,
+    maxVideoPostDurationSec: typeof o?.maxVideoPostDurationSec === "number" ? o.maxVideoPostDurationSec : null,
+  };
+}
+
 /** Runs every check create_post would run, without saving. Resolves on success. */
 export const validatePost = (post: NewPost): Promise<void> => call("validate_post", post);
 
 /**
- * Checks a post one channel at a time, so each problem can be shown next to
- * the channel it concerns. Channels with no problem map to null.
+ * Every problem of a post, per channel (core validate_post_all), so each can
+ * be shown next to the channel it concerns. Channels with no problem map to
+ * null. Several problems are joined into one message, thread replies named.
  */
 export async function problemsByChannel(post: NewPost): Promise<Record<string, ChannelProblem | null>> {
-  const entries = await Promise.all(
-    post.channelIds.map(async (id) => {
-      const one: NewPost = {
-        ...post,
-        channelIds: [id],
-        perChannel: post.perChannel?.[id] ? { [id]: post.perChannel[id] } : {},
-      };
-      try {
-        await validatePost(one);
-        return [id, null] as const;
-      } catch (e) {
-        const err = e as Error;
-        return [id, { code: e instanceof PostaError ? e.code : "unknown", message: err.message }] as const;
-      }
+  let checks;
+  try {
+    checks = await call("validate_post_all", post);
+  } catch (e) {
+    // A problem with the whole post (a time in the past): show it on every channel.
+    const p = { code: e instanceof PostaError ? e.code : "unknown", message: (e as Error).message };
+    return Object.fromEntries(post.channelIds.map((id) => [id, p]));
+  }
+  return Object.fromEntries(
+    checks.map((c) => {
+      if (!c.problems.length) return [c.channelId, null];
+      const message = c.problems.map((p) => (p.postIndex ? `Thread post ${p.postIndex + 1}: ${p.message}` : p.message)).join(" ");
+      return [c.channelId, { code: c.problems[0].code, message }];
     }),
   );
-  return Object.fromEntries(entries);
 }
 
 /** Where each channel's post would be sent from if it were saved now: `{channelId: sendFrom}`. */
 export const predictSendFrom = (post: NewPost): Promise<Record<string, SendFrom>> => call("predict_send_from", post);
 
-/** A post's whole thread, root first, whichever post of it `postId` is. Uses list_posts, so it works everywhere. */
-export async function threadOf(postId: string): Promise<Post[]> {
-  const post = await getPost(postId);
-  const all = await listPosts(null, null, null);
-  const group = all.filter((p) => p.groupId === post.groupId && p.channelId === post.channelId);
-  const root = group.find((p) => !p.parentId) ?? post;
-  const chain = [root];
-  for (;;) {
-    const next = group.find((p) => p.parentId === chain[chain.length - 1].id);
-    if (!next) return chain;
-    chain.push(next);
-  }
-}
-
-/** Minutes between a thread post and the one before it, read from their times. */
-export function inferredDelay(prev: Post, post: Post): number {
-  if (!prev.publishAt || !post.publishAt) return 0;
-  return Math.max(0, Math.round((new Date(post.publishAt).getTime() - new Date(prev.publishAt).getTime()) / 60_000));
-}
+/** A post's whole thread, root first, whichever post of it `postId` is. Replies carry their `delayMinutes`. */
+export const threadOf = async (postId: string): Promise<Post[]> => (await call("post_family", { id: postId })).thread;
 
 /**
  * Replaces the replies of a saved thread (everything after the root) with
- * `items`, in order. Inside Tauri, editing, reordering and removing replies
- * work (update_post and delete_post). posta-core has no command to add a
- * reply to a saved thread or to change the wait before one (the wait is
- * stored per reply as `delay_minutes`, which only create_post sets, and
- * PostPatch has no field for it), so those changes are refused with a clear
- * message before anything is written. The browser mock does all of it.
+ * `items`, in order, in one step (core save_thread): items with an id are
+ * kept and edited, the others added, replies left out deleted. Refused once
+ * part of the thread is published. Resolves with the whole thread.
  */
-export async function saveThread(rootId: string, items: ThreadEdit[]): Promise<void> {
-  if (!inTauri) return mock.save_thread({ rootId, items });
-  const chain = await threadOf(rootId);
-  const replies = chain.slice(1);
-  if (items.length > replies.length) throw new NotAvailableError("Adding posts to a thread that’s already saved");
-  items.forEach((it, i) => {
-    if (it.delayMinutes !== inferredDelay(chain[i], replies[i])) throw new NotAvailableError("Changing the wait between saved thread posts");
-  });
-  for (let i = 0; i < items.length; i++) {
-    const was = replies[i];
-    const media = items[i].media;
-    const sameMedia = media.length === was.media.length && media.every((m, j) => m === was.media[j].id);
-    if (was.content !== items[i].content || !sameMedia) await updatePost(was.id, { content: items[i].content, media });
-  }
-  // Deleting a reply deletes the rest of the thread after it too.
-  if (items.length < replies.length) await deletePost(replies[items.length].id);
-}
+export const saveThread = (rootId: string, items: ThreadEdit[]): Promise<Post[]> => call("save_thread", { rootId, items });
+
+// ---------------------------------------------------------------- sign-in page
+
+/** The address of Posta's sign-in page in effect, or null when it is turned off. */
+export const signInPageUrl = (): Promise<string | null> => call("sign_in_page_url");
+/** Saves an https:// address, turns the page off with "", or goes back to the built-in address with null. Resolves with the address now in effect. */
+export const setSignInPageUrl = (url: string | null): Promise<string | null> => call("set_sign_in_page_url", { url });
 
 // ---------------------------------------------------------------- events
 

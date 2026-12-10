@@ -321,6 +321,10 @@ impl Provider for Bluesky {
     }
 
     /// Bluesky counts graphemes (the core checks the limit).
+    fn length_rule(&self) -> String {
+        "graphemes (what a reader sees as one character)".into()
+    }
+
     fn text_length(&self, text: &str) -> usize {
         text.graphemes(true).count()
     }

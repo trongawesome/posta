@@ -457,6 +457,17 @@ pub trait Provider: Send + Sync {
         crate::text::count_length(&self.info().id, text).max(0) as usize
     }
 
+    /// How `text_length` counts, in words a person understands (shown next
+    /// to counts). Override it together with `text_length`. Default: the
+    /// description of the default count.
+    fn length_rule(&self) -> String {
+        match self.info().id.as_str() {
+            "x" => "X weighted count: every link counts as 23, most emoji and CJK characters count as 2".into(),
+            "threads" => "Unicode characters (code points)".into(),
+            _ => "UTF-16 units (most emoji count as 2)".into(),
+        }
+    }
+
     /// The most `text_length` this post may have; 0 for no limit. Default:
     /// `info().max_length`. The core enforces it for every provider.
     fn max_length_for(&self, _ctx: &ValidationContext, _post: &OutgoingPost) -> usize {
@@ -593,6 +604,29 @@ pub trait Provider: Send + Sync {
         secrets: &Secrets,
     ) -> Result<Secrets, ProviderError> {
         self.refresh(secrets).await
+    }
+
+    // ------------------------------------------------------------ revoke
+
+    /// The platform documents a way for an app to end its own access (a
+    /// token revocation endpoint), and `revoke` implements it. Only return
+    /// true for an endpoint you can point to in the platform's docs.
+    fn supports_revoke(&self) -> bool {
+        false
+    }
+
+    /// Asks the platform to end Posta's access for this channel. Called on a
+    /// best-effort basis when the channel is removed: an error is reported
+    /// to the person, and the channel is removed anyway. Default: not
+    /// supported.
+    async fn revoke(
+        &self,
+        _ctx: &ProviderContext,
+        _secrets: &Secrets,
+    ) -> Result<(), ProviderError> {
+        Err(ProviderError::BadBody(
+            "this platform has no documented way for Posta to end its access".into(),
+        ))
     }
 
     // ------------------------------------------------------------ publish
@@ -743,6 +777,8 @@ pub fn describe(p: &dyn Provider) -> ProviderInfo {
     info.platform_scheduling = p.platform_scheduling();
     info.needs_media_host = info.needs_media_host || p.needs_media_host();
     info.account_selection = p.needs_account_selection();
+    info.revokes_access = p.supports_revoke();
+    info.counted_as = p.length_rule();
     if let Some(spec) = p.oauth() {
         info.auth_kind = crate::types::AuthKind::Oauth;
         info.oauth = Some(spec.public_info());

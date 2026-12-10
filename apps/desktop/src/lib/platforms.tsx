@@ -25,6 +25,8 @@ interface PlatformMeta {
    * role-only posts).
    */
   ownKeysAdvanced?: boolean;
+  /** Where in the platform's own settings the user removes Posta's access (menu names vary by version). */
+  appSettings?: string;
 }
 
 const META: Record<string, PlatformMeta> = {
@@ -32,18 +34,21 @@ const META: Record<string, PlatformMeta> = {
     color: "#111111",
     portal: { label: "developer.x.com", url: "https://developer.x.com/en/portal/dashboard" },
     needs: "An X developer account and an app of your own.",
+    appSettings: "Settings and privacy, then Security and account access, then Apps and sessions",
     effort: "Needs a developer app",
   },
   linkedin: {
     color: "#0A66C2",
     portal: { label: "linkedin.com/developers", url: "https://www.linkedin.com/developers/apps" },
     needs: "A LinkedIn developer app. It must be linked to a company page you manage.",
+    appSettings: "Settings, then Data privacy, then Permitted services",
     effort: "Needs a developer app",
   },
   facebook: {
     color: "#1877F2",
     portal: { label: "developers.facebook.com", url: "https://developers.facebook.com/apps" },
     needs: "A Meta developer app, and admin access to the Facebook Page you want to post to.",
+    appSettings: "Settings, then Apps and websites (or Business integrations)",
     effort: "Needs a developer app",
     picker: "Choose the Pages to post to",
     ownKeysAdvanced: true,
@@ -52,6 +57,7 @@ const META: Record<string, PlatformMeta> = {
     color: "#D62976",
     portal: { label: "developers.facebook.com", url: "https://developers.facebook.com/apps" },
     needs: "An Instagram professional account linked to a Facebook Page, a Meta developer app, and a storage bucket for photos.",
+    appSettings: "Settings, then Apps and websites (or Business integrations)",
     effort: "Needs a developer app",
     picker: "Choose the Instagram accounts",
     ownKeysAdvanced: true,
@@ -60,6 +66,7 @@ const META: Record<string, PlatformMeta> = {
     color: "#111111",
     portal: { label: "developers.tiktok.com", url: "https://developers.tiktok.com/apps" },
     needs: "A TikTok developer app with Login Kit and the Content Posting API.",
+    appSettings: "Settings and privacy, then Security and permissions, then Apps",
     effort: "Needs a developer app",
     ownKeysAdvanced: true,
   },
@@ -67,12 +74,14 @@ const META: Record<string, PlatformMeta> = {
     color: "#1185FE",
     portal: { label: "bsky.app/settings", url: "https://bsky.app/settings/app-passwords" },
     needs: "Your handle and an app password. No developer account needed.",
+    appSettings: "Settings, then App passwords (delete the one you made for Posta)",
     effort: "About 2 minutes",
     intro: ["Open Bluesky in your browser and sign in."],
   },
   mastodon: {
     color: "#6364FF",
     needs: "An access token from your Mastodon server. No developer account needed.",
+    appSettings: "Preferences, then Development (delete the application you made for Posta), or Account, then Authorized apps",
     effort: "About 2 minutes",
     intro: ["Sign in to your Mastodon server in the browser."],
   },

@@ -118,6 +118,12 @@ pub fn run() {
             commands::validate_post,
             commands::predict_send_from,
             commands::run_provider_tool,
+            commands::validate_post_all,
+            commands::save_thread,
+            commands::post_family,
+            commands::disconnect_channel,
+            commands::sign_in_page_url,
+            commands::set_sign_in_page_url,
         ])
         .build(tauri::generate_context!())
         .expect("error while building Posta");

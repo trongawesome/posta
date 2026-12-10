@@ -37,6 +37,10 @@ enum Cmd {
     /// Manage the media library.
     #[command(subcommand)]
     Media(MediaCmd),
+    /// The storage bucket some platforms fetch media from (Instagram,
+    /// TikTok photos, ...). The secret key is never printed.
+    #[command(subcommand)]
+    Bucket(BucketCmd),
     /// Scheduler status: running, next post, late posts.
     Status,
     /// Run the scheduler in the foreground until Ctrl-C.
@@ -132,6 +136,76 @@ enum MediaCmd {
     Add { path: PathBuf },
     List,
     Delete { id: String },
+}
+
+#[derive(Subcommand)]
+enum BucketCmd {
+    /// Show the saved bucket settings (without the secret key).
+    Show,
+    /// Save bucket settings. The secret access key is read from
+    /// POSTA_BUCKET_SECRET_ACCESS_KEY, or from stdin with
+    /// --secret-from-stdin; when neither is given the saved one is kept.
+    Set(BucketSetArgs),
+    /// Upload a small file, fetch it from the address a platform would get,
+    /// and delete it.
+    Test,
+    /// Forget the bucket settings and the secret key.
+    Clear,
+}
+
+#[derive(Args)]
+struct BucketSetArgs {
+    /// S3 API address, for example https://<account>.r2.cloudflarestorage.com.
+    /// Leave out for Amazon S3.
+    #[arg(long, default_value = "")]
+    endpoint: String,
+    /// `auto` for Cloudflare R2.
+    #[arg(long)]
+    region: String,
+    #[arg(long)]
+    bucket: String,
+    #[arg(long)]
+    access_key_id: String,
+    /// Public address of the bucket (an R2 custom domain or r2.dev address).
+    /// Without it Posta hands out signed links valid for 15 minutes.
+    #[arg(long)]
+    public_base_url: Option<String>,
+    /// Use bucket.endpoint/key addresses instead of endpoint/bucket/key.
+    #[arg(long)]
+    virtual_host_style: Option<bool>,
+    /// Read the secret access key from the first line of stdin.
+    #[arg(long)]
+    secret_from_stdin: bool,
+}
+
+/// Bucket settings as printed: everything except the secret key.
+fn bucket_view(c: &posta_core::BucketConfig) -> serde_json::Value {
+    serde_json::json!({
+        "endpoint": c.endpoint,
+        "region": c.region,
+        "bucket": c.bucket,
+        "accessKeyId": c.access_key_id,
+        "publicBaseUrl": c.public_base_url,
+        "virtualHostStyle": c.virtual_host_style,
+        "secretAccessKey": "saved, not shown",
+    })
+}
+
+fn bucket_lines(c: &posta_core::BucketConfig) -> String {
+    format!(
+        "Endpoint:      {}\nRegion:        {}\nBucket:        {}\nAccess key id: {}\nPublic URL:    {}\nSecret key:    saved, not shown",
+        if c.endpoint.is_empty() {
+            "Amazon S3"
+        } else {
+            &c.endpoint
+        },
+        c.region,
+        c.bucket,
+        c.access_key_id,
+        c.public_base_url
+            .as_deref()
+            .unwrap_or("none (signed links valid for 15 minutes)")
+    )
 }
 
 fn parse_kv(s: &str) -> Result<(String, String), String> {
@@ -375,6 +449,60 @@ async fn run(cli: Cli) -> Result<()> {
                 posta.delete_media(&id).await?;
                 out.print(&serde_json::json!({ "deleted": id }), || {
                     format!("Deleted {id}")
+                })?;
+            }
+        },
+        Cmd::Bucket(b) => match b {
+            BucketCmd::Show => {
+                let cfg = posta.media_bucket().await?;
+                let v = cfg.as_ref().map(bucket_view);
+                out.print(&serde_json::json!({ "bucket": v }), || match &cfg {
+                    Some(c) => bucket_lines(c),
+                    None => "No storage bucket is set up.".into(),
+                })?;
+            }
+            BucketCmd::Set(a) => {
+                let secret = if a.secret_from_stdin {
+                    let line = tokio::task::spawn_blocking(|| {
+                        let mut s = String::new();
+                        std::io::stdin().read_line(&mut s).map(|_| s)
+                    })
+                    .await??;
+                    line.trim().to_string()
+                } else {
+                    std::env::var("POSTA_BUCKET_SECRET_ACCESS_KEY").unwrap_or_default()
+                };
+                let saved = posta
+                    .set_media_bucket(posta_core::BucketConfig {
+                        endpoint: a.endpoint,
+                        region: a.region,
+                        bucket: a.bucket,
+                        access_key_id: a.access_key_id,
+                        secret_access_key: secret,
+                        public_base_url: a.public_base_url,
+                        virtual_host_style: a.virtual_host_style,
+                    })
+                    .await?;
+                out.print(
+                    &serde_json::json!({ "bucket": bucket_view(&saved) }),
+                    || {
+                        format!(
+                            "Saved. Run `posta bucket test` to check it.\n{}",
+                            bucket_lines(&saved)
+                        )
+                    },
+                )?;
+            }
+            BucketCmd::Test => {
+                let url = posta.test_media_bucket(None).await?;
+                out.print(&serde_json::json!({ "ok": true, "url": url }), || {
+                    format!("The bucket works: a test file was uploaded, fetched from {url} and deleted.")
+                })?;
+            }
+            BucketCmd::Clear => {
+                posta.clear_media_bucket().await?;
+                out.print(&serde_json::json!({ "cleared": true }), || {
+                    "Forgot the storage bucket settings. The files already in the bucket are not deleted.".into()
                 })?;
             }
         },

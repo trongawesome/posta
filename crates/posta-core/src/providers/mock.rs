@@ -201,6 +201,10 @@ impl Provider for MockProvider {
     }
 
     /// Characters; the core checks `max_length` (500).
+    fn length_rule(&self) -> String {
+        "Unicode characters (code points)".into()
+    }
+
     fn text_length(&self, text: &str) -> usize {
         text.chars().count()
     }

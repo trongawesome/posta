@@ -255,6 +255,10 @@ impl Provider for MockOAuth {
     }
 
     /// Counted like X; the core checks `max_length`.
+    fn length_rule(&self) -> String {
+        "X weighted count: every link counts as 23, most emoji and CJK characters count as 2".into()
+    }
+
     fn text_length(&self, text: &str) -> usize {
         crate::text::weighted_length(text).max(0) as usize
     }

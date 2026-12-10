@@ -3,69 +3,19 @@
 
 use std::collections::HashMap;
 
-use posta_core::{Channel, Post, PostStatus, ProviderInfo, SendFrom, SettingField, SettingKind};
+use posta_core::{
+    Channel, CharacterCount, Post, PostStatus, ProviderInfo, SendFrom, SettingField, SettingKind,
+};
 use serde_json::{Map, Value, json};
-use unicode_segmentation::UnicodeSegmentation;
 
 use crate::time;
 
 // ------------------------------------------------------------ character counts
 
-/// How a platform counts characters, as its provider's `validate` does.
-///
-/// The core has no public "count for this platform" function, so this maps
-/// provider ids to the counting each provider's `validate` uses (see
-/// `posta-core/src/providers/*.rs`). Unknown platforms fall back to
-/// Postiz's default `countLength` (UTF-16 code units). The core's
-/// `validate_post` stays the authority on whether a post fits.
-fn rule(provider: &str) -> (&'static str, fn(&str) -> usize) {
-    match provider {
-        "x" | "mock-oauth" => (
-            "X weighted count: every link counts as 23, most emoji and CJK characters count as 2",
-            |s| posta_core::text::weighted_length(s).max(0) as usize,
-        ),
-        "bluesky" => ("graphemes (what a reader sees as one character)", |s| {
-            s.graphemes(true).count()
-        }),
-        "mastodon" | "facebook" | "threads" | "mock" => {
-            ("Unicode characters (code points)", |s| s.chars().count())
-        }
-        _ => ("UTF-16 units (most emoji count as 2)", |s| {
-            s.encode_utf16().count()
-        }),
-    }
-}
-
-/// The text the platform receives: plain text is sent unchanged; composer
-/// HTML is converted for the platform's editor (mentions are not resolved
-/// here, so a count for HTML with mentions is approximate).
-fn platform_text(editor: &str, content: &str) -> String {
-    if posta_text::is_plain_text(content) {
-        return content.to_string();
-    }
-    match editor {
-        "markdown" => posta_text::to_markdown(content, None),
-        "html" => posta_text::to_platform_html(content, None, false),
-        "none" => posta_text::to_preview_text(content),
-        _ => posta_text::to_plain(content, None),
-    }
-}
-
-/// `{count, max, countedAs}` for `content` on the platform.
-pub fn characters(info: &ProviderInfo, content: &str, settings: &Value) -> Value {
-    let (counted_as, count) = rule(&info.id);
-    let n = count(&platform_text(&info.editor, content));
-    // X Premium accounts may post 4,000 weighted characters.
-    let max = if info.id == "x" && settings.get("verified") == Some(&Value::Bool(true)) {
-        4000
-    } else {
-        info.max_length
-    };
-    json!({ "count": n, "max": max, "countedAs": counted_as })
-}
-
-pub fn counted_as(provider: &str) -> &'static str {
-    rule(provider).0
+/// `{count, max, countedAs}` as the core counts it for the channel
+/// (`Posta::character_count`).
+pub fn characters(c: &CharacterCount) -> Value {
+    json!({ "count": c.count, "max": c.max, "countedAs": c.counted_as })
 }
 
 // ------------------------------------------------------------------ platforms
@@ -113,7 +63,7 @@ pub fn platform_rules(info: &ProviderInfo, bucket_ready: bool) -> Value {
     let mut v = json!({
         "name": info.name,
         "maxLength": info.max_length,
-        "countedAs": counted_as(&info.id),
+        "countedAs": info.counted_as,
         "text": editor_text(&info.editor),
         "supportsThreads": info.supports_threads,
         "supportsMedia": info.supports_media,
@@ -293,34 +243,17 @@ pub fn next_step(p: &Post) -> Option<&'static str> {
 mod tests {
     use super::*;
 
-    fn info(id: &str, max: usize) -> ProviderInfo {
-        ProviderInfo {
-            id: id.into(),
-            name: id.into(),
-            max_length: max,
-            editor: "normal".into(),
-            ..Default::default()
-        }
-    }
-
     #[test]
-    fn counts_like_the_platform() {
-        let e = Value::Null;
-        // An emoji is one code point, two UTF-16 units, two X-weighted.
-        assert_eq!(characters(&info("mastodon", 500), "hi 😀", &e)["count"], 4);
-        assert_eq!(characters(&info("linkedin", 3000), "hi 😀", &e)["count"], 5);
-        assert_eq!(characters(&info("x", 280), "hi 😀", &e)["count"], 5);
-        // A family emoji is one grapheme.
-        assert_eq!(characters(&info("bluesky", 300), "👨‍👩‍👧", &e)["count"], 1);
-        // X counts any link as 23.
-        let n = characters(
-            &info("x", 280),
-            "see https://example.com/a/very/long/path",
-            &e,
+    fn characters_shows_the_core_count() {
+        let v = characters(&CharacterCount {
+            count: 4,
+            max: 500,
+            counted_as: "Unicode characters (code points)".into(),
+        });
+        assert_eq!(
+            v,
+            json!({ "count": 4, "max": 500, "countedAs": "Unicode characters (code points)" })
         );
-        assert_eq!(n["count"], 4 + 23);
-        let premium = characters(&info("x", 280), "x", &json!({ "verified": true }));
-        assert_eq!(premium["max"], 4000);
     }
 
     #[test]

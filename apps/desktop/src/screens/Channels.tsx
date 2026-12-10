@@ -61,12 +61,21 @@ function ChannelRow({ channel }: { channel: Channel }) {
   const [error, setError] = useState<string | null>(null);
   const info = provider(channel.provider);
 
+  const platform = info?.name ?? channel.provider;
+  const where = platformMeta(channel.provider).appSettings;
+  const removeNote = info?.revokesAccess
+    ? `Removing deletes this channel and its posts from Posta. Posta also asks ${platform} to end its access to this account.`
+    : `Removing deletes this channel and its posts from Posta. ${platform} isn’t told: Posta can still be listed as allowed in your ${platform} account until you remove it there${where ? ` (${where})` : ""}.`;
+
   const remove = async () => {
     if (!confirm) return setConfirm(true);
     setBusy("remove");
     try {
-      await api.removeChannel(channel.id);
-      toast(`${channel.name} removed`);
+      const r = await api.removeChannel(channel.id);
+      if (r.revokeSupported && !r.revoked)
+        toast(`${channel.name} removed. ${platform} didn’t confirm it ended Posta’s access${r.revokeError ? ` (${r.revokeError.replace(/\.$/, "")})` : ""}. Remove Posta in your ${platform} settings${where ? `: ${where}` : ""}.`);
+      else if (r.revoked) toast(`${channel.name} removed, and ${platform} ended Posta’s access`);
+      else toast(`${channel.name} removed from Posta. Remember to remove Posta in your ${platform} settings.`);
       await reloadChannels();
       postsChanged();
     } catch (e) {
@@ -91,7 +100,7 @@ function ChannelRow({ channel }: { channel: Channel }) {
   };
 
   return (
-    <li className="flex items-center gap-3 px-4 py-3">
+    <li className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3">
       <span className={channel.disabled ? "opacity-50 grayscale" : ""}>
         <Avatar channel={channel} size={32} />
       </span>
@@ -131,7 +140,19 @@ function ChannelRow({ channel }: { channel: Channel }) {
         <Button size="sm" variant={confirm ? "danger" : "ghost"} busy={busy === "remove"} onClick={remove} onBlur={() => setConfirm(false)}>
           {confirm ? "Remove and delete its posts" : "Remove"}
         </Button>
+        {confirm && (
+          <Button size="sm" variant="ghost" onMouseDown={(e) => e.preventDefault()} onClick={() => setConfirm(false)}>
+            Keep
+          </Button>
+        )}
       </div>
+      {confirm && (
+        <div className="basis-full pl-11">
+          <p className="rounded-[6px] bg-[#fdf3f2] px-3 py-2 text-[12px] text-ink" role="status">
+            {removeNote}
+          </p>
+        </div>
+      )}
     </li>
   );
 }
@@ -375,6 +396,7 @@ function OwnKeys({ info, guide, reconnecting }: { info: ProviderInfo; guide?: Gu
   const [stage, setStage] = useState<Stage>({ name: "keys" });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [errorCode, setErrorCode] = useState<string | null>(null);
   const sessionRef = useRef<string | null>(null);
 
   // Keys saved from an earlier sign-in: pre-fill the non-secret ones; empty secrets reuse the saved ones.
@@ -396,8 +418,20 @@ function OwnKeys({ info, guide, reconnecting }: { info: ProviderInfo; guide?: Gu
     [],
   );
 
-  const redirect = info.oauth?.redirectUri ?? null;
-  const redirectNote = info.oauth?.anyPort ? `${info.name} accepts any port on this address, so it is shown without one. Posta picks a free port when you sign in.` : null;
+  const redirect = info.oauth?.redirectUri || null;
+  const pageMissing = info.oauth?.signInPageMissing ?? null;
+  const redirectNote = info.oauth?.anyPort ? (
+    `The * stands for any port: ${info.name} accepts any port on this address, and Posta picks a free one each time you sign in. Paste it exactly as shown.`
+  ) : info.oauth?.usesSignInPage ? (
+    <>
+      This is Posta’s sign-in page. {info.name} only returns to https:// addresses, so this page passes the sign-in back to Posta on this computer. You can change it in{" "}
+      <a href={routeHref({ name: "settings", tab: "general" })} className="underline underline-offset-2">
+        Settings
+      </a>
+      .
+    </>
+  ) : null;
+  const redirectMissing = pageMissing ? <SignInPageOff info={info} /> : undefined;
   const values_: GuideValues = { redirect_uri: redirect };
   const helpFor = (key: string) => guide?.fields.find((f) => f.key === key)?.help;
   const required = info.fields.filter(isRequired);
@@ -418,6 +452,7 @@ function OwnKeys({ info, guide, reconnecting }: { info: ProviderInfo; guide?: Gu
   const start = async () => {
     setBusy(true);
     setError(null);
+    setErrorCode(null);
     try {
       const fields = Object.fromEntries(info.fields.map((f) => [f.key, (values[f.key] ?? "").trim()]));
       const session = await api.startSignIn(info.id, fields);
@@ -437,6 +472,7 @@ function OwnKeys({ info, guide, reconnecting }: { info: ProviderInfo; guide?: Gu
         });
     } catch (e) {
       setError((e as Error).message);
+      setErrorCode(api.errorCode(e));
     } finally {
       setBusy(false);
     }
@@ -461,7 +497,7 @@ function OwnKeys({ info, guide, reconnecting }: { info: ProviderInfo; guide?: Gu
         {guide ? (
           <>
             <GuideBefore guide={guide} />
-            <GuideSteps guide={guide} values={values_} redirectNote={redirectNote} activeIndex={waiting ? guide.steps.length - 1 : null} />
+            <GuideSteps guide={guide} values={values_} redirectNote={redirectNote} redirectMissing={redirectMissing} activeIndex={waiting ? guide.steps.length - 1 : null} />
             <GuideTroubleshooting guide={guide} values={values_} />
           </>
         ) : (
@@ -471,7 +507,7 @@ function OwnKeys({ info, guide, reconnecting }: { info: ProviderInfo; guide?: Gu
             <StepList
               items={oauthSteps(info).map((s, i, all) => ({
                 text: s.text,
-                extra: s.redirect ? <CopyBox value={redirect} note={redirectNote} label="Copy the redirect address" /> : null,
+                extra: s.redirect ? <CopyBox value={redirect} note={redirectNote} label="Copy the redirect address" missing={redirectMissing} /> : null,
                 done: stage.name === "done" || (i < all.length - 1 && stage.name !== "keys"),
                 active: waiting && i === all.length - 1,
               }))}
@@ -516,14 +552,17 @@ function OwnKeys({ info, guide, reconnecting }: { info: ProviderInfo; guide?: Gu
                   invalid={!!error}
                 />
               ))}
-              {error && <ErrorNote message={error} />}
+              {error && (errorCode === "sign_in_page_missing" ? <SignInPageOff info={info} /> : <ErrorNote message={error} />)}
+              {pageMissing && !error && <SignInPageOff info={info} />}
               <div className="flex flex-col gap-2 pt-1">
-                <Button type="submit" variant="primary" busy={busy} disabled={missing.length > 0} className="w-full">
+                <Button type="submit" variant="primary" busy={busy} disabled={missing.length > 0 || !!pageMissing} className="w-full">
                   <PlatformGlyphOnDark provider={info.id} />
                   Sign in with {info.name}
                 </Button>
                 <p className="text-center text-[12px] text-muted">
-                  {missing.length
+                  {pageMissing
+                    ? "Turn Posta’s sign-in page back on to sign in"
+                    : missing.length
                     ? `${missing.length} of ${required.length} still to fill in`
                     : info.accountSelection
                       ? "Opens your browser so you can approve Posta, then you choose the accounts"
@@ -539,6 +578,19 @@ function OwnKeys({ info, guide, reconnecting }: { info: ProviderInfo; guide?: Gu
         </p>
       </section>
     </div>
+  );
+}
+
+/** The sign-in page is turned off in Settings, so this platform can't sign in. */
+function SignInPageOff({ info }: { info: ProviderInfo }) {
+  return (
+    <p className="rounded-[6px] bg-[#fdf6ec] px-3 py-2 text-[12px] text-ink" role="alert">
+      {info.name} only sends you back to an https:// address, so Posta signs in through its sign-in page, and that page is turned off. Turn it back on, or enter your own, in{" "}
+      <a href={routeHref({ name: "settings", tab: "general" })} className="font-medium underline underline-offset-2">
+        Settings, Sign-in page
+      </a>
+      .
+    </p>
   );
 }
 

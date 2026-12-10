@@ -11,8 +11,9 @@ use std::collections::HashMap;
 
 use chrono::{DateTime, Utc};
 use posta_core::{
-    AppCredentialStatus, BucketConfig, Channel, ConnectOutcome, ConnectStart, Fields, LateAction,
-    Media, NewPost, Post, PostPatch, PostStatus, Posta, ProviderInfo, SchedulerStatus, SendFrom,
+    AppCredentialStatus, BucketConfig, Channel, ChannelCheck, ChannelRemoval, ConnectOutcome,
+    ConnectStart, Fields, LateAction, Media, NewPost, Post, PostFamily, PostPatch, PostStatus,
+    Posta, ProviderInfo, SchedulerStatus, SendFrom, ThreadEdit,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -133,6 +134,24 @@ pub struct RunToolArgs {
     pub tool: String,
     #[serde(default)]
     pub input: Value,
+}
+
+/// `save_thread`: the first post of the thread and the whole new list of
+/// replies, in order (see `Posta::save_thread`).
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SaveThreadArgs {
+    pub root_id: String,
+    #[serde(default)]
+    pub items: Vec<ThreadEdit>,
+}
+
+/// `set_sign_in_page_url`: an `https://` address, `""` to turn the sign-in
+/// page off, or `null` to go back to the built-in address.
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct SignInPageArgs {
+    #[serde(default)]
+    pub url: Option<String>,
 }
 
 /// One row of a post's attempt log, as the UI shows it.
@@ -365,6 +384,40 @@ pub mod ops {
             .await
             .map_err(message)
     }
+
+    /// Every problem per channel (`Posta::validate_post_all`).
+    pub async fn validate_post_all(p: &Posta, a: NewPost) -> CmdResult<Vec<ChannelCheck>> {
+        p.validate_post_all(&a).await.map_err(message)
+    }
+
+    /// Replaces a saved thread's replies in one step.
+    pub async fn save_thread(p: &Posta, a: SaveThreadArgs) -> CmdResult<Vec<Post>> {
+        p.save_thread(&a.root_id, a.items).await.map_err(message)
+    }
+
+    /// A post's thread (replies with their delays) and its other channels.
+    pub async fn post_family(p: &Posta, a: IdArgs) -> CmdResult<PostFamily> {
+        p.post_family(&a.id).await.map_err(message)
+    }
+
+    /// Removes a channel, revoking Posta's access first where the platform
+    /// allows it, and says what happened.
+    pub async fn disconnect_channel(p: &Posta, a: IdArgs) -> CmdResult<ChannelRemoval> {
+        p.disconnect_channel(&a.id).await.map_err(message)
+    }
+
+    // ------------------------------------------------------- sign-in page
+
+    pub async fn sign_in_page_url(p: &Posta) -> CmdResult<Option<String>> {
+        p.sign_in_page_url().await.map_err(message)
+    }
+
+    /// Returns the address now in effect (`null`: turned off).
+    pub async fn set_sign_in_page_url(p: &Posta, a: SignInPageArgs) -> CmdResult<Option<String>> {
+        p.set_sign_in_page_url(a.url.as_deref())
+            .await
+            .map_err(message)
+    }
 }
 
 // ------------------------------------------------------------------ Tauri commands
@@ -565,4 +618,44 @@ pub async fn predict_send_from(
 #[tauri::command]
 pub async fn run_provider_tool(posta: State<'_, Posta>, args: RunToolArgs) -> CmdResult<Value> {
     ops::run_provider_tool(&posta, args).await
+}
+
+#[tauri::command]
+pub async fn validate_post_all(
+    posta: State<'_, Posta>,
+    args: NewPost,
+) -> CmdResult<Vec<ChannelCheck>> {
+    ops::validate_post_all(&posta, args).await
+}
+
+#[tauri::command]
+pub async fn save_thread(posta: State<'_, Posta>, args: SaveThreadArgs) -> CmdResult<Vec<Post>> {
+    ops::save_thread(&posta, args).await
+}
+
+#[tauri::command]
+pub async fn post_family(posta: State<'_, Posta>, args: IdArgs) -> CmdResult<PostFamily> {
+    ops::post_family(&posta, args).await
+}
+
+#[tauri::command]
+pub async fn disconnect_channel(
+    posta: State<'_, Posta>,
+    args: IdArgs,
+) -> CmdResult<ChannelRemoval> {
+    ops::disconnect_channel(&posta, args).await
+}
+
+#[tauri::command]
+pub async fn sign_in_page_url(posta: State<'_, Posta>, args: NoArgs) -> CmdResult<Option<String>> {
+    let _ = args;
+    ops::sign_in_page_url(&posta).await
+}
+
+#[tauri::command]
+pub async fn set_sign_in_page_url(
+    posta: State<'_, Posta>,
+    args: SignInPageArgs,
+) -> CmdResult<Option<String>> {
+    ops::set_sign_in_page_url(&posta, args).await
 }

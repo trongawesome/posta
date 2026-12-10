@@ -88,10 +88,10 @@ export function Composer({ request, onClose }: { request: ComposerRequest; onClo
         setSelected([p.channelId]);
         setContent(p.content);
         setMedia(p.media);
-        const rs = chain.slice(1).map((r, i) =>
+        const rs = chain.slice(1).map((r) =>
           newReply(
             r.content,
-            api.inferredDelay(chain[i], r),
+            r.delayMinutes ?? 0,
             r.id,
             r.media.map((m) => m.id),
           ),
@@ -797,6 +797,20 @@ function ChannelSettings({
     onChange(next);
   };
   const tiktok = channel.provider === "tiktok";
+  // Platforms whose options depend on the account (TikTok) describe it with a creator_info tool.
+  const creator = useCreatorInfo(channel.id, !!info?.tools.some((t) => t.name === "creator_info"));
+  const lockedOff = (key: string) =>
+    !!creator.info && ((key === "comment" && creator.info.commentDisabled) || (key === "duet" && creator.info.duetDisabled) || (key === "stitch" && creator.info.stitchDisabled));
+  // Interactions the account turned off can't be switched on for the post.
+  useEffect(() => {
+    if (!creator.info) return;
+    const off = ["comment", "duet", "stitch"].filter((k) => lockedOff(k) && value[k]);
+    if (!off.length) return;
+    const next = { ...value };
+    for (const k of off) next[k] = false;
+    onChange(next);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [creator.info]);
   return (
     <section className="rounded-[8px] border border-line">
       <button
@@ -816,8 +830,17 @@ function ChannelSettings({
       </button>
       {open && (
         <div id={bodyId} className="flex flex-col gap-3.5 border-t border-line px-3.5 py-3.5">
+          {creator.enabled && <CreatorFacts state={creator} platform={info?.name ?? channel.provider} />}
           {fields.map((f) => (
-            <SettingInput key={f.key} field={f} channelId={channel.id} value={value[f.key]} onChange={(v) => set(f.key, v)} disabled={disabled} />
+            <SettingInput
+              key={f.key}
+              field={f}
+              channelId={channel.id}
+              value={lockedOff(f.key) ? false : value[f.key]}
+              onChange={(v) => set(f.key, v)}
+              disabled={disabled || lockedOff(f.key)}
+              lockedNote={lockedOff(f.key) ? `Turned off for this account in its ${info?.name ?? "platform"} settings.` : undefined}
+            />
           ))}
           {problem && problem.code !== "media_host_required" && (
             <p className="text-[12px] text-st-failed" role="alert">
@@ -830,7 +853,7 @@ function ChannelSettings({
               <a href="https://www.tiktok.com/legal/page/global/music-usage-confirmation/en" target="_blank" rel="noreferrer" className="underline underline-offset-2">
                 Music Usage Confirmation
               </a>
-              {value.brandedContent ? (
+              {value.brand_content_toggle ? (
                 <>
                   {" "}and{" "}
                   <a href="https://www.tiktok.com/legal/page/global/bc-policy/en" target="_blank" rel="noreferrer" className="underline underline-offset-2">
@@ -839,14 +862,78 @@ function ChannelSettings({
                 </>
               ) : null}
               .
-              {value.discloseCommercial && (value.yourBrand || value.brandedContent) ? (
-                <> Your video will be labelled “{value.brandedContent ? "Paid partnership" : "Promotional content"}”.</>
+              {value.disclose && (value.brand_organic_toggle || value.brand_content_toggle) ? (
+                <> Your post will be labelled “{value.brand_content_toggle ? "Paid partnership" : "Promotional content"}”.</>
               ) : null}
             </p>
           )}
         </div>
       )}
     </section>
+  );
+}
+
+interface CreatorState {
+  enabled: boolean;
+  info: api.CreatorInfo | null;
+  error: string | null;
+  loading: boolean;
+  retry: () => void;
+}
+
+/** The account facts a platform's posting screen must show (the provider's creator_info tool). */
+function useCreatorInfo(channelId: string, enabled: boolean): CreatorState {
+  const [attempt, setAttempt] = useState(0);
+  const [state, setState] = useState<{ info: api.CreatorInfo | null; error: string | null; loading: boolean }>({ info: null, error: null, loading: enabled });
+  useEffect(() => {
+    if (!enabled) return;
+    let live = true;
+    setState({ info: null, error: null, loading: true });
+    api
+      .creatorInfo(channelId)
+      .then((info) => live && setState({ info, error: null, loading: false }))
+      .catch((e: Error) => live && setState({ info: null, error: e.message, loading: false }));
+    return () => {
+      live = false;
+    };
+  }, [channelId, enabled, attempt]);
+  return { enabled, ...state, retry: () => setAttempt((n) => n + 1) };
+}
+
+/** Who the post goes out as, and what the account allows, as the platform reports it. */
+function CreatorFacts({ state, platform }: { state: CreatorState; platform: string }) {
+  if (state.loading)
+    return (
+      <p className="text-[12px] text-muted" role="status">
+        Checking your {platform} account…
+      </p>
+    );
+  if (state.error || !state.info)
+    return (
+      <div className="flex items-start justify-between gap-3 rounded-[6px] bg-[#fdf3f2] px-3 py-2 text-[12px]" role="alert">
+        <p className="text-st-failed">
+          Couldn’t load your {platform} account details, so the choices below may not match what {platform} allows. {state.error}
+        </p>
+        <button type="button" onClick={state.retry} className="shrink-0 font-medium underline underline-offset-2">
+          Try again
+        </button>
+      </div>
+    );
+  const c = state.info;
+  const off = [c.commentDisabled && "comments", c.duetDisabled && "Duet", c.stitchDisabled && "Stitch"].filter(Boolean) as string[];
+  const minutes = c.maxVideoPostDurationSec ? Math.floor(c.maxVideoPostDurationSec / 60) : null;
+  return (
+    <div className="rounded-[6px] bg-[#f7f7f5] px-3 py-2 text-[12px]">
+      <p>
+        Posting as <span className="font-medium">{c.nickname ?? c.username ?? "this account"}</span>
+        {c.username && c.nickname ? <span className="text-muted"> @{c.username}</span> : null}
+      </p>
+      <p className="mt-0.5 text-muted">
+        {c.privacyLevelOptions.length ? `Who can see it: ${c.privacyLevelOptions.map((o) => o.label).join(", ")}.` : `${platform} offered no privacy choices for this account.`}
+        {off.length ? ` Turned off for this account: ${off.join(", ")}.` : ""}
+        {minutes ? ` Videos up to ${minutes} minute${minutes === 1 ? "" : "s"}${c.maxVideoPostDurationSec! % 60 ? ` ${c.maxVideoPostDurationSec! % 60} s` : ""}.` : ""}
+      </p>
+    </div>
   );
 }
 
@@ -867,10 +954,25 @@ function useToolOptions(channelId: string, tool: string | null | undefined) {
   return state;
 }
 
-function SettingInput({ field, channelId, value, onChange, disabled }: { field: SettingField; channelId: string; value: unknown; onChange: (v: unknown) => void; disabled?: boolean }) {
+function SettingInput({
+  field,
+  channelId,
+  value,
+  onChange,
+  disabled,
+  lockedNote,
+}: {
+  field: SettingField;
+  channelId: string;
+  value: unknown;
+  onChange: (v: unknown) => void;
+  disabled?: boolean;
+  /** Why the field can't be changed for this account. */
+  lockedNote?: string;
+}) {
   const id = useId();
   const tool = useToolOptions(channelId, field.kind === "select" ? field.optionsTool : null);
-  const hintText = tool.error ? `Couldn’t load the choices. ${tool.error}` : field.hint;
+  const hintText = tool.error ? `Couldn’t load the choices. ${tool.error}` : (lockedNote ?? field.hint);
   const hint = hintText ? (
     <p id={`${id}-hint`} className={`mt-0.5 text-[12px] ${tool.error ? "text-st-failed" : "text-muted"}`}>
       {hintText}

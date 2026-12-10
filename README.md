@@ -8,19 +8,24 @@ Posta also has a command-line program (`posta`) and an MCP server (`posta-mcp`) 
 
 Posta is in early development. There is no released version and no installer to download yet; to try it you have to build it from source (below). Expect missing features and breaking changes.
 
-Platforms that can be connected and posted to today:
+Seven platforms have code in Posta:
 
-| Platform | How you connect it | Notes |
-|---|---|---|
-| Bluesky | Your handle and an app password | Text, images, threads. No video yet. Limit 300 characters |
-| Mastodon | Your server's address and an access token | Text, media, threads. Limit 500 characters |
+| Platform | How you connect it |
+|---|---|
+| X | Your own X developer app, then sign in |
+| LinkedIn | Your own LinkedIn developer app, then sign in |
+| Facebook Pages | Your own Meta developer app, then sign in and choose Pages |
+| Instagram | Your own Meta developer app, then sign in and choose accounts. Photos need a storage bucket |
+| TikTok | Your own TikTok developer app, then sign in. Photos need a storage bucket |
+| Bluesky | Your handle and an app password |
+| Mastodon | Your server's address and an access token |
 
-That is the complete list. Instagram, TikTok, X, LinkedIn and Facebook are planned (see `docs/PLAN.md`) but are **not** implemented. Both working platforms are covered by automated tests against a simulated server; they have not yet been through a regular test run against the live services.
+All seven are tested only against stand-in servers that imitate each platform's documented API. None has been verified against the live service yet, so expect problems the first time you use one for real. Per-platform state, limits and what is still missing are in [`docs/PLATFORM-STATUS.md`](docs/PLATFORM-STATUS.md). Step-by-step setup for each platform is in [`docs/guides/`](docs/guides/).
 
 Other things to know:
 
 - Posts are only published while something on your computer is running Posta's scheduler: the desktop app, or `posta daemon`. If your computer is off or asleep at the scheduled time, the post goes out when Posta next runs; a post more than 10 minutes late waits for you to send or skip it.
-- On Linux, account sign-ins are currently kept in the kernel keyring, which is emptied on reboot, so you need to reconnect your channels after restarting. This is a known issue.
+- On Linux, account sign-ins are kept by the Secret Service (GNOME Keyring, KWallet or another provider), which must be installed and running. Posta has not been built or tested on Linux yet.
 
 ## Build and run from source
 
@@ -237,7 +242,7 @@ Everything is kept in one folder on your computer:
 
 It holds `posta.db` (an SQLite database with your channels, posts and schedule) and `media/` (copies of the images you attach). To use another folder, set the environment variable `POSTA_DATA_DIR` or pass `--data-dir` to `posta`.
 
-Passwords and tokens for your accounts are not in that folder. They are stored in the operating system's credential store under the service name `posta`: the Keychain on macOS, Credential Manager on Windows, and the kernel keyring on Linux (see the known issue above). For testing or headless machines, `POSTA_SECRETS=file` stores them in `secrets.json` in the data folder instead (readable only by your user on macOS and Linux), and `POSTA_SECRETS=memory` keeps them only until the program exits.
+Passwords and tokens for your accounts are not in that folder. They are stored in the operating system's credential store under the service name `posta`: the Keychain on macOS, Credential Manager on Windows, and the Secret Service on Linux (GNOME Keyring, KWallet or similar; untested, see above). For testing or headless machines, `POSTA_SECRETS=file` stores them in `secrets.json` in the data folder instead (readable only by your user on macOS and Linux), and `POSTA_SECRETS=memory` keeps them only until the program exits.
 
 ## Contributing
 

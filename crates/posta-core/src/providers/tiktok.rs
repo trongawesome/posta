@@ -27,7 +27,7 @@ use async_trait::async_trait;
 use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt, AsyncSeekExt};
 
-use super::http::{Classified, Effect, HttpClient};
+use super::http::{Classified, Effect, HttpClient, no_classifier};
 use super::{
     AccountDetails, Connected, MediaFile, OutgoingPost, PendingCheck, Provider, ProviderContext,
     ProviderEnv, ProviderError, PublishResult, Release, Secrets, ValidationContext,
@@ -872,6 +872,44 @@ impl Provider for TikTok {
         tokens.write_to(&mut out, ctx.now());
         with_secret_extras(&mut out, tokens.raw["open_id"].as_str(), None);
         Ok(out)
+    }
+
+    /// TikTok documents token revocation: "Revoke a User Access Token",
+    /// https://developers.tiktok.com/doc/oauth-revoke-a-user-access-token
+    /// (`POST /v2/oauth/revoke/`, form `client_key`, `client_secret`,
+    /// `token`; an empty `{}` body on success).
+    fn supports_revoke(&self) -> bool {
+        true
+    }
+
+    async fn revoke(&self, ctx: &ProviderContext, secrets: &Secrets) -> Result<(), ProviderError> {
+        let app = AppCredentials::from_secrets(secrets).ok_or_else(|| {
+            ProviderError::BadBody("the stored sign-in has no app credentials".into())
+        })?;
+        let token = oauth::access_token(secrets)?.to_string();
+        let body = {
+            let mut form = form_urlencoded::Serializer::new(String::new());
+            form.append_pair("client_key", app.client_id());
+            form.append_pair("client_secret", app.client_secret().unwrap_or_default());
+            form.append_pair("token", &token);
+            form.finish()
+        };
+        let url = format!("{}/v2/oauth/revoke/", self.api);
+        let v: Value = ctx
+            .http()
+            .send_json(Effect::Safe, no_classifier, |c| {
+                c.post(&url)
+                    .header("Content-Type", "application/x-www-form-urlencoded")
+                    .body(body.clone())
+            })
+            .await?;
+        if let Some(err) = v["error"].as_str().filter(|e| !e.is_empty()) {
+            return Err(ProviderError::BadBody(format!(
+                "TikTok did not revoke the access: {}",
+                v["error_description"].as_str().unwrap_or(err)
+            )));
+        }
+        Ok(())
     }
 
     /// Postiz `postPending` (lines 906-979): init, upload, then `Pending`.

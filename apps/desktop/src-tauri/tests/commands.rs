@@ -960,3 +960,107 @@ fn sign_in_through_tauri_ipc() {
     let err = waiting.join().unwrap().unwrap_err();
     assert_eq!(err["code"], "connect");
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn saved_threads_family_sign_in_page_and_disconnect() {
+    use posta_desktop_lib::commands::{SaveThreadArgs, SignInPageArgs};
+    let dir = tempfile::tempdir().unwrap();
+    let posta = open(dir.path());
+    let fields = json!({ "name": "Threader" }).as_object().unwrap().clone();
+    let ch = ops::add_channel(
+        &posta,
+        AddChannelArgs {
+            provider: "mock".into(),
+            fields,
+        },
+    )
+    .await
+    .unwrap();
+    let posts = ops::create_post(
+        &posta,
+        NewPost {
+            channel_ids: vec![ch.id.clone()],
+            content: "first".into(),
+            mode: PostMode::Draft,
+            thread: vec![ThreadItem {
+                content: "second".into(),
+                media: vec![],
+                delay_minutes: Some(5),
+            }],
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+
+    // The shape the frontend sends.
+    let args: SaveThreadArgs = serde_json::from_value(json!({
+        "rootId": posts[0].id,
+        "items": [
+            { "id": posts[1].id, "content": "second, edited", "media": [], "delayMinutes": 15 },
+            { "content": "third", "media": [], "delayMinutes": 0 }
+        ]
+    }))
+    .unwrap();
+    let saved = ops::save_thread(&posta, args).await.unwrap();
+    assert_eq!(saved.len(), 3);
+    let fam = ops::post_family(
+        &posta,
+        IdArgs {
+            id: posts[0].id.clone(),
+        },
+    )
+    .await
+    .unwrap();
+    let v = serde_json::to_value(&fam).unwrap();
+    assert_eq!(v["thread"][1]["delayMinutes"], 15);
+    assert_eq!(v["thread"][2]["content"], "third");
+
+    // Validation per channel.
+    let checks = ops::validate_post_all(
+        &posta,
+        NewPost {
+            channel_ids: vec![ch.id.clone()],
+            content: "x".repeat(501),
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(checks[0].problems.len(), 1);
+
+    // Sign-in page: set, turn off, reset.
+    let set: SignInPageArgs =
+        serde_json::from_value(json!({ "url": "https://example.org/oauth/" })).unwrap();
+    assert_eq!(
+        ops::set_sign_in_page_url(&posta, set)
+            .await
+            .unwrap()
+            .as_deref(),
+        Some("https://example.org/oauth/")
+    );
+    let off: SignInPageArgs = serde_json::from_value(json!({ "url": "" })).unwrap();
+    assert_eq!(ops::set_sign_in_page_url(&posta, off).await.unwrap(), None);
+    assert_eq!(ops::sign_in_page_url(&posta).await.unwrap(), None);
+    let bad: SignInPageArgs =
+        serde_json::from_value(json!({ "url": "http://example.org/" })).unwrap();
+    assert_eq!(
+        ops::set_sign_in_page_url(&posta, bad)
+            .await
+            .unwrap_err()
+            .code,
+        "invalid"
+    );
+    let reset: SignInPageArgs = serde_json::from_value(json!({ "url": null })).unwrap();
+    assert!(ops::set_sign_in_page_url(&posta, reset)
+        .await
+        .unwrap()
+        .is_some());
+
+    // Disconnecting the mock: no revoke endpoint.
+    let r = ops::disconnect_channel(&posta, IdArgs { id: ch.id.clone() })
+        .await
+        .unwrap();
+    assert!(!r.revoke_supported);
+    assert!(ops::channels(&posta).await.unwrap().is_empty());
+}

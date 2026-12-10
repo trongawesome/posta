@@ -39,6 +39,10 @@ export interface OAuthInfo {
   /** Any port on the loopback address is accepted (the address is shown without one). */
   anyPort: boolean;
   scopes: string[];
+  /** The platform signs in through Posta's sign-in page (an https:// address). */
+  usesSignInPage?: boolean;
+  /** Set (a sentence to show) when that page is turned off in Settings: connecting fails with `sign_in_page_missing`. */
+  signInPageMissing?: string | null;
 }
 
 export interface ProviderInfo {
@@ -62,6 +66,10 @@ export interface ProviderInfo {
   /** After sign-in the user picks which accounts (Pages) to add. */
   accountSelection: boolean;
   oauth: OAuthInfo | null;
+  /** Removing a channel asks the platform to end Posta's access. When false the user removes Posta in the platform's settings. */
+  revokesAccess?: boolean;
+  /** How the platform counts characters, in words. */
+  countedAs?: string;
 }
 
 export interface Channel {
@@ -110,6 +118,36 @@ export interface Post {
   sendFrom: SendFrom;
   createdAt: string;
   updatedAt: string;
+  /** For a thread reply: minutes after the previous post is published. 0 for first posts. */
+  delayMinutes?: number;
+}
+
+/** A post's thread on its channel and the same post on other channels (post_family). */
+export interface PostFamily {
+  /** First post first. */
+  thread: Post[];
+  /** First posts of the same group on other channels. */
+  siblings: Post[];
+}
+
+/** What removing a channel did on the platform (disconnect_channel). */
+export interface ChannelRemoval {
+  revokeSupported: boolean;
+  revoked: boolean;
+  revokeError?: string | null;
+}
+
+/** One problem from validate_post_all. */
+export interface PostProblem {
+  code: string;
+  message: string;
+  /** 0 for the first post, n for the n-th thread reply. */
+  postIndex?: number | null;
+}
+
+export interface ChannelCheck {
+  channelId: string;
+  problems: PostProblem[];
 }
 
 export interface Media {

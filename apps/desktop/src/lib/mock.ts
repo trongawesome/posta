@@ -19,6 +19,8 @@ import type {
   Attempt,
   BucketConfig,
   Channel,
+  ChannelCheck,
+  ChannelRemoval,
   ConnectOutcome,
   ConnectStart,
   LateAction,
@@ -26,7 +28,9 @@ import type {
   MediaRef,
   NewPost,
   Post,
+  PostFamily,
   PostPatch,
+  PostProblem,
   PostStatus,
   ProviderInfo,
   SchedulerStatus,
@@ -47,17 +51,34 @@ function sf(key: string, label: string, kind: SettingField["kind"], extra: Parti
 }
 const opts = (...pairs: [string, string][]) => pairs.map(([value, label]) => ({ value, label }));
 
-function redirectFor(provider: string): string {
-  switch (provider) {
-    case "x":
-      return "http://127.0.0.1:17321/callback";
-    case "tiktok":
-    case "facebook":
-      return "http://localhost:17321/callback";
-    default:
-      // LinkedIn and Instagram want https: a small bounce page hands the code back to the app.
-      return "https://posta.undivided.app/oauth/";
+/** The core's built-in sign-in page (oauth::DEFAULT_SIGN_IN_PAGE_URL). */
+export const DEFAULT_SIGN_IN_PAGE = "https://posta.undivided.app/oauth/";
+const SIGN_IN_PAGE_KEY = "posta.mock.signInPage";
+
+/** The saved sign-in page address: null = built-in, "" = turned off. */
+let savedSignInPage: string | null = (() => {
+  try {
+    return localStorage.getItem(SIGN_IN_PAGE_KEY);
+  } catch {
+    return null;
   }
+})();
+
+/** The address in effect, or null when the sign-in page is turned off. */
+const signInPage = (): string | null => (savedSignInPage === null ? DEFAULT_SIGN_IN_PAGE : savedSignInPage || null);
+
+/** Platforms that refuse http:// redirects and go through Posta's sign-in page (the core's RedirectStyle::Bounce). */
+const SIGN_IN_PAGE_PLATFORMS = ["linkedin", "facebook", "instagram"];
+
+/** What the core reports in ProviderInfo.oauth (RedirectStyle::public_info, then Posta::providers). */
+function oauthFor(provider: string): ProviderInfo["oauth"] {
+  if (provider === "x") return { redirectUri: "http://127.0.0.1:8723/callback", anyPort: false, scopes: [], usesSignInPage: false };
+  if (provider === "tiktok") return { redirectUri: "http://127.0.0.1:*/callback/", anyPort: true, scopes: [], usesSignInPage: false };
+  const page = signInPage();
+  const name = infoOf(provider)?.name ?? provider;
+  return page
+    ? { redirectUri: page, anyPort: false, scopes: [], usesSignInPage: true }
+    : { redirectUri: "", anyPort: false, scopes: [], usesSignInPage: true, signInPageMissing: `Sign-in for ${name} needs Posta's sign-in page, which is not set up yet.` };
 }
 
 /** The 0.2 additions every provider has, with the core's defaults. */
@@ -69,7 +90,9 @@ function base(p: Pick<ProviderInfo, "id" | "name" | "authKind" | "fields" | "max
     platformScheduling: null,
     needsMediaHost: false,
     accountSelection: false,
-    oauth: p.authKind === "oauth" ? { redirectUri: redirectFor(p.id), anyPort: false, scopes: [] } : null,
+    oauth: null,
+    revokesAccess: false,
+    countedAs: "UTF-16 units (most emoji count as 2)",
     ...p,
   };
 }
@@ -84,6 +107,7 @@ const providers: ProviderInfo[] = [
     id: "bluesky",
     name: "Bluesky",
     authKind: "fields",
+    countedAs: "graphemes (what a reader sees as one character)",
     maxLength: 300,
     supportsThreads: true,
     supportsMedia: true,
@@ -97,6 +121,7 @@ const providers: ProviderInfo[] = [
     id: "mastodon",
     name: "Mastodon",
     authKind: "fields",
+    countedAs: "Unicode characters (code points)",
     maxLength: 500,
     supportsThreads: true,
     supportsMedia: true,
@@ -113,6 +138,7 @@ const providers: ProviderInfo[] = [
     id: "x",
     name: "X",
     authKind: "oauth",
+    countedAs: "X weighted count: every link counts as 23, most emoji and CJK characters count as 2",
     maxLength: 280,
     supportsThreads: true,
     supportsMedia: true,
@@ -138,6 +164,7 @@ const providers: ProviderInfo[] = [
     id: "facebook",
     name: "Facebook Page",
     authKind: "oauth",
+    countedAs: "Unicode characters (code points)",
     maxLength: 63206,
     supportsThreads: false,
     supportsMedia: true,
@@ -168,25 +195,48 @@ const providers: ProviderInfo[] = [
     supportsThreads: false,
     supportsMedia: true,
     fields: app("Client key", "Client secret"),
-    // TikTok's posting-screen rules: no default privacy, everything off.
+    needsMediaHost: true,
+    // TikTok documents a token revocation endpoint; the core calls it when the channel is removed.
+    revokesAccess: true,
+    // The core's settings_fields (providers/tiktok.rs): no default privacy, interactions off.
     settingsFields: [
-      sf("privacy", "Who can see this video", "select", {
-        required: true,
-        hint: "Until TikTok reviews your app, posts can only be private (Only me).",
-        options: opts(["PUBLIC_TO_EVERYONE", "Everyone"], ["MUTUAL_FOLLOW_FRIENDS", "Friends"], ["FOLLOWER_OF_CREATOR", "Followers"], ["SELF_ONLY", "Only me"]),
+      sf("content_posting_method", "How to send", "select", {
+        defaultValue: "DIRECT_POST",
+        options: opts(["DIRECT_POST", "Post directly to TikTok"], ["UPLOAD", "Send to my TikTok inbox as a draft"]),
+        hint: "A draft waits in the TikTok app's inbox, where you finish and publish it. TikTok ignores the settings below for drafts (photo drafts keep the title).",
       }),
-      sf("allowComment", "Allow comments", "checkbox", { defaultValue: false }),
-      sf("allowDuet", "Allow Duet", "checkbox", { defaultValue: false }),
-      sf("allowStitch", "Allow Stitch", "checkbox", { defaultValue: false }),
-      sf("board", "Playlist", "select", { optionsTool: "playlists", hint: "Optional. The list comes from your TikTok account." }),
+      sf("privacy_level", "Who can see this post", "select", {
+        optionsTool: "privacy_levels",
+        hint: 'Required when posting directly. TikTok offers different choices per account; an app TikTok has not audited can only use "Only me".',
+        options: opts(["PUBLIC_TO_EVERYONE", "Everyone"], ["MUTUAL_FOLLOW_FRIENDS", "Friends (followers you follow back)"], ["FOLLOWER_OF_CREATOR", "Followers"], ["SELF_ONLY", "Only me"]),
+      }),
+      sf("title", "Title", "text", { maxLength: 90, hint: "Photo posts only. The post text is the caption." }),
+      sf("comment", "Allow comments", "checkbox", { defaultValue: false }),
+      sf("duet", "Allow Duet", "checkbox", { defaultValue: false, hint: "Videos only." }),
+      sf("stitch", "Allow Stitch", "checkbox", { defaultValue: false, hint: "Videos only." }),
+      sf("video_made_with_ai", "Video made with AI", "checkbox", { defaultValue: false, hint: "Videos only." }),
+      sf("autoAddMusic", "Add recommended music", "select", { defaultValue: "no", options: opts(["no", "No"], ["yes", "Yes"]), hint: "Photo posts only." }),
+      sf("disclose", "Disclose post content", "checkbox", { defaultValue: false, hint: "Turn on if this post promotes goods or services in exchange for something of value." }),
+      sf("brand_organic_toggle", "Your brand", "checkbox", {
+        defaultValue: false,
+        hint: 'You are promoting yourself or your own business. The post is labeled "Promotional content". By posting, you agree to TikTok\'s Music Usage Confirmation.',
+      }),
+      sf("brand_content_toggle", "Branded content", "checkbox", {
+        defaultValue: false,
+        hint: 'You are promoting another brand or a third party. The post is labeled "Paid partnership" and can\'t be private. By posting, you agree to TikTok\'s Branded Content Policy and Music Usage Confirmation.',
+      }),
     ],
-    tools: [{ name: "playlists", description: "The account's playlists, as {value, label}" }],
+    tools: [
+      { name: "creator_info", description: "The account's posting screen data: {nickname, username, avatarUrl, privacyLevelOptions: [{value, label}], commentDisabled, duetDisabled, stitchDisabled, maxVideoPostDurationSec}" },
+      { name: "privacy_levels", description: "The privacy choices this account allows, as {value, label}" },
+    ],
   }),
   base({
     // The core registers this one only with POSTA_ENABLE_MOCK=1.
     id: "mock",
     name: "Mock (testing)",
     authKind: "fields",
+    countedAs: "Unicode characters (code points)",
     maxLength: 500,
     supportsThreads: true,
     supportsMedia: true,
@@ -267,6 +317,7 @@ function seedPost(channelIdx: number, content: string, when: Date, status: PostS
     sendFrom: status === "scheduled" ? planSendFrom(ch.provider, iso(when), false) : "this_computer",
     createdAt: iso(subDays(when, 2)),
     updatedAt: iso(subDays(when, 1)),
+    delayMinutes: 0,
     ...extra,
   };
 }
@@ -304,7 +355,7 @@ function seedThread(channelIdx: number, when: Date, parts: string[], gap = 15) {
   const made = [root];
   parts.slice(1).forEach((text, i) => {
     const prev = made[made.length - 1];
-    made.push({ ...root, id: uuid(), parentId: prev.id, content: text, media: [], publishAt: iso(new Date(when.getTime() + (i + 1) * gap * 60_000)) });
+    made.push({ ...root, id: uuid(), parentId: prev.id, content: text, media: [], publishAt: iso(new Date(when.getTime() + (i + 1) * gap * 60_000)), delayMinutes: gap });
   });
   posts = [...posts, ...made];
 }
@@ -553,7 +604,7 @@ function checkPost(args: NewPost, scheduled: boolean) {
 export const mock = {
   async providers(): Promise<ProviderInfo[]> {
     await delay();
-    return structuredClone(providers);
+    return structuredClone(providers.map((p) => (p.authKind === "oauth" ? { ...p, oauth: oauthFor(p.id) } : p)));
   },
 
   async channels(): Promise<Channel[]> {
@@ -594,10 +645,17 @@ export const mock = {
   },
 
   async remove_channel(args: { id: string }): Promise<void> {
-    await delay();
-    if (!channels.some((c) => c.id === args.id)) throw new Error(`Could not find channel ${args.id}. It may have been deleted.`);
+    await mock.disconnect_channel(args);
+  },
+
+  /** Like the core: revokes first where the platform has a revoke endpoint (TikTok), then removes. */
+  async disconnect_channel(args: { id: string }): Promise<ChannelRemoval> {
+    await delay(400);
+    const ch = requireChannel(args.id);
+    const supported = !!infoOf(ch.provider)?.revokesAccess;
     channels = channels.filter((c) => c.id !== args.id);
     posts = posts.filter((p) => p.channelId !== args.id);
+    return { revokeSupported: supported, revoked: supported, revokeError: null };
   },
 
   async create_post(args: NewPost): Promise<Post[]> {
@@ -650,6 +708,7 @@ export const mock = {
         sendFrom: status === "scheduled" && args.mode !== "now" ? planSendFrom(ch.provider, publishAt, thread.length > 0) : "this_computer",
         createdAt: stamp,
         updatedAt: stamp,
+        delayMinutes: 0,
       };
       created.push(root);
       let parent = root;
@@ -665,6 +724,7 @@ export const mock = {
           settings: {},
           publishAt: at === null ? null : iso(new Date(at)),
           sendFrom: "this_computer",
+          delayMinutes: item.delayMinutes ?? 0,
         };
         created.push(child);
         parent = child;
@@ -836,6 +896,7 @@ export const mock = {
     const p = infoOf(args.provider);
     if (!p) throw new PostaError("invalid", `Unknown platform \`${args.provider}\``);
     if (p.authKind !== "oauth") throw new PostaError("invalid", `${p.name} connects with fields, not through the browser`);
+    if (SIGN_IN_PAGE_PLATFORMS.includes(p.id) && !signInPage()) throw new PostaError("sign_in_page_missing", `Sign-in for ${p.name} needs Posta's sign-in page, which is not set up yet.`);
     // Empty values fall back to the ones saved from an earlier sign-in.
     const fields: Record<string, unknown> = { ...(savedApps.get(p.id) ?? {}) };
     for (const [k, v] of Object.entries(args.appFields ?? {})) if (typeof v === "string" && v.trim()) fields[k] = v;
@@ -845,7 +906,7 @@ export const mock = {
     }
     const id = uuid();
     const state = uuid().replace(/-/g, "");
-    const redirectUri = redirectFor(p.id);
+    const redirectUri = oauthFor(p.id)!.redirectUri.replace(":*", ":53682");
     const session: MockSession = { id, provider: p.id, fields, state, waiters: [] };
     sessions.set(id, session);
     // The mock "browser" comes back on its own after a few seconds.
@@ -967,40 +1028,128 @@ export const mock = {
     if (!ch) throw new PostaError("not_found", `Could not find channel ${args.channelId}. It may have been deleted.`);
     const info = infoOf(ch.provider)!;
     if (!info.tools.some((t) => t.name === args.tool)) throw new PostaError("invalid", `${info.name} has no tool \`${args.tool}\``);
-    return [
-      { value: "pl-1", label: "Studio process" },
-      { value: "pl-2", label: "Finished pieces" },
-    ];
+    if (ch.needsReconnect) throw new PostaError("provider_disconnected", `${info.name} refused the sign-in. Reconnect the channel in Channels.`);
+    // Sample answers in the shape of the core's TikTok tools (creator_info query).
+    const privacy = opts(["FOLLOWER_OF_CREATOR", "Followers"], ["MUTUAL_FOLLOW_FRIENDS", "Friends (followers you follow back)"], ["SELF_ONLY", "Only me"]);
+    if (args.tool === "privacy_levels") return privacy;
+    if (args.tool === "creator_info")
+      return {
+        nickname: ch.name,
+        username: ch.username ?? null,
+        avatarUrl: null,
+        privacyLevelOptions: privacy,
+        commentDisabled: false,
+        duetDisabled: true,
+        stitchDisabled: true,
+        maxVideoPostDurationSec: 600,
+      };
+    return [];
   },
 
-  /** Mock only: the core has no command to add replies to a saved thread or change their wait. */
-  async save_thread(args: { rootId: string; items: ThreadEdit[] }): Promise<void> {
+  /** The core's save_thread: replaces the replies of a saved thread in one step. Returns the whole thread. */
+  async save_thread(args: { rootId: string; items: ThreadEdit[] }): Promise<Post[]> {
     await delay(200);
     const root = requirePost(args.rootId);
-    if (root.parentId) throw new Error("Pick the first post of the thread");
+    if (root.parentId) throw new PostaError("invalid", "Pass the first post of the thread, not a reply");
     const replies = descendants(root.id).map(requirePost);
-    if (replies.some((r) => r.status === "published" || r.status === "publishing")) throw new Error("Part of this thread is already published, so it can’t be changed");
-    const ch = channels.find((c) => c.id === root.channelId);
-    const info = providers.find((p) => p.id === ch?.provider);
-    if (args.items.length && !info?.supportsThreads && args.items.length > 1) throw new Error(`${info?.name ?? "This platform"} takes one first comment, not a thread`);
+    const sent = [root, ...replies].find((r) => r.status === "published" || r.status === "publishing");
+    if (sent) throw new PostaError("invalid", `This thread can't be changed because part of it is already ${sent.status}`);
+    const known = new Set(replies.map((r) => r.id));
+    for (const it of args.items) if (it.id && !known.has(it.id)) throw new PostaError("invalid", `Reply ${it.id} is not part of this thread`);
+    const info = infoOf(requireChannel(root.channelId).provider);
+    if (args.items.length && !info?.supportsThreads) throw new PostaError("invalid", `${info?.name ?? "This platform"} does not support threads`);
+    if (root.status === "scheduled" && info)
+      for (const it of args.items) {
+        const n = countStored(it.content);
+        if (n > info.maxLength) throw new PostaError("invalid", `${info.name}: thread replies can be at most ${info.maxLength} characters (this one has ${n})`);
+      }
+    const itemMedia = args.items.map((it) => refsFor(it.media));
     const keep = new Set(args.items.map((i) => i.id).filter(Boolean));
-    posts = posts.filter((p) => !(replies.some((r) => r.id === p.id) && !keep.has(p.id)));
+    posts = posts.filter((p) => !(known.has(p.id) && !keep.has(p.id)));
     let prev = root;
     let t = root.publishAt ? new Date(root.publishAt).getTime() : null;
     const stamp = iso(new Date());
-    for (const item of args.items) {
+    args.items.forEach((item, i) => {
       t = t === null ? null : t + item.delayMinutes * 60_000;
-      const fields = { parentId: prev.id, content: item.content, media: refsFor(item.media), publishAt: t === null ? null : iso(new Date(t)), status: root.status, error: null, updatedAt: stamp };
+      const fields = { parentId: prev.id, content: item.content, media: itemMedia[i], publishAt: t === null ? null : iso(new Date(t)), delayMinutes: item.delayMinutes, updatedAt: stamp };
       const existing = item.id ? posts.find((p) => p.id === item.id) : undefined;
       if (existing) {
         Object.assign(existing, fields);
         prev = existing;
       } else {
-        const created: Post = { ...root, ...fields, id: uuid(), settings: {}, createdAt: stamp, publishedAt: null, releaseUrl: null };
+        const created: Post = { ...root, ...fields, id: uuid(), settings: {}, sendFrom: "this_computer", error: null, createdAt: stamp, publishedAt: null, releaseUrl: null };
         posts = [...posts, created];
         prev = created;
       }
+    });
+    if (root.status === "scheduled") root.sendFrom = planSendFrom(requireChannel(root.channelId).provider, root.publishAt, args.items.length > 0);
+    setTimeout(schedulerTick, 1_500);
+    return structuredClone([root, ...descendants(root.id).map(requirePost)]);
+  },
+
+  async post_family(args: { id: string }): Promise<PostFamily> {
+    await delay();
+    let root = requirePost(args.id);
+    while (root.parentId) root = requirePost(root.parentId);
+    const thread = [root, ...descendants(root.id).map(requirePost)];
+    const siblings = posts.filter((p) => p.groupId === root.groupId && !p.parentId && p.id !== root.id);
+    return structuredClone({ thread, siblings });
+  },
+
+  /** The core's validate_post_all: every problem per channel. */
+  async validate_post_all(args: NewPost): Promise<ChannelCheck[]> {
+    await delay(80);
+    const schedule = args.mode === "schedule" || (args.mode === "draft" && !!args.publishAt);
+    if (!args.channelIds.length) throw new PostaError("invalid", "Pick at least one channel");
+    if (schedule && args.publishAt && new Date(args.publishAt).getTime() < Date.now() - lateWindowMinutes * 60_000) throw new PostaError("invalid", "PublishAt is in the past");
+    return args.channelIds.map((id) => {
+      const problems: PostProblem[] = [];
+      const thread = args.thread ?? [];
+      const one = (post: NewPost, index: number | null) => {
+        try {
+          checkPost(post, true);
+        } catch (e) {
+          const err = e as Error;
+          problems.push({ code: e instanceof PostaError ? e.code : "invalid", message: err.message, postIndex: index });
+        }
+      };
+      const override = args.perChannel?.[id];
+      one({ ...args, channelIds: [id], thread: [], perChannel: override ? { [id]: override } : {} }, 0);
+      thread.forEach((t, i) => one({ channelIds: [id], content: t.content, media: t.media, mode: "schedule" }, i + 1));
+      if (thread.length && !infoOf(channels.find((c) => c.id === id)?.provider ?? "")?.supportsThreads) {
+        const name = infoOf(channels.find((c) => c.id === id)?.provider ?? "")?.name ?? "This platform";
+        problems.push({ code: "invalid", message: `${name} does not support threads`, postIndex: null });
+      }
+      return { channelId: id, problems };
+    });
+  },
+
+  async sign_in_page_url(): Promise<string | null> {
+    await delay(60);
+    return signInPage();
+  },
+
+  /** An https:// address, "" to turn the page off, or null to go back to the built-in one. Returns the address in effect. */
+  async set_sign_in_page_url(args: { url: string | null }): Promise<string | null> {
+    await delay(150);
+    const u = args.url === null ? null : args.url.trim();
+    if (u) {
+      let parsed: URL;
+      try {
+        parsed = new URL(u);
+      } catch {
+        throw new PostaError("invalid", "The sign-in page address isn't a web address");
+      }
+      if (parsed.protocol !== "https:") throw new PostaError("invalid", `The sign-in page must be an https:// address (got \`${u}\`)`);
     }
+    savedSignInPage = u;
+    try {
+      if (u === null) localStorage.removeItem(SIGN_IN_PAGE_KEY);
+      else localStorage.setItem(SIGN_IN_PAGE_KEY, u);
+    } catch {
+      // Not persisted; fine for the preview.
+    }
+    return signInPage();
   },
 
   async set_late_window_minutes(args: { minutes: number }): Promise<void> {

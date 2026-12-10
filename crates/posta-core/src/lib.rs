@@ -6,6 +6,7 @@ pub mod clock;
 pub mod connect;
 pub mod db;
 pub mod error;
+mod extras;
 pub mod media;
 pub mod media_host;
 pub mod oauth;
@@ -308,15 +309,11 @@ impl Posta {
         self.get_channel(&id).await
     }
 
-    /// Removes the channel, its credentials and all its posts.
+    /// Removes the channel, its credentials and all its posts. Where the
+    /// platform documents a way, Posta first asks it to end Posta's access
+    /// (best effort; see `disconnect_channel` for the outcome).
     pub async fn remove_channel(&self, id: &str) -> Result<()> {
-        let n = self.db(|c| Ok(c.execute("DELETE FROM channels WHERE id = ?1", params![id])?))?;
-        if n == 0 {
-            return Err(Error::NotFound(format!("channel {id}")));
-        }
-        self.inner.secrets.delete(id)?;
-        self.changed();
-        Ok(())
+        self.disconnect_channel(id).await.map(|_| ())
     }
 
     /// Enables or disables a channel (a disabled channel's posts fail instead

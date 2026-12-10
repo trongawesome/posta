@@ -735,6 +735,8 @@ async fn every_tool_over_stdio() {
         "2030-01-02T09:30:00+07:00"
     );
     assert_eq!(got["otherChannels"][0]["channel"], "Bob (mock)");
+    assert_eq!(got["thread"][0]["delayMinutes"], 30);
+    let reply_id = got["thread"][0]["id"].as_str().unwrap().to_string();
     let failed = c.call("get_post", json!({ "id": seed.failed })).await;
     assert_eq!(failed["status"], "failed");
     assert!(failed["error"].as_str().unwrap().contains("mock refused"));
@@ -823,6 +825,23 @@ async fn every_tool_over_stdio() {
         .await;
     assert_eq!(edited["post"]["status"], "draft");
     assert_eq!(edited["characters"]["count"], 12);
+    // The thread is edited as a whole list: keep and change one, add one.
+    c.call(
+        "update_post",
+        json!({ "id": launch_alice, "thread": [
+            { "id": reply_id, "content": "More details, edited", "delayMinutes": 10 },
+            { "content": "And one more" }
+        ] }),
+    )
+    .await;
+    let got = c.call("get_post", json!({ "id": launch_alice })).await;
+    assert_eq!(got["thread"][0]["id"], reply_id.as_str());
+    assert_eq!(got["thread"][0]["delayMinutes"], 10);
+    assert_eq!(got["thread"][1]["preview"], "And one more");
+    let e = c
+        .fail("update_post", json!({ "id": reply_id, "thread": [] }))
+        .await;
+    assert!(e.contains("first post"), "{e}");
     // Retrying a failed post at its old (past) time is "publish now".
     let e = c
         .fail(

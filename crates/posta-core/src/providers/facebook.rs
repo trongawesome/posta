@@ -641,6 +641,10 @@ impl Provider for Facebook {
     }
 
     /// Characters (Postiz `maxLength`); the core checks the limit.
+    fn length_rule(&self) -> String {
+        "Unicode characters (code points)".into()
+    }
+
     fn text_length(&self, text: &str) -> usize {
         text.chars().count()
     }

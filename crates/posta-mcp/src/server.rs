@@ -9,8 +9,8 @@ use std::sync::Arc;
 
 use chrono::{DateTime, Duration, Utc};
 use posta_core::{
-    Channel, ChannelOverride, LateAction, NewPost, PostMode, PostPatch, PostStatus, Posta,
-    ProviderInfo, ThreadItem,
+    Channel, ChannelOverride, LateAction, NewPost, PostMode, PostPatch, PostQuery, PostStatus,
+    Posta, ProviderInfo, ThreadItem,
 };
 use rmcp::handler::server::router::tool::ToolRouter;
 use rmcp::handler::server::wrapper::Parameters;
@@ -281,6 +281,29 @@ pub struct UpdatePostArgs {
     /// the change would publish it less than a minute from now.
     #[serde(default)]
     pub confirm: bool,
+    /// The complete new list of thread replies after this first post, in order. Replies
+    /// with an id (from get_post's thread) are kept and edited; replies without an id are
+    /// added; replies left out are deleted; [] removes them all. Omit to leave the thread
+    /// as it is. Only for the first post of a thread.
+    #[serde(default)]
+    pub thread: Option<Vec<ThreadEditArg>>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ThreadEditArg {
+    /// Id of an existing reply of this thread; omit for a new reply.
+    #[serde(default)]
+    pub id: Option<String>,
+    /// Text of this reply.
+    pub content: String,
+    /// Media ids (from import_media or list_media) for this reply.
+    #[serde(default)]
+    pub media_ids: Vec<String>,
+    /// Minutes to wait after the previous post in the thread is published (default 0).
+    #[serde(default)]
+    #[schemars(range(min = 0, max = 10080))]
+    pub delay_minutes: Option<u32>,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -517,23 +540,40 @@ impl PostaServer {
         })
     }
 
-    /// Validates `new` for each channel separately, so every channel's
-    /// problem is reported, and predicts where each would be sent from.
+    /// Every problem of `new` per channel (`Posta::validate_post_all`), the
+    /// character counts as the core counts them, and where each post would
+    /// be sent from.
     async fn check_channels(&self, look: &Lookup, new: &NewPost) -> (bool, Vec<Value>) {
         let mut all_ok = true;
         let mut out = Vec::new();
-        for cid in &new.channel_ids {
-            let ch = &look.channels[cid];
-            let mut single = new.clone();
-            single.channel_ids = vec![cid.clone()];
-            single.per_channel.retain(|k, _| k == cid);
-            if single.mode == PostMode::Draft {
-                single.mode = if single.publish_at.is_some() {
-                    PostMode::Schedule
-                } else {
-                    PostMode::Now
-                };
+        let checks = match self.posta.validate_post_all(new).await {
+            Ok(c) => c,
+            Err(e) => {
+                let msg = core_message(&e);
+                let v: Vec<Value> = new
+                    .channel_ids
+                    .iter()
+                    .map(|cid| json!({ "channelId": cid, "ok": false, "problems": [msg] }))
+                    .collect();
+                return (false, v);
             }
+        };
+        let mut predicted = new.clone();
+        if predicted.mode == PostMode::Draft {
+            predicted.mode = if predicted.publish_at.is_some() {
+                PostMode::Schedule
+            } else {
+                PostMode::Now
+            };
+        }
+        let send_from = self
+            .posta
+            .predict_send_from(&predicted)
+            .await
+            .unwrap_or_default();
+        for check in checks {
+            let cid = &check.channel_id;
+            let ch = &look.channels[cid];
             let mut problems = Vec::new();
             if ch.disabled {
                 problems.push(
@@ -545,8 +585,12 @@ impl PostaServer {
                     "This channel's sign-in expired. The user must reconnect it in the Posta app before it can post.".to_string(),
                 );
             }
-            if let Err(e) = self.posta.validate_post(&single).await {
-                problems.push(core_message(&e));
+            for p in &check.problems {
+                let mut msg = problem_message(p);
+                if let Some(i) = p.post_index.filter(|i| *i > 0) {
+                    msg = format!("Thread reply {i}: {msg}");
+                }
+                problems.push(msg);
             }
             let ov = new.per_channel.get(cid);
             let content = ov
@@ -564,39 +608,47 @@ impl PostaServer {
                 all_ok = false;
                 v["problems"] = json!(problems);
             }
-            if let Some(info) = look.info(cid) {
-                v["characters"] = view::characters(info, content, &settings);
-                if !new.thread.is_empty() {
-                    let counts: Vec<Value> = new
-                        .thread
-                        .iter()
-                        .map(|t| view::characters(info, &t.content, &json!({}))["count"].clone())
-                        .collect();
-                    v["threadCharacters"] = Value::Array(counts);
+            if let Ok(c) = self
+                .posta
+                .character_count(cid, content, &settings, false)
+                .await
+            {
+                v["characters"] = view::characters(&c);
+            }
+            if !new.thread.is_empty() {
+                let mut counts = Vec::new();
+                for t in &new.thread {
+                    if let Ok(c) = self
+                        .posta
+                        .character_count(cid, &t.content, &settings, true)
+                        .await
+                    {
+                        counts.push(json!(c.count));
+                    }
                 }
-                if let Ok(m) = self.posta.predict_send_from(&single).await
-                    && let Some(s) = m.get(cid)
-                {
-                    v["sendFrom"] = json!(s.as_str());
-                    v["sendFromNote"] = json!(view::send_from_note(*s, &info.name));
-                }
+                v["threadCharacters"] = Value::Array(counts);
+            }
+            if let (Some(info), Some(s)) = (look.info(cid), send_from.get(cid)) {
+                v["sendFrom"] = json!(s.as_str());
+                v["sendFromNote"] = json!(view::send_from_note(*s, &info.name));
             }
             out.push(v);
         }
         (all_ok, out)
     }
+}
 
-    /// The other posts of a post's thread on the same channel, in order.
-    async fn thread_of(
-        &self,
-        post: &posta_core::Post,
-    ) -> posta_core::Result<Vec<posta_core::Post>> {
-        let all = self.posta.list_posts(None, None, None).await?;
-        Ok(all
-            .into_iter()
-            .filter(|p| p.group_id == post.group_id)
-            .collect())
-    }
+/// A problem from `validate_post_all` as a sentence, with the same hints
+/// `core_message` adds.
+fn problem_message(p: &posta_core::PostProblem) -> String {
+    let hint = match p.code.as_str() {
+        "not_found" => " Call list_channels or list_media for current ids.",
+        "media_host_required" => {
+            " The user has to connect a storage bucket in the Posta app (Settings); this server can't set it up."
+        }
+        _ => "",
+    };
+    format!("{}{hint}", p.message)
 }
 
 fn immediate_message(at: DateTime<Utc>, what: &str) -> String {
@@ -881,40 +933,32 @@ impl PostaServer {
             return tool_error(look.unknown_channel(c));
         }
         let limit = args.limit.clamp(1, 100);
-        let posts = core!(
+        let page = core!(
             self.posta
-                .list_posts(from, to, args.status.map(Into::into))
+                .query_posts(&PostQuery {
+                    from,
+                    to,
+                    status: args.status.map(Into::into),
+                    channel_id: args.channel_id.clone(),
+                    roots_only: !args.include_replies,
+                    limit: Some(limit),
+                    offset: args.offset,
+                })
                 .await
         );
-        let mut replies: HashMap<String, usize> = HashMap::new();
-        if !args.include_replies {
-            for p in &posts {
-                if p.parent_id.is_some() {
-                    *replies
-                        .entry(format!("{}/{}", p.group_id, p.channel_id))
-                        .or_default() += 1;
+        let total = page.total;
+        let mut items = Vec::new();
+        for p in &page.items {
+            let mut v = view::post_view(p, &look.channels, false);
+            if !args.include_replies {
+                let fam = core!(self.posta.post_family(&p.id).await);
+                if fam.thread.len() > 1 {
+                    v["threadReplies"] = json!(fam.thread.len() - 1);
                 }
             }
+            items.push(v);
         }
-        let matching: Vec<&posta_core::Post> = posts
-            .iter()
-            .filter(|p| args.channel_id.as_ref().is_none_or(|c| &p.channel_id == c))
-            .filter(|p| args.include_replies || p.parent_id.is_none())
-            .collect();
-        let total = matching.len();
-        let page: Vec<Value> = matching
-            .into_iter()
-            .skip(args.offset)
-            .take(limit)
-            .map(|p| {
-                let mut v = view::post_view(p, &look.channels, false);
-                if let Some(n) = replies.get(&format!("{}/{}", p.group_id, p.channel_id)) {
-                    v["threadReplies"] = json!(n);
-                }
-                v
-            })
-            .collect();
-        let mut out = json!({ "total": total, "offset": args.offset, "posts": page });
+        let mut out = json!({ "total": total, "offset": args.offset, "posts": items });
         if args.offset + limit < total {
             out["nextOffset"] = json!(args.offset + limit);
         }
@@ -944,18 +988,25 @@ impl PostaServer {
                     .collect::<Vec<_>>()
             );
         }
-        let group = core!(self.thread_of(&post).await);
-        let thread: Vec<Value> = group
+        let fam = core!(self.posta.post_family(&post.id).await);
+        let thread: Vec<Value> = fam
+            .thread
             .iter()
-            .filter(|p| p.channel_id == post.channel_id && p.id != post.id)
-            .map(|p| view::post_view(p, &look.channels, false))
+            .filter(|p| p.id != post.id)
+            .map(|p| {
+                let mut v = view::post_view(p, &look.channels, false);
+                if p.parent_id.is_some() {
+                    v["delayMinutes"] = json!(p.delay_minutes);
+                }
+                v
+            })
             .collect();
         if !thread.is_empty() {
             out["thread"] = json!(thread);
         }
-        let others: Vec<Value> = group
+        let others: Vec<Value> = fam
+            .siblings
             .iter()
-            .filter(|p| p.channel_id != post.channel_id && p.parent_id.is_none())
             .map(|p| {
                 json!({
                     "id": p.id,
@@ -973,7 +1024,8 @@ impl PostaServer {
     /// Change a post that has not been published: text, settings (replaces all), media
     /// (replaces all), publish time (reschedule: ISO 8601 with an explicit offset), or status
     /// ("draft" stops it publishing; "scheduled" publishes at publishAt and also retries a
-    /// failed or needs_review post). Only the fields you pass change. A change that would
+    /// failed or needs_review post), or the thread replies after a first post (thread: the
+    /// whole new list). Only the fields you pass change. A change that would
     /// publish it less than a minute from now needs confirm: true. Show the user the change
     /// and get a yes first.
     #[tool(annotations(
@@ -1023,14 +1075,43 @@ impl PostaServer {
             publish_at,
             status,
         };
+        if args.thread.is_some() && current.parent_id.is_some() {
+            return tool_error(
+                "thread can only be passed with the first post of a thread; get_post shows it.",
+            );
+        }
         let post = core!(self.posta.update_post(&args.id, patch).await);
+        if let Some(items) = args.thread {
+            let items = items
+                .into_iter()
+                .map(|t| posta_core::ThreadEdit {
+                    id: t.id,
+                    content: t.content,
+                    media: t.media_ids,
+                    delay_minutes: t.delay_minutes,
+                })
+                .collect();
+            core!(self.posta.save_thread(&post.id, items).await);
+        }
+        let post = core!(self.posta.get_post(&post.id).await);
         let look = core!(self.lookup().await);
         let mut out = json!({ "post": view::post_view(&post, &look.channels, true) });
-        if let Some(info) = look.info(&post.channel_id) {
-            out["characters"] = view::characters(info, &post.content, &post.settings);
-            if post.status == PostStatus::Scheduled {
-                out["sendFromNote"] = json!(view::send_from_note(post.send_from, &info.name));
-            }
+        if let Ok(c) = self
+            .posta
+            .character_count(
+                &post.channel_id,
+                &post.content,
+                &post.settings,
+                post.parent_id.is_some(),
+            )
+            .await
+        {
+            out["characters"] = view::characters(&c);
+        }
+        if let Some(info) = look.info(&post.channel_id)
+            && post.status == PostStatus::Scheduled
+        {
+            out["sendFromNote"] = json!(view::send_from_note(post.send_from, &info.name));
         }
         if post.status == PostStatus::Scheduled {
             out["scheduler"] = self.scheduler_note().await;
@@ -1132,12 +1213,11 @@ impl PostaServer {
     /// List the media library (images and videos already imported), newest first, paginated.
     #[tool(annotations(title = "List media", read_only_hint = true, open_world_hint = false))]
     async fn list_media(&self, Parameters(args): Parameters<ListMediaArgs>) -> ToolResult {
-        let all = core!(self.posta.list_media().await);
         let limit = args.limit.clamp(1, 100);
-        let page: Vec<Value> = all
+        let page = core!(self.posta.list_media_page(Some(limit), args.offset).await);
+        let items: Vec<Value> = page
+            .items
             .iter()
-            .skip(args.offset)
-            .take(limit)
             .map(|m| {
                 json!({
                     "id": m.id,
@@ -1149,8 +1229,8 @@ impl PostaServer {
                 })
             })
             .collect();
-        let mut out = json!({ "total": all.len(), "offset": args.offset, "media": page });
-        if args.offset + limit < all.len() {
+        let mut out = json!({ "total": page.total, "offset": args.offset, "media": items });
+        if args.offset + limit < page.total {
             out["nextOffset"] = json!(args.offset + limit);
         }
         json_result(&out)

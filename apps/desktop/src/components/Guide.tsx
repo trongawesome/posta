@@ -80,14 +80,27 @@ export function GuideBefore({ guide }: { guide: Guide }) {
 }
 
 /** The numbered steps. A step that names the redirect address gets a copy box under it. */
-export function GuideSteps({ guide, values, activeIndex, redirectNote }: { guide: Guide; values: GuideValues; activeIndex?: number | null; redirectNote?: string | null }) {
+export function GuideSteps({
+  guide,
+  values,
+  activeIndex,
+  redirectNote,
+  redirectMissing,
+}: {
+  guide: Guide;
+  values: GuideValues;
+  activeIndex?: number | null;
+  redirectNote?: ReactNode;
+  /** Shown instead of the copy box when there is no redirect address (the sign-in page is turned off). */
+  redirectMissing?: ReactNode;
+}) {
   return (
     <StepList
       items={guide.steps.map((s, i) => ({
         text: <GuideText text={s.title} values={values} />,
         extra: (
           <>
-            {mentions(s.title + s.body, "redirect_uri") && <CopyBox value={values.redirect_uri ?? null} note={redirectNote} label="Copy the redirect address" />}
+            {mentions(s.title + s.body, "redirect_uri") && <CopyBox value={values.redirect_uri ?? null} note={redirectNote} label="Copy the redirect address" missing={redirectMissing} />}
             {s.body && (
               <p className="mt-1 text-muted">
                 <GuideText text={s.body} values={values} />
@@ -161,9 +174,9 @@ export function StepList({ items }: { items: { text: ReactNode; extra?: ReactNod
 }
 
 /** A value to copy exactly (the redirect address). */
-export function CopyBox({ value, note, label }: { value: string | null; note?: string | null; label: string }) {
+export function CopyBox({ value, note, label, missing }: { value: string | null; note?: ReactNode; label: string; missing?: ReactNode }) {
   const [copied, setCopied] = useState(false);
-  if (!value) return <p className="mt-2 text-[12px] text-muted">Posta couldn’t get this address from the app. Restart Posta and open this screen again.</p>;
+  if (!value) return <div className="mt-2 text-[12px] text-muted">{missing ?? "Posta couldn’t get this address from the app. Restart Posta and open this screen again."}</div>;
   return (
     <>
       <div className="mt-2 flex items-center gap-2 rounded-[8px] border border-line bg-side py-1 pr-1 pl-3">
