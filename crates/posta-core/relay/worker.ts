@@ -13,6 +13,9 @@ export const VERSION = 1;
 export const RUN_BUDGET = 40;
 /** A request whose time is further off than this is refused (seconds). */
 const SKEW_SECONDS = 300;
+/** How long a taken-back plan id is remembered, so a hold that arrives
+ * late is refused (ms). */
+const GONE_TTL_MS = 7 * 24 * 3600_000;
 /** How long a nonce is remembered (seconds). */
 const NONCE_TTL_SECONDS = 600;
 /** Refresh a lease's access token when it expires within this (seconds). */
@@ -484,6 +487,7 @@ export class PostaRelay {
     if (this.inflight.has(id)) return { result: "refused", reason: "started" };
     this.inflight.add(id);
     try {
+      if (await this.storage.get(`gone:${id}`)) return { result: "refused", reason: "taken back" };
       const hash = await sha256hex(JSON.stringify(plan));
       const old = await this.storage.get(`plan:${id}`);
       if (old) {
@@ -522,7 +526,8 @@ export class PostaRelay {
     }
     const key = `lease:${l.channelId}`;
     const old = await this.storage.get(key);
-    if (old && old.gen >= l.gen) return null; // already given (a repeated hold)
+    if (old && old.gen > l.gen) return "stale lease";
+    if (old && old.gen === l.gen) return old.taken ? "stale lease" : null; // a repeated hold
     for (const r of await this.plans()) {
       if (r.channelId === l.channelId && (r.state === "running" || this.inflight.has(r.id))) {
         return "busy";
@@ -546,9 +551,13 @@ export class PostaRelay {
       this.inflight.add(id);
       try {
         const r = await this.storage.get(`plan:${id}`);
-        if (!r) out[id] = "unknown_post";
-        else if (FINISHED.includes(r.state)) out[id] = "finished";
+        if (!r) {
+          // A hold of this id that is still on its way is refused.
+          await this.storage.put(`gone:${id}`, hooks.now() + GONE_TTL_MS);
+          out[id] = "unknown_post";
+        } else if (FINISHED.includes(r.state)) out[id] = "finished";
         else if (r.state === "held" || (r.state === "waiting" && !r.sentCreating)) {
+          await this.storage.put(`gone:${id}`, hooks.now() + GONE_TTL_MS);
           await this.storage.delete(`plan:${id}`);
           out[id] = "returned";
         } else out[id] = "started";
@@ -572,7 +581,7 @@ export class PostaRelay {
     const leases: any[] = [];
     const m = await this.storage.list({ prefix: "lease:" });
     for (const [k, l] of m) {
-      if (l.refreshed) leases.push({ channelId: k.slice(6), gen: l.gen, tokens: await this.open(l.sealed) });
+      if (l.refreshed && !l.taken) leases.push({ channelId: k.slice(6), gen: l.gen, tokens: await this.open(l.sealed) });
     }
     return { plans, states, leases };
   }
@@ -589,16 +598,24 @@ export class PostaRelay {
     for (const l of (p && p.leases) || []) {
       const key = `lease:${l.channelId}`;
       const cur = await this.storage.get(key);
-      if (cur && cur.gen === l.gen && cur.refreshed) {
+      if (cur && cur.gen === l.gen && cur.refreshed && !cur.taken) {
         cur.refreshed = false;
         await this.storage.put(key, cur);
       }
+    }
+    // Leases the desktop has taken back and saved: forgotten here.
+    for (const l of (p && p.takenLeases) || []) {
+      const key = `lease:${l.channelId}`;
+      const cur = await this.storage.get(key);
+      if (cur && cur.gen === l.gen && cur.taken) await this.storage.delete(key);
     }
     return { acknowledged: n };
   }
 
   /** Gives the lease back to the desktop (refused while a plan of the
-   * channel is running). */
+   * channel is running). The lease is marked taken, never used again, and
+   * kept until the desktop acknowledges it (`takenLeases` in /v1/ack), so a
+   * reply lost on the way is answered again with the same tokens. */
   async takeLease(p: any): Promise<any> {
     const ch = p && p.channelId;
     const key = `lease:${ch}`;
@@ -614,7 +631,10 @@ export class PostaRelay {
       const l = await this.storage.get(key);
       if (!l) return { result: "none" };
       const tokens = await this.open(l.sealed);
-      await this.storage.delete(key);
+      if (!l.taken) {
+        l.taken = true;
+        await this.storage.put(key, l);
+      }
       return { result: "returned", gen: l.gen, tokens };
     } finally {
       this.inflight.delete(lockId);
@@ -655,7 +675,10 @@ export class PostaRelay {
         this.inflight.delete(r.id);
       }
     }
-    // Old nonces.
+    // Old tombstones and nonces.
+    for (const [k, exp] of await this.storage.list({ prefix: "gone:" })) {
+      if (exp < now) await this.storage.delete(k);
+    }
     const nonces = await this.storage.list({ prefix: "nonce:" });
     for (const [k, exp] of nonces) {
       if (exp < now) {
@@ -753,7 +776,7 @@ export class PostaRelay {
     let lease: any = null;
     if (plan.auth && plan.auth.kind === "lease") {
       lease = await this.storage.get(`lease:${plan.channelId}`);
-      if (!lease) {
+      if (!lease || lease.taken) {
         this.finishSegments(plan, prog, "failed", { kind: "lease_back" });
         r.runner = null;
         await save("failed");

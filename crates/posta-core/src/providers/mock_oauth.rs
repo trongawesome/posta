@@ -256,6 +256,80 @@ impl Provider for MockOAuth {
         })
     }
 
+    /// Text threads, with the sign-in leased to the relay (its refresh
+    /// tokens rotate, as X's do). For the relay's tests.
+    fn relay_plan(
+        &self,
+        input: &crate::relay::plan::RelayInput,
+    ) -> Result<crate::relay::plan::RelayParts, String> {
+        use crate::relay::plan::*;
+        if input.posts.iter().any(|p| p.media_count > 0) {
+            return Err(crate::messages::Msg::RelayMediaNotYet {
+                platform: "Mock OAuth".into(),
+            }
+            .into());
+        }
+        let app = crate::oauth::AppCredentials::from_secrets(input.secrets)
+            .ok_or_else(|| String::from("the stored sign-in has no app credentials"))?;
+        let account = account_id(input.secrets).map_err(|e| e.to_string())?;
+        let spec = self.spec();
+        let mut secrets = std::collections::BTreeMap::new();
+        secrets.insert("clientId".into(), app.client_id().to_string());
+        let refresh = Request::new("POST", spec.token_url.clone()).form(vec![
+            ("grant_type".into(), "refresh_token".into()),
+            ("refresh_token".into(), "{{auth.refreshToken}}".into()),
+            (spec.client_id_param.clone(), "{{secret.clientId}}".into()),
+        ]);
+        let segments = input
+            .posts
+            .iter()
+            .enumerate()
+            .map(|(i, p)| {
+                let mut body = json!({
+                    "text": p.content,
+                    "media_urls": [],
+                    "settings": p.settings,
+                    "idempotency_key": "{{postId}}",
+                });
+                if i > 0 {
+                    body["reply_to"] = json!(seg_var(i - 1, "id"));
+                }
+                Segment {
+                    post_id: p.post_id.clone(),
+                    delay_minutes: if i == 0 { 0 } else { p.delay_minutes },
+                    steps: vec![
+                        Step::new(
+                            "post",
+                            StepEffect::Publish,
+                            Request::new("POST", format!("{}/accounts/{account}/posts", self.base))
+                                .bearer()
+                                .json(body),
+                        )
+                        .extract("id", "/id")
+                        .extract("url", "/url"),
+                    ],
+                    release: ReleaseTemplate {
+                        id: "{{v.id}}".into(),
+                        url: "{{v.url}}".into(),
+                        meta: Value::Null,
+                    },
+                }
+            })
+            .collect();
+        Ok(RelayParts {
+            auth: Auth::Lease {
+                refresh,
+                map: TokenMap {
+                    access_token: "/access_token".into(),
+                    refresh_token: "/refresh_token".into(),
+                    expires_in: "/expires_in".into(),
+                },
+            },
+            segments,
+            secrets,
+        })
+    }
+
     fn settings_fields(&self) -> Vec<SettingField> {
         vec![
             SettingField::new("visibility", "Visibility", SettingKind::Select)

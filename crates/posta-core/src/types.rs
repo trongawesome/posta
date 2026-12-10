@@ -492,6 +492,8 @@ pub enum SendFrom {
     ThisComputer,
     Platform,
     Cloud,
+    /// The person's own relay (addition 0.19).
+    Relay,
 }
 
 impl SendFrom {
@@ -500,12 +502,14 @@ impl SendFrom {
             Self::ThisComputer => "this_computer",
             Self::Platform => "platform",
             Self::Cloud => "cloud",
+            Self::Relay => "relay",
         }
     }
     pub fn parse(s: &str) -> Self {
         match s {
             "platform" => Self::Platform,
             "cloud" => Self::Cloud,
+            "relay" => Self::Relay,
             _ => Self::ThisComputer,
         }
     }
@@ -567,6 +571,15 @@ pub struct Post {
     /// Tag names of the post's group, sorted. Addition (0.5).
     #[serde(default)]
     pub tags: Vec<String>,
+    /// With `sendFrom: relay`: `handing` (sent to the relay, not yet
+    /// confirmed), `held` (the relay confirmed it holds it) or `taking`
+    /// (being taken back). Addition (0.19).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub relay_state: Option<String>,
+    /// Why a scheduled post is not sent by the relay (or what the relay
+    /// said), for the person. Addition (0.19).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub relay_note: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]

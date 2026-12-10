@@ -381,6 +381,8 @@ mod tests {
             source_post_id: None,
             source_kind: None,
             tags: vec![],
+            relay_state: None,
+            relay_note: None,
         }
     }
 

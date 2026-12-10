@@ -458,6 +458,19 @@ impl Posta {
             let this = self.clone();
             tokio::spawn(async move { this.run_plugs(std::future::pending::<()>()).await })
         };
+        // The relay (when one is set up) is talked to every minute: results
+        // come home, posts it can send are handed over (`relay::sync`).
+        let relay = {
+            let this = self.clone();
+            tokio::spawn(async move {
+                loop {
+                    if let Err(e) = this.relay_sync().await {
+                        tracing::warn!("relay: {e}");
+                    }
+                    tokio::time::sleep(crate::relay::sync::SYNC_INTERVAL).await;
+                }
+            })
+        };
         tokio::pin!(shutdown);
         let mut running: Vec<JoinHandle<()>> = Vec::new();
         loop {
@@ -481,6 +494,7 @@ impl Posta {
         }
         feeds.abort();
         plugs.abort();
+        relay.abort();
         // Let sends in progress finish so they are not left unconfirmed.
         let _ = tokio::time::timeout(Duration::from_secs(30), async {
             for h in running {

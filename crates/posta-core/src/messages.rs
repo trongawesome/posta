@@ -747,6 +747,7 @@ messages! {
     RelayLeaseUnreachable = "relay_lease_unreachable" => "your relay renews this account's sign-in and Posta couldn't reach it; try again in a moment";
     RelayLeaseBusy = "relay_lease_busy" => "your relay is sending a post for this account right now; try again in a minute";
     RelayRefused { detail: Detail } = "relay_refused" => "your relay did not take this post ({detail})";
+    RelayLate = "relay_late" => "your relay could not send it on time, so it is back on this computer";
     RelayStillRunning { count: usize } = "relay_still_running" => "{count} posts are being sent by your relay right now. Try removing it again in a few minutes";
     LinkedinNoStats = "linkedin_no_stats" => "LinkedIn shares statistics only with apps it has approved for its Community Management API, after a review. Posta connects your personal profile with LinkedIn's self-serve products (Share on LinkedIn and Sign in with LinkedIn), which can publish posts but can't read follower counts or post statistics. Open your post on LinkedIn to see its numbers.";
 }

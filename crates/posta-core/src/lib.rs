@@ -502,6 +502,9 @@ impl Posta {
     /// Enables or disables a channel (a disabled channel's posts fail instead
     /// of sending). Extension to the contract.
     pub async fn set_channel_disabled(&self, id: &str, disabled: bool) -> Result<Channel> {
+        if disabled {
+            self.relay_take_back_channel(id).await?;
+        }
         self.db(|c| {
             c.execute(
                 "UPDATE channels SET disabled = ?2 WHERE id = ?1",
@@ -878,6 +881,9 @@ impl Posta {
                 post.status.as_str()
             )));
         }
+        // A post the relay holds comes back first (refused when the relay
+        // started it or can't be reached).
+        self.relay_take_back(id).await?;
         if self.is_handed_off(id)? {
             return Err(crate::messages::Msg::AlreadyScheduledOnPlatform.into());
         }
@@ -1064,6 +1070,7 @@ impl Posta {
         if post.status == PostStatus::Publishing {
             return Err(crate::messages::Msg::PostBeingSent.into());
         }
+        self.relay_take_back(id).await?;
         self.db(|c| Ok(c.execute("DELETE FROM posts WHERE id = ?1", params![id])?))?;
         self.changed();
         Ok(())

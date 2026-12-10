@@ -288,6 +288,9 @@ test("take returns a held plan and refuses one that started", async () => {
   platform({ "/post": [{ json: { id: "1" } }, { status: 503 }] });
   await call("/v1/hold", { plan: plan("a", [{}]) });
   assert.equal((await call("/v1/take", { planIds: ["a", "zzz"] })).json.results.a, "returned");
+  // A hold of a taken-back id that arrives late is refused.
+  assert.equal((await call("/v1/hold", { plan: plan("a", [{}]) })).json.reason, "taken back");
+  assert.equal((await call("/v1/hold", { plan: plan("zzz", [{}]) })).json.reason, "taken back");
   await call("/v1/hold", { plan: plan("b", [{}, { delay: 30 }]) });
   now = T0;
   await relay.run(); // first post published, the reply waits 30 minutes
@@ -349,7 +352,15 @@ test("refresh under lease", async () => {
   // Taking the lease back hands over the rotated token and ends the relay's use of it.
   const back = (await call("/v1/lease/take", { channelId: "ch1" })).json;
   assert.equal(back.tokens.refreshToken, "new-rt");
+  // A lost reply: asked again, the same tokens; after the ack, nothing.
+  assert.equal((await call("/v1/lease/take", { channelId: "ch1" })).json.tokens.refreshToken, "new-rt");
+  assert.equal((await results(call)).leases.length, 0, "a taken lease is not reported");
+  await call("/v1/ack", { takenLeases: [{ channelId: "ch1", gen: 1 }] });
   assert.equal((await call("/v1/lease/take", { channelId: "ch1" })).json.result, "none");
+  // A hold sent again with the lease it already gave back can't revive it.
+  await call("/v1/hold", { plan: { ...p, planId: "z" }, lease: { ...lease, gen: 2 } });
+  await call("/v1/lease/take", { channelId: "ch1" });
+  assert.equal((await call("/v1/hold", { plan: { ...p, planId: "y" }, lease: { ...lease, gen: 2 } })).json.reason, "stale lease");
 });
 
 test("lease take refused while running; a plan without its lease sends nothing", async () => {

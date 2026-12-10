@@ -341,11 +341,7 @@ pub fn check(plan: &Plan) -> Result<(), String> {
                 return Err(format!("post {i} of the plan refers to a later post"));
             }
         }
-        if !seg
-            .steps
-            .iter()
-            .any(|s| s.effect != StepEffect::Safe)
-        {
+        if !seg.steps.iter().any(|s| s.effect != StepEffect::Safe) {
             return Err(format!("post {i} of the plan publishes nothing"));
         }
     }

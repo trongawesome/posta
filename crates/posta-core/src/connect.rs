@@ -630,7 +630,7 @@ impl Posta {
 
     // ------------------------------------------------------------ refresh
 
-    fn refresh_lock(&self, channel_id: &str) -> Arc<tokio::sync::Mutex<()>> {
+    pub(crate) fn refresh_lock(&self, channel_id: &str) -> Arc<tokio::sync::Mutex<()>> {
         self.inner
             .refresh_locks
             .lock()
@@ -644,7 +644,7 @@ impl Posta {
     /// process refreshes the channel's sign-in. Waits up to
     /// [`REFRESH_FILE_LOCK_WAIT`]; `None` (refresh anyway, logged) when the
     /// file system has no locks or the wait ran out.
-    async fn refresh_file_lock(&self, channel_id: &str) -> Option<std::fs::File> {
+    pub(crate) async fn refresh_file_lock(&self, channel_id: &str) -> Option<std::fs::File> {
         let dir = self.data_dir().join("locks");
         let name: String = channel_id
             .chars()
@@ -701,6 +701,17 @@ impl Posta {
         // And one per channel across processes (the app, `posta`, the MCP
         // server): the other one's new tokens are read below.
         let _file = self.refresh_file_lock(channel_id).await;
+        // The relay holds this sign-in (a platform whose refresh tokens are
+        // used once): it comes back, with the tokens the relay renewed,
+        // before this computer refreshes (`relay::sync`).
+        if self
+            .relay_has_lease(channel_id)
+            .map_err(|e| ProviderError::Retryable(e.to_string()))?
+        {
+            self.relay_reclaim_lease(channel_id)
+                .await
+                .map_err(ProviderError::Retryable)?;
+        }
         let stored = || -> std::result::Result<Option<Secrets>, ProviderError> {
             self.inner
                 .secrets

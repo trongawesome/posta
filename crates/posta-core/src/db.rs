@@ -47,6 +47,7 @@ pub(crate) const MIGRATIONS: &[Migration] = &[
         "release_resolution",
         crate::remote::RELEASE_RESOLUTION_MIGRATION,
     ),
+    Migration::new("relay", crate::relay::RELAY_MIGRATION),
 ];
 
 /// The first schema (0.1).
@@ -768,7 +769,7 @@ pub const POST_COLS: &str = "id, group_id, channel_id, parent_id, content, media
      publish_at, published_at, release_url, error, send_from, created_at, updated_at, delay_minutes, \
      series_id, source_post_id, source_kind, \
      (SELECT json_group_array(t.name) FROM post_tags pt JOIN tags t ON t.id = pt.tag_id \
-       WHERE pt.group_id = posts.group_id)";
+       WHERE pt.group_id = posts.group_id), relay_state, relay_note";
 
 pub fn post_row(r: &Row) -> rusqlite::Result<Post> {
     let media: String = r.get(5)?;
@@ -804,6 +805,8 @@ pub fn post_row(r: &Row) -> rusqlite::Result<Post> {
             t.sort_by_key(|s| s.to_lowercase());
             t
         },
+        relay_state: r.get(20)?,
+        relay_note: r.get(21)?,
     })
 }
 
@@ -1228,6 +1231,7 @@ mod tests {
                 "plugs",
                 "claim_owner",
                 "release_resolution",
+                "relay",
             ]
         );
         let unique: std::collections::HashSet<_> = names.iter().collect();

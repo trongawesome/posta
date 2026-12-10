@@ -42,6 +42,7 @@ impl Posta {
                 sent.status.as_str()
             )));
         }
+        self.relay_take_back(root_id).await?;
         if self.is_handed_off(root_id)? {
             return Err(Error::Invalid(
                 "this post is already scheduled on the platform. Change it there, or delete it there and here and create a new one"
@@ -378,6 +379,9 @@ impl Posta {
     /// (`ProviderInfo::revokes_access`). Revoking is best effort: when it
     /// fails, the channel is still removed and the result says why.
     pub async fn disconnect_channel(&self, id: &str) -> Result<ChannelRemoval> {
+        // Posts the relay holds come back first, so none is sent after the
+        // channel is gone.
+        self.relay_take_back_channel(id).await?;
         let ch = self.get_channel(id).await?;
         let mut result = ChannelRemoval {
             revoke_supported: false,

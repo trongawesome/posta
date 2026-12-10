@@ -176,6 +176,9 @@ pub fn send_from_note(s: SendFrom, platform: &str) -> String {
             "Handed to {platform} ahead of time; it goes out even if this computer is off."
         ),
         SendFrom::Cloud => "Sent by Posta's cloud relay.".into(),
+        SendFrom::Relay => {
+            "Held by the person's own relay (a small program in their Cloudflare account); it goes out even if this computer is off.".into()
+        }
     }
 }
 

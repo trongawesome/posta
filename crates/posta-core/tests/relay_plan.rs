@@ -56,7 +56,11 @@ fn secrets(v: Value) -> providers::Secrets {
 
 #[test]
 fn x_threads_chain_on_the_previous_id_under_a_lease() {
-    let x = X::new(HttpClient::default(), "https://api.x.test", "https://x.test");
+    let x = X::new(
+        HttpClient::default(),
+        "https://api.x.test",
+        "https://x.test",
+    );
     let s = secrets(json!({
         "accessToken": "at", "refreshToken": "rt", "username": "me",
         "app": {"client_id": "cid", "client_secret": "csec"}
@@ -93,12 +97,19 @@ fn x_threads_chain_on_the_previous_id_under_a_lease() {
 
 #[test]
 fn media_and_mentions_stay_on_this_computer_with_a_reason() {
-    let x = X::new(HttpClient::default(), "https://api.x.test", "https://x.test");
+    let x = X::new(
+        HttpClient::default(),
+        "https://api.x.test",
+        "https://x.test",
+    );
     let s = secrets(json!({"app": {"client_id": "cid"}}));
     let mut p = post("a", "pic", 0);
     p.media_count = 1;
     let e = x.relay_plan(&input(vec![p], &s)).unwrap_err();
-    assert_eq!(e, "your relay can't send X posts with pictures or video yet");
+    assert_eq!(
+        e,
+        "your relay can't send X posts with pictures or video yet"
+    );
     let b = Bluesky::new(HttpClient::default());
     let s = secrets(json!({"service": "https://bsky.test", "identifier": "me", "password": "pw"}));
     let e = b
@@ -110,10 +121,15 @@ fn media_and_mentions_stay_on_this_computer_with_a_reason() {
 #[test]
 fn bluesky_plans_create_once_under_the_fixed_key() {
     let b = Bluesky::new(HttpClient::default());
-    let s = secrets(json!({"service": "https://bsky.test", "identifier": "me", "password": "pw", "did": "did:x"}));
+    let s = secrets(
+        json!({"service": "https://bsky.test", "identifier": "me", "password": "pw", "did": "did:x"}),
+    );
     let plan = full(
         b.relay_plan(&input(
-            vec![post("a", "see https://example.com #tag", 0), post("b", "reply", 0)],
+            vec![
+                post("a", "see https://example.com #tag", 0),
+                post("b", "reply", 0),
+            ],
             &s,
         ))
         .unwrap(),
