@@ -48,6 +48,7 @@ providers! {
     bluesky,
     linkedin,
     instagram,
+    threads,
     mastodon,
     facebook,
     mock,
