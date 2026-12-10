@@ -288,11 +288,9 @@ impl HttpClient {
             Effect::Safe => {
                 ProviderError::BadBody(format!("unexpected response from the platform: {e}"))
             }
-            Effect::Publish | Effect::PublishDeduplicated | Effect::Edit => {
-                ProviderError::Unknown(format!(
-                    "the platform accepted the post but returned an unexpected response: {e}"
-                ))
-            }
+            Effect::Publish | Effect::PublishDeduplicated | Effect::Edit => ProviderError::Unknown(
+                format!("the platform accepted the post but returned an unexpected response: {e}"),
+            ),
         })
     }
 }

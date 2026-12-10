@@ -13,6 +13,7 @@ The guides were written from each platform's official documentation on 2026-12-1
 | Instagram, through Instagram | [instagram.md](instagram.md) (only if your app shows "API setup with Instagram login") | Varies | No fee in Meta's docs; needs a storage bucket | Posting to a professional account (carousels up to 20 items, comments), up to 100 posts in 24 hours | Images without a storage bucket; public visibility from an unreviewed app is not documented; posting while your computer is off |
 | Threads | [threads.md](threads.md) | Varies | No fee in Meta's docs; photos and videos need a storage bucket | Text posts, photos, videos and carousels (up to 20 items), thread replies, up to 250 posts and 1,000 replies in 24 hours | Photos and videos without a storage bucket; public visibility from an unreviewed app is not documented; more than 5 links in a post; posting while your computer is off |
 | TikTok | [tiktok.md](tiktok.md) | Varies | No fee in TikTok's docs | Private video and photo posts on an account set to private, or drafts sent to your TikTok inbox | Public posts; photos without a storage bucket on a verified address; library music, editing or deleting; posting while your computer is off |
+| Mastodon | [mastodon.md](mastodon.md) | About a minute | Free; no developer app (Posta registers itself on your server) | Posting to your account on your server (up to 4 pictures or videos, threads, visibility) | Servers that close app registration (use an access token instead); posting while your computer is off |
 | Storage bucket (Cloudflare R2) | [storage-bucket.md](storage-bucket.md) | Varies | Free tier: 10 GB-month storage, 1 million Class A and 10 million Class B operations a month; usage above is billed | Images for Instagram; photos and videos for Threads; photos for TikTok | Needs an R2 subscription in your Cloudflare account |
 
 "Connect with Posta" will connect these platforms in one click, without a developer app. It is coming later and will be part of the paid service.
@@ -27,4 +28,5 @@ Redirect addresses Posta shows, by platform:
 |---|---|
 | X | `http://127.0.0.1:8723/callback` |
 | TikTok | `http://127.0.0.1:*/callback/` (any port) |
+| Mastodon | Nothing: Posta registers `http://127.0.0.1:8724/mastodon/callback` on your server itself |
 | LinkedIn, Facebook, Instagram (both methods), Threads | Posta's sign-in page, `https://posta.undivided.app/oauth/` unless changed in Posta (see [../bounce/README.md](../bounce/README.md)) |

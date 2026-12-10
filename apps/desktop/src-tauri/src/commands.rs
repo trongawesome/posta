@@ -132,6 +132,15 @@ pub struct BeginConnectArgs {
     pub options: Vec<String>,
 }
 
+/// `begin_server_connect`: the platform (Mastodon) and the server address
+/// the person typed.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BeginServerConnectArgs {
+    pub provider: String,
+    pub server: String,
+}
+
 /// A browser sign-in in progress.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -468,6 +477,19 @@ pub mod ops {
     /// plugin, then calls `finish_connect`.
     pub async fn begin_connect(p: &Posta, a: BeginConnectArgs) -> CmdResult<ConnectStart> {
         p.begin_connect_with(&a.provider, a.app_fields, &a.options)
+            .await
+            .map_err(message)
+    }
+
+    /// Starts a sign-in on the person's own server (Mastodon): the core
+    /// checks the address, registers Posta there (or reuses the saved
+    /// registration) and returns the server's sign-in address. Then as
+    /// `begin_connect`.
+    pub async fn begin_server_connect(
+        p: &Posta,
+        a: BeginServerConnectArgs,
+    ) -> CmdResult<ConnectStart> {
+        p.begin_server_connect(&a.provider, &a.server)
             .await
             .map_err(message)
     }
@@ -842,6 +864,14 @@ pub async fn begin_connect(
     args: BeginConnectArgs,
 ) -> CmdResult<ConnectStart> {
     ops::begin_connect(&posta, args).await
+}
+
+#[tauri::command]
+pub async fn begin_server_connect(
+    posta: State<'_, Posta>,
+    args: BeginServerConnectArgs,
+) -> CmdResult<ConnectStart> {
+    ops::begin_server_connect(&posta, args).await
 }
 
 #[tauri::command]

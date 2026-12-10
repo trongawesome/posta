@@ -1188,8 +1188,7 @@ async fn the_api_finds_links_and_edits_posts_on_the_platform_behind_confirmation
     let e = &api.e;
     let ch = e.channel("A").await;
     let p = e.schedule(&ch.id, "Did it go out?", t0()).await;
-    e.mock
-        .fail_next(ProviderError::Unknown("HTTP 502".into()));
+    e.mock.fail_next(ProviderError::Unknown("HTTP 502".into()));
     e.posta.tick().await.unwrap();
     let sent = e.mock.attempts();
     e.mock
@@ -1212,7 +1211,10 @@ async fn the_api_finds_links_and_edits_posts_on_the_platform_behind_confirmation
     let (s, r) = api
         .call("POST", &link, Some(json!({ "remoteId": "r1" })))
         .await;
-    assert_eq!((s, r["error"]["code"].as_str()), (409, Some("confirm_required")));
+    assert_eq!(
+        (s, r["error"]["code"].as_str()),
+        (409, Some("confirm_required"))
+    );
     let token = r["error"]["confirmationToken"].as_str().unwrap();
     let (s, r) = api
         .call(
@@ -1240,7 +1242,10 @@ async fn the_api_finds_links_and_edits_posts_on_the_platform_behind_confirmation
         )
         .await;
     assert_eq!(s, 200, "{r}");
-    assert_eq!(e.mock.edits(), [("r1".to_string(), "Yes it did".to_string())]);
+    assert_eq!(
+        e.mock.edits(),
+        [("r1".to_string(), "Yes it did".to_string())]
+    );
 
     // "Not sent" only for a post waiting for review.
     let (s, r) = api

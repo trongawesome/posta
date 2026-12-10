@@ -224,10 +224,12 @@ pub fn matching<'a>(
 /// Whether a post in this state may be connected to a platform post.
 fn linkable(post: &Post, handed_off: bool, provisional: bool) -> std::result::Result<(), String> {
     match post.status {
-        PostStatus::Publishing => Err("Posta is sending this post right now. Wait until it is done".into()),
-        PostStatus::Published if !provisional => Err(
-            "this post is already published and has its platform address".into(),
-        ),
+        PostStatus::Publishing => {
+            Err("Posta is sending this post right now. Wait until it is done".into())
+        }
+        PostStatus::Published if !provisional => {
+            Err("this post is already published and has its platform address".into())
+        }
         PostStatus::Scheduled if handed_off => Err(
             "this post is already scheduled on the platform, which publishes it at its time".into(),
         ),
@@ -407,7 +409,9 @@ impl Posta {
         };
         if !info.available {
             out.status = PlatformPostsStatus::NotAvailable;
-            out.reason = info.reason.or_else(|| Some(format!("Posta can't list your posts on {name}")));
+            out.reason = info
+                .reason
+                .or_else(|| Some(format!("Posta can't list your posts on {name}")));
             return Ok(out);
         }
         if ch.needs_reconnect {
@@ -534,11 +538,9 @@ impl Posta {
             return Err(Error::Invalid(format!("give the id of the {name} post")));
         }
         if !p.platform_posts().available {
-            return Err(Error::Invalid(
-                p.platform_posts()
-                    .reason
-                    .unwrap_or_else(|| format!("Posta can't list your posts on {name}")),
-            ));
+            return Err(Error::Invalid(p.platform_posts().reason.unwrap_or_else(
+                || format!("Posta can't list your posts on {name}"),
+            )));
         }
         let remote = match self.cached_platform_post(&ch.id, remote_id) {
             Some(r) => r,
@@ -630,7 +632,8 @@ impl Posta {
         })?;
         if !changed {
             return Err(Error::Invalid(
-                "the post changed while connecting it (it may be being sent). Look at it again".into(),
+                "the post changed while connecting it (it may be being sent). Look at it again"
+                    .into(),
             ));
         }
         self.changed();
@@ -1046,6 +1049,9 @@ mod tests {
         assert_eq!(got, ["a", "b"]);
         // A post made just before the attempt (clocks differ) still counts.
         let near = vec![remote("e", "Launch day is here", Some(t - min(1)))];
-        assert_eq!(matching("Launch day is here", Some(t), &near, "mine").len(), 1);
+        assert_eq!(
+            matching("Launch day is here", Some(t), &near, "mine").len(),
+            1
+        );
     }
 }

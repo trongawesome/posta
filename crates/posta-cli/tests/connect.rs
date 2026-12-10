@@ -147,3 +147,40 @@ async fn connect_by_pasting_and_reusing_saved_app_credentials() {
         "{err}"
     );
 }
+
+/// `posta channels connect mastodon`: the server is required, and an
+/// address on this computer or a private network is refused before
+/// anything is sent (the sign-in itself is tested in posta-core,
+/// `tests/mastodon_sign_in.rs`).
+#[test]
+fn mastodon_needs_a_public_server_address() {
+    let dir = tempfile::tempdir().unwrap();
+    let run = |args: &[&str]| {
+        let out = Command::new(env!("CARGO_BIN_EXE_posta"))
+            .args(["--json", "channels", "connect", "mastodon", "--no-browser"])
+            .args(args)
+            .env("POSTA_DATA_DIR", dir.path())
+            .env("POSTA_SECRETS", "memory")
+            .output()
+            .unwrap();
+        assert!(!out.status.success(), "{args:?}");
+        let v: Value = serde_json::from_slice(&out.stdout).unwrap();
+        v["error"].as_str().unwrap().to_string()
+    };
+    let err = run(&[]);
+    assert!(err.contains("--server"), "{err}");
+    for bad in [
+        "localhost",
+        "127.0.0.1",
+        "192.168.1.20",
+        "http://mastodon.social",
+        "mastodon.social/@me",
+        "nas.local",
+    ] {
+        let err = run(&["--server", bad]);
+        assert!(!err.is_empty(), "{bad}");
+        assert!(!err.contains("--server <address>"), "{bad}: {err}");
+    }
+    let err = run(&["--server", "mastodon.social", "--field", "a=b"]);
+    assert!(err.contains("without --field"), "{err}");
+}

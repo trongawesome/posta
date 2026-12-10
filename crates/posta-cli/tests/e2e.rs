@@ -164,7 +164,15 @@ fn posts_on_the_platform_from_the_cli() {
     let ch_id = ch["id"].as_str().unwrap();
     let now = posta(
         d,
-        &["post", "create", "--channel", ch_id, "--text", "live", "--now"],
+        &[
+            "post",
+            "create",
+            "--channel",
+            ch_id,
+            "--text",
+            "live",
+            "--now",
+        ],
     );
     let id = now[0]["id"].as_str().unwrap();
     assert_eq!(now[0]["status"], "published");

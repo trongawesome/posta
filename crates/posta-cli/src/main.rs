@@ -8,9 +8,8 @@ use chrono::{DateTime, Utc};
 use clap::{Args, Parser, Subcommand};
 use posta_core::{
     AnalyticsMetric, ConnectOutcome, CopyKind, CopyPost, Fields, FindOptions, LateAction, NewPost,
-    PlatformPostList, PlatformPostsStatus, PostMode,
-    PostQuery, PostStatus, Posta, Repeat, SeriesPatch, SignatureInput, TemplateInput,
-    default_data_dir,
+    PlatformPostList, PlatformPostsStatus, PostMode, PostQuery, PostStatus, Posta, Repeat,
+    SeriesPatch, SignatureInput, TemplateInput, default_data_dir,
 };
 use serde::Serialize;
 
@@ -118,10 +117,18 @@ enum ChannelsCmd {
         id: String,
     },
     /// Connect an account through the browser (OAuth platforms):
-    /// `posta channels connect <provider> --field client_id=...`. Prints the
-    /// sign-in address on stderr and waits for the browser to come back.
+    /// `posta channels connect <provider> --field client_id=...`, or on your
+    /// own server: `posta channels connect mastodon --server mastodon.social`.
+    /// Prints the sign-in address on stderr and waits for the browser to
+    /// come back.
     Connect {
         provider: String,
+        /// Mastodon: your server's address (`mastodon.social`). Posta
+        /// registers itself there and opens the server's sign-in page; no
+        /// developer app or keys needed. If the server does not allow
+        /// that, use `posta channels add mastodon` with an access token.
+        #[arg(long)]
+        server: Option<String>,
         /// App credentials, key=value, repeatable (asked once per platform;
         /// saved for the next account).
         #[arg(long = "field", short = 'f', value_parser = parse_kv)]
@@ -302,7 +309,10 @@ fn platform_posts_text(list: &PlatformPostList) -> String {
                 .as_deref()
                 .map(|l| format!("  (linked to {l})"))
                 .unwrap_or_default();
-            format!("{mark} {}  {when}  {}  {text}{linked}", p.post.id, p.post.url)
+            format!(
+                "{mark} {}  {when}  {}  {text}{linked}",
+                p.post.id, p.post.url
+            )
         })
         .collect();
     if let Some(s) = &list.suggestion {
@@ -726,16 +736,39 @@ async fn run(cli: Cli) -> Result<()> {
             }
             ChannelsCmd::Connect {
                 provider,
+                server,
                 fields,
                 accounts,
                 options,
                 paste,
                 no_browser,
             } => {
-                let chans = connect(
-                    &posta, &provider, fields, accounts, &options, paste, no_browser,
-                )
-                .await?;
+                let start = match server {
+                    Some(server) => {
+                        if !fields.is_empty() || !options.is_empty() {
+                            bail!("--server signs in without --field or --option");
+                        }
+                        posta.begin_server_connect(&provider, &server).await?
+                    }
+                    None => {
+                        let per_server = posta
+                            .providers()
+                            .await
+                            .into_iter()
+                            .any(|p| p.id == provider && p.server_sign_in.is_some());
+                        if per_server {
+                            bail!(
+                                "{provider} signs in on your own server: add --server <address>, for example --server mastodon.social"
+                            );
+                        }
+                        let mut map = Fields::new();
+                        for (k, v) in fields {
+                            map.insert(k, serde_json::Value::String(v));
+                        }
+                        posta.begin_connect_with(&provider, map, &options).await?
+                    }
+                };
+                let chans = connect(&posta, start, accounts, paste, no_browser).await?;
                 out.print(&chans, || {
                     chans
                         .iter()
@@ -1289,22 +1322,15 @@ async fn send_now(posta: &Posta, out: &Out, posts: &mut [posta_core::Post]) -> R
     }
 }
 
-/// Browser sign-in: print the address, wait for the redirect (or a pasted
-/// address), pick accounts.
+/// Browser sign-in, once started: print the address, wait for the redirect
+/// (or a pasted address), pick accounts.
 async fn connect(
     posta: &Posta,
-    provider: &str,
-    fields: Vec<(String, String)>,
+    start: posta_core::ConnectStart,
     accounts: Vec<String>,
-    options: &[String],
     paste: bool,
     no_browser: bool,
 ) -> Result<Vec<posta_core::Channel>> {
-    let mut map = Fields::new();
-    for (k, v) in fields {
-        map.insert(k, serde_json::Value::String(v));
-    }
-    let start = posta.begin_connect_with(provider, map, options).await?;
     eprintln!(
         "Open this address in your browser to sign in:\n{}",
         start.auth_url

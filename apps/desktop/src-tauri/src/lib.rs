@@ -163,6 +163,7 @@ pub fn run() {
             commands::set_channel_disabled,
             commands::attempts,
             commands::begin_connect,
+            commands::begin_server_connect,
             commands::finish_connect,
             commands::finish_connect_with_url,
             commands::cancel_connect,

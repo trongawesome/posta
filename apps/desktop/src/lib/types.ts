@@ -96,6 +96,8 @@ export interface ProviderInfo {
   platformPosts?: PlatformPostsInfo;
   /** Whether the text of a published post can be changed there (core 0.18). */
   liveEdit?: LiveEditInfo;
+  /** Set when the person signs in on a server they name (Mastodon): begin_server_connect. The `fields` stay as the other way (a pasted token). */
+  serverSignIn?: ServerSignInInfo;
 }
 
 export interface PlatformPostsInfo {
@@ -150,6 +152,16 @@ export interface PlatformPostList {
   /** This post's status lets it be linked. */
   canLink: boolean;
   fetchedAt?: string | null;
+}
+
+/** Sign-in on the person's own server (ProviderInfo.serverSignIn). */
+export interface ServerSignInInfo {
+  /** The permissions asked for, as the platform names them (write:statuses). */
+  scopes: string[];
+  /** Where the server sends the browser back; Posta registers it itself. */
+  redirectUri: string;
+  /** An example address for the form (mastodon.social). */
+  example: string;
 }
 
 /** An account that can be mentioned. `id` goes into data-mention-id. */

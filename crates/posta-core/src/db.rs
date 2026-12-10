@@ -42,7 +42,10 @@ pub(crate) const MIGRATIONS: &[Migration] = &[
     Migration::new("media_details_and_links", MEDIA_DETAILS_AND_LINKS),
     Migration::new("plugs", crate::plugs::PLUGS_MIGRATION),
     Migration::new("claim_owner", crate::scheduler::CLAIM_OWNER_MIGRATION),
-    Migration::new("release_resolution", crate::remote::RELEASE_RESOLUTION_MIGRATION),
+    Migration::new(
+        "release_resolution",
+        crate::remote::RELEASE_RESOLUTION_MIGRATION,
+    ),
 ];
 
 /// The first schema (0.1).

@@ -2084,7 +2084,12 @@ impl PostaServer {
         let summary = core!(self.posta.link_summary(&args.id, &args.remote_id).await);
         let reason = format!(
             "{} (the post: \"{}\")",
-            confirm::for_link(&post, &summary.platform, &summary.url, summary.replies_follow),
+            confirm::for_link(
+                &post,
+                &summary.platform,
+                &summary.url,
+                summary.replies_follow
+            ),
             view::preview(&post.content, 60)
         );
         if let Some(refusal) = self.confirmation(
@@ -2095,7 +2100,11 @@ impl PostaServer {
         ) {
             return refusal;
         }
-        let post = core!(self.posta.link_platform_post(&args.id, &args.remote_id).await);
+        let post = core!(
+            self.posta
+                .link_platform_post(&args.id, &args.remote_id)
+                .await
+        );
         let look = core!(self.lookup().await);
         json_result(&json!({ "post": view::post_view(&post, &look.channels, false) }))
     }
@@ -2111,7 +2120,10 @@ impl PostaServer {
         idempotent_hint = false,
         open_world_hint = true
     ))]
-    async fn mark_post_not_sent(&self, Parameters(args): Parameters<MarkNotSentArgs>) -> ToolResult {
+    async fn mark_post_not_sent(
+        &self,
+        Parameters(args): Parameters<MarkNotSentArgs>,
+    ) -> ToolResult {
         let publish_at = check!(opt_time("publishAt", args.publish_at.as_deref()));
         let current = core!(self.posta.get_post(&args.id).await);
         if current.status != PostStatus::NeedsReview {
@@ -2136,7 +2148,10 @@ impl PostaServer {
             deletes_replies: 0,
         };
         let reason = confirm::for_post_edit(Utc::now(), &current, false, &edit).map(|r| {
-            format!("{r} (the post: \"{}\")", view::preview(&current.content, 60))
+            format!(
+                "{r} (the post: \"{}\")",
+                view::preview(&current.content, 60)
+            )
         });
         if let Some(refusal) = self.confirmation(
             "mark_post_not_sent",
@@ -2146,7 +2161,11 @@ impl PostaServer {
         ) {
             return refusal;
         }
-        let post = core!(self.posta.mark_not_published(&args.id, status, publish_at).await);
+        let post = core!(
+            self.posta
+                .mark_not_published(&args.id, status, publish_at)
+                .await
+        );
         let look = core!(self.lookup().await);
         let mut out = json!({ "post": view::post_view(&post, &look.channels, false) });
         if post.status == PostStatus::Scheduled {

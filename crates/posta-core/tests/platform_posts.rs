@@ -117,9 +117,10 @@ async fn mastodon_says_when_the_token_cannot_read() {
     let (s, p, sec) = mastodon().await;
     Mock::given(method("GET"))
         .and(path("/api/v1/accounts/verify_credentials"))
-        .respond_with(ResponseTemplate::new(403).set_body_json(
-            json!({ "error": "This action is outside the authorized scopes" }),
-        ))
+        .respond_with(
+            ResponseTemplate::new(403)
+                .set_body_json(json!({ "error": "This action is outside the authorized scopes" })),
+        )
         .mount(&s)
         .await;
     let err = p.recent_posts(&ctx(), &sec, 20).await.unwrap_err();
@@ -141,9 +142,14 @@ async fn mastodon_changes_a_status_once() {
         .await;
     let info = p.live_edit();
     assert!(info.available && info.replies);
-    p.edit_live(&ctx(), &sec, &release("111", Value::Null), &out("New words"))
-        .await
-        .unwrap();
+    p.edit_live(
+        &ctx(),
+        &sec,
+        &release("111", Value::Null),
+        &out("New words"),
+    )
+    .await
+    .unwrap();
 }
 
 #[tokio::test]
@@ -406,8 +412,14 @@ async fn instagram_lists_media_on_both_sign_in_routes_and_cannot_edit() {
     let got = direct.recent_posts(&ctx(), &sec, 20).await.unwrap();
     assert_eq!(got.len(), 2);
     assert_eq!(got[0].text, "Sunset");
-    assert_eq!(got[0].media_thumb.as_deref(), Some("https://ig.example/m1.jpg"));
-    assert_eq!(got[1].media_thumb.as_deref(), Some("https://ig.example/m2.jpg"));
+    assert_eq!(
+        got[0].media_thumb.as_deref(),
+        Some("https://ig.example/m1.jpg")
+    );
+    assert_eq!(
+        got[1].media_thumb.as_deref(),
+        Some("https://ig.example/m2.jpg")
+    );
     assert!(!direct.live_edit().available);
 
     let via_fb = InstagramFacebook::new(

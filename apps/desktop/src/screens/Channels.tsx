@@ -8,7 +8,7 @@ import { guideFor, visibleSteps, type Guide } from "../lib/guides";
 import { CopyBox, GuideBefore, GuideLimits, GuideSteps, GuideTroubleshooting, StepList, type GuideValues } from "../components/Guide";
 import { Avatar, Button, EmptyState, ErrorNote, PageHeader, Spinner, TextField, useToast } from "../components/ui";
 import { ChannelMenu, GroupsSection, byGroup } from "../components/ChannelOrg";
-import { errorText, t, tr } from "../i18n";
+import { errorText, t, tr, type MessageKey } from "../i18n";
 import { formatDate } from "../i18n/format";
 
 // ---------------------------------------------------------------- list
@@ -279,7 +279,9 @@ export function ChannelSetup({ providerId, reconnect, options }: { providerId: s
       <div className="scroll-quiet min-h-0 flex-1 overflow-y-auto">
         {methods.length > 1 && !reconnecting && chosen && <MethodChoice name={info.name} methods={methods} chosen={chosen.id} onChoose={setMethodId} />}
         {chosen &&
-          (chosen.authKind === "oauth" ? (
+          (chosen.serverSignIn ? (
+            <ServerSignInSetup key={chosen.id} info={chosen} reconnecting={reconnecting} />
+          ) : chosen.authKind === "oauth" ? (
             <OAuthSetup key={chosen.id} info={chosen} reconnecting={reconnecting} options={options} />
           ) : (
             <FieldsSetup key={chosen.id} info={chosen} reconnecting={reconnecting} />
@@ -322,9 +324,12 @@ function MethodChoice({ name, methods, chosen, onChoose }: { name: string; metho
 const initialValues = (info: ProviderInfo) => Object.fromEntries(info.fields.filter((f) => f.defaultValue).map((f) => [f.key, f.defaultValue as string]));
 const isRequired = (f: ProviderInfo["fields"][number]) => f.required !== false;
 
-function FieldsSetup({ info, reconnecting }: { info: ProviderInfo; reconnecting?: Channel }) {
+/** `embedded`: inside another setup screen (Mastodon's Advanced section), without the page margins. */
+function FieldsSetup({ info, reconnecting, embedded }: { info: ProviderInfo; reconnecting?: Channel; embedded?: boolean }) {
   const { reloadChannels } = useStore();
   const toast = useToast();
+  const stepsH = useId();
+  const fieldsH = useId();
   const [values, setValues] = useState<Record<string, string>>(() => initialValues(info));
   const [focused, setFocused] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -353,9 +358,9 @@ function FieldsSetup({ info, reconnecting }: { info: ProviderInfo; reconnecting?
   };
 
   return (
-    <div className="mx-auto grid max-w-[980px] grid-cols-[minmax(0,1fr)_400px] gap-10 px-6 py-8">
-      <section aria-labelledby="steps-h">
-        <h2 id="steps-h" className="font-medium">
+    <div className={`grid grid-cols-[minmax(0,1fr)_400px] gap-10 ${embedded ? "" : "mx-auto max-w-[980px] px-6 py-8"}`}>
+      <section aria-labelledby={stepsH}>
+        <h2 id={stepsH} className="font-medium">
           {t("channels.setup.howToGetKeys")}
         </h2>
         {meta.needs && <p className="mt-1 text-muted">{t("channels.setup.youNeed", { needs: meta.needs })}</p>}
@@ -370,7 +375,7 @@ function FieldsSetup({ info, reconnecting }: { info: ProviderInfo; reconnecting?
         />
       </section>
 
-      <section aria-labelledby="fields-h" className="self-start">
+      <section aria-labelledby={fieldsH} className="self-start">
         <div className="rounded-[8px] border border-line">
           {connected ? (
             <Connected info={info} channels={[connected]} reconnected={!!reconnecting} />
@@ -382,7 +387,7 @@ function FieldsSetup({ info, reconnecting }: { info: ProviderInfo; reconnecting?
                 if (!missing.length) void connect();
               }}
             >
-              <h2 id="fields-h" className="font-medium">
+              <h2 id={fieldsH} className="font-medium">
                 {t("channels.setup.pasteDetails")}
               </h2>
               {info.fields.map((f, i) => (
@@ -412,6 +417,219 @@ function FieldsSetup({ info, reconnecting }: { info: ProviderInfo; reconnecting?
           )}
         </div>
         <p className="mt-3 px-1 text-[12px] text-muted">{t("channels.setup.keysStored", { platform: info.name })}</p>
+      </section>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- sign in on your own server (Mastodon)
+
+/** Plain words for the permissions a server sign-in asks for; unknown ones are shown as the platform names them. */
+const SCOPE_TEXT: Record<string, MessageKey> = {
+  "read:accounts": "channels.server.scope.readAccounts",
+  "read:statuses": "channels.server.scope.readStatuses",
+  "write:statuses": "channels.server.scope.writeStatuses",
+  "write:media": "channels.server.scope.writeMedia",
+};
+
+type ServerStage = { name: "address" } | { name: "waiting"; session: SignInSession } | { name: "done"; channels: Channel[] };
+
+/**
+ * Mastodon: the person types their server's address and signs in there.
+ * Posta registers itself on the server (core begin_server_connect), so no
+ * developer app or keys. Pasting an access token stays under Advanced, for
+ * servers that don't let apps register.
+ */
+function ServerSignInSetup({ info, reconnecting }: { info: ProviderInfo; reconnecting?: Channel }) {
+  const { reloadChannels } = useStore();
+  const toast = useToast();
+  const ssi = info.serverSignIn!;
+  const [server, setServer] = useState("");
+  const [stage, setStage] = useState<ServerStage>({ name: "address" });
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [errorCode, setErrorCode] = useState<string | null>(null);
+  const [advanced, setAdvanced] = useState(false);
+  const sessionRef = useRef<string | null>(null);
+  const advancedRef = useRef<HTMLElement | null>(null);
+  const stepsH = useId();
+  const signinH = useId();
+  const scopesH = useId();
+
+  // Leaving the screen ends a sign-in that is still waiting.
+  useEffect(
+    () => () => {
+      if (sessionRef.current) void api.cancelSignIn(sessionRef.current).catch(() => {});
+    },
+    [],
+  );
+
+  const clearError = () => {
+    setError(null);
+    setErrorCode(null);
+  };
+
+  const finish = async (channels: Channel[]) => {
+    sessionRef.current = null;
+    setStage({ name: "done", channels });
+    toast(reconnecting ? t("channels.toast.reconnected", { name: channels[0]?.name ?? info.name }) : t("channels.toast.accountsAdded", { count: channels.length, platform: info.name }));
+    await reloadChannels();
+  };
+
+  const onResult = (r: Awaited<ReturnType<typeof api.waitForSignIn>>) => {
+    // A server sign-in has one account; "choose" does not happen.
+    if (r.kind === "connected") void finish([r.channel]);
+  };
+
+  const start = async () => {
+    clearError();
+    setBusy(true);
+    try {
+      const session = await api.startServerSignIn(info.id, server.trim());
+      sessionRef.current = session.id;
+      setStage({ name: "waiting", session });
+      api
+        .waitForSignIn(session.id)
+        .then((r) => {
+          if (sessionRef.current === session.id) onResult(r);
+        })
+        .catch((e: Error) => {
+          if (sessionRef.current !== session.id) return;
+          sessionRef.current = null;
+          setStage({ name: "address" });
+          setError(errorText(e));
+          setErrorCode(api.errorCode(e));
+        });
+    } catch (e) {
+      setError(errorText(e));
+      setErrorCode(api.errorCode(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const cancel = async () => {
+    const id = sessionRef.current;
+    sessionRef.current = null;
+    setStage({ name: "address" });
+    if (id) await api.cancelSignIn(id).catch(() => {});
+  };
+
+  const openAdvanced = () => {
+    setAdvanced(true);
+    requestAnimationFrame(() => advancedRef.current?.scrollIntoView({ block: "start", behavior: "smooth" }));
+  };
+
+  const waiting = stage.name === "waiting";
+  const steps = [t("channels.server.step.address"), t("channels.server.step.register", { platform: info.name }), t("channels.server.step.signIn"), t("channels.server.step.back")];
+
+  return (
+    <div className="mx-auto flex max-w-[980px] flex-col gap-6 px-6 py-8">
+      <div className="grid grid-cols-[minmax(0,1fr)_400px] gap-10">
+        <section aria-labelledby={stepsH}>
+          <h2 id={stepsH} className="font-medium">
+            {reconnecting ? t("channels.setup.signInAgain", { platform: info.name }) : t("channels.server.howTitle")}
+          </h2>
+          <p className="mt-1 text-muted">{reconnecting ? t("channels.setup.askedToSignIn", { platform: info.name }) : t("channels.server.intro", { platform: info.name })}</p>
+          <StepList
+            items={steps.map((text, i) => ({
+              text,
+              done: stage.name === "done" || (waiting && i < steps.length - 1),
+              active: waiting && i === steps.length - 1,
+            }))}
+          />
+          <h3 id={scopesH} className="mt-6 font-medium">
+            {t("channels.server.permissionsTitle")}
+          </h3>
+          <ul aria-labelledby={scopesH} className="mt-2 flex flex-col gap-1.5">
+            {ssi.scopes.map((s) => (
+              <li key={s} className="flex items-start gap-2">
+                <Check size={14} className="mt-0.5 shrink-0 text-muted" aria-hidden />
+                <span>
+                  {SCOPE_TEXT[s] ? t(SCOPE_TEXT[s]) : s} <code className="ms-1 rounded-[4px] bg-hover px-1 py-px font-mono text-[11px] text-muted">{s}</code>
+                </span>
+              </li>
+            ))}
+          </ul>
+          <p className="mt-3 text-[12px] text-muted">{t("channels.server.permissionsNote", { platform: info.name })}</p>
+        </section>
+
+        <section aria-labelledby={signinH} className="self-start">
+          <div className="rounded-[8px] border border-line">
+            {stage.name === "done" ? (
+              <Connected info={info} channels={stage.channels} reconnected={!!reconnecting} />
+            ) : stage.name === "waiting" ? (
+              <Waiting info={info} session={stage.session} onCancel={cancel} onResult={onResult} />
+            ) : (
+              <form
+                className="flex flex-col gap-4 p-5"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (server.trim()) void start();
+                }}
+              >
+                <h2 id={signinH} className="font-medium">
+                  {t("channels.server.formTitle", { platform: info.name })}
+                </h2>
+                <TextField
+                  label={t("channels.server.addressLabel")}
+                  hint={t("channels.server.addressHint")}
+                  placeholder={ssi.example}
+                  value={server}
+                  onChange={(v) => {
+                    setServer(v);
+                    clearError();
+                  }}
+                  autoFocus
+                  invalid={errorCode === "invalid"}
+                />
+                {error && (
+                  <div className="flex flex-col gap-2">
+                    <ErrorNote message={error} />
+                    {errorCode !== "invalid" && (
+                      <button type="button" className="self-start text-[12px] text-muted underline underline-offset-2 hover:text-ink" onClick={openAdvanced}>
+                        {t("channels.server.useTokenInstead")}
+                      </button>
+                    )}
+                  </div>
+                )}
+                <div className="flex flex-col gap-2 pt-1">
+                  <Button type="submit" variant="primary" busy={busy} disabled={!server.trim()} className="w-full">
+                    <PlatformGlyphOnDark provider={info.id} />
+                    {t("channels.setup.signInWith", { site: info.name })}
+                  </Button>
+                  <p className="text-center text-[12px] text-muted">{server.trim() ? t("channels.setup.opensBrowser") : t("channels.server.typeAddressFirst")}</p>
+                </div>
+              </form>
+            )}
+          </div>
+          <p className="mt-3 flex items-start gap-1.5 px-1 text-[12px] text-muted">
+            <Lock size={12} className="mt-0.5 shrink-0" aria-hidden />
+            {t("channels.server.staysHere", { platform: info.name })}
+          </p>
+        </section>
+      </div>
+
+      <section ref={advancedRef} className="rounded-[8px] border border-line">
+        <button
+          type="button"
+          aria-expanded={advanced}
+          aria-controls="server-token"
+          onClick={() => setAdvanced((o) => !o)}
+          className="flex w-full items-start gap-3 rounded-[8px] px-4 py-3.5 text-start hover:bg-subtle"
+        >
+          <KeyRound size={15} className="mt-0.5 shrink-0 text-muted" aria-hidden />
+          <span className="flex-1">
+            <span className="block font-medium">{t("channels.server.advancedTitle")}</span>
+            <span className="mt-0.5 block text-muted">{t("channels.server.advancedNote", { platform: info.name })}</span>
+          </span>
+          <ChevronDown size={16} className={`mt-0.5 shrink-0 text-muted transition-transform ${advanced ? "rotate-180" : ""}`} aria-hidden />
+        </button>
+        {advanced && (
+          <div id="server-token" className="border-t border-line px-4 py-5">
+            <FieldsSetup info={info} reconnecting={reconnecting} embedded />
+          </div>
+        )}
       </section>
     </div>
   );

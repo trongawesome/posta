@@ -133,7 +133,11 @@ async fn two_lookalikes_give_no_suggestion_and_a_post_connected_elsewhere_is_ref
         .await
         .unwrap()
         .remove(0);
-    let err = e.posta.link_platform_post(&draft.id, "a").await.unwrap_err();
+    let err = e
+        .posta
+        .link_platform_post(&draft.id, "a")
+        .await
+        .unwrap_err();
     assert!(err.to_string().contains("already connected"), "{err}");
     // A post that is not among the latest is refused.
     let err = e
@@ -146,7 +150,11 @@ async fn two_lookalikes_give_no_suggestion_and_a_post_connected_elsewhere_is_ref
     let d = e.posta.link_platform_post(&draft.id, "b").await.unwrap();
     assert_eq!(d.status, PostStatus::Published);
     // A published post with a final id can't be connected again.
-    let err = e.posta.link_platform_post(&draft.id, "a").await.unwrap_err();
+    let err = e
+        .posta
+        .link_platform_post(&draft.id, "a")
+        .await
+        .unwrap_err();
     assert!(err.to_string().contains("already published"), "{err}");
 }
 
@@ -203,19 +211,26 @@ async fn a_live_post_is_changed_once_and_refused_where_the_platform_cannot() {
         .await
         .unwrap();
     assert_eq!(changed.content, "<p>Better words</p>");
-    assert_eq!(e.mock.edits(), [("mock-1".to_string(), "Better words".to_string())]);
+    assert_eq!(
+        e.mock.edits(),
+        [("mock-1".to_string(), "Better words".to_string())]
+    );
     let log = e.posta.attempts(&p.id).await.unwrap();
     assert_eq!(outcomes(&log), ["published", "edited"]);
 
     // An unclear answer: not sent again, said so, text in Posta unchanged.
-    e.mock.push_edit_answer(Err(ProviderError::Unknown("HTTP 504".into())));
+    e.mock
+        .push_edit_answer(Err(ProviderError::Unknown("HTTP 504".into())));
     let err = e
         .posta
         .edit_live_post(&p.id, "Third words")
         .await
         .unwrap_err();
     assert_eq!(err.code(), "provider_unknown");
-    assert!(err.to_string().contains("did not send the change again"), "{err}");
+    assert!(
+        err.to_string().contains("did not send the change again"),
+        "{err}"
+    );
     assert_eq!(e.mock.edits().len(), 2);
     assert_eq!(e.post(&p.id).await.content, "<p>Better words</p>");
     let log = e.posta.attempts(&p.id).await.unwrap();
@@ -327,11 +342,12 @@ async fn a_provisional_id_is_looked_up_later_and_replaced() {
     assert_eq!(e.mock.release_checks(), 1);
     assert_eq!(e.posta.release_status(&p.id).await.unwrap().tries, 1);
     // Second: the final id.
-    e.mock.push_release_answer(Ok(ReleaseCheck::Resolved(Release {
-        id: "7300000000000000001".into(),
-        url: "https://www.tiktok.com/@a/video/7300000000000000001".into(),
-        meta: Value::Null,
-    })));
+    e.mock
+        .push_release_answer(Ok(ReleaseCheck::Resolved(Release {
+            id: "7300000000000000001".into(),
+            url: "https://www.tiktok.com/@a/video/7300000000000000001".into(),
+            meta: Value::Null,
+        })));
     e.advance_min(1);
     e.posta.tick().await.unwrap();
     let got = e.post(&p.id).await;
@@ -397,18 +413,30 @@ async fn release_lookups_give_up_after_the_limit_and_stop_for_never() {
     assert!(!e.posta.release_status(&p.id).await.unwrap().provisional);
 
     // A post that will never get an id: one lookup, then nothing.
-    let q = e.schedule(&ch.id, "Private video", t0() + chrono::Duration::minutes(10)).await;
+    let q = e
+        .schedule(
+            &ch.id,
+            "Private video",
+            t0() + chrono::Duration::minutes(10),
+        )
+        .await;
     e.advance_min(10);
     e.posta.tick().await.unwrap();
     let before = e.mock.release_checks();
-    e.mock.push_release_answer(Ok(ReleaseCheck::Never("private".into())));
+    e.mock
+        .push_release_answer(Ok(ReleaseCheck::Never("private".into())));
     for _ in 0..4 {
         e.advance_min(1);
         e.posta.tick().await.unwrap();
     }
     assert_eq!(e.mock.release_checks(), before + 1);
     assert_eq!(
-        e.posta.release_status(&q.id).await.unwrap().state.as_deref(),
+        e.posta
+            .release_status(&q.id)
+            .await
+            .unwrap()
+            .state
+            .as_deref(),
         Some("unavailable")
     );
 }
@@ -420,17 +448,24 @@ async fn a_post_being_sent_or_held_by_the_platform_is_not_connected() {
     let p = e.schedule(&ch.id, "Slow one", t0()).await;
     e.mock
         .set_default_delay(Some(std::time::Duration::from_millis(300)));
-    e.mock.set_platform_posts(vec![remote("s1", "Slow one", t0())]);
+    e.mock
+        .set_platform_posts(vec![remote("s1", "Slow one", t0())]);
     let handles = e.posta.dispatch_due().await.unwrap();
     tokio::time::sleep(std::time::Duration::from_millis(50)).await;
     assert_eq!(e.post(&p.id).await.status, PostStatus::Publishing);
     let err = e.posta.link_platform_post(&p.id, "s1").await.unwrap_err();
-    assert!(err.to_string().contains("sending this post right now"), "{err}");
+    assert!(
+        err.to_string().contains("sending this post right now"),
+        "{err}"
+    );
     for h in handles {
         h.await.unwrap();
     }
     // The send's own result stands.
     let got = e.post(&p.id).await;
     assert_eq!(got.status, PostStatus::Published);
-    assert_eq!(got.release_url.as_deref(), Some("https://mock.invalid/post/1"));
+    assert_eq!(
+        got.release_url.as_deref(),
+        Some("https://mock.invalid/post/1")
+    );
 }

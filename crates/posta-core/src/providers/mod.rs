@@ -19,7 +19,7 @@ use serde_json::Value;
 
 pub use crate::media_host::MediaHost;
 pub use crate::oauth::{
-    AppCredentials, AuthorizeRequest, OAuthSpec, Pkce, RedirectStyle, TokenSet,
+    AppCredentials, AuthorizeRequest, OAuthSpec, Pkce, RedirectStyle, ServerSignIn, TokenSet,
 };
 pub use posta_text::{Editor, MentionFormat};
 
@@ -779,6 +779,38 @@ pub trait Provider: Send + Sync {
         None
     }
 
+    // ------------------------------------------- browser sign-in per server
+
+    /// The person signs in on a server they name (Mastodon and servers with
+    /// the same API): `Posta::begin_server_connect`. `Some` describes it for
+    /// the setup screen. Default: `None`. Addition (0.18).
+    fn server_sign_in(&self) -> Option<crate::types::ServerSignInInfo> {
+        None
+    }
+
+    /// Checks the server address the person typed and returns the server's
+    /// base address (`https://mastodon.social`). Nothing is sent. The error
+    /// is a sentence for the person.
+    fn check_server(&self, _input: &str) -> Result<String, String> {
+        Err("this platform does not sign in on a server you name".into())
+    }
+
+    /// Prepares a sign-in on `server` (as `check_server` returned it): the
+    /// server's sign-in addresses and PKCE, and the app credentials to use.
+    /// `saved` is what an earlier call returned for this server (kept by the
+    /// core per server); reuse it when it still fits, else register Posta
+    /// on the server again.
+    async fn prepare_server_sign_in(
+        &self,
+        _ctx: &ProviderContext,
+        _server: &str,
+        _saved: Option<&Fields>,
+    ) -> Result<crate::oauth::ServerSignIn, ProviderError> {
+        Err(ProviderError::BadBody(
+            "this platform does not sign in on a server you name".into(),
+        ))
+    }
+
     /// After sign-in the user picks which accounts to add (Facebook Pages).
     fn needs_account_selection(&self) -> bool {
         false
@@ -1196,6 +1228,7 @@ pub fn describe(p: &dyn Provider) -> ProviderInfo {
     info.analytics = p.analytics();
     info.mention_search = p.searches_mentions();
     info.mention_hint = p.mention_hint();
+    info.server_sign_in = p.server_sign_in();
     info.mention_format = p.mention_format().map(|m| {
         match m {
             MentionFormat::Handle => "handle",
