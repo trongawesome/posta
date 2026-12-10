@@ -3,8 +3,9 @@
 //!
 //! Ported from Postiz `threads.provider.ts`
 //! (`libraries/nestjs-libraries/src/integrations/social/`): sign-in,
-//! refresh, containers, carousels, replies and `handleErrors`. Analytics and
-//! the "auto plug" feature are not ported.
+//! refresh, containers, carousels, replies, `handleErrors`, and analytics
+//! (`analytics`, `postAnalytics`, behind the optional sign-in choice
+//! `analytics`). The "auto plug" feature is not ported.
 //!
 //! Hosts, paths and parameters were checked against Meta's Threads pages on
 //! 2026-12-10 (`threads/get-started/get-access-tokens-and-permissions`,
@@ -28,6 +29,8 @@
 //! | Publish | `POST /v1.0/{user-id}/threads_publish` `creation_id` |
 //! | Permalink | `GET /v1.0/{media-id}?fields=id,permalink` |
 //! | Latest post / reply | `GET /v1.0/{user-id}/threads` or `/replies` `?fields=id,permalink&limit=1` |
+//! | Account statistics | `GET /v1.0/{user-id}/threads_insights?metric=views,likes,replies,reposts,quotes&period=day&since=&until=` |
+//! | Post statistics | `GET /v1.0/{media-id}/insights?metric=views,likes,replies,reposts,quotes` |
 //!
 //! Publishing is asynchronous, for text too (Postiz `postPending`):
 //! `publish_with` / `comment_with` create the container (or the carousel's
@@ -59,7 +62,9 @@ use super::{
     ValidationContext,
 };
 use crate::oauth::{self, AppCredentials, OAuthSpec, Pkce, RedirectStyle, TokenSet};
-use crate::types::{FieldKind, FieldSpec, ProviderInfo, SettingField, SettingKind};
+use super::insights;
+use crate::analytics::{Aggregation, AnalyticsError, AnalyticsMetric, AnalyticsSupport};
+use crate::types::{FieldKind, FieldSpec, ProviderInfo, ScopeOption, SettingField, SettingKind};
 
 pub const ID: &str = "threads";
 /// The Graph version in Meta's Threads examples (and Postiz).
@@ -77,13 +82,24 @@ pub const MAX_LINKS: usize = 5;
 /// `threads_basic` is required for every call, `threads_content_publish`
 /// for publishing, and `threads_manage_replies` "for creating replies with
 /// the `reply_to_id` parameter" (`create-replies`), which thread replies
-/// use. Postiz also asks for `threads_manage_insights` (analytics, not
-/// ported).
+/// use. Postiz also asks for `threads_manage_insights` (analytics); Posta
+/// asks for it only with the `analytics` choice ([`ANALYTICS_SCOPES`]).
 pub const SCOPES: [&str; 3] = [
     "threads_basic",
     "threads_content_publish",
     "threads_manage_replies",
 ];
+/// The sign-in choice that adds [`ANALYTICS_SCOPES`] (statistics).
+pub const ANALYTICS_OPTION: &str = "analytics";
+/// Postiz always asks for `threads_manage_insights` (threads.provider.ts:31-37);
+/// here only with the `analytics` choice, so plain posting never needs it.
+pub const ANALYTICS_SCOPES: &[&str] = &["threads_manage_insights"];
+/// Postiz `analyticsDays` (threads.provider.ts:775-777).
+pub const ANALYTICS_DAYS: &[u32] = &[7, 30];
+/// The insights metrics Postiz asks for, account and post alike
+/// (threads.provider.ts:793 and 894).
+const INSIGHT_METRICS: &str = "views,likes,replies,reposts,quotes";
+
 /// The stored `expiresAt` is this long before the real expiry, so the core's
 /// refresh-before-expiry runs during the last week. Meta refreshes only
 /// tokens "at least 24 hours old", which a week before day 60 always are.
@@ -149,7 +165,30 @@ impl Threads {
         // Postiz generateAuthUrl (threads.provider.ts:142) and Meta: "a
         // comma-separated list".
         spec.scope_separator = ",".into();
+        spec.optional_scopes.push(ScopeOption {
+            key: ANALYTICS_OPTION.into(),
+            label: "Also read statistics (Analytics)".into(),
+            hint: "Posta reads your profile's views, likes, replies, reposts and quotes, and those of each post. Add the threads_manage_insights permission to your Threads app first.".into(),
+            scopes: ANALYTICS_SCOPES.iter().map(|s| s.to_string()).collect(),
+        });
         spec
+    }
+
+    /// One statistics read (no retries), `access_token` in the query as
+    /// the other Threads calls.
+    async fn stats_get(
+        &self,
+        token: &str,
+        path: &str,
+        query: &[(&str, String)],
+    ) -> Result<Value, AnalyticsError> {
+        let url = self.graph(path);
+        let mut q: Vec<(&str, String)> = query.to_vec();
+        q.push(("access_token", token.to_string()));
+        insights::read(&self.http, "Threads", insights::meta_pre, classify, |c| {
+            c.get(&url).query(&q)
+        })
+        .await
     }
 
     fn graph(&self, path: &str) -> String {
@@ -703,6 +742,132 @@ impl Provider for Threads {
             id,
             meta: Value::Null,
         }))
+    }
+
+    // ------------------------------------------------------- analytics
+
+    /// Postiz `analyticsDays` and `analyticsPreviousPeriod = true`
+    /// (threads.provider.ts:40-41, 775-777): user insights accept a
+    /// `since`/`until` window, so the period before loads too.
+    fn analytics(&self) -> Option<AnalyticsSupport> {
+        Some(AnalyticsSupport {
+            days: ANALYTICS_DAYS.to_vec(),
+            previous_period: true,
+            posts: true,
+            permissions: ANALYTICS_SCOPES.iter().map(|s| s.to_string()).collect(),
+            option: Some(ANALYTICS_OPTION.into()),
+        })
+    }
+
+    /// Postiz `analytics` (threads.provider.ts:779-810): the profile's
+    /// insights over the window. Views come per day (`values`); likes,
+    /// replies, reposts and quotes as one total of the period
+    /// (`total_value`), dated the window's last day. An earlier window ends
+    /// the day before the current one starts, as in Postiz.
+    async fn channel_analytics(
+        &self,
+        ctx: &ProviderContext,
+        secrets: &Secrets,
+        days: u32,
+        offset: u32,
+    ) -> Result<Vec<AnalyticsMetric>, AnalyticsError> {
+        let token = oauth::access_token(secrets)?.to_string();
+        let user = user_id(secrets)?;
+        let back = if offset > 0 { offset + 1 } else { 0 };
+        let end = ctx.now() - chrono::Duration::days(back as i64);
+        let until = end
+            .date_naive()
+            .and_hms_opt(23, 59, 59)
+            .map(|d| d.and_utc().timestamp())
+            .unwrap_or_else(|| end.timestamp());
+        let since = (end - chrono::Duration::days(days as i64)).timestamp();
+        let v = self
+            .stats_get(
+                &token,
+                &format!("{user}/threads_insights"),
+                &[
+                    ("metric", INSIGHT_METRICS.into()),
+                    ("period", "day".into()),
+                    ("since", since.to_string()),
+                    ("until", until.to_string()),
+                ],
+            )
+            .await?;
+        let end_day = insights::ymd(end);
+        Ok(v["data"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|d| {
+                let name = d["name"].as_str().filter(|n| !n.is_empty())?;
+                let data = if !d["total_value"].is_null() {
+                    vec![crate::analytics::AnalyticsPoint {
+                        date: end_day.clone(),
+                        value: insights::number(&d["total_value"]["value"]),
+                    }]
+                } else {
+                    d["values"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .map(|p| crate::analytics::AnalyticsPoint {
+                            date: insights::end_day(p),
+                            value: insights::number(&p["value"]),
+                        })
+                        .collect()
+                };
+                // lodash `capitalize`: first letter upper, the rest lower.
+                let label = crate::error::sentence(&name.to_lowercase());
+                Some(AnalyticsMetric::new(&label, Aggregation::Sum, data))
+            })
+            .collect())
+    }
+
+    /// Postiz `postAnalytics` (threads.provider.ts:882-945): the post's
+    /// lifetime insights; each value is `values[0]` or `total_value`.
+    async fn post_analytics(
+        &self,
+        ctx: &ProviderContext,
+        secrets: &Secrets,
+        release: &Release,
+    ) -> Result<Vec<AnalyticsMetric>, AnalyticsError> {
+        let token = oauth::access_token(secrets)?.to_string();
+        let v = self
+            .stats_get(
+                &token,
+                &format!("{}/insights", release.id),
+                &[("metric", INSIGHT_METRICS.into())],
+            )
+            .await?;
+        let today = insights::ymd(ctx.now());
+        Ok(v["data"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|m| {
+                let label = match m["name"].as_str()? {
+                    "views" => "Views",
+                    "likes" => "Likes",
+                    "replies" => "Replies",
+                    "reposts" => "Reposts",
+                    "quotes" => "Quotes",
+                    _ => return None,
+                };
+                let value = if !m["values"][0]["value"].is_null() {
+                    &m["values"][0]["value"]
+                } else if !m["total_value"]["value"].is_null() {
+                    &m["total_value"]["value"]
+                } else {
+                    return None;
+                };
+                Some(AnalyticsMetric::single(
+                    label,
+                    Aggregation::Sum,
+                    &today,
+                    insights::number(value),
+                ))
+            })
+            .collect())
     }
 }
 

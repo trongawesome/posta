@@ -6,6 +6,7 @@
       "You can: Posts up to 280 characters, counted the way X counts them (links count as 23). With X Premium, up to 4,000: turn on \"Verified account (X Premium)\" in the post's X settings. Posta also allows 4,000 when X reports your account as verified at sign-in. The first post's setting applies to the whole thread.",
       "You can't: Post for free. X charges for every post. Its pricing page lists $0.015 for each post and $0.200 for each post that contains a link. You buy credits (prepaid API balance) in advance.",
       "You can't: Post when your computer is off. X has no way to hold a post until later, so Posta sends it at the scheduled time from your computer.",
+      "You can't: Read statistics for free. The Analytics screen reads your recent posts and their counts from X, and X charges reads from your credits too. Posta reads once when you open a channel or post and keeps the answer for an hour. A channel's figures read every post you published in the chosen period, so a 90-day view of a busy account reads the most.",
       "If you would rather skip this setup, \"Connect with Posta\" will connect X in one click. It is coming later and will be part of the paid service."
     ],
     "before": [
@@ -765,7 +766,7 @@
       "If you would rather skip this setup, \"Connect with Posta\" will connect Threads in one click, with no bucket needed. It is coming later and will be part of the paid service."
     ],
     "before": [
-      "You will create a developer app: a registration that lets Posta post for you. It lives in your own Meta developer account. You don't need to publish it, but your Threads account must accept the app's tester invitation (step 11) before you can sign in.",
+      "You will create a developer app: a registration that lets Posta post for you. It lives in your own Meta developer account. You don't need to publish it, but your Threads account must accept the app's tester invitation (step 12) before you can sign in.",
       "A Threads profile, and the Threads app or threads.com signed in to it.",
       "A Facebook account, to sign in to Meta for Developers.",
       "A storage bucket connected in Posta, if you will post photos or videos. See storage-bucket.md.",
@@ -801,6 +802,12 @@
         "title": "In the left menu, click Use cases, then open Access the Threads API. Click Add next to threads_content_publish and threads_manage_replies.",
         "body": "threads_basic is already there and can't be removed. Posta uses threads_manage_replies to post the replies of a thread.",
         "link": null
+      },
+      {
+        "title": "Only if you turn on \"Also read statistics (Analytics)\" in Posta: on the same page, click Add next to threads_manage_insights.",
+        "body": "Posta uses it to read your profile's views, likes, replies, reposts and quotes, and those of each post, on the Analytics screen. Leave this step out if you won't use Analytics: Posta then does not ask for it.",
+        "link": null,
+        "option": "analytics"
       },
       {
         "title": "In the left menu of the use case, click Settings.",
@@ -852,7 +859,7 @@
       },
       {
         "problem": "\"The user has not accepted the invite to test the app\"",
-        "fix": "Accept the invitation in Threads (step 11), then sign in again from Posta."
+        "fix": "Accept the invitation in Threads (step 12), then sign in again from Posta."
       },
       {
         "problem": "\"Matching code was not found or was already used\"",
@@ -869,6 +876,10 @@
       {
         "problem": "Posta cannot post a photo or video",
         "fix": "Check your storage bucket in Posta. Photos must be JPEG or PNG, videos MP4 or MOV, at most 5 minutes."
+      },
+      {
+        "problem": "Analytics says statistics need one more permission",
+        "fix": "The channel was connected without \"Also read statistics (Analytics)\". Add threads_manage_insights to your app (step 7), then reconnect the channel in Posta with that choice turned on."
       },
       {
         "problem": "Posta says to sign in again after about two months",

@@ -13,6 +13,15 @@
 //! each `@handle` becomes a mention facet with the account's DID
 //! (`com.atproto.identity.resolveHandle`), as Postiz's `RichText.detectFacets`
 //! does; a handle that does not resolve stays plain text.
+//!
+//! Statistics (additions 0.14) are read from Bluesky's public AppView
+//! (`https://public.api.bsky.app`) without signing in, as Postiz does for
+//! posts (bluesky.provider.ts:853-930): it indexes posts from every server,
+//! self-hosted ones included, and spares the strictly limited sign-ins.
+//! Post: `app.bsky.feed.getPosts?uris=` (Postiz). Channel:
+//! `app.bsky.actor.getProfile?actor=` (the request `connect` already makes;
+//! Postiz has no Bluesky channel statistics), with `followersCount`,
+//! `followsCount` and `postsCount` from the `profileViewDetailed` lexicon.
 
 use std::collections::HashMap;
 use std::sync::Mutex;
@@ -28,6 +37,8 @@ use super::{
     AccountDetails, Connected, MediaFile, MentionCandidate, OutgoingPost, Provider,
     ProviderContext, ProviderError, Release, ReplyTo, Secrets, field,
 };
+use super::insights;
+use crate::analytics::{Aggregation, AnalyticsError, AnalyticsMetric, AnalyticsSupport};
 use crate::types::{AuthKind, FieldKind, FieldSpec, Fields, ProviderInfo};
 
 pub const MAX_GRAPHEMES: usize = 300;
@@ -38,9 +49,16 @@ pub const MAX_IMAGE_BYTES: usize = 976 * 1024;
 /// Most accounts one search asks Bluesky for.
 const SEARCH_LIMIT: usize = 10;
 
+/// Bluesky's public AppView (statistics, no sign-in).
+pub const PUBLIC_APPVIEW: &str = "https://public.api.bsky.app";
+/// Ranges offered: TikTok's, since every value is a count as of now.
+pub const ANALYTICS_DAYS: &[u32] = &[7, 30];
+
 pub struct Bluesky {
     http: HttpClient,
     app_url: String,
+    /// The public AppView statistics are read from.
+    appview: String,
     /// Access tokens for mention searches, per `service identifier`.
     search_sessions: Mutex<HashMap<String, String>>,
 }
@@ -58,6 +76,7 @@ impl Bluesky {
         Self {
             http,
             app_url: "https://bsky.app".into(),
+            appview: PUBLIC_APPVIEW.into(),
             search_sessions: Mutex::new(HashMap::new()),
         }
     }
@@ -66,6 +85,21 @@ impl Bluesky {
     pub fn with_app_url(mut self, url: &str) -> Self {
         self.app_url = url.trim_end_matches('/').into();
         self
+    }
+
+    /// Another AppView for statistics (tests).
+    pub fn with_appview(mut self, url: &str) -> Self {
+        self.appview = url.trim_end_matches('/').into();
+        self
+    }
+
+    /// One public read (no sign-in, no retries).
+    async fn stats_get(&self, method: &str, query: &[(&str, &str)]) -> Result<Value, AnalyticsError> {
+        let url = format!("{}/xrpc/{method}", self.appview);
+        insights::read(&self.http, "Bluesky", stats_pre, classify, |c| {
+            c.get(&url).query(query)
+        })
+        .await
     }
 
     async fn login(
@@ -272,6 +306,11 @@ fn classify_login(body: &str, status: u16) -> Option<Classified> {
         ));
     }
     classify(body, status)
+}
+
+/// XRPC rate limits: HTTP 429 or the `RateLimitExceeded` error name.
+fn stats_pre(body: &str, status: u16) -> Option<insights::Kind> {
+    (status == 429 || body.contains("RateLimitExceeded")).then_some(insights::Kind::RateLimit)
 }
 
 fn classify(body: &str, _status: u16) -> Option<Classified> {
@@ -581,6 +620,77 @@ impl Provider for Bluesky {
         reply_to: &ReplyTo,
     ) -> Result<Release, ProviderError> {
         self.post(secrets, post, Some(reply_to)).await
+    }
+
+    // ------------------------------------------------------- analytics
+
+    /// No permission to ask for: everything is public. Counts are as of
+    /// now, so the range changes nothing (presented as TikTok's).
+    fn analytics(&self) -> Option<AnalyticsSupport> {
+        Some(AnalyticsSupport {
+            days: ANALYTICS_DAYS.to_vec(),
+            previous_period: false,
+            posts: true,
+            permissions: Vec::new(),
+            option: None,
+        })
+    }
+
+    /// The profile's follower, following and post counts as of now.
+    async fn channel_analytics(
+        &self,
+        ctx: &ProviderContext,
+        secrets: &Secrets,
+        _days: u32,
+        _offset: u32,
+    ) -> Result<Vec<AnalyticsMetric>, AnalyticsError> {
+        let did = secret(secrets, "did")?;
+        let v = self
+            .stats_get("app.bsky.actor.getProfile", &[("actor", did.as_str())])
+            .await?;
+        let today = insights::ymd(ctx.now());
+        Ok([
+            ("followersCount", "Followers"),
+            ("followsCount", "Following"),
+            ("postsCount", "Posts"),
+        ]
+        .into_iter()
+        .filter(|(k, _)| !v[*k].is_null())
+        .map(|(k, label)| {
+            AnalyticsMetric::single(label, Aggregation::Latest, &today, insights::number(&v[k]))
+        })
+        .collect())
+    }
+
+    /// Postiz `postAnalytics` (bluesky.provider.ts:856-930): likes,
+    /// reposts, replies, quotes and bookmarks of the post, by its at:// URI.
+    async fn post_analytics(
+        &self,
+        ctx: &ProviderContext,
+        _secrets: &Secrets,
+        release: &Release,
+    ) -> Result<Vec<AnalyticsMetric>, AnalyticsError> {
+        let v = self
+            .stats_get("app.bsky.feed.getPosts", &[("uris", release.id.as_str())])
+            .await?;
+        let post = &v["posts"][0];
+        if post.is_null() {
+            return Ok(Vec::new());
+        }
+        let today = insights::ymd(ctx.now());
+        Ok([
+            ("likeCount", "Likes"),
+            ("repostCount", "Reposts"),
+            ("replyCount", "Replies"),
+            ("quoteCount", "Quotes"),
+            ("bookmarkCount", "Bookmarks"),
+        ]
+        .into_iter()
+        .filter(|(k, _)| !post[*k].is_null())
+        .map(|(k, label)| {
+            AnalyticsMetric::single(label, Aggregation::Sum, &today, insights::number(&post[k]))
+        })
+        .collect())
     }
 }
 

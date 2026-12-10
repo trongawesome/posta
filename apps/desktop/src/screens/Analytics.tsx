@@ -41,7 +41,7 @@ function ChannelList({ channels, selected }: { channels: Channel[]; selected: st
       <ul className="flex flex-col gap-0.5">{withStats.map((c) => item(c, false))}</ul>
       {without.length > 0 && (
         <div>
-          <p className="px-2 pb-1 text-[11px] font-medium text-faint">No statistics in Posta yet</p>
+          <p className="px-2 pb-1 text-[11px] font-medium text-faint">No statistics in Posta</p>
           <ul className="flex flex-col gap-0.5">{without.map((c) => item(c, true))}</ul>
         </div>
       )}
@@ -136,6 +136,8 @@ function ChannelStats({ channel, postId }: { channel: Channel; postId?: string }
   const openPost = posts?.find((p) => p.id === postId) ?? null;
   // TikTok gives counts as of now: no date range applies to them.
   const snapshot = metrics.length > 0 && metrics.every((m) => m.aggregation === "latest" && !isSeries(m));
+  // X gives one total per metric over the posts published in the period.
+  const postTotals = metrics.length > 0 && metrics.every((m) => m.aggregation === "sum" && !isSeries(m));
 
   return (
     <div className="flex min-w-0 flex-1 flex-col">
@@ -219,7 +221,9 @@ function ChannelStats({ channel, postId }: { channel: Channel; postId?: string }
                 Read from {platform} at {format(new Date(data.fetchedAt), "HH:mm")}. Posta keeps it for an hour; use the refresh button to read it again.
                 {snapshot
                   ? ` ${platform} gives these counts as of now, so the period doesn't change them.`
-                  : !data.comparesPrevious && ` ${platform} doesn't give the period before, so there is no comparison.`}
+                  : postTotals
+                    ? ` These are the totals of the posts published in these ${days} days.${data.comparesPrevious ? "" : ` ${platform} doesn't give the period before, so there is no comparison.`}`
+                    : !data.comparesPrevious && ` ${platform} doesn't give the period before, so there is no comparison.`}
               </p>
             )}
           </>

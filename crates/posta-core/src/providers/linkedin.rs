@@ -490,6 +490,17 @@ impl Provider for Linkedin {
         Some("Posta can't search LinkedIn. Only company pages can be mentioned, and finding them needs a LinkedIn permission Posta's sign-in doesn't have; people can't be looked up by apps. A typed @name goes out as plain text.".into())
     }
 
+    /// Analytics: not available. Postiz has none for personal profiles
+    /// (linkedin.provider.ts has no `analytics`/`postAnalytics`); its Page
+    /// statistics (linkedin.page.provider.ts:361-620:
+    /// `organizationPageStatistics`, `organizationalEntityFollowerStatistics`,
+    /// `organizationalEntityShareStatistics`, `socialActions`) need the
+    /// organization scopes of the vetted Community Management API, which a
+    /// self-serve app with [`SCOPES`] does not get.
+    fn analytics_unavailable(&self) -> Option<String> {
+        Some("LinkedIn shares statistics only with apps it has approved for its Community Management API, after a review. Posta connects your personal profile with LinkedIn's self-serve products (Share on LinkedIn and Sign in with LinkedIn), which can publish posts but can't read follower counts or post statistics. Open your post on LinkedIn to see its numbers.".into())
+    }
+
     /// Postiz `checkValidity` (linkedin.provider.ts:88-112), without the
     /// carousel rule, plus the length and the documented image count.
     fn validate(&self, post: &OutgoingPost, is_reply: bool) -> Result<(), String> {

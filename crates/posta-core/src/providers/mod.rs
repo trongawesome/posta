@@ -755,6 +755,14 @@ pub trait Provider: Send + Sync {
         None
     }
 
+    /// Why this platform has no statistics in Posta, when that is not just
+    /// "not ported yet" (LinkedIn: the self-serve products cannot read
+    /// them). Only asked when [`Provider::analytics`] is `None`. Addition
+    /// (0.14).
+    fn analytics_unavailable(&self) -> Option<String> {
+        None
+    }
+
     /// The permissions in `needed` this channel is known to lack, from what
     /// it recorded at sign-in. Default: the `grantedScopes` list; nothing
     /// recorded means nothing known to be lacking.

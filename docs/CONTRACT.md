@@ -241,7 +241,7 @@ MCP: `get_channel_analytics {channelId, days?: 7, refresh?}` and `get_post_analy
 
 CLI: `posta analytics channel <id> [--days 7] [--refresh]` and `posta analytics post <id> [--refresh]`, with `--json` as elsewhere.
 
-Sign-in choice `analytics` ("Also read statistics (Analytics)") on `facebook`, `instagram`, `instagram-facebook` and `tiktok`; guide steps for it carry `"option": "analytics"` in `docs/guides/steps.json`.
+Sign-in choice `analytics` ("Also read statistics (Analytics)") on `facebook`, `instagram`, `instagram-facebook` and `tiktok` (and `threads` from 0.14); guide steps for it carry `"option": "analytics"` in `docs/guides/steps.json`.
 
 Desktop: the Analytics screen, and a Statistics entry on a published first post in the composer, open the post statistics dialog. The route `#/channels/add/<provider>/<channel id>/with/<choice,...>` opens the sign-in screen with those sign-in choices turned on (the Analytics screen's Reconnect button uses it with `analytics`). A dialog opened over another (`Modal`) now takes Escape and Tab only while it is on top.
 
@@ -385,3 +385,16 @@ CLI: `posta settings timezone` (shows it), `posta settings timezone <name>`, `po
 
 Not changed: the MCP server still turns times into local ones with the computer's zone (`crates/posta-mcp/src/time.rs`); a follow-up can use `Posta::zone()` there too.
 
+
+## Additions 0.14: analytics for more platforms
+
+All additive; existing calls and JSON keep their shape. No database migration. Extends 0.8; Postiz sources are cited in each provider file and in `docs/PLATFORM-STATUS.md` (Analytics).
+
+- `Provider::analytics_unavailable() -> Option<String>` (default `None`): when `analytics()` is `None`, `channel_analytics` and `post_analytics` answer `notAvailable` with this sentence instead of "planned for a later version". LinkedIn uses it (its statistics need the reviewed Community Management API).
+- `ProviderInfo.analytics` is now set for `x` (days 7, 30, 90; no period before; no permission or choice), `threads` (7, 30; period before; `threads_manage_insights` behind the sign-in choice `analytics`), `bluesky` and `mastodon` (7, 30; counts as of now; no permission or choice). `linkedin` stays without it.
+- Metrics. X: `Impressions`, `Likes`, `Reposts`, `Replies`, `Quotes`, `Bookmarks` (channel: `sum`, one point each, totals over the posts published in the period; post: the same labels). Threads channel: `Views` (daily series), `Likes`, `Replies`, `Reposts`, `Quotes` (one point each); post: the same. Bluesky and Mastodon channel: `Followers`, `Following`, `Posts` (`latest`, as TikTok). Bluesky post: `Likes`, `Reposts`, `Replies`, `Quotes`, `Bookmarks`. Mastodon post: `Favorites`, `Boosts`, `Replies`, `Quotes` (Postiz's labels).
+- `Bluesky::with_appview(url)`: statistics are read from Bluesky's public AppView (`https://public.api.bsky.app`) without signing in.
+- The "needs permission" sentence for a platform with no named permission (Mastodon) now reads "Check the permissions of your … app or access token" instead of "Add it to …".
+- Sign-in choice `analytics` added on `threads`; its guide step carries `"option": "analytics"` in `docs/guides/steps.json`.
+
+Desktop: when every metric is a single period total (X), the Analytics screen adds "These are the totals of the posts published in these N days". The channel list heading for platforms without statistics reads "No statistics in Posta", and the not-available panel "No statistics from <platform>".
