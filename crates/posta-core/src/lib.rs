@@ -2,6 +2,7 @@
 //! facade, [`Posta`]. The CLI, MCP server and desktop app are thin fronts
 //! over it (see `docs/CONTRACT.md`).
 
+pub mod channel_org;
 pub mod clock;
 pub mod connect;
 pub mod db;
@@ -28,6 +29,7 @@ use serde_json::Value;
 use tokio::sync::{Notify, Semaphore};
 use uuid::Uuid;
 
+pub use channel_org::{Customer, DEFAULT_TIME_SLOTS};
 pub use clock::{Clock, MockClock, RecordingSleeper, Sleeper, SystemClock, TokioSleeper};
 pub use error::{Error, Result};
 pub use media_host::{MediaHost, S3Host};

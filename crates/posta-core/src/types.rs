@@ -14,12 +14,36 @@ pub type Fields = Map<String, Value>;
 pub struct Channel {
     pub id: String,
     pub provider: String,
+    /// The name to show: the local one (`customName`) when set, else the
+    /// platform's.
     pub name: String,
     pub username: Option<String>,
+    /// The picture to show: the local one when set (a `data:` URL), else
+    /// the platform's.
     pub avatar_url: Option<String>,
     pub disabled: bool,
     pub needs_reconnect: bool,
     pub created_at: DateTime<Utc>,
+    // Additions 0.5 (channel organization, `channel_org.rs`).
+    /// The name the platform gave, refreshed on reconnect.
+    #[serde(default)]
+    pub platform_name: String,
+    /// The local name, if the channel was renamed in Posta.
+    #[serde(default)]
+    pub custom_name: Option<String>,
+    /// The platform's picture, refreshed on reconnect.
+    #[serde(default)]
+    pub platform_avatar_url: Option<String>,
+    /// Whether `avatarUrl` is a picture set in Posta.
+    #[serde(default)]
+    pub custom_picture: bool,
+    /// The customer group the channel is in.
+    #[serde(default)]
+    pub customer_id: Option<String>,
+    /// Preferred posting times, minutes after midnight in the user's time
+    /// zone, ascending.
+    #[serde(default)]
+    pub time_slots: Vec<u16>,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
@@ -632,6 +656,9 @@ pub struct AccountOption {
 /// Result of `finish_connect`.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase", tag = "status")]
+// Channel grew in 0.5 (local name, picture, slots, group); boxing it would
+// change the public shape for one short-lived value.
+#[allow(clippy::large_enum_variant)]
 pub enum ConnectOutcome {
     /// The channel was created (or reconnected).
     Connected { channel: Channel },

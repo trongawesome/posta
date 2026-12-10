@@ -8,11 +8,12 @@ import { PlatformMark, oauthSteps, platformMeta, setupSteps } from "../lib/platf
 import { guideFor, visibleSteps, type Guide } from "../lib/guides";
 import { CopyBox, GuideBefore, GuideLimits, GuideSteps, GuideTroubleshooting, StepList, type GuideValues } from "../components/Guide";
 import { Avatar, Button, EmptyState, ErrorNote, PageHeader, Spinner, TextField, useToast } from "../components/ui";
+import { ChannelMenu, GroupsSection, byGroup } from "../components/ChannelOrg";
 
 // ---------------------------------------------------------------- list
 
 export function Channels() {
-  const { channels, providers, loadError, reloadChannels } = useStore();
+  const { channels, customers, providers, loadError, reloadChannels } = useStore();
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -32,13 +33,22 @@ export function Channels() {
                 <EmptyState title="No channels yet" body="Pick a platform below to connect your first account." />
               </div>
             ) : (
-              <ul className="divide-y divide-line rounded-[8px] border border-line">
-                {channels.map((c) => (
-                  <ChannelRow key={c.id} channel={c} />
+              <div className="flex flex-col gap-5">
+                {byGroup(channels, customers).map((g) => (
+                  <div key={g.id ?? "none"}>
+                    {g.name && <h3 className="mb-1.5 text-[12px] font-medium text-muted">{g.name}</h3>}
+                    <ul className="divide-y divide-line rounded-[8px] border border-line" aria-label={g.name ?? undefined}>
+                      {g.channels.map((c) => (
+                        <ChannelRow key={c.id} channel={c} />
+                      ))}
+                    </ul>
+                  </div>
                 ))}
-              </ul>
+              </div>
             )}
           </section>
+
+          <GroupsSection />
 
           <section aria-labelledby="add-h">
             <h2 id="add-h" className="mb-1 font-medium">
@@ -105,10 +115,16 @@ function ChannelRow({ channel }: { channel: Channel }) {
         <Avatar channel={channel} size={32} />
       </span>
       <div className="min-w-0 flex-1">
-        <p className="truncate font-medium">{channel.name}</p>
+        <p className="truncate font-medium">
+          {channel.name}
+          {channel.customName && <span className="font-normal text-muted"> · {channel.platformName} on {platform}</span>}
+        </p>
         <p className="truncate text-muted">
           {info?.name ?? channel.provider}
           {channel.username && ` · ${channel.username}`} · Added {format(new Date(channel.createdAt), "d MMM yyyy")}
+        </p>
+        <p className="truncate text-[12px] text-faint">
+          {channel.timeSlots.length ? `Time slots ${channel.timeSlots.map(api.formatSlot).join(", ")}` : "No time slots"}
         </p>
         {error && <p className="text-st-failed">{error}</p>}
       </div>
@@ -145,6 +161,7 @@ function ChannelRow({ channel }: { channel: Channel }) {
             Keep
           </Button>
         )}
+        <ChannelMenu channel={channel} />
       </div>
       {confirm && (
         <div className="basis-full pl-11">

@@ -11,6 +11,8 @@ use posta_core::{
 };
 use serde::Serialize;
 
+mod org;
+
 #[derive(Parser)]
 #[command(name = "posta", version, about = "Local-first social media scheduler")]
 struct Cli {
@@ -45,6 +47,9 @@ enum Cmd {
     Status,
     /// Run the scheduler in the foreground until Ctrl-C.
     Daemon,
+    /// Customer groups of channels.
+    #[command(subcommand)]
+    Groups(org::GroupsCmd),
 }
 
 #[derive(Subcommand)]
@@ -85,6 +90,8 @@ enum ChannelsCmd {
         #[arg(long)]
         no_browser: bool,
     },
+    #[command(flatten)]
+    Org(org::OrgCmd),
 }
 
 #[derive(Subcommand)]
@@ -359,6 +366,7 @@ async fn run(cli: Cli) -> Result<()> {
                         .join("\n")
                 })?;
             }
+            ChannelsCmd::Org(cmd) => org::run_org(&posta, &out, cmd).await?,
             ChannelsCmd::Remove { id } => {
                 posta.remove_channel(&id).await?;
                 out.print(&serde_json::json!({ "removed": id }), || {
@@ -528,6 +536,7 @@ async fn run(cli: Cli) -> Result<()> {
                 )
             })?;
         }
+        Cmd::Groups(cmd) => org::run_groups(&posta, &out, cmd).await?,
         Cmd::Daemon => {
             if !out.json {
                 eprintln!(

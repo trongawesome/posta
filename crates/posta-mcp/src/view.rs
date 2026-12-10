@@ -115,6 +115,15 @@ pub fn channel_view(c: &Channel) -> Value {
     if let Some(u) = &c.username {
         v["username"] = json!(u);
     }
+    if c.custom_name.is_some() {
+        v["platformName"] = json!(c.platform_name);
+    }
+    v["timeSlots"] = json!(
+        c.time_slots
+            .iter()
+            .map(|m| posta_core::channel_org::format_slot(*m))
+            .collect::<Vec<_>>()
+    );
     match channel_state(c) {
         "disabled" => {
             v["note"] =

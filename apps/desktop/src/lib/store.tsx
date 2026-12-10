@@ -3,7 +3,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
 import * as api from "./api";
-import type { Channel, ProviderInfo, SchedulerStatus } from "./types";
+import type { Channel, Customer, ProviderInfo, SchedulerStatus } from "./types";
 
 interface Store {
   channels: Channel[] | null;
@@ -17,27 +17,59 @@ interface Store {
   postsChanged: () => void;
   provider: (id: string) => ProviderInfo | undefined;
   channel: (id: string) => Channel | undefined;
+  /** Customer groups of channels, by name. */
+  customers: Customer[] | null;
+  /** The group the sidebar, calendar and channel picker are narrowed to (Postiz "Select Customer"); null shows every channel. */
+  groupFilter: string | null;
+  setGroupFilter: (id: string | null) => void;
+  /** Whether a channel is in the group filter (always, with no filter). */
+  inGroup: (c: Channel) => boolean;
 }
 
 const Ctx = createContext<Store | null>(null);
 
+const GROUP_KEY = "posta.groupFilter";
+
 export function StoreProvider({ children }: { children: ReactNode }) {
   const [channels, setChannels] = useState<Channel[] | null>(null);
   const [providers, setProviders] = useState<ProviderInfo[] | null>(null);
+  const [customers, setCustomers] = useState<Customer[] | null>(null);
   const [status, setStatus] = useState<SchedulerStatus | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [postsVersion, setPostsVersion] = useState(0);
+  const [groupFilter, setGroupFilterState] = useState<string | null>(() => {
+    try {
+      return localStorage.getItem(GROUP_KEY);
+    } catch {
+      return null;
+    }
+  });
+  const setGroupFilter = useCallback((id: string | null) => {
+    setGroupFilterState(id);
+    try {
+      if (id) localStorage.setItem(GROUP_KEY, id);
+      else localStorage.removeItem(GROUP_KEY);
+    } catch {
+      // Not remembered; fine.
+    }
+  }, []);
 
   const reloadChannels = useCallback(async () => {
     try {
-      const [c, p] = await Promise.all([api.channels(), api.providers()]);
+      const [c, p, g] = await Promise.all([api.channels(), api.providers(), api.customers()]);
       setChannels(c);
       setProviders(p);
+      setCustomers(g);
       setLoadError(null);
     } catch (e) {
       setLoadError((e as Error).message);
     }
   }, []);
+
+  // Drop the filter when its group is gone.
+  useEffect(() => {
+    if (groupFilter && customers && !customers.some((g) => g.id === groupFilter)) setGroupFilter(null);
+  }, [customers, groupFilter, setGroupFilter]);
 
   const reloadStatus = useCallback(async () => {
     try {
@@ -79,6 +111,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     postsChanged,
     provider: (id) => providers?.find((p) => p.id === id),
     channel: (id) => channels?.find((c) => c.id === id),
+    customers,
+    groupFilter,
+    setGroupFilter,
+    inGroup: (c) => !groupFilter || c.customerId === groupFilter,
   };
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

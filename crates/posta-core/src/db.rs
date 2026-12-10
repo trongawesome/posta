@@ -10,7 +10,7 @@ use crate::error::Result;
 use crate::types::{Channel, Media, MediaRef, Post, PostStatus, SendFrom};
 
 /// Each entry moves the schema up one version. Never edit a shipped entry.
-const MIGRATIONS: &[&str] = &[
+pub(crate) const MIGRATIONS: &[&str] = &[
     r#"
 CREATE TABLE channels (
     id              TEXT PRIMARY KEY,
@@ -111,7 +111,28 @@ ALTER TABLE posts ADD COLUMN pending_waited_ms INTEGER NOT NULL DEFAULT 0;
 UPDATE posts SET pending_waited_ms = (pending_checks + 1) * 20000
  WHERE pending_data IS NOT NULL;
 "#,
+    CHANNEL_ORGANIZATION,
 ];
+
+/// Migration 4: channel organization (`channel_org.rs`). Self-contained:
+/// it only adds a table and nullable columns to `channels`, so it can be
+/// renumbered when merged with other migrations.
+pub(crate) const CHANNEL_ORGANIZATION: &str = r#"
+-- Customer groups (Postiz "customers"): named groups of channels.
+CREATE TABLE customers (
+    id         TEXT PRIMARY KEY,
+    name       TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    created_at TEXT NOT NULL
+);
+-- A local name and picture, kept apart from the platform's own (`name`,
+-- `avatar_url`), which reconnecting refreshes. NULL: use the platform's.
+ALTER TABLE channels ADD COLUMN custom_name TEXT;
+ALTER TABLE channels ADD COLUMN custom_picture TEXT;
+-- Preferred posting times: JSON array of minutes after local midnight.
+-- NULL: the defaults (`channel_org::DEFAULT_TIME_SLOTS`).
+ALTER TABLE channels ADD COLUMN time_slots TEXT;
+ALTER TABLE channels ADD COLUMN customer_id TEXT REFERENCES customers(id) ON DELETE SET NULL;
+"#;
 
 pub fn open(path: &Path) -> Result<Connection> {
     let conn = Connection::open(path)?;
@@ -154,8 +175,11 @@ fn opt_ts(s: Option<String>) -> rusqlite::Result<Option<DateTime<Utc>>> {
     s.as_deref().map(parse_ts).transpose()
 }
 
-pub const CHANNEL_COLS: &str =
-    "id, provider, name, username, avatar_url, disabled, needs_reconnect, created_at";
+/// `name` and `avatar_url` are what to show: the local ones when set, else
+/// the platform's (see `channel_org.rs`).
+pub const CHANNEL_COLS: &str = "id, provider, COALESCE(custom_name, name), username, \
+     COALESCE(custom_picture, avatar_url), disabled, needs_reconnect, created_at, \
+     name, custom_name, avatar_url, custom_picture IS NOT NULL, customer_id, time_slots";
 
 pub fn channel_row(r: &Row) -> rusqlite::Result<Channel> {
     Ok(Channel {
@@ -167,6 +191,14 @@ pub fn channel_row(r: &Row) -> rusqlite::Result<Channel> {
         disabled: r.get(5)?,
         needs_reconnect: r.get(6)?,
         created_at: parse_ts(&r.get::<_, String>(7)?)?,
+        platform_name: r.get(8)?,
+        custom_name: r.get(9)?,
+        platform_avatar_url: r.get(10)?,
+        custom_picture: r.get(11)?,
+        customer_id: r.get(12)?,
+        time_slots: crate::channel_org::parse_time_slots(
+            r.get::<_, Option<String>>(13)?.as_deref(),
+        ),
     })
 }
 

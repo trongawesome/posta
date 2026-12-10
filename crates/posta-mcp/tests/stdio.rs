@@ -289,6 +289,7 @@ async fn every_tool_over_stdio() {
         [
             "create_post",
             "delete_post",
+            "find_free_slot",
             "get_post",
             "get_setting_options",
             "import_media",
@@ -297,8 +298,11 @@ async fn every_tool_over_stdio() {
             "list_platforms",
             "list_posts",
             "list_posts_needing_attention",
+            "rename_channel",
             "resolve_late_post",
             "scheduler_status",
+            "set_channel_group",
+            "set_time_slots",
             "update_post",
             "validate_post",
         ]
@@ -313,6 +317,7 @@ async fn every_tool_over_stdio() {
         "list_media",
         "scheduler_status",
         "list_posts_needing_attention",
+        "find_free_slot",
     ] {
         assert_eq!(
             find(&tools, name)["annotations"]["readOnlyHint"],
@@ -329,6 +334,9 @@ async fn every_tool_over_stdio() {
         "update_post",
         "import_media",
         "resolve_late_post",
+        "set_time_slots",
+        "rename_channel",
+        "set_channel_group",
     ] {
         let a = &find(&tools, name)["annotations"];
         assert_eq!(a["readOnlyHint"], false, "{name}");
@@ -946,4 +954,78 @@ fn print_config_uses_absolute_path() {
     let v: Value = serde_json::from_str(&json).unwrap();
     let cmd = v["mcpServers"]["posta"]["command"].as_str().unwrap();
     assert!(std::path::Path::new(cmd).is_absolute(), "{cmd}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn channel_organization_tools() {
+    let dir = tempfile::tempdir().unwrap();
+    let seed = seed(dir.path()).await;
+    let alice = seed.alice.clone();
+    let mut c = Client::start(dir.path()).await;
+
+    let r = c
+        .call(
+            "rename_channel",
+            json!({ "channelId": alice, "name": "Brand feed" }),
+        )
+        .await;
+    assert_eq!(r["channel"]["name"], "Brand feed");
+    assert!(r["channel"]["platformName"].is_string(), "{r}");
+
+    let r = c
+        .call(
+            "set_time_slots",
+            json!({ "channelId": alice, "times": ["17:00", "09:30"] }),
+        )
+        .await;
+    assert_eq!(r["channel"]["timeSlots"], json!(["09:30", "17:00"]));
+    let err = c
+        .fail(
+            "set_time_slots",
+            json!({ "channelId": alice, "times": ["9am"] }),
+        )
+        .await;
+    assert!(err.contains("9am"), "{err}");
+
+    let r = c
+        .call(
+            "set_channel_group",
+            json!({ "channelId": alice, "group": "Acme" }),
+        )
+        .await;
+    assert_eq!(r["channel"]["group"], "Acme");
+    let list = c.call("list_channels", json!({})).await;
+    let me = list["channels"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|ch| ch["id"] == json!(alice))
+        .unwrap()
+        .clone();
+    assert_eq!(me["group"], "Acme");
+    assert_eq!(me["name"], "Brand feed");
+
+    // The slot is read in the server's time zone (TZ above).
+    let r = c
+        .call("find_free_slot", json!({ "channelIds": [alice] }))
+        .await;
+    let at = chrono::DateTime::parse_from_rfc3339(r["publishAt"].as_str().unwrap()).unwrap();
+    assert!(at > Utc::now(), "{r}");
+    let local = r["local"].as_str().unwrap();
+    assert!(local.contains("09:30") || local.contains("17:00"), "{r}");
+    c.fail("find_free_slot", json!({ "channelIds": ["nope"] }))
+        .await;
+
+    let r = c
+        .call(
+            "set_channel_group",
+            json!({ "channelId": alice, "group": null }),
+        )
+        .await;
+    assert!(r["channel"].get("group").is_none(), "{r}");
+    let r = c
+        .call("rename_channel", json!({ "channelId": alice, "name": "" }))
+        .await;
+    assert!(r["channel"].get("platformName").is_none(), "{r}");
+    c.stop().await;
 }

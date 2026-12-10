@@ -129,3 +129,30 @@ All additive; existing calls and JSON keep their shape.
 - `ProviderInfo.sharesAppWith: string | absent`: the provider whose saved app credentials sign-in falls back to when none are saved for this one (`instagram-facebook` -> `facebook`).
 - `AppCredentialStatus.sharedFrom: string | absent`: when nothing is saved for the provider but its `sharesAppWith` provider has credentials saved, that provider's name; `fields` then holds their non-secret values and `configured` stays false. `begin_connect` uses them for fields left empty.
 - `Provider::connection_method()` and `Provider::shares_app_with()` (default `None`). Existing providers compile unchanged.
+
+## Additions 0.5: organizing channels
+
+All additive; existing calls and JSON keep their shape. Ported from Postiz's channel menu (preferences, time slots, customers); `crates/posta-core/src/channel_org.rs` cites the Postiz files and says where Posta differs. Database migration: one self-contained step (`CHANNEL_ORGANIZATION` in `db.rs`), last in the list: table `customers`, and `channels.custom_name`, `custom_picture`, `time_slots`, `customer_id`.
+
+Types (camelCase JSON):
+
+- `Channel.name` and `Channel.avatarUrl` are now the values to show: the local name and picture when set, else the platform's. New fields: `platformName` (the name from the platform), `customName?`, `platformAvatarUrl?`, `customPicture: bool`, `customerId?`, `timeSlots: [u16]` (minutes after local midnight, sorted). All default when absent, so older JSON still reads.
+- `Customer {id, name, channelCount, createdAt}`: a customer group. Names are unique ignoring case.
+- `DEFAULT_TIME_SLOTS = [120, 400, 700]` (02:00, 06:40, 11:40, Postiz's defaults), used for a channel that has never set its slots.
+
+Core (`Posta`):
+
+- `set_channel_name(id, Option<&str>) -> Channel`: a name shown only in Posta (spaces collapsed, at most 100 characters). `None` or blank goes back to the platform's name. Reconnecting and token refreshes keep it.
+- `set_channel_picture(id, Option<&Path>) -> Channel`: reads a JPEG, PNG, GIF or WebP file, crops it square to 192 px and stores it as a PNG data URL. `None` goes back to the platform's picture. Not a picture: `invalid`.
+- `set_time_slots(id, Option<Vec<u16>>) -> Channel`: at most 96 times, each below 1440; repeats dropped. `Some(vec![])` means no slots; `None` the defaults.
+- `next_free_slot(&[channel_id]) -> DateTime<Utc>` (this computer's time zone) and `next_free_slot_in(&[channel_id], &Tz)`: the earliest slot of the union of the channels' slots, strictly after now, at which none of those channels has a post (root posts with a time, any status), searching up to a year ahead. Empty ids: every channel that is turned on. No slots at all: the defaults. Slots keep their wall time across daylight-saving changes (a time in the spring gap moves forward an hour; a repeated time uses the first one).
+- `channel_org::{slot_instant, first_free_slot, parse_slot, format_slot}`: the pure functions behind it.
+- `customers() -> Vec<Customer>` (by name), `get_customer(id)`, `create_customer(name) -> Customer` (returns the existing group of that name, like Postiz), `rename_customer(id, name)` (`invalid` if another group has the name), `delete_customer(id)` (its channels stay, without a group), `set_channel_customer(channel_id, Option<customer_id>) -> Channel`.
+
+Tauri commands added (in `channel_commands.rs`): `set_channel_name {id, name}`, `set_channel_picture {id, path}`, `set_time_slots {id, slots}`, `next_free_slot {channelIds}` (RFC 3339 string), `customers {}`, `create_customer {name}`, `rename_customer {id, name}`, `delete_customer {id}`, `set_channel_customer {id, customerId}`.
+
+MCP: `list_channels` entries gain `timeSlots` (`"HH:MM"`), `platformName` when renamed, and `group` (its name) when grouped. New tools: `find_free_slot {channelIds?}` (read-only; returns `publishAt`, `local`, `timezone`), `set_time_slots {channelId, times}` (`null` = defaults), `rename_channel {channelId, name}`, `set_channel_group {channelId, group}` (by name, made if new; `null` takes the channel out). None needs `confirm`: they change only Posta's own settings.
+
+CLI: `posta channels rename <id> <name> | --reset`, `posta channels picture <id> <file> | --reset`, `posta channels slots <id> [HH:MM ...] [--reset | --clear]`, `posta channels group <id> <name> | --none`, `posta channels next-slot [--channel <id> ...]`, `posta groups list | rename <id> <name> | delete <id>`.
+
+Desktop: a "…" menu on each channel (rename, reset name, change or reset picture, edit time slots, group); channels listed by group, with a Groups section to rename or delete groups; a group picker at the top of the sidebar that narrows the sidebar, calendar and the composer's channel picker (kept in `localStorage` as `posta.groupFilter`); free time slots in the calendar's week view with the channels' pictures (click one to compose there with those channels); "Next free slot" beside the composer's date. `ComposerRequest.channelIds` starts the composer with given channels.

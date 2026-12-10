@@ -103,6 +103,26 @@ export interface Channel {
   disabled: boolean;
   needsReconnect: boolean;
   createdAt: string;
+  // Additions 0.5 (channel organization).
+  /** The platform's own name, refreshed on reconnect. */
+  platformName: string;
+  /** The name set in Posta, if renamed. */
+  customName?: string | null;
+  platformAvatarUrl?: string | null;
+  /** Whether avatarUrl is a picture set in Posta. */
+  customPicture: boolean;
+  /** The customer group the channel is in. */
+  customerId?: string | null;
+  /** Preferred posting times: minutes after midnight in the user's time zone, ascending. */
+  timeSlots: number[];
+}
+
+/** A customer group of channels (Postiz "customers"). */
+export interface Customer {
+  id: string;
+  name: string;
+  channelCount: number;
+  createdAt: string;
 }
 
 export type PostStatus =

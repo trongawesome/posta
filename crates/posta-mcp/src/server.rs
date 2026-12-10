@@ -383,6 +383,47 @@ pub struct SettingOptionsArgs {
     pub key: String,
 }
 
+// ---------- channel organization (posta-core 0.5) ----------
+
+#[derive(Debug, Default, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct FindSlotArgs {
+    /// Channel ids from list_channels. Leave out or empty for every channel that is turned on.
+    #[serde(default)]
+    pub channel_ids: Vec<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct SetTimeSlotsArgs {
+    /// Channel id from list_channels.
+    pub channel_id: String,
+    /// Preferred posting times as "HH:MM" in the user's timezone (the one list_channels
+    /// reports), such as ["09:00", "17:30"]. An empty list removes every slot; null goes back
+    /// to the defaults (02:00, 06:40, 11:40).
+    pub times: Option<Vec<String>>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct RenameChannelArgs {
+    /// Channel id from list_channels.
+    pub channel_id: String,
+    /// The name Posta shows for the channel. null or "" goes back to the platform's name.
+    /// The platform account itself is not renamed.
+    pub name: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct SetChannelGroupArgs {
+    /// Channel id from list_channels.
+    pub channel_id: String,
+    /// The customer group's name (a client or brand). A new name makes a new group; an
+    /// existing name (any case) reuses it. null or "" takes the channel out of its group.
+    pub group: Option<String>,
+}
+
 // ---------- server ----------
 
 #[derive(Clone)]
@@ -684,10 +725,21 @@ impl PostaServer {
             return json_result(&json!({ "channels": [], "message": NO_CHANNELS, "now": now }));
         }
         let bucket = self.bucket_ready().await;
+        let groups: HashMap<String, String> = core!(self.posta.customers().await)
+            .into_iter()
+            .map(|g| (g.id, g.name))
+            .collect();
         let channels: Vec<Value> = look
             .order
             .iter()
-            .map(|id| view::channel_view(&look.channels[id]))
+            .map(|id| {
+                let c = &look.channels[id];
+                let mut v = view::channel_view(c);
+                if let Some(g) = c.customer_id.as_ref().and_then(|g| groups.get(g)) {
+                    v["group"] = json!(g);
+                }
+                v
+            })
             .collect();
         let mut platforms = serde_json::Map::new();
         for c in look.channels.values() {
@@ -1321,6 +1373,104 @@ impl PostaServer {
             out["scheduler"] = self.scheduler_note().await;
         }
         json_result(&out)
+    }
+
+    /// Find the next free time slot of channels: the first of their preferred posting times
+    /// (timeSlots in list_channels), from now on, that none of their posts is at yet. Use it
+    /// when the user says "the next free slot" or "whenever there's room", then pass the time
+    /// as publishAt to create_post. Never in the past.
+    #[tool(annotations(
+        title = "Find next free slot",
+        read_only_hint = true,
+        open_world_hint = false
+    ))]
+    async fn find_free_slot(&self, Parameters(args): Parameters<FindSlotArgs>) -> ToolResult {
+        let look = core!(self.lookup().await);
+        if look.channels.is_empty() {
+            return tool_error(NO_CHANNELS);
+        }
+        if let Some(bad) = args
+            .channel_ids
+            .iter()
+            .find(|id| !look.channels.contains_key(*id))
+        {
+            return tool_error(look.unknown_channel(bad));
+        }
+        let at = core!(self.posta.next_free_slot(&args.channel_ids).await);
+        json_result(&json!({
+            "publishAt": time::utc(at),
+            "local": time::local(at),
+            "timezone": time::tz_name(),
+        }))
+    }
+
+    /// Set a channel's preferred posting times (its time slots), used by find_free_slot and
+    /// shown on the user's calendar. Changes only Posta's settings, never the platform.
+    #[tool(annotations(
+        title = "Set time slots",
+        read_only_hint = false,
+        destructive_hint = false,
+        idempotent_hint = true,
+        open_world_hint = false
+    ))]
+    async fn set_time_slots(&self, Parameters(args): Parameters<SetTimeSlotsArgs>) -> ToolResult {
+        let slots = match &args.times {
+            None => None,
+            Some(list) => Some(check!(
+                list.iter()
+                    .map(|t| posta_core::channel_org::parse_slot(t))
+                    .collect::<Result<Vec<_>, _>>()
+            )),
+        };
+        let c = core!(self.posta.set_time_slots(&args.channel_id, slots).await);
+        json_result(&json!({ "channel": view::channel_view(&c) }))
+    }
+
+    /// Show a channel under another name in Posta (in the app and in these tools). The
+    /// account's name on the platform does not change. null or "" goes back to it.
+    #[tool(annotations(
+        title = "Rename channel in Posta",
+        read_only_hint = false,
+        destructive_hint = false,
+        idempotent_hint = true,
+        open_world_hint = false
+    ))]
+    async fn rename_channel(&self, Parameters(args): Parameters<RenameChannelArgs>) -> ToolResult {
+        let c = core!(
+            self.posta
+                .set_channel_name(&args.channel_id, args.name.as_deref())
+                .await
+        );
+        json_result(&json!({ "channel": view::channel_view(&c) }))
+    }
+
+    /// Put a channel in a customer group (a client or brand), or take it out. Groups narrow
+    /// the user's sidebar, calendar and channel picker in the Posta app.
+    #[tool(annotations(
+        title = "Set channel group",
+        read_only_hint = false,
+        destructive_hint = false,
+        idempotent_hint = true,
+        open_world_hint = false
+    ))]
+    async fn set_channel_group(
+        &self,
+        Parameters(args): Parameters<SetChannelGroupArgs>,
+    ) -> ToolResult {
+        let group = match args.group.as_deref().map(str::trim) {
+            None | Some("") => None,
+            Some(name) => Some(core!(self.posta.create_customer(name).await)),
+        };
+        let c = core!(
+            self.posta
+                .set_channel_customer(&args.channel_id, group.as_ref().map(|g| g.id.as_str()))
+                .await
+        );
+        let mut v = view::channel_view(&c);
+        if let Some(g) = &group {
+            v["group"] = json!(g.name);
+        }
+        json_result(&json!({ "channel": v }))
     }
 }
 

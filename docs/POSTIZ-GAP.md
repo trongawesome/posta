@@ -56,9 +56,9 @@ Version 1 scope, decided 2026-12-10: everything that works locally or with a key
 
 | Feature | Status | Size |
 |---|---|---|
-| Time slots per channel and "next free slot" | Building | Small |
-| Rename a channel, custom picture | Building | Small |
-| Customer groups, with a calendar filter | Building | Small |
+| Time slots per channel and "next free slot" | Done. Postiz's defaults (02:00, 06:40, 11:40), kept as local times rather than UTC; next free slot across the chosen channels, never in the past, daylight-saving aware; free slots in the week view; composer, CLI and MCP | Small |
+| Rename a channel, custom picture | Done. Local name and picture, with "Reset name" and "Reset picture"; both survive reconnecting and token refreshes. Postiz has no custom picture | Small |
+| Customer groups, with a calendar filter | Done. Groups made by name as in Postiz; one picker narrows the sidebar, calendar and channel picker; groups can be renamed or deleted (deleting keeps the channels) | Small |
 
 ## Analytics
 
