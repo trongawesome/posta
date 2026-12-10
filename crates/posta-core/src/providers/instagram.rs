@@ -739,48 +739,47 @@ pub(crate) fn validate_post(post: &OutgoingPost, is_reply: bool) -> Result<(), S
     // Caption and comment length (MAX_CAPTION) is checked by the core.
     if is_reply {
         if !post.media.is_empty() {
-            return Err(
-                "the first comment can only be text; move the photos or videos to the post"
-                    .into(),
-            );
+            return Err(crate::messages::Msg::InstagramCommentText.into());
         }
         if post.content.trim().is_empty() {
-            return Err("the comment is empty".into());
+            return Err(crate::messages::Msg::InstagramCommentEmpty.into());
         }
         return Ok(());
     }
     if post.media.is_empty() {
-        return Err("Instagram posts need at least one photo or video".into());
+        return Err(crate::messages::Msg::InstagramNeedsMedia.into());
     }
     if post.media.len() > MAX_ITEMS {
-        return Err(format!(
-            "Instagram takes at most {MAX_ITEMS} photos or videos in one post (this one has {})",
-            post.media.len()
-        ));
+        return Err(crate::messages::Msg::InstagramTooManyItems {
+            max: MAX_ITEMS,
+            count: post.media.len(),
+        }
+        .into());
     }
     if collaborators(post).len() > MAX_COLLABORATORS {
-        return Err(format!(
-            "Instagram takes at most {MAX_COLLABORATORS} collaborators"
-        ));
+        return Err(crate::messages::Msg::InstagramTooManyCollaborators {
+            max: MAX_COLLABORATORS,
+        }
+        .into());
     }
     // Postiz checkValidity (instagram.provider.ts:83-93).
     if flag(&post.settings, "is_trial_reel") {
         if post.media.len() > 1 {
-            return Err("a Trial Reel can only have one video".into());
+            return Err(crate::messages::Msg::InstagramTrialReelOneVideo.into());
         }
         if post.media.iter().all(|m| m.mime != "video/mp4") {
-            return Err("a Trial Reel must be a video".into());
+            return Err(crate::messages::Msg::InstagramTrialReelVideo.into());
         }
     }
     for m in &post.media {
         if !is_image(m) && m.mime != "video/mp4" {
-            return Err(format!(
-                "Instagram takes photos (JPEG, or PNG, GIF and WebP converted to JPEG) and MP4 videos, not {}",
-                m.mime
-            ));
+            return Err(crate::messages::Msg::InstagramFileType {
+                mime: m.mime.clone(),
+            }
+            .into());
         }
         if m.alt.as_deref().is_some_and(|a| a.chars().count() > MAX_ALT) {
-            return Err(format!("alt text can be at most {MAX_ALT} characters"));
+            return Err(crate::messages::Msg::AltTooLong { max: MAX_ALT }.into());
         }
     }
     Ok(())
@@ -841,7 +840,7 @@ impl Provider for Instagram {
     /// can't take them (channels with nothing recorded let Instagram decide).
     fn validate_with(&self, ctx: &ValidationContext, post: &OutgoingPost) -> Result<(), String> {
         if ctx.is_reply && lacks_permission(ctx, COMMENT_PERMISSION) {
-            return Err("thread replies are posted as comments, and this channel was connected without permission to comment. Reconnect it in Channels with \"Also post thread replies as comments\" turned on, or remove the replies".into());
+            return Err(crate::messages::Msg::RepliesNeedCommentPermission.into());
         }
         self.validate(post, ctx.is_reply)
     }

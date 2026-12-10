@@ -5,10 +5,13 @@
 export class PostaError extends Error {
   /** The core's stable error kind: "invalid", "not_found", "connect", "media_host_required", ... */
   readonly code: string;
-  constructor(code: string, message: string) {
+  /** The message's own code and parameters, for its translation (see i18n `coreMessage`). */
+  readonly coded: { code: string; params: Record<string, unknown> } | null;
+  constructor(code: string, message: string, coded: { code: string; params: Record<string, unknown> } | null = null) {
     super(message);
     this.name = "PostaError";
     this.code = code;
+    this.coded = coded;
   }
 }
 

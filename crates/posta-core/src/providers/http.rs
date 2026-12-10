@@ -39,6 +39,7 @@ use serde_json::Value;
 
 use super::ProviderError;
 use crate::clock::{Sleeper, TokioSleeper};
+use crate::messages::Msg;
 
 /// What a provider's own classifier decided about an error response.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -183,14 +184,18 @@ impl HttpClient {
                 Ok(b) => b.to_vec(),
                 Err(e) if (200..300).contains(&status) => {
                     return Err(match effect {
-                        Effect::Safe => {
-                            ProviderError::Retryable(format!("could not read the response: {e}"))
-                        }
-                        Effect::Publish | Effect::PublishDeduplicated => {
-                            ProviderError::Unknown(format!(
-                                "the platform accepted the request but the response could not be read: {e}"
-                            ))
-                        }
+                        Effect::Safe => ProviderError::Retryable(
+                            Msg::ResponseUnreadable {
+                                error: e.to_string(),
+                            }
+                            .into(),
+                        ),
+                        Effect::Publish | Effect::PublishDeduplicated => ProviderError::Unknown(
+                            Msg::AcceptedResponseUnreadable {
+                                error: e.to_string(),
+                            }
+                            .into(),
+                        ),
                     });
                 }
                 Err(_) => Vec::new(),
@@ -207,16 +212,23 @@ impl HttpClient {
             // A publish answered with a server or gateway error may have
             // gone out before the error: never send it again.
             if effect.publishes() && (500..600).contains(&status) {
-                return Err(ProviderError::Unknown(format!(
-                    "the platform answered HTTP {status} ({}), so it is not known whether it went out",
-                    platform_message(&text)
-                )));
+                return Err(ProviderError::Unknown(
+                    Msg::ServerErrorUnknown {
+                        status: status.into(),
+                        answer: platform_message(&text),
+                    }
+                    .into(),
+                ));
             }
             if retries >= self.max_retries {
-                return Err(ProviderError::BadBody(format!(
-                    "{last_message} (HTTP {status}: {})",
-                    platform_message(&text)
-                )));
+                return Err(ProviderError::BadBody(
+                    Msg::RetriesExhausted {
+                        detail: last_message.into(),
+                        status: status.into(),
+                        answer: platform_message(&text),
+                    }
+                    .into(),
+                ));
             }
 
             let classified = classify(if text.is_empty() { "{}" } else { &text }, status);
@@ -226,21 +238,28 @@ impl HttpClient {
                 || text.contains("Rate limit");
             if effect.publishes() {
                 if let Some(Classified::Unclear(m)) = &classified {
-                    return Err(ProviderError::Unknown(format!(
-                        "{m} (HTTP {status}), so it is not known whether it went out"
-                    )));
+                    return Err(ProviderError::Unknown(
+                        Msg::UnclearAnswer {
+                            answer: m.clone(),
+                            status: status.into(),
+                        }
+                        .into(),
+                    ));
                 }
                 if rate_limited && effect == Effect::Publish {
                     let m = match &classified {
                         Some(Classified::Retry(m) | Classified::BadBody(m)) => m.clone(),
-                        _ => format!(
-                            "The platform refused it because too many requests were sent (HTTP {status})"
-                        ),
+                        _ => Msg::TooManyRequests {
+                            status: status.into(),
+                        }
+                        .to_string(),
                     };
-                    return Err(ProviderError::BadBody(format!(
-                        "{}. Nothing was published; try again later",
-                        m.trim_end_matches('.')
-                    )));
+                    return Err(ProviderError::BadBody(
+                        Msg::RateLimitedPublish {
+                            detail: m.trim_end_matches('.').into(),
+                        }
+                        .into(),
+                    ));
                 }
             }
             let unclear = matches!(classified, Some(Classified::Unclear(_)));
@@ -248,7 +267,10 @@ impl HttpClient {
                 if let Some(Classified::Retry(m) | Classified::Unclear(m)) = &classified {
                     last_message = m.clone();
                 } else {
-                    last_message = format!("Rate limited or server error (HTTP {status})");
+                    last_message = Msg::RateLimitedOrServerError {
+                        status: status.into(),
+                    }
+                    .to_string();
                 }
                 self.sleeper.sleep(self.retry_wait).await;
                 retries += 1;
@@ -260,7 +282,13 @@ impl HttpClient {
                 Some(Classified::RefreshToken(_)) => ProviderError::RefreshToken,
                 None if status == 401 => ProviderError::RefreshToken,
                 Some(Classified::BadBody(m)) => ProviderError::BadBody(m),
-                _ => ProviderError::BadBody(format!("HTTP {status}: {}", platform_message(&text))),
+                _ => ProviderError::BadBody(
+                    Msg::PlatformHttpError {
+                        status: status.into(),
+                        answer: platform_message(&text),
+                    }
+                    .into(),
+                ),
             });
         }
     }
@@ -279,25 +307,46 @@ impl HttpClient {
     {
         let resp = self.send(effect, classify, build).await?;
         resp.json::<T>().map_err(|e| match effect {
-            Effect::Safe => {
-                ProviderError::BadBody(format!("unexpected response from the platform: {e}"))
-            }
-            Effect::Publish | Effect::PublishDeduplicated => ProviderError::Unknown(format!(
-                "the platform accepted the post but returned an unexpected response: {e}"
-            )),
+            Effect::Safe => ProviderError::BadBody(
+                Msg::UnexpectedResponse {
+                    error: e.to_string(),
+                }
+                .into(),
+            ),
+            Effect::Publish | Effect::PublishDeduplicated => ProviderError::Unknown(
+                Msg::AcceptedUnexpectedResponse {
+                    error: e.to_string(),
+                }
+                .into(),
+            ),
         })
     }
 }
 
 fn transport_error(e: &reqwest::Error, effect: Effect) -> ProviderError {
     if e.is_builder() {
-        return ProviderError::BadBody(format!("invalid request: {e}"));
+        return ProviderError::BadBody(
+            Msg::InvalidRequest {
+                error: e.to_string(),
+            }
+            .into(),
+        );
     }
     if e.is_connect() || effect == Effect::Safe {
         // The connection was never made (or the call is safe to repeat).
-        return ProviderError::Retryable(format!("could not reach the platform: {e}"));
+        return ProviderError::Retryable(
+            Msg::PlatformUnreachable {
+                error: e.to_string(),
+            }
+            .into(),
+        );
     }
-    ProviderError::Unknown(format!("the connection failed while sending the post: {e}"))
+    ProviderError::Unknown(
+        Msg::ConnectionFailedSending {
+            error: e.to_string(),
+        }
+        .into(),
+    )
 }
 
 /// Pulls a readable message out of a platform error body: a top-level
@@ -351,9 +400,19 @@ impl HttpClient {
     {
         let resp = build(&self.client).send().await.map_err(|e| {
             if e.is_builder() {
-                ProviderError::BadBody(format!("invalid request: {e}"))
+                ProviderError::BadBody(
+                    Msg::InvalidRequest {
+                        error: e.to_string(),
+                    }
+                    .into(),
+                )
             } else {
-                ProviderError::Retryable(format!("could not reach the platform: {e}"))
+                ProviderError::Retryable(
+                    Msg::PlatformUnreachable {
+                        error: e.to_string(),
+                    }
+                    .into(),
+                )
             }
         })?;
         let status = resp.status().as_u16();
@@ -374,23 +433,36 @@ pub fn search_error(platform: &str, status: u16, body: &str) -> ProviderError {
     let rate_limited =
         status == 429 || body.contains("rate_limit_exceeded") || body.contains("Rate limit");
     if rate_limited {
-        return ProviderError::Retryable(format!(
-            "{platform} is limiting searches right now. Wait a minute, then type again"
-        ));
+        return ProviderError::Retryable(
+            Msg::SearchRateLimited {
+                platform: platform.into(),
+            }
+            .into(),
+        );
     }
     match status {
         401 => ProviderError::RefreshToken,
-        403 => ProviderError::BadBody(format!(
-            "{platform} refused the search: {}",
-            platform_message(body)
-        )),
-        500..=599 => ProviderError::Retryable(format!(
-            "{platform} is having trouble right now (HTTP {status}). Try again in a moment"
-        )),
-        _ => ProviderError::BadBody(format!(
-            "{platform} could not search: {}",
-            platform_message(body)
-        )),
+        403 => ProviderError::BadBody(
+            Msg::SearchRefused {
+                platform: platform.into(),
+                answer: platform_message(body),
+            }
+            .into(),
+        ),
+        500..=599 => ProviderError::Retryable(
+            Msg::SearchTrouble {
+                platform: platform.into(),
+                status: status.into(),
+            }
+            .into(),
+        ),
+        _ => ProviderError::BadBody(
+            Msg::SearchFailed {
+                platform: platform.into(),
+                answer: platform_message(body),
+            }
+            .into(),
+        ),
     }
 }
 

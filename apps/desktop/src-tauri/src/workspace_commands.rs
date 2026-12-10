@@ -63,9 +63,11 @@ pub struct DeleteWorkspaceArgs {
 }
 
 fn invalid(msg: impl Into<String>) -> CmdError {
+    let message = msg.into();
     CmdError {
         code: "invalid".into(),
-        message: msg.into(),
+        coded: posta_core::messages::recognise(&message),
+        message,
     }
 }
 
@@ -111,7 +113,11 @@ impl NamedSink {
         if let Ok(list) = self.workspaces.list() {
             if list.len() > 1 {
                 if let Some(w) = list.iter().find(|w| w.id() == self.id) {
-                    n.title = format!("{} · {}", w.name(), n.title);
+                    n.title = posta_core::messages::Msg::WorkspaceNotice {
+                        workspace: w.name().to_string(),
+                        title: n.title.as_str().into(),
+                    }
+                    .to_string();
                 }
             }
         }
@@ -236,7 +242,10 @@ pub fn start_all(
                     );
                     posta_core::scheduler_state::record_scheduler_problem(
                         &w.path,
-                        &format!("its data could not be opened ({e})"),
+                        &posta_core::messages::Msg::DataNotOpened {
+                            detail: e.to_string().into(),
+                        }
+                        .to_string(),
                     );
                     continue;
                 }

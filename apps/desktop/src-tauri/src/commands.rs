@@ -253,6 +253,9 @@ pub struct Attempt {
     /// `ok`, `failed`, `retry`, ..., or `running` while it is in progress.
     pub outcome: String,
     pub message: Option<String>,
+    /// `message` as a coded message the app translates.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub message_coded: Option<posta_core::messages::Coded>,
 }
 
 /// An error as the frontend gets it.
@@ -262,6 +265,10 @@ pub struct CmdError {
     pub code: String,
     /// A sentence the UI can show as is.
     pub message: String,
+    /// `message` as a coded message (`{code, params}`, see
+    /// `posta_core::messages`) the app translates; absent when it has none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub coded: Option<posta_core::messages::Coded>,
 }
 
 impl std::fmt::Display for CmdError {
@@ -280,7 +287,12 @@ pub fn message(e: posta_core::Error) -> CmdError {
         Error::NotFound(what) => format!("Could not find {what}. It may have been deleted."),
         other => capitalize(&other.to_string()),
     };
-    CmdError { code, message }
+    let coded = posta_core::messages::recognise(&message);
+    CmdError {
+        code,
+        message,
+        coded,
+    }
 }
 
 fn capitalize(s: &str) -> String {
@@ -391,6 +403,7 @@ pub mod ops {
             .map(|(attempt, outcome, message)| Attempt {
                 attempt,
                 outcome,
+                message_coded: posta_core::messages::recognise_opt(message.as_deref()),
                 message,
             })
             .collect())

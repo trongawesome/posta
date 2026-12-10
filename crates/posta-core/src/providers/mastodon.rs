@@ -293,12 +293,10 @@ impl Provider for Mastodon {
 
     fn validate(&self, post: &OutgoingPost, _is_reply: bool) -> Result<(), String> {
         if post.media.len() > MAX_MEDIA {
-            return Err(format!(
-                "Mastodon allows at most {MAX_MEDIA} attachments per post"
-            ));
+            return Err(crate::messages::Msg::MastodonTooManyMedia { max: MAX_MEDIA }.into());
         }
         if post.content.trim().is_empty() && post.media.is_empty() {
-            return Err("the post is empty".into());
+            return Err(crate::messages::Msg::PostEmpty.into());
         }
         Ok(())
     }

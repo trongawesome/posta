@@ -328,7 +328,7 @@ impl Posta {
             None => {
                 let saved = self
                     .email_settings()?
-                    .ok_or_else(|| Error::Invalid("Set up email first.".into()))?;
+                    .ok_or_else(|| -> Error { crate::messages::Msg::SetUpEmailFirst.into() })?;
                 self.complete_email(saved)?
             }
         };

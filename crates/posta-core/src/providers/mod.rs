@@ -233,18 +233,34 @@ pub fn check_length(
     if n <= max {
         return Ok(());
     }
-    let name = p.info().name;
-    let what = if ctx.is_reply {
-        "thread replies"
-    } else {
-        "posts"
-    };
-    let mut msg = format!("{name} {what} can be at most {max} characters (this one has {n})");
-    if let Some(h) = p.length_hint(ctx, post, n) {
-        msg.push_str(". ");
-        msg.push_str(&h);
+    use crate::messages::Msg;
+    let platform = p.info().name;
+    let (max, count) = (max, n);
+    Err(match (ctx.is_reply, p.length_hint(ctx, post, n)) {
+        (false, None) => Msg::PostsTooLong {
+            platform,
+            max,
+            count,
+        },
+        (true, None) => Msg::RepliesTooLong {
+            platform,
+            max,
+            count,
+        },
+        (false, Some(h)) => Msg::PostsTooLongHint {
+            platform,
+            max,
+            count,
+            hint: h.into(),
+        },
+        (true, Some(h)) => Msg::RepliesTooLongHint {
+            platform,
+            max,
+            count,
+            hint: h.into(),
+        },
     }
-    Err(msg)
+    .into())
 }
 
 /// Every provider check on one post, in order: length, then the

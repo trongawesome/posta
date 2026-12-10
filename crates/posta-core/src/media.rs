@@ -12,6 +12,7 @@ use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 
 use crate::error::{Error, Result};
+use crate::messages::Msg;
 
 /// Allowed types: (mime, file extension).
 pub const ALLOWED: &[(&str, &str)] = &[
@@ -55,16 +56,13 @@ fn mb(n: u64) -> u64 {
 
 /// The sentence for a file over its cap.
 pub fn too_large(mime: &str, size: u64) -> Error {
-    let kind = if mime.starts_with("video/") {
-        "videos"
+    let (size, max) = (mb(size), mb(max_bytes(mime)));
+    if mime.starts_with("video/") {
+        Msg::MediaTooLargeVideo { size, max }
     } else {
-        "images"
-    };
-    Error::Invalid(format!(
-        "this file is too large ({} MB); Posta takes {kind} up to {} MB",
-        mb(size),
-        mb(max_bytes(mime))
-    ))
+        Msg::MediaTooLargeImage { size, max }
+    }
+    .into()
 }
 
 pub struct Imported {
@@ -91,9 +89,10 @@ pub fn sniff(bytes: &[u8]) -> Result<(&'static str, &'static str)> {
         .find(|(m, _)| *m == mime)
         .copied()
         .ok_or_else(|| {
-            Error::Invalid(format!(
-                "unsupported file type {mime}; allowed: JPEG, PNG, GIF, WebP, MP4"
-            ))
+            Msg::MediaUnsupportedType {
+                mime: mime.to_string(),
+            }
+            .into()
         })
 }
 
@@ -101,8 +100,13 @@ pub fn sniff(bytes: &[u8]) -> Result<(&'static str, &'static str)> {
 /// regular file, checked before opening (so a FIFO or device is never
 /// opened) and again on the opened file. Returns the file and its size.
 pub fn open_regular_file(src: &Path) -> Result<(std::fs::File, u64)> {
-    let unreadable =
-        |e: std::io::Error| Error::Invalid(format!("could not read {}: {e}", src.display()));
+    let unreadable = |e: std::io::Error| -> Error {
+        Msg::MediaUnreadable {
+            path: src.display().to_string(),
+            error: e.to_string(),
+        }
+        .into()
+    };
     let real = std::fs::canonicalize(src).map_err(unreadable)?;
     let meta = std::fs::metadata(&real).map_err(unreadable)?;
     if !meta.file_type().is_file() {
@@ -125,10 +129,10 @@ pub fn open_regular_file(src: &Path) -> Result<(std::fs::File, u64)> {
 }
 
 fn not_a_file(src: &Path) -> Error {
-    Error::Invalid(format!(
-        "{} is not a regular file; pick an image or video file",
-        src.display()
-    ))
+    Msg::MediaNotAFile {
+        path: src.display().to_string(),
+    }
+    .into()
 }
 
 /// Size and type of a regular file, from its first bytes, without reading
@@ -138,7 +142,13 @@ pub fn inspect(src: &Path) -> Result<(u64, &'static str, &'static str)> {
     let mut head = Vec::new();
     file.take(SNIFF_BYTES)
         .read_to_end(&mut head)
-        .map_err(|e| Error::Invalid(format!("could not read {}: {e}", src.display())))?;
+        .map_err(|e| -> Error {
+            Msg::MediaUnreadable {
+                path: src.display().to_string(),
+                error: e.to_string(),
+            }
+            .into()
+        })?;
     let (mime, ext) = sniff(&head)?;
     Ok((size, mime, ext))
 }
@@ -147,8 +157,13 @@ pub fn inspect(src: &Path) -> Result<(u64, &'static str, &'static str)> {
 /// bytes, size checked against the cap first, copied in a stream.
 pub fn import(src: &Path, media_dir: &Path, id: &str) -> Result<Imported> {
     let (file, size) = open_regular_file(src)?;
-    let read_err =
-        |e: std::io::Error| Error::Invalid(format!("could not read {}: {e}", src.display()));
+    let read_err = |e: std::io::Error| -> Error {
+        Msg::MediaUnreadable {
+            path: src.display().to_string(),
+            error: e.to_string(),
+        }
+        .into()
+    };
     let mut reader = std::io::BufReader::new(file);
     let mut head = Vec::new();
     (&mut reader)
@@ -205,9 +220,12 @@ fn image_size(path: &PathBuf, mime: &str) -> Result<(Option<u32>, Option<u32>)> 
             .with_guessed_format()
             .map_err(Error::Io)?,
     };
-    let (w, h) = reader
-        .into_dimensions()
-        .map_err(|e| Error::Invalid(format!("could not read the image: {e}")))?;
+    let (w, h) = reader.into_dimensions().map_err(|e| -> Error {
+        Msg::ImageUnreadable {
+            error: e.to_string(),
+        }
+        .into()
+    })?;
     Ok((Some(w), Some(h)))
 }
 
@@ -225,9 +243,12 @@ pub fn import_bytes(bytes: &[u8], media_dir: &Path, id: &str) -> Result<Imported
                 .with_guessed_format()
                 .map_err(Error::Io)?,
         };
-        let (w, h) = reader
-            .into_dimensions()
-            .map_err(|e| Error::Invalid(format!("could not read the image: {e}")))?;
+        let (w, h) = reader.into_dimensions().map_err(|e| -> Error {
+            Msg::ImageUnreadable {
+                error: e.to_string(),
+            }
+            .into()
+        })?;
         (Some(w), Some(h))
     } else {
         (None, None)

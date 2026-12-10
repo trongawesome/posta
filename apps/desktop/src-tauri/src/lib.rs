@@ -8,6 +8,7 @@ pub mod changes;
 pub mod channel_commands;
 pub mod commands;
 pub mod composer_commands;
+pub mod lang;
 pub mod notifier;
 pub mod plug_commands;
 pub mod workspace_commands;
@@ -53,6 +54,9 @@ pub fn run() {
             // The workspace the window shows (Additions 0.17); every
             // workspace's scheduler runs below.
             let workspaces = posta_core::Workspaces::from_env();
+            // The interface language the page last chose, for the tray,
+            // notifications and the dialog below.
+            lang::set_current(lang::resolve(&lang::saved_choice(workspaces.root())));
             let shown = workspace_commands::shown_workspace(&workspaces);
             let dir = shown.path.clone();
             let posta = match Posta::open(&dir) {
@@ -66,7 +70,7 @@ pub fn run() {
                     }
                     let handle = app.handle().clone();
                     app.dialog()
-                        .message(posta_core::error::NEWER_DATA_MESSAGE)
+                        .message(lang::core(posta_core::error::NEWER_DATA_MESSAGE))
                         .title("Posta")
                         .kind(MessageDialogKind::Error)
                         .show(move |_| handle.exit(1));
@@ -224,6 +228,7 @@ pub fn run() {
             app_commands::time_zones,
             app_commands::theme,
             app_commands::set_theme,
+            app_commands::set_interface_language,
             app_commands::notification_settings,
             app_commands::set_notification_settings,
             app_commands::send_test_notification,
@@ -282,10 +287,22 @@ pub fn run() {
 }
 
 /// The tray (menu bar) icon with Open and Quit.
+/// The tray menu in the current interface language.
+fn tray_menu<R: tauri::Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
+    let open = MenuItem::with_id(app, "open", lang::t("tray.open", &[]), true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, "quit", lang::t("tray.quit", &[]), true, None::<&str>)?;
+    Menu::with_items(app, &[&open, &PredefinedMenuItem::separator(app)?, &quit])
+}
+
+/// Rebuilds the tray menu after the interface language changed.
+pub fn retranslate_tray<R: tauri::Runtime>(app: &AppHandle<R>) {
+    if let (Some(tray), Ok(menu)) = (app.tray_by_id("posta"), tray_menu(app)) {
+        let _ = tray.set_menu(Some(menu));
+    }
+}
+
 fn create_tray(app: &AppHandle) -> tauri::Result<()> {
-    let open = MenuItem::with_id(app, "open", "Open Posta", true, None::<&str>)?;
-    let quit = MenuItem::with_id(app, "quit", "Quit Posta", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&open, &PredefinedMenuItem::separator(app)?, &quit])?;
+    let menu = tray_menu(app)?;
     let mut tray = TrayIconBuilder::with_id("posta")
         .tooltip("Posta")
         .menu(&menu)

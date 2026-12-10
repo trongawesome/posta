@@ -36,7 +36,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::providers::{GRANTED_SCOPES, Provider, ProviderError, Release, Secrets};
-use crate::{Error, Posta, Result};
+use crate::{Posta, Result};
 
 /// How long a result is reused (Postiz caches `checkAnalytics` for 3600 s,
 /// integration.service.ts:966-976).
@@ -207,6 +207,10 @@ pub struct ChannelAnalytics {
     /// A sentence for every status but `ok`.
     #[serde(default)]
     pub reason: Option<String>,
+    /// `reason` as a coded message for the app's translation
+    /// ([`crate::messages`]). Addition (0.18).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason_coded: Option<crate::messages::Coded>,
     #[serde(default)]
     pub permission: Option<PermissionHint>,
     pub metrics: Vec<AnalyticsMetric>,
@@ -231,6 +235,10 @@ pub struct PostAnalytics {
     pub status: AnalyticsStatus,
     #[serde(default)]
     pub reason: Option<String>,
+    /// `reason` as a coded message for the app's translation
+    /// ([`crate::messages`]). Addition (0.18).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason_coded: Option<crate::messages::Coded>,
     #[serde(default)]
     pub permission: Option<PermissionHint>,
     pub metrics: Vec<AnalyticsMetric>,
@@ -413,32 +421,52 @@ impl Posta {
     ) -> String {
         let name = p.info().name;
         let hint = Self::permission_hint(p);
-        let choice = hint
+        use crate::messages::Msg;
+        let option = hint
             .as_ref()
             .filter(|h| !h.label.is_empty())
-            .map(|h| format!(" with \"{}\" turned on", h.label))
-            .unwrap_or_default();
-        let what = if missing.is_empty() {
+            .map(|h| h.label.clone());
+        let permission = if missing.is_empty() {
             hint.map(|h| h.permissions.join(" and "))
                 .unwrap_or_default()
         } else {
             missing.join(" and ")
         };
-        let mut s = if what.is_empty() {
-            // Platforms with no named statistics permission (Mastodon, a
-            // token made without read access).
-            format!(
-                "{name} did not allow Posta to read statistics for this channel. Check the permissions of your {name} app or access token, then reconnect the channel in Channels{choice}."
-            )
-        } else {
-            format!(
-                "Statistics need the {what} permission, which this channel was connected without. Add it to your {name} developer app, then reconnect the channel in Channels{choice}."
-            )
-        };
-        if let Some(m) = platform.filter(|m| !m.is_empty()) {
-            s.push_str(&format!(" {name} said: {m}"));
+        let answer = platform.filter(|m| !m.is_empty()).map(str::to_string);
+        // Platforms with no named statistics permission (Mastodon, a token
+        // made without read access) get the first sentence.
+        let platform = name;
+        match (permission.is_empty(), option, answer) {
+            (true, None, None) => Msg::StatsNotAllowed { platform },
+            (true, None, Some(answer)) => Msg::StatsNotAllowedSaid { platform, answer },
+            (true, Some(option), None) => Msg::StatsNotAllowedOption { platform, option },
+            (true, Some(option), Some(answer)) => Msg::StatsNotAllowedOptionSaid {
+                platform,
+                option,
+                answer,
+            },
+            (false, None, None) => Msg::StatsNeedPermission {
+                permission,
+                platform,
+            },
+            (false, None, Some(answer)) => Msg::StatsNeedPermissionSaid {
+                permission,
+                platform,
+                answer,
+            },
+            (false, Some(option), None) => Msg::StatsNeedPermissionOption {
+                permission,
+                platform,
+                option,
+            },
+            (false, Some(option), Some(answer)) => Msg::StatsNeedPermissionOptionSaid {
+                permission,
+                platform,
+                option,
+                answer,
+            },
         }
-        s
+        .to_string()
     }
 
     /// Calls `f` with fresh credentials, refreshing once on an expired
@@ -514,13 +542,20 @@ impl Posta {
             }
             AnalyticsError::Provider(ProviderError::Retryable(m)) => Outcome::Status(
                 AnalyticsStatus::TryLater,
-                format!("Posta could not reach {name} ({m}). Try again in a few minutes."),
+                crate::messages::Msg::AnalyticsUnreachable {
+                    platform: name.clone(),
+                    detail: m.into(),
+                }
+                .to_string(),
             ),
             AnalyticsError::Provider(ProviderError::RefreshToken) => {
                 self.mark_reconnect(channel_id)?;
                 Outcome::Status(
                     AnalyticsStatus::NeedsReconnect,
-                    format!("The {name} sign-in has expired. Reconnect the channel in Channels."),
+                    crate::messages::Msg::AnalyticsSignInExpired {
+                        platform: name.clone(),
+                    }
+                    .to_string(),
                 )
             }
             AnalyticsError::Provider(ProviderError::Disconnected(m)) => {
@@ -541,6 +576,17 @@ impl Posta {
         days: u32,
         refresh: bool,
     ) -> Result<ChannelAnalytics> {
+        let mut out = self.channel_analytics_of(channel_id, days, refresh).await?;
+        out.reason_coded = crate::messages::recognise_opt(out.reason.as_deref());
+        Ok(out)
+    }
+
+    async fn channel_analytics_of(
+        &self,
+        channel_id: &str,
+        days: u32,
+        refresh: bool,
+    ) -> Result<ChannelAnalytics> {
         let ch = self.get_channel(channel_id).await?;
         let p = self.provider(&ch.provider)?;
         let now = self.now();
@@ -550,6 +596,7 @@ impl Posta {
             days,
             status: AnalyticsStatus::Ok,
             reason: None,
+            reason_coded: None,
             permission: None,
             metrics: Vec::new(),
             from: day(now - Duration::days(days as i64)),
@@ -561,18 +608,20 @@ impl Posta {
         let Some(support) = p.analytics().filter(|s| !s.days.is_empty()) else {
             out.status = AnalyticsStatus::NotAvailable;
             out.reason = Some(p.analytics_unavailable().unwrap_or_else(|| {
-                format!(
-                    "Posta can't read statistics from {name} yet. They are planned for a later version."
-                )
+                crate::messages::Msg::AnalyticsNotYet {
+                    platform: name.clone(),
+                }
+                .to_string()
             }));
             return Ok(out);
         };
         if !support.days.contains(&days) {
             let list: Vec<String> = support.days.iter().map(u32::to_string).collect();
-            return Err(Error::Invalid(format!(
-                "{name} statistics are available for the last {} days",
-                list.join(", ")
-            )));
+            return Err(crate::messages::Msg::AnalyticsDays {
+                platform: name.clone(),
+                days: list.join(", "),
+            }
+            .into());
         }
         out.compares_previous = support.previous_period;
         let key = format!("{}:{days}", ch.id);
@@ -626,6 +675,12 @@ impl Posta {
     /// Posts that are not published, replies and platforms without per-post
     /// statistics answer `notAvailable`. Reused for an hour unless `refresh`.
     pub async fn post_analytics(&self, post_id: &str, refresh: bool) -> Result<PostAnalytics> {
+        let mut out = self.post_analytics_of(post_id, refresh).await?;
+        out.reason_coded = crate::messages::recognise_opt(out.reason.as_deref());
+        Ok(out)
+    }
+
+    async fn post_analytics_of(&self, post_id: &str, refresh: bool) -> Result<PostAnalytics> {
         let post = self.get_post(post_id).await?;
         let ch = self.get_channel(&post.channel_id).await?;
         let p = self.provider(&ch.provider)?;
@@ -636,6 +691,7 @@ impl Posta {
             provider: ch.provider.clone(),
             status: AnalyticsStatus::NotAvailable,
             reason: None,
+            reason_coded: None,
             permission: None,
             metrics: Vec::new(),
             fetched_at: None,
@@ -652,9 +708,10 @@ impl Posta {
             not(
                 &mut out,
                 why.unwrap_or_else(|| {
-                    format!(
-                        "Posta can't read post statistics from {name} yet. They are planned for a later version."
-                    )
+                    crate::messages::Msg::PostAnalyticsNotYet {
+                        platform: name.clone(),
+                    }
+                    .to_string()
                 }),
             );
             return Ok(out);
@@ -662,23 +719,21 @@ impl Posta {
         if post.status != crate::types::PostStatus::Published {
             not(
                 &mut out,
-                "Statistics appear once the post is published.".into(),
+                crate::messages::Msg::StatsAfterPublish.to_string(),
             );
             return Ok(out);
         }
         if post.parent_id.is_some() {
-            not(
-                &mut out,
-                "Statistics are shown for the first post of a thread.".into(),
-            );
+            not(&mut out, crate::messages::Msg::StatsFirstPost.to_string());
             return Ok(out);
         }
         let Some(release) = self.stored_release(&post.id)? else {
             not(
                 &mut out,
-                format!(
-                    "Posta has no {name} id for this post, so it can't ask for its statistics."
-                ),
+                crate::messages::Msg::StatsNoPostId {
+                    platform: name.clone(),
+                }
+                .to_string(),
             );
             return Ok(out);
         };

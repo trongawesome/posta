@@ -5,7 +5,7 @@
 // on it. Also the state of every action that follows a saved post.
 
 import { useEffect, useId, useState } from "react";
-import { errorText, t, type MessageKey } from "../i18n";
+import { coreMessage, errorText, t, type MessageKey } from "../i18n";
 import { formatDate } from "../i18n/format";
 import { ChevronDown, Repeat2 } from "lucide-react";
 import { cancelPlug, postPlugs } from "../lib/plugApi";
@@ -160,7 +160,7 @@ function describe(a: PlugActivity, who: string) {
 }
 
 function detail(a: PlugActivity) {
-  if (a.message) return a.message;
+  if (a.message) return coreMessage(a.message, a.messageCoded);
   if (a.source === "likes") {
     const checks = a.likes != null ? t("postPlugs.likesChecks", { count: a.likes, check: a.checks, max: a.maxChecks }) : t("postPlugs.checks", { check: a.checks, max: a.maxChecks });
     return a.nextAt && a.state === "watching" ? t("postPlugs.nextCheck", { checks, when: formatDate(new Date(a.nextAt), "MMM d, HH:mm") }) : checks;

@@ -32,6 +32,7 @@ use rusqlite::params;
 use serde::{Deserialize, Serialize};
 
 use crate::error::{Error, Result};
+use crate::messages::Msg;
 use crate::providers::Secrets;
 use crate::secrets::SecretStore;
 use crate::{Posta, PostaOptions, default_data_dir};
@@ -191,35 +192,37 @@ pub fn check_workspace_folder(data_dir: &Path) -> Result<()> {
         return Ok(());
     };
     if !valid_id(&name) || name == DEFAULT_WORKSPACE_ID {
-        return Err(Error::Invalid(format!(
-            "The folder {} is inside Posta's workspaces folder but is not a workspace Posta made. Move it elsewhere to use it.",
-            data_dir.display()
-        )));
+        return Err(Msg::NotAWorkspaceFolder {
+            path: data_dir.display().to_string(),
+        }
+        .into());
     }
+    let path = data_dir.display().to_string();
+    let quoted = format!("{name:?}");
     let problem = match std::fs::read(data_dir.join(MARKER_FILE)) {
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => "has no workspace.json file",
-        Err(_) => "has a workspace.json file Posta can't read",
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            Msg::MarkerMissing { path, quoted, name }
+        }
+        Err(_) => Msg::MarkerUnreadable { path, quoted, name },
         Ok(bytes) => match serde_json::from_slice::<Marker>(&bytes) {
-            Err(_) => "has a damaged workspace.json file",
-            Ok(m) if m.id != name => "has a workspace.json file naming another workspace",
+            Err(_) => Msg::MarkerDamaged { path, quoted, name },
+            Ok(m) if m.id != name => Msg::MarkerOtherWorkspace { path, quoted, name },
             Ok(_) => return Ok(()),
         },
     };
-    Err(Error::Invalid(format!(
-        "The workspace folder {} {problem}, so Posta won't open or delete it (its saved keys could be mixed up with another workspace's). If this folder is the workspace {name:?}, repair it with `posta workspaces repair {name}`.",
-        data_dir.display()
-    )))
+    Err(problem.into())
 }
 
 fn clean_input(input: &WorkspaceInput) -> Result<WorkspaceInput> {
     let name = input.name.split_whitespace().collect::<Vec<_>>().join(" ");
     if name.is_empty() {
-        return Err(Error::Invalid("Give the workspace a name.".into()));
+        return Err(Msg::WorkspaceNameMissing.into());
     }
     if name.chars().count() > MAX_NAME_CHARS {
-        return Err(Error::Invalid(format!(
-            "Keep the workspace name under {MAX_NAME_CHARS} characters."
-        )));
+        return Err(Msg::WorkspaceNameTooLong {
+            max: MAX_NAME_CHARS,
+        }
+        .into());
     }
     let color = match input.color.as_deref().map(str::trim) {
         None | Some("") => None,
@@ -242,7 +245,7 @@ fn clean_input(input: &WorkspaceInput) -> Result<WorkspaceInput> {
                 || e.len() > 32
                 || e.chars().any(char::is_alphanumeric)
             {
-                return Err(Error::Invalid("Use a single emoji.".into()));
+                return Err(Msg::WorkspaceOneEmoji.into());
             }
             Some(e.to_string())
         }
@@ -407,9 +410,10 @@ impl Workspaces {
             .iter()
             .any(|w| Some(w.id.as_str()) != except && w.name.to_lowercase() == name.to_lowercase())
         {
-            return Err(Error::Invalid(format!(
-                "There is already a workspace called {name:?}. Pick another name."
-            )));
+            return Err(Msg::WorkspaceNameTaken {
+                name: format!("{name:?}"),
+            }
+            .into());
         }
         Ok(())
     }
@@ -554,9 +558,7 @@ impl Workspaces {
         secrets: impl Fn(&Path) -> Box<dyn SecretStore>,
     ) -> Result<WorkspaceInfo> {
         if id == DEFAULT_WORKSPACE_ID {
-            return Err(Error::Invalid(
-                "The Default workspace can't be deleted.".into(),
-            ));
+            return Err(Msg::DefaultCantBeDeleted.into());
         }
         let info = self.get(id)?;
         let dir = info.path.clone();
@@ -577,10 +579,10 @@ impl Workspaces {
         let lock = if dir.exists() {
             check_workspace_folder(&dir)?;
             let Some(lock) = SchedulerLock::try_acquire(&dir)? else {
-                return Err(Error::Invalid(format!(
-                    "Posta is running for the {} workspace (the app or `posta daemon`). Quit it or delete the workspace from the app.",
-                    info.name()
-                )));
+                return Err(Msg::WorkspaceRunningElsewhere {
+                    name: info.name().to_string(),
+                }
+                .into());
             };
             let store = secrets(&dir);
             let names = {
@@ -593,16 +595,16 @@ impl Workspaces {
                 )?;
                 let sending = posta.sending_count()?;
                 if sending > 0 {
-                    return Err(Error::Invalid(format!(
-                        "{} being sent in the {} workspace right now. Try again when {} done.",
-                        if sending == 1 {
-                            "A post is".to_string()
-                        } else {
-                            format!("{sending} posts are")
-                        },
-                        info.name(),
-                        if sending == 1 { "it is" } else { "they are" }
-                    )));
+                    let name = info.name().to_string();
+                    return Err(if sending == 1 {
+                        Msg::WorkspaceSendingOne { name }
+                    } else {
+                        Msg::WorkspaceSendingMany {
+                            count: sending,
+                            name,
+                        }
+                    }
+                    .into());
                 }
                 secret_names(&posta, &dir).await?
             };
@@ -737,10 +739,11 @@ impl SchedulerLock {
             // A folder whose file system has no locks (some network
             // drives): without the lock two schedulers could send the same
             // post, so none runs, and the reason is shown.
-            Err(TryLockError::Error(e)) => Err(Error::Invalid(format!(
-                "Could not lock {} ({e}); the folder may be on a drive that does not support file locks",
-                path.display()
-            ))),
+            Err(TryLockError::Error(e)) => Err(Msg::NoFileLocks {
+                path: path.display().to_string(),
+                error: e.to_string(),
+            }
+            .into()),
         }
     }
 

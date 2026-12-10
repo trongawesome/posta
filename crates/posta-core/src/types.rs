@@ -479,6 +479,10 @@ pub struct Post {
     pub published_at: Option<DateTime<Utc>>,
     pub release_url: Option<String>,
     pub error: Option<String>,
+    /// `error` as a coded message for the app's translation
+    /// ([`crate::messages`]); absent when it has no code. Addition (0.18).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error_coded: Option<crate::messages::Coded>,
     pub send_from: SendFrom,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
@@ -584,6 +588,10 @@ pub struct PostProblem {
     /// `media_host_required`, `not_found`, ...).
     pub code: String,
     pub message: String,
+    /// `message` as a coded message for the app's translation
+    /// ([`crate::messages`]); absent when it has no code. Addition (0.18).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub coded: Option<crate::messages::Coded>,
     /// Which post: 0 for the first post, n for the n-th thread reply; absent
     /// when it concerns the channel's post as a whole.
     #[serde(default, skip_serializing_if = "Option::is_none")]

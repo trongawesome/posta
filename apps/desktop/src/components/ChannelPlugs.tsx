@@ -9,7 +9,7 @@ import type { PlatformPlugs, PlugActivity, PlugKind, PlugRule } from "../lib/plu
 import { useStore } from "../lib/store";
 import type { Channel } from "../lib/types";
 import { Button, Modal, ModalHeader, Spinner, useToast } from "./ui";
-import { errorText, t, type MessageKey } from "../i18n";
+import { coreMessage, errorText, t, type MessageKey } from "../i18n";
 import { formatDate } from "../i18n/format";
 
 let supportCache: Promise<PlatformPlugs[]> | null = null;
@@ -153,7 +153,7 @@ export function ChannelPlugsDialog({ channel, onClose }: { channel: Channel; onC
                     {a.likes != null ? t("channelPlugs.activity.likes", { likes: a.likes, count: a.threshold ?? 0 }) : t("channelPlugs.activity.checks", { checks: a.checks, count: a.maxChecks })}
                     {a.state === "watching" && a.nextAt ? t("channelPlugs.activity.next", { when: formatDate(new Date(a.nextAt), "MMM d, HH:mm") }) : ""}
                   </span>
-                  <span className={`w-28 text-end font-medium ${STATE_COLOR[a.state] ?? "text-muted"}`} title={a.message}>
+                  <span className={`w-28 text-end font-medium ${STATE_COLOR[a.state] ?? "text-muted"}`} title={a.message ? coreMessage(a.message, a.messageCoded) : undefined}>
                     {STATE_TEXT[a.state] ? t(STATE_TEXT[a.state]) : a.state}
                   </span>
                 </li>
@@ -199,7 +199,7 @@ function RuleRow({ kind, draft, onChange }: { kind: PlugKind; draft: Draft; onCh
               onChange={(e) => onChange({ likes: e.target.value })}
               className="h-8 w-20 rounded-[6px] border border-line-strong bg-surface px-2 tabular-nums outline-none focus:border-ink"
             />
-            <span className="text-muted">{t("channelPlugs.rule.likesOrMore")}</span>
+            <span className="text-muted">{t("channelPlugs.rule.likesOrMore", { count: Number(draft.likes) || 0 })}</span>
           </div>
           {kind === "reply" && (
             <div className="flex flex-col gap-1">

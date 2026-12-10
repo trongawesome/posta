@@ -17,7 +17,7 @@
 import { createElement, Fragment, type ReactNode } from "react";
 import en from "./locales/en.json";
 import { LANGUAGES, isLanguageCode, matchLanguage, type LanguageCode } from "./languages";
-import { errorCode } from "../lib/errors";
+import { PostaError, errorCode } from "../lib/errors";
 
 type PluralForms = Partial<Record<Intl.LDMLPluralRule, string>> & { other: string };
 type Entry = string | PluralForms;
@@ -91,15 +91,27 @@ export async function loadLanguage(pref: LanguageCode | "system" = languagePref(
   }
 }
 
-/** Saves a choice and reloads the window in it. */
-export function setLanguagePref(pref: LanguageCode | "system") {
+/**
+ * Saves a choice and reloads the window in it. `share` tells the app side
+ * (tray menu, notifications); main.tsx passes `saveInterfaceLanguage`.
+ */
+export async function setLanguagePref(pref: LanguageCode | "system") {
   try {
     if (pref === "system") localStorage.removeItem(LANGUAGE_KEY);
     else localStorage.setItem(LANGUAGE_KEY, pref);
   } catch {
     // Not kept; the reload shows the language the computer asks for.
   }
+  await share?.(pref);
   window.location.reload();
+}
+
+let share: ((pref: LanguageCode | "system") => Promise<unknown>) | null = null;
+
+/** Sets how a choice reaches the app side, and sends the current one (it may predate the app's copy). */
+export function shareLanguageWith(send: (pref: LanguageCode | "system") => Promise<unknown>) {
+  share = send;
+  void send(languagePref());
 }
 
 // ---------------------------------------------------------------- lookup
@@ -178,12 +190,62 @@ const CORE_CODES = new Set([
  */
 export function errorText(e: unknown): string {
   const message = e instanceof Error ? e.message : typeof e === "string" ? e : String(e);
-  return coreText(errorCode(e), message);
+  return coreText(errorCode(e), message, e instanceof PostaError ? e.coded : null);
 }
 
-/** The same for a `{ code, message }` the core returned as data (a post problem). */
-export function coreText(code: string | null | undefined, message: string): string {
-  if (lang === "en" || !code || !CORE_CODES.has(code)) return message;
-  const key = `coreError.${code}`;
-  return key in messages ? t(key as MessageKey) : message;
+/**
+ * The same for a `{ code, message }` the core returned as data (a post
+ * problem), with the message's own code (`coded`) when the core gave one.
+ */
+export function coreText(code: string | null | undefined, message: string, coded?: Coded | null): string {
+  if (lang === "en") return message;
+  if (code && CORE_CODES.has(code)) {
+    const key = `coreError.${code}`;
+    if (key in messages) return t(key as MessageKey);
+  }
+  return coreMessage(message, coded);
+}
+
+/**
+ * A message the core wrote, with its code and parameters (`{ code, params }`,
+ * crates/posta-core/src/messages.rs). The catalogue has it as
+ * `coreMsg.<code>`; tests/core-messages.json is the core's list.
+ */
+export interface Coded {
+  code: string;
+  params: Record<string, unknown>;
+}
+
+const isCoded = (v: unknown): v is Coded =>
+  !!v && typeof v === "object" && typeof (v as Coded).code === "string" && typeof (v as Coded).params === "object";
+
+/** A coded message in the current language, or null when the catalogue has no entry for it. */
+function codedText(c: Coded): string | null {
+  const key = `coreMsg.${c.code}`;
+  if (!hasMessage(key)) return null;
+  const params: Params = {};
+  for (const [name, v] of Object.entries(c.params ?? {})) {
+    // A detail may itself be a coded message; anything else (a platform's
+    // own words, a name) is shown as it came.
+    if (isCoded(v)) params[name] = codedText(v) ?? "";
+    else params[name] = typeof v === "number" ? v : String(v ?? "");
+  }
+  return t(key as MessageKey, params);
+}
+
+/**
+ * The text to show for a sentence from the core: its translation when it came
+ * with a code, otherwise the core's English. In English the core's own
+ * sentence is shown as it is.
+ */
+export function coreMessage(english: string, coded?: Coded | null): string;
+export function coreMessage(english: string | null | undefined, coded?: Coded | null): string | null;
+export function coreMessage(english: string | null | undefined, coded?: Coded | null): string | null {
+  if (english == null) return null;
+  if (lang === "en" || !coded) return english;
+  const text = codedText(coded);
+  if (!text) return english;
+  // The core writes errors as sentences, with a capital first letter.
+  const first = english.charAt(0);
+  return first !== first.toLowerCase() ? text.charAt(0).toLocaleUpperCase(lang) + text.slice(1) : text;
 }

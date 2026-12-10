@@ -7,7 +7,7 @@ import * as links from "../lib/composerApi";
 import { useStore } from "../lib/store";
 import type { ShortenerService, ShortenerSettings } from "../lib/composerTypes";
 import { Button, ErrorNote, Segmented, Spinner, TextField, useToast } from "../components/ui";
-import { errorText, t } from "../i18n";
+import { coreMessage, errorText, t } from "../i18n";
 
 const SERVICES: { id: ShortenerService; name: string; keys: string; domain: string; domainHint: () => string }[] = [
   {
@@ -86,7 +86,9 @@ export function LinkSettings() {
         setForm((f) => ({ ...f, apiKey: "" }));
         toast(t("links.savedToast", { name: s.name }));
       } else {
-        setResult({ ok: true, message: await links.testLinkShortener(input()) });
+        // The core says "<service> accepted the key"; the same sentence in the interface language.
+        const said = await links.testLinkShortener(input());
+        setResult({ ok: true, message: coreMessage(said, { code: "shortener_accepted", params: { service: service.name } }) });
       }
     } catch (e) {
       setResult({ ok: false, message: errorText(e) });

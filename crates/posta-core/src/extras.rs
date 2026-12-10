@@ -306,19 +306,32 @@ impl Posta {
                 .unwrap_or_else(|| Value::Object(Default::default()));
             if !n.thread.is_empty() && !info.supports_threads {
                 problems.push(invalid(
-                    format!("{} does not support threads", info.name),
+                    crate::messages::Msg::NoThreads {
+                        platform: info.name.clone(),
+                    }
+                    .into(),
                     None,
                 ));
             }
             if has_media && !info.supports_media {
                 problems.push(invalid(
-                    format!("{} does not support media", info.name),
+                    crate::messages::Msg::NoMedia {
+                        platform: info.name.clone(),
+                    }
+                    .into(),
                     None,
                 ));
             }
             for f in p.settings_fields() {
                 if let Err(m) = check_settings(std::slice::from_ref(&f), &settings) {
-                    problems.push(invalid(format!("{}: {m}", info.name), Some(0)));
+                    problems.push(invalid(
+                        crate::messages::Msg::PlatformProblem {
+                            platform: info.name.clone(),
+                            detail: m.into(),
+                        }
+                        .into(),
+                        Some(0),
+                    ));
                 }
             }
             let base = self.validation_ctx(cid, &settings)?;
@@ -426,9 +439,11 @@ pub(crate) fn count_with(
 }
 
 fn problem(e: &Error, post_index: Option<usize>) -> PostProblem {
+    let message = e.to_string();
     PostProblem {
         code: e.code().into(),
-        message: e.to_string(),
+        coded: crate::messages::recognise(&message),
+        message,
         post_index,
     }
 }

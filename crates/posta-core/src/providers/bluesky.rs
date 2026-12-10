@@ -619,15 +619,13 @@ impl Provider for Bluesky {
 
     fn validate(&self, post: &OutgoingPost, _is_reply: bool) -> Result<(), String> {
         if post.media.len() > MAX_IMAGES {
-            return Err(format!(
-                "Bluesky allows at most {MAX_IMAGES} images per post"
-            ));
+            return Err(crate::messages::Msg::BlueskyTooManyImages { max: MAX_IMAGES }.into());
         }
         if post.media.iter().any(|m| !m.mime.starts_with("image/")) {
-            return Err("Posta can't send video to Bluesky yet".into());
+            return Err(crate::messages::Msg::BlueskyNoVideo.into());
         }
         if post.content.trim().is_empty() && post.media.is_empty() {
-            return Err("the post is empty".into());
+            return Err(crate::messages::Msg::PostEmpty.into());
         }
         Ok(())
     }

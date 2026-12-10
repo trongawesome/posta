@@ -74,6 +74,8 @@ export interface PlugActivity {
   text?: string;
   nextAt?: string;
   message?: string;
+  /** `message` as a coded message, for its translation. */
+  messageCoded?: import("../i18n").Coded | null;
   resultUrl?: string;
   updatedAt?: string;
 }

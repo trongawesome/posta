@@ -74,8 +74,9 @@ function toError(e: unknown): Error {
   if (e instanceof Error) return e;
   if (typeof e === "string") return new PostaError("unknown", e);
   if (e && typeof e === "object" && "message" in e) {
-    const o = e as { code?: unknown; message?: unknown };
-    return new PostaError(typeof o.code === "string" ? o.code : "unknown", String(o.message));
+    const o = e as { code?: unknown; message?: unknown; coded?: unknown };
+    const coded = o.coded && typeof o.coded === "object" ? (o.coded as { code: string; params: Record<string, unknown> }) : null;
+    return new PostaError(typeof o.code === "string" ? o.code : "unknown", String(o.message), coded);
   }
   return new PostaError("unknown", String(e));
 }
@@ -292,13 +293,13 @@ export async function problemsByChannel(post: NewPost): Promise<Record<string, C
     checks = await call("validate_post_all", post);
   } catch (e) {
     // A problem with the whole post (a time in the past): show it on every channel.
-    const p = { code: e instanceof PostaError ? e.code : "unknown", message: (e as Error).message };
+    const p = { code: e instanceof PostaError ? e.code : "unknown", message: (e as Error).message, coded: e instanceof PostaError ? e.coded : null };
     return Object.fromEntries(post.channelIds.map((id) => [id, p]));
   }
   return Object.fromEntries(
     checks.map((c) => {
       if (!c.problems.length) return [c.channelId, null];
-      const message = c.problems.map((p) => (p.postIndex ? t("api.threadPostProblem", { n: p.postIndex + 1, message: coreText(p.code, p.message) }) : coreText(p.code, p.message))).join(" ");
+      const message = c.problems.map((p) => (p.postIndex ? t("api.threadPostProblem", { n: p.postIndex + 1, message: coreText(p.code, p.message, p.coded) }) : coreText(p.code, p.message, p.coded))).join(" ");
       return [c.channelId, { code: c.problems[0].code, message }];
     }),
   );
@@ -668,6 +669,13 @@ export const setEmailSettings = (settings: EmailSettings): Promise<EmailSettings
 export const clearEmailSettings = (): Promise<void> => callApp("clear_email_settings");
 /** Sends a test email with these settings (or the saved ones); resolves to the address it went to. */
 export const sendTestEmail = (settings: EmailSettings | null): Promise<string> => callApp("send_test_email", { settings });
+
+/**
+ * Tells the app side the interface language ("system" follows the computer),
+ * so the tray menu and desktop notifications use it too. Nothing in the browser.
+ */
+export const saveInterfaceLanguage = (language: string): Promise<string | null> =>
+  inTauri ? (invoke("set_interface_language", { args: { language } }) as Promise<string>).catch(() => null) : Promise.resolve(null);
 
 /** The event a click on a desktop notification sends. */
 export const OPEN_EVENT = "posta://open";

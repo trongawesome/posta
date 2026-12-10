@@ -316,6 +316,7 @@ mod tests {
             published_at: None,
             release_url: None,
             error: None,
+            error_coded: None,
             send_from: crate::types::SendFrom::ThisComputer,
             created_at: Utc::now(),
             updated_at: Utc::now(),

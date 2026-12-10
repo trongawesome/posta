@@ -663,31 +663,29 @@ impl Provider for X {
         length: usize,
     ) -> Option<String> {
         (!premium(ctx, post) && length <= MAX_WEIGHTED_PREMIUM as usize).then(|| {
-            "X counts links as 23 and some characters as 2. If your account has X Premium, \
-             turn on \"Verified account\" to allow up to 4,000"
-                .into()
+            crate::messages::Msg::XLengthHint.into()
         })
     }
 
     fn validate(&self, post: &OutgoingPost, _is_reply: bool) -> Result<(), String> {
         if post.content.trim().is_empty() && post.media.is_empty() {
-            return Err("add some text or media: X does not accept an empty post".into());
+            return Err(crate::messages::Msg::XEmpty.into());
         }
         for m in &post.media {
             if !IMAGE_TYPES.contains(&m.mime.as_str()) && !VIDEO_TYPES.contains(&m.mime.as_str()) {
-                return Err(format!(
-                    "X does not accept {} files; use JPEG, PNG, GIF, WebP, MP4 or MOV",
-                    m.mime
-                ));
+                return Err(crate::messages::Msg::XFileType {
+                    mime: m.mime.clone(),
+                }
+                .into());
             }
         }
         let videos = post.media.iter().filter(|m| is_video(m)).count();
         let pictures = post.media.len() - videos;
         if videos > 1 || (videos == 1 && pictures > 0) {
-            return Err("X posts can have up to 4 pictures or one video, not both".into());
+            return Err(crate::messages::Msg::XPicturesOrVideo.into());
         }
         if pictures > 4 {
-            return Err("X posts can have at most 4 pictures".into());
+            return Err(crate::messages::Msg::XTooManyPictures.into());
         }
         if let Some(c) = post.settings["community"].as_str() {
             let c = c.trim();
@@ -696,10 +694,7 @@ impl Provider for X {
                     .is_some_and(|id| !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit()));
             if !ok {
                 // XDto.community (x.dto.ts:17-20).
-                return Err(
-                    "Invalid X community URL. It should be in the format: https://x.com/i/communities/1493446837214187523"
-                        .into(),
-                );
+                return Err(crate::messages::Msg::XCommunityUrl.into());
             }
         }
         Ok(())

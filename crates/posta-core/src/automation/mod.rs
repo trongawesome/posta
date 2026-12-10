@@ -146,9 +146,15 @@ pub struct Feed {
     /// Failed checks in a row (the wait doubles with each, up to a day).
     pub failures: u32,
     pub last_error: Option<String>,
+    /// `last_error` and `note` as coded messages for the app's translation
+    /// ([`crate::messages`]). Addition (0.18).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_error_coded: Option<crate::messages::Coded>,
     /// A sentence about the last check that found items (skipped ones,
     /// items saved as drafts because they did not pass the checks).
     pub note: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note_coded: Option<crate::messages::Coded>,
     pub posted_count: u32,
     pub last_posted_at: Option<DateTime<Utc>>,
     pub created_at: DateTime<Utc>,
@@ -267,6 +273,9 @@ pub struct WebhookDelivery {
     pub status_code: Option<u16>,
     /// What went wrong, in a sentence (never the answer's body).
     pub message: Option<String>,
+    /// `message` as a coded message for the app's translation. Addition (0.18).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message_coded: Option<crate::messages::Coded>,
     pub created_at: DateTime<Utc>,
     pub finished_at: Option<DateTime<Utc>>,
 }

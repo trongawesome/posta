@@ -109,6 +109,7 @@ fn delivery_row(r: &Row) -> rusqlite::Result<WebhookDelivery> {
         outcome: r.get(5)?,
         attempts: r.get::<_, i64>(6)?.max(0) as u32,
         status_code: r.get::<_, Option<i64>>(7)?.map(|c| c as u16),
+        message_coded: crate::messages::recognise_opt(r.get::<_, Option<String>>(8)?.as_deref()),
         message: r.get(8)?,
         created_at: time(r.get(9)?).unwrap_or_default(),
         finished_at: time(r.get(10)?),
@@ -421,7 +422,10 @@ impl Posta {
                 Ok(r) if (200..300).contains(&r.status) => Attempt::Delivered(r.status),
                 Ok(r) => Attempt::Failed {
                     status: Some(r.status),
-                    message: format!("The address answered with status {}.", r.status),
+                    message: crate::messages::Msg::WebhookStatus {
+                        status: r.status.into(),
+                    }
+                    .to_string(),
                     retry: r.status >= 500 || r.status == 408 || r.status == 429,
                 },
                 Err(e) => Attempt::Failed {
@@ -474,7 +478,8 @@ impl Posta {
             outcome: "failed".into(),
             attempts: attempt as u32,
             status_code: None,
-            message: Some("The delivery log could not be read.".into()),
+            message: Some(crate::messages::Msg::DeliveryLogUnreadable.to_string()),
+            message_coded: Some(crate::messages::Msg::DeliveryLogUnreadable.coded()),
             created_at: Utc::now(),
             finished_at: None,
         })

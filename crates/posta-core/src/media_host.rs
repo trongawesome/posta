@@ -248,12 +248,15 @@ pub struct S3Host {
 impl S3Host {
     pub fn new(cfg: BucketConfig, clock: Arc<dyn Clock>) -> Result<Self, String> {
         for (v, what) in [
-            (&cfg.bucket, "the bucket name"),
-            (&cfg.access_key_id, "the access key ID"),
-            (&cfg.secret_access_key, "the secret access key"),
+            (&cfg.bucket, crate::messages::Msg::BucketEnterName),
+            (&cfg.access_key_id, crate::messages::Msg::BucketEnterKeyId),
+            (
+                &cfg.secret_access_key,
+                crate::messages::Msg::BucketEnterSecret,
+            ),
         ] {
             if v.trim().is_empty() {
-                return Err(format!("Enter {what}"));
+                return Err(what.to_string());
             }
         }
         if !cfg.endpoint.is_empty()
@@ -385,16 +388,16 @@ async fn bucket_error(resp: reqwest::Response) -> ProviderError {
         .and_then(|s| s.split("</Code>").next())
         .unwrap_or("");
     let msg = match (status, code) {
-        (403, "SignatureDoesNotMatch") => {
-            "the storage bucket rejected the secret access key".to_string()
-        }
+        (403, "SignatureDoesNotMatch") => crate::messages::Msg::BucketWrongSecret.to_string(),
         (403, _) | (401, _) => {
-            format!(
-                "the storage bucket refused access ({code}); check the keys and their permissions"
-            )
+            crate::messages::Msg::BucketRefused { code: code.into() }.to_string()
         }
-        (404, _) => "the storage bucket was not found; check its name and endpoint".to_string(),
-        _ => format!("the storage bucket answered HTTP {status} {code}"),
+        (404, _) => crate::messages::Msg::BucketNotFound.to_string(),
+        _ => crate::messages::Msg::BucketHttp {
+            status: status.into(),
+            code: code.into(),
+        }
+        .to_string(),
     };
     ProviderError::Retryable(msg)
 }
@@ -461,18 +464,19 @@ pub async fn check_host(host: &dyn MediaHost) -> Result<String, String> {
         .map_err(|e| e.to_string())?;
     let fetched = client.get(&url).send().await;
     let verdict = match fetched {
-        Err(e) => Err(format!(
-            "The file was uploaded but could not be fetched from {at}: {}",
-            e.without_url()
-        )),
-        Ok(r) if r.status().is_redirection() => Err(format!(
-            "The file's address redirects (HTTP {}); platforms need a direct link",
-            r.status().as_u16()
-        )),
-        Ok(r) if !r.status().is_success() => Err(format!(
-            "The file was uploaded but its address answered HTTP {}. If you set a public URL, check that the bucket is public at that address",
-            r.status().as_u16()
-        )),
+        Err(e) => Err(crate::messages::Msg::BucketFetchFailed {
+            host: at.clone(),
+            error: e.without_url().to_string(),
+        }
+        .to_string()),
+        Ok(r) if r.status().is_redirection() => Err(crate::messages::Msg::BucketRedirects {
+            status: r.status().as_u16().into(),
+        }
+        .to_string()),
+        Ok(r) if !r.status().is_success() => Err(crate::messages::Msg::BucketNotPublic {
+            status: r.status().as_u16().into(),
+        }
+        .to_string()),
         Ok(r) => {
             let ct = r
                 .headers()
@@ -482,11 +486,9 @@ pub async fn check_host(host: &dyn MediaHost) -> Result<String, String> {
                 .to_string();
             let got = r.bytes().await.map(|b| b.to_vec()).unwrap_or_default();
             if got != body {
-                Err("The file's address did not return the uploaded file".to_string())
+                Err(crate::messages::Msg::BucketWrongFile.to_string())
             } else if !ct.starts_with("text/plain") {
-                Err(format!(
-                    "The file's address served it as `{ct}` instead of text/plain"
-                ))
+                Err(crate::messages::Msg::BucketWrongType { content_type: ct }.to_string())
             } else {
                 Ok(at.clone())
             }
@@ -495,10 +497,10 @@ pub async fn check_host(host: &dyn MediaHost) -> Result<String, String> {
     let deleted = host.delete(&key).await;
     match (verdict, deleted) {
         (Ok(h), Ok(())) => Ok(h),
-        (Ok(_), Err(e)) => Err(format!(
-            "Upload and download work, but deleting failed: {}",
-            strip(e)
-        )),
+        (Ok(_), Err(e)) => Err(crate::messages::Msg::BucketDeleteFailed {
+            detail: strip(e).into(),
+        }
+        .to_string()),
         (Err(e), _) => Err(e),
     }
 }

@@ -1,6 +1,7 @@
 // Shapes of posta-core's public types (crates/posta-core/src/types.rs), as
 // they cross the Tauri boundary. JSON is camelCase, ids are UUID strings,
 // times are RFC 3339 UTC strings.
+import type { Coded } from "../i18n";
 
 export type AuthKind = "fields" | "oauth";
 
@@ -183,6 +184,8 @@ export interface Post {
   publishedAt?: string | null;
   releaseUrl?: string | null;
   error?: string | null;
+  /** `error` as a coded message, for its translation. */
+  errorCoded?: Coded | null;
   sendFrom: SendFrom;
   createdAt: string;
   updatedAt: string;
@@ -217,6 +220,8 @@ export interface ChannelRemoval {
 export interface PostProblem {
   code: string;
   message: string;
+  /** `message` as a coded message, for its translation. */
+  coded?: Coded | null;
   /** 0 for the first post, n for the n-th thread reply. */
   postIndex?: number | null;
 }
@@ -469,6 +474,7 @@ export interface Attempt {
   /** "ok", "failed", "retry", "running" and so on, as the core records it. */
   outcome: string;
   message?: string | null;
+  messageCoded?: Coded | null;
 }
 
 /** Settings for the user's own storage bucket (S3 compatible). */
@@ -509,6 +515,8 @@ export interface ChannelProblem {
   /** The core's error code, for example "invalid" or "media_host_required". */
   code: string;
   message: string;
+  /** `message` as a coded message, when it is still the core's English. */
+  coded?: Coded | null;
 }
 
 /** One post of a thread as the composer edits it. */
@@ -588,8 +596,10 @@ export interface Feed {
   /** Failed checks in a row. */
   failures: number;
   lastError: string | null;
+  lastErrorCoded?: Coded | null;
   /** A sentence about the last check that found items. */
   note: string | null;
+  noteCoded?: Coded | null;
   postedCount: number;
   lastPostedAt: string | null;
   createdAt: string;
@@ -628,6 +638,7 @@ export interface WebhookDelivery {
   attempts: number;
   statusCode: number | null;
   message: string | null;
+  messageCoded?: Coded | null;
   createdAt: string;
   finishedAt: string | null;
 }
@@ -759,6 +770,7 @@ export interface ChannelAnalytics {
   days: number;
   status: AnalyticsStatus;
   reason: string | null;
+  reasonCoded?: Coded | null;
   permission: PermissionHint | null;
   metrics: AnalyticsMetric[];
   from: string;
@@ -773,6 +785,7 @@ export interface PostAnalytics {
   provider: string;
   status: AnalyticsStatus;
   reason: string | null;
+  reasonCoded?: Coded | null;
   permission: PermissionHint | null;
   metrics: AnalyticsMetric[];
   fetchedAt: string | null;
