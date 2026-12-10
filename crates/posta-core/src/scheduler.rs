@@ -108,6 +108,11 @@ pub struct SchedulerConfig {
     /// `pending_interval`; then `pending_interval`. Text and pictures are
     /// usually ready within seconds; video takes longer.
     pub pending_ramp: Vec<chrono::Duration>,
+    /// For a published post whose platform id is provisional (TikTok until
+    /// moderation gives the video its id): the wait before each lookup of
+    /// the final id, in order. After the last lookup Posta gives up (the
+    /// post stays published with its provisional address). Addition 0.18.
+    pub release_checks: Vec<chrono::Duration>,
 }
 
 /// Bounds of a provider's `pending_check_after`.
@@ -148,6 +153,11 @@ impl Default for SchedulerConfig {
             pending_ramp: [2, 3, 5, 8, 13]
                 .into_iter()
                 .map(chrono::Duration::seconds)
+                .collect(),
+            // About four and a half days in all: moderation can take hours.
+            release_checks: [2, 10, 30, 60, 180, 360, 720, 1440, 1440, 1440]
+                .into_iter()
+                .map(chrono::Duration::minutes)
                 .collect(),
         }
     }
@@ -481,6 +491,8 @@ impl Posta {
                      WHERE status = 'scheduled' AND handed_off = 1 \
                    UNION ALL SELECT pending_next_at FROM posts \
                      WHERE status = 'publishing' AND pending_next_at IS NOT NULL \
+                   UNION ALL SELECT resolve_next_at FROM posts \
+                     WHERE status = 'published' AND resolve_state = 'pending' \
                    UNION ALL SELECT last_at FROM series WHERE stopped_at IS NULL)",
                 [],
                 |r| r.get::<_, Option<String>>(0),
@@ -621,6 +633,12 @@ impl Posta {
                 }
                 this.inner.in_flight.lock().unwrap().remove(&id);
             }));
+        }
+        // Published posts whose final platform id is due to be asked for
+        // (reads only).
+        match self.check_releases().await {
+            Ok(hs) => handles.extend(hs),
+            Err(e) => tracing::error!("scheduler: release lookups: {e}"),
         }
         Ok(handles)
     }
@@ -1303,6 +1321,14 @@ impl Posta {
                          release_url = ?4, release_meta = ?5, error = NULL, retry_at = NULL, \
                          pending_data = NULL, pending_next_at = NULL, updated_at = ?2 WHERE id = ?1",
                         params![id, now, r.id, r.url, r.meta.to_string()],
+                    )?;
+                    // A provisional id is looked up again later.
+                    crate::remote::start_release_checks(
+                        &tx,
+                        id,
+                        &r.meta,
+                        now_t,
+                        &self.inner.config.release_checks,
                     )?;
                     // The next reply is due after its delay from now.
                     let next: Option<(String, i64)> = tx

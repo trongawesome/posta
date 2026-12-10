@@ -79,6 +79,12 @@ pub enum Effect {
     /// per account and post): like `Publish`, except that a rate limit (a
     /// refusal) is waited out and the request sent again.
     PublishDeduplicated,
+    /// A change to something already live (the text of a published post).
+    /// Creates nothing, but people see the change: treated like `Publish`
+    /// (never sent again after a 5xx, a broken connection or an unclear
+    /// answer, which are `Unknown`; a rate limit is a refusal). Addition
+    /// (0.18).
+    Edit,
 }
 
 impl Effect {
@@ -186,7 +192,7 @@ impl HttpClient {
                         Effect::Safe => {
                             ProviderError::Retryable(format!("could not read the response: {e}"))
                         }
-                        Effect::Publish | Effect::PublishDeduplicated => {
+                        Effect::Publish | Effect::PublishDeduplicated | Effect::Edit => {
                             ProviderError::Unknown(format!(
                                 "the platform accepted the request but the response could not be read: {e}"
                             ))
@@ -230,7 +236,7 @@ impl HttpClient {
                         "{m} (HTTP {status}), so it is not known whether it went out"
                     )));
                 }
-                if rate_limited && effect == Effect::Publish {
+                if rate_limited && effect != Effect::PublishDeduplicated {
                     let m = match &classified {
                         Some(Classified::Retry(m) | Classified::BadBody(m)) => m.clone(),
                         _ => format!(
@@ -282,9 +288,11 @@ impl HttpClient {
             Effect::Safe => {
                 ProviderError::BadBody(format!("unexpected response from the platform: {e}"))
             }
-            Effect::Publish | Effect::PublishDeduplicated => ProviderError::Unknown(format!(
-                "the platform accepted the post but returned an unexpected response: {e}"
-            )),
+            Effect::Publish | Effect::PublishDeduplicated | Effect::Edit => {
+                ProviderError::Unknown(format!(
+                    "the platform accepted the post but returned an unexpected response: {e}"
+                ))
+            }
         })
     }
 }
