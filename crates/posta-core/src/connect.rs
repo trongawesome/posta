@@ -21,11 +21,11 @@ use tokio::sync::{Notify, oneshot};
 
 use crate::Posta;
 use crate::error::{Error, Result};
+use crate::messages::Msg;
 use crate::oauth::{
     self, APP, AppCredentials, AuthorizeRequest, CallbackParams, OAuthSpec, RedirectStyle,
 };
 use crate::providers::{Provider, ProviderContext, ProviderError, Secrets};
-use crate::messages::Msg;
 use crate::types::{
     AccountOption, AppCredentialStatus, Channel, ConnectOutcome, ConnectStart, DeclinedOption,
     FieldKind, Fields, ScopeOption,

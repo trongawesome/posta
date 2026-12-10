@@ -1442,9 +1442,8 @@ async fn connect(
     };
     // Choices whose permissions were not granted: connected without them.
     let declined = match &outcome {
-        ConnectOutcome::Connected { declined, .. } | ConnectOutcome::ChooseAccount { declined, .. } => {
-            declined.clone()
-        }
+        ConnectOutcome::Connected { declined, .. }
+        | ConnectOutcome::ChooseAccount { declined, .. } => declined.clone(),
     };
     for d in &declined {
         note!("{}", d.message);

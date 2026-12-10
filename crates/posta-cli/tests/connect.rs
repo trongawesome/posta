@@ -288,7 +288,9 @@ async fn an_option_prints_its_steps_and_a_declined_one_still_connects() {
     );
     assert!(err.contains("  2. Find stats.read and add it."), "{err}");
     assert!(
-        err.contains("Connected without “Also read statistics (Analytics)”: stats.read was not granted"),
+        err.contains(
+            "Connected without “Also read statistics (Analytics)”: stats.read was not granted"
+        ),
         "{err}"
     );
     let chans: Value = serde_json::from_str(&out).unwrap();

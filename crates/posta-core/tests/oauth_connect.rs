@@ -482,7 +482,9 @@ async fn cancelled_and_timed_out_sign_ins_have_codes() {
         "sign_in_timed_out"
     );
     assert_eq!(
-        messages::recognise("The sign-in was cancelled").unwrap().code,
+        messages::recognise("The sign-in was cancelled")
+            .unwrap()
+            .code,
         "sign_in_cancelled"
     );
 }
@@ -524,7 +526,10 @@ async fn a_choice_not_granted_connects_without_it() {
     })
     .unwrap();
     assert_eq!(v["declined"][0]["key"], "analytics");
-    assert_eq!(v["declined"][0]["messageCoded"]["code"], "option_not_granted");
+    assert_eq!(
+        v["declined"][0]["messageCoded"]["code"],
+        "option_not_granted"
+    );
 
     let ch = e
         .posta
@@ -536,8 +541,7 @@ async fn a_choice_not_granted_connects_without_it() {
     assert!(e.posta.granted_options(&ch.id).await.unwrap().is_empty());
 
     // Granted this time: no notice, and a reconnect starts with it on.
-    e.platform.state.lock().unwrap().granted_scope =
-        Some("posts.write offline stats.read".into());
+    e.platform.state.lock().unwrap().granted_scope = Some("posts.write offline stats.read".into());
     let start = e
         .posta
         .begin_connect_with("mock-oauth", app("cid"), &["analytics".into()])
@@ -563,7 +567,10 @@ async fn a_choice_not_granted_connects_without_it() {
         .unwrap()
         .remove(0);
     assert_eq!(again.id, ch.id);
-    assert_eq!(e.posta.granted_options(&ch.id).await.unwrap(), ["analytics"]);
+    assert_eq!(
+        e.posta.granted_options(&ch.id).await.unwrap(),
+        ["analytics"]
+    );
     // No choice outcome without a channel's record.
     assert!(e.posta.granted_options("nope").await.is_err());
 }

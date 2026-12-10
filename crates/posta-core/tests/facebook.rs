@@ -610,7 +610,13 @@ async fn comments_choice_asks_for_both_comment_permissions() {
 async fn reconnect_starts_with_the_granted_choices() {
     let fb = Fb::new().await;
     let partly = fb.connect().await;
-    assert!(fb.posta.granted_options(&partly.id).await.unwrap().is_empty());
+    assert!(
+        fb.posta
+            .granted_options(&partly.id)
+            .await
+            .unwrap()
+            .is_empty()
+    );
 
     let fb = Fb::new().await;
     let ch = fb
@@ -621,7 +627,10 @@ async fn reconnect_starts_with_the_granted_choices() {
             "read_insights",
         ])
         .await;
-    assert_eq!(fb.posta.granted_options(&ch.id).await.unwrap(), ["analytics"]);
+    assert_eq!(
+        fb.posta.granted_options(&ch.id).await.unwrap(),
+        ["analytics"]
+    );
 
     let fb = Fb::new().await;
     let ch = fb

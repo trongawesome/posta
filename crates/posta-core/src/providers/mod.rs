@@ -1007,12 +1007,15 @@ pub trait Provider: Send + Sync {
     /// tell which sign-in choices were granted (`ConnectOutcome.declined`,
     /// `Posta::granted_options`).
     fn granted_scopes(&self, secrets: &Secrets) -> Option<Vec<String>> {
-        secrets.get(GRANTED_SCOPES).and_then(Value::as_array).map(|a| {
-            a.iter()
-                .filter_map(Value::as_str)
-                .map(String::from)
-                .collect()
-        })
+        secrets
+            .get(GRANTED_SCOPES)
+            .and_then(Value::as_array)
+            .map(|a| {
+                a.iter()
+                    .filter_map(Value::as_str)
+                    .map(String::from)
+                    .collect()
+            })
     }
 
     /// A channel's metrics over `days` days, ending `offset` days before
