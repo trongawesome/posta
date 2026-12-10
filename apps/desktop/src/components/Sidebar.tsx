@@ -1,5 +1,6 @@
 import { ChartLine, CalendarDays, Image, Plus, Settings, TriangleAlert } from "lucide-react";
-import { format, isToday, isTomorrow } from "date-fns";
+import { format } from "date-fns";
+import { isTodayZoned, isTomorrowZoned, zoned } from "../lib/zone";
 import type { ReactNode } from "react";
 import { navigate, routeHref, useStore, type Route } from "../lib/store";
 import { Avatar } from "./ui";
@@ -11,7 +12,7 @@ function NavItem({ href, active, icon, children, onClick }: { href: string; acti
       href={href}
       onClick={onClick}
       aria-current={active ? "page" : undefined}
-      className={`flex h-8 items-center gap-2.5 rounded-[6px] px-2 transition-colors ${active ? "bg-[#efefed] font-medium text-ink" : "text-[#3d3d3b] hover:bg-hover"}`}
+      className={`flex h-8 items-center gap-2.5 rounded-[6px] px-2 transition-colors ${active ? "bg-selected font-medium text-ink" : "text-ink-soft hover:bg-hover"}`}
     >
       <span className={active ? "text-ink" : "text-muted"}>{icon}</span>
       {children}
@@ -20,9 +21,9 @@ function NavItem({ href, active, icon, children, onClick }: { href: string; acti
 }
 
 function nextLabel(iso: string) {
-  const d = new Date(iso);
-  if (isToday(d)) return `today at ${format(d, "HH:mm")}`;
-  if (isTomorrow(d)) return `tomorrow at ${format(d, "HH:mm")}`;
+  const d = zoned(iso);
+  if (isTodayZoned(d)) return `today at ${format(d, "HH:mm")}`;
+  if (isTomorrowZoned(d)) return `tomorrow at ${format(d, "HH:mm")}`;
   return format(d, "EEE d MMM 'at' HH:mm");
 }
 
@@ -41,7 +42,7 @@ export function Sidebar({
   return (
     <nav aria-label="Main" className="flex w-[224px] shrink-0 flex-col border-r border-line bg-side">
       <div className="flex h-14 items-center gap-2 px-4">
-        <img src="/posta.svg" alt="" className="h-5 w-5" />
+        <img src="/posta.svg" alt="" className="logo-mark h-5 w-5" />
         <span className="text-[14px] font-semibold tracking-[-0.01em]">Posta</span>
       </div>
 
@@ -88,7 +89,7 @@ export function Sidebar({
                 }}
                 aria-pressed={active}
                 title={active ? "Show all channels" : `Show only ${c.name}`}
-                className={`flex h-9 items-center gap-2.5 rounded-[6px] px-2 text-left transition-colors ${active ? "bg-[#efefed]" : "hover:bg-hover"}`}
+                className={`flex h-9 items-center gap-2.5 rounded-[6px] px-2 text-left transition-colors ${active ? "bg-selected" : "hover:bg-hover"}`}
               >
                 <span className={c.disabled ? "opacity-45 grayscale" : ""}>
                   <Avatar channel={c} size={22} />
@@ -115,7 +116,7 @@ export function Sidebar({
           <div className="flex items-start gap-2">
             <span className={`mt-[5px] h-[6px] w-[6px] shrink-0 rounded-full ${status.running ? "bg-st-published" : "bg-st-draft"}`} aria-hidden />
             <div>
-              <p className="text-[#3d3d3b]">{status.running ? "Scheduler running" : "Scheduler paused"}</p>
+              <p className="text-ink-soft">{status.running ? "Scheduler running" : "Scheduler paused"}</p>
               <p>{status.nextPostAt ? `Next post ${nextLabel(status.nextPostAt)}` : "Nothing scheduled"}</p>
             </div>
           </div>

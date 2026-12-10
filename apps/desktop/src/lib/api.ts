@@ -6,6 +6,7 @@
 import { convertFileSrc, invoke, isTauri } from "@tauri-apps/api/core";
 import { PostaError } from "./errors";
 import { mock, onMockChange } from "./mock";
+import { appMock } from "./mockApp";
 import type {
   AppCredentialStatus,
   Attempt,
@@ -49,6 +50,7 @@ import type {
   TemplateInput,
   ThreadEdit,
 } from "./types";
+import type { EmailSettings, NotificationSettings, OpenTarget, Theme, TimeZoneSetting } from "./types";
 
 import type { AiDraft, AiGenerate, AiImageRequest, AiRewrite, AiSettings, AiSettingsInput, AiSplit, AiTestResult, AiThread, ImageAiInput } from "./aiTypes";
 
@@ -600,3 +602,58 @@ export const aiRewrite = (request: AiRewrite): Promise<string> => call("ai_rewri
 export const aiGenerate = (request: AiGenerate): Promise<AiDraft[]> => call("ai_generate", { request });
 export const aiSplit = (request: AiSplit): Promise<AiThread> => call("ai_split", { request });
 export const aiImage = (request: AiImageRequest): Promise<Media> => call("ai_image", { request });
+
+// ---------------------------------------------------------------- Additions 0.12: appearance, notifications, time zone
+// Commands in src-tauri/src/app_commands.rs; browser versions in ./mockApp.ts.
+
+type AppMock = typeof appMock;
+
+async function callApp<K extends keyof AppMock>(name: K, args: Parameters<AppMock[K]>[0] | Record<string, never> = {}): Promise<Awaited<ReturnType<AppMock[K]>>> {
+  if (inTauri) {
+    try {
+      return (await invoke(name, { args })) as Awaited<ReturnType<AppMock[K]>>;
+    } catch (e) {
+      throw toError(e);
+    }
+  }
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  return (appMock[name] as (a: any) => any)(args);
+}
+
+/** The time zone setting: the zone picked (null: this computer's), the one in use, and the computer's. */
+export const timeZone = (): Promise<TimeZoneSetting> => callApp("time_zone");
+/** Picks the zone for the calendar, the time picker, time slots and repeats; null follows the computer. */
+export const setTimeZone = (zone: string | null): Promise<TimeZoneSetting> => callApp("set_time_zone", { zone });
+/** Every zone name the core accepts. */
+export const timeZones = (): Promise<string[]> => callApp("time_zones");
+/** Saves the theme where the window can read it at the next start (the page reads localStorage). */
+export const saveTheme = (theme: Theme): Promise<Theme> => callApp("set_theme", { theme });
+export const notificationSettings = (): Promise<NotificationSettings> => callApp("notification_settings");
+export const setNotificationSettings = (settings: NotificationSettings): Promise<NotificationSettings> => callApp("set_notification_settings", { settings });
+/** Shows one sample desktop notification (the computer may ask for permission first). */
+export const sendTestNotification = (): Promise<void> => callApp("send_test_notification");
+export const emailSettings = (): Promise<EmailSettings | null> => callApp("email_settings");
+export const setEmailSettings = (settings: EmailSettings): Promise<EmailSettings> => callApp("set_email_settings", { settings });
+export const clearEmailSettings = (): Promise<void> => callApp("clear_email_settings");
+/** Sends a test email with these settings (or the saved ones); resolves to the address it went to. */
+export const sendTestEmail = (settings: EmailSettings | null): Promise<string> => callApp("send_test_email", { settings });
+
+/** The event a click on a desktop notification sends. */
+export const OPEN_EVENT = "posta://open";
+
+/** Calls `cb` when a desktop notification is clicked, with what it is about. Never in the browser. */
+export function onOpenRequest(cb: (t: OpenTarget) => void): () => void {
+  if (!inTauri) return () => {};
+  let unlisten: (() => void) | undefined;
+  let cancelled = false;
+  import("@tauri-apps/api/event").then(({ listen }) =>
+    listen<OpenTarget>(OPEN_EVENT, (e) => cb(e.payload)).then((u) => {
+      if (cancelled) u();
+      else unlisten = u;
+    }),
+  );
+  return () => {
+    cancelled = true;
+    unlisten?.();
+  };
+}

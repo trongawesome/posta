@@ -290,7 +290,7 @@ function Rewrite({ editor, text, textKey, limit, platforms }: AiToolsProps) {
           id="ai-language"
           value={language}
           onChange={(e) => setLanguage(e.target.value)}
-          className="h-7 rounded-[6px] border border-line-strong bg-white px-2 text-[12px] outline-none focus:border-ink"
+          className="h-7 rounded-[6px] border border-line-strong bg-surface px-2 text-[12px] outline-none focus:border-ink"
         >
           {LANGUAGES.map((l) => (
             <option key={l}>{l}</option>
@@ -329,7 +329,7 @@ function Rewrite({ editor, text, textKey, limit, platforms }: AiToolsProps) {
 
 function Column({ title, children, highlight, footer, over }: { title: string; children: ReactNode; highlight?: boolean; footer?: string; over?: boolean }) {
   return (
-    <div className={`flex min-w-0 flex-col rounded-[8px] border bg-white ${highlight ? "border-ink/25" : "border-line"}`}>
+    <div className={`flex min-w-0 flex-col rounded-[8px] border bg-surface ${highlight ? "border-ink/25" : "border-line"}`}>
       <p className="border-b border-line px-3 py-1.5 text-[12px] font-medium text-muted">{title}</p>
       <p className="max-h-56 flex-1 overflow-y-auto px-3 py-2 text-[13px] leading-[1.55] break-words whitespace-pre-wrap">{children}</p>
       {footer && <p className={`border-t border-line px-3 py-1 text-[11px] ${over ? "text-st-failed" : "text-muted"}`}>{footer}</p>}
@@ -379,7 +379,7 @@ function Write({ channelIds, text, hasOwnTexts, onUseDraft }: AiToolsProps) {
           onChange={(e) => setTopic(e.target.value)}
           rows={2}
           placeholder="Our spring sale starts Monday: 20% off all plants"
-          className="resize-y rounded-[8px] border border-line-strong bg-white px-3 py-2 outline-none placeholder:text-faint focus:border-ink"
+          className="resize-y rounded-[8px] border border-line-strong bg-surface px-3 py-2 outline-none placeholder:text-faint focus:border-ink"
         />
       </div>
       <div className="flex flex-wrap items-end gap-3">
@@ -396,7 +396,7 @@ function Write({ channelIds, text, hasOwnTexts, onUseDraft }: AiToolsProps) {
             value={audience}
             onChange={(e) => setAudience(e.target.value)}
             placeholder="Local customers, gardeners…"
-            className="h-8 rounded-[6px] border border-line-strong bg-white px-2.5 outline-none placeholder:text-faint focus:border-ink"
+            className="h-8 rounded-[6px] border border-line-strong bg-surface px-2.5 outline-none placeholder:text-faint focus:border-ink"
           />
         </div>
         <Button type="submit" size="sm" variant="primary" disabled={!topic.trim() || req.busy}>
@@ -416,7 +416,7 @@ function Write({ channelIds, text, hasOwnTexts, onUseDraft }: AiToolsProps) {
             </p>
           )}
           {drafts.map((d) => (
-            <div key={d.platform} className="flex flex-col rounded-[8px] border border-line bg-white">
+            <div key={d.platform} className="flex flex-col rounded-[8px] border border-line bg-surface">
               <p className="flex items-center justify-between gap-2 border-b border-line px-3 py-1.5 text-[12px] font-medium text-muted">
                 <span>{d.platform}</span>
                 {d.maxLength && <span className="font-normal">{`${d.count.toLocaleString()} of ${d.maxLength.toLocaleString()} characters`}</span>}
@@ -481,7 +481,7 @@ function Thread({ text, shared, canThread, threadNote, hasReplies, hasOwnTexts, 
         <div className="flex flex-col gap-2">
           <ol className="flex flex-col gap-1.5">
             {thread.posts.map((p, i) => (
-              <li key={i} className="rounded-[8px] border border-line bg-white px-3 py-2">
+              <li key={i} className="rounded-[8px] border border-line bg-surface px-3 py-2">
                 <p className="mb-1 flex justify-between text-[11px] text-muted">
                   <span>
                     {i + 1} of {thread.posts.length}
@@ -554,7 +554,7 @@ function Picture({ onPicture }: AiToolsProps) {
           onChange={(e) => setPrompt(e.target.value)}
           rows={2}
           placeholder="A sunny shop window full of plants, watercolor style"
-          className="resize-y rounded-[8px] border border-line-strong bg-white px-3 py-2 outline-none placeholder:text-faint focus:border-ink"
+          className="resize-y rounded-[8px] border border-line-strong bg-surface px-3 py-2 outline-none placeholder:text-faint focus:border-ink"
         />
       </div>
       <div className="flex items-center gap-2">

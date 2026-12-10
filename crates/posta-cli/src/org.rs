@@ -4,7 +4,6 @@
 use std::path::PathBuf;
 
 use anyhow::{Result, bail};
-use chrono::Local;
 use clap::Subcommand;
 use posta_core::channel_org::{format_slot, parse_slot};
 use posta_core::{Channel, Posta};
@@ -30,8 +29,8 @@ pub enum OrgCmd {
         #[arg(long, conflicts_with = "path")]
         reset: bool,
     },
-    /// Show or set a channel's preferred posting times, in this computer's
-    /// time zone: `posta channels slots <id> 09:00 12:30 17:00`.
+    /// Show or set a channel's preferred posting times, in Posta's time
+    /// zone (`posta settings timezone`): `posta channels slots <id> 09:00 12:30 17:00`.
     Slots {
         id: String,
         /// Times of day, HH:MM. None: show the current ones.
@@ -158,7 +157,8 @@ pub async fn run_org(posta: &Posta, out: &Out, cmd: OrgCmd) -> Result<()> {
         }
         OrgCmd::NextSlot { channels } => {
             let at = posta.next_free_slot(&channels).await?;
-            let local = at.with_timezone(&Local);
+            // In Posta's time zone (the setting, else this computer's).
+            let local = at.with_timezone(&posta.zone());
             out.print(
                 &serde_json::json!({
                     "at": at.to_rfc3339_opts(chrono::SecondsFormat::Secs, true),

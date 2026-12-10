@@ -154,7 +154,7 @@ export function Media() {
       }}
     >
       <PageHeader title="Media" description="Photos and videos you can attach to posts.">
-        <div className="relative flex h-8 w-[200px] items-center rounded-[6px] border border-line-strong bg-white focus-within:border-ink">
+        <div className="relative flex h-8 w-[200px] items-center rounded-[6px] border border-line-strong bg-surface focus-within:border-ink">
           <Search size={14} className="pointer-events-none absolute left-2.5 text-faint" aria-hidden />
           <input
             type="search"
@@ -246,7 +246,7 @@ export function Media() {
                                 Delete
                               </Button>
                             ) : (
-                              <IconButton label={`Delete ${name}`} onClick={() => remove(m)} className="bg-white/90 text-ink hover:bg-white">
+                              <IconButton label={`Delete ${name}`} onClick={() => remove(m)} className="bg-surface/90 text-ink hover:bg-surface">
                                 <Trash2 size={14} />
                               </IconButton>
                             )}
@@ -267,7 +267,7 @@ export function Media() {
       </div>
 
       {dragging && (
-        <div className="anim-fade pointer-events-none absolute inset-3 flex items-center justify-center rounded-[12px] border-2 border-dashed border-ink bg-white/85">
+        <div className="anim-fade pointer-events-none absolute inset-3 flex items-center justify-center rounded-[12px] border-2 border-dashed border-ink bg-surface/85">
           <p className="font-medium">Drop to add to your library</p>
         </div>
       )}

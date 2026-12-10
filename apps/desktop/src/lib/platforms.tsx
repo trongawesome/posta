@@ -211,7 +211,9 @@ function glyph(provider: string, color: string): ReactNode {
 
 export function PlatformMark({ provider, size = 16, className = "" }: { provider: string; size?: number; className?: string }) {
   const m = platformMeta(provider);
-  const g = glyph(provider, m.color);
+  // Black marks (X, Threads, TikTok) take the text colour around them, so they show on a dark page and on dark buttons.
+  const black = m.color === "#111111";
+  const g = glyph(provider, black ? "currentColor" : m.color);
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" className={`shrink-0 ${className}`} role="img" aria-label={provider}>
       {g ?? (

@@ -158,35 +158,35 @@ export function LineChart({ metric, height = 220 }: { metric: AnalyticsMetric; h
         </title>
         <defs>
           <linearGradient id={`${id}-g`} x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0" stopColor="#111" stopOpacity="0.08" />
-            <stop offset="1" stopColor="#111" stopOpacity="0" />
+            <stop offset="0" stopColor="var(--color-ink)" stopOpacity="0.08" />
+            <stop offset="1" stopColor="var(--color-ink)" stopOpacity="0" />
           </linearGradient>
         </defs>
         {ticks.map((t) => (
           <g key={t}>
-            <line x1={pad.l} x2={w - pad.r} y1={y(t)} y2={y(t)} stroke="#ebebea" strokeDasharray={t === 0 ? undefined : "3 3"} />
-            <text x={pad.l - 8} y={y(t) + 4} textAnchor="end" fontSize={11} fill="#9b9b9a" className="tabular-nums">
+            <line x1={pad.l} x2={w - pad.r} y1={y(t)} y2={y(t)} stroke="var(--color-line)" strokeDasharray={t === 0 ? undefined : "3 3"} />
+            <text x={pad.l - 8} y={y(t) + 4} textAnchor="end" fontSize={11} fill="var(--color-faint)" className="tabular-nums">
               {formatValue(t, metric)}
             </text>
           </g>
         ))}
         {labelIdx.map((i) => (
-          <text key={i} x={x(i)} y={height - 8} textAnchor={i === 0 ? "start" : i === data.length - 1 ? "end" : "middle"} fontSize={11} fill="#9b9b9a">
+          <text key={i} x={x(i)} y={height - 8} textAnchor={i === 0 ? "start" : i === data.length - 1 ? "end" : "middle"} fontSize={11} fill="var(--color-faint)">
             {day(data[i].date)}
           </text>
         ))}
         <path d={area} fill={`url(#${id}-g)`} />
-        <path d={line} fill="none" stroke="#111" strokeWidth={1.75} strokeLinejoin="round" strokeLinecap="round" />
+        <path d={line} fill="none" stroke="var(--color-ink)" strokeWidth={1.75} strokeLinejoin="round" strokeLinecap="round" />
         {hover !== null && (
           <g>
-            <line x1={x(hover)} x2={x(hover)} y1={pad.t} y2={y(0)} stroke="#dcdcda" />
-            <circle cx={x(hover)} cy={y(data[hover].value)} r={3.5} fill="#fff" stroke="#111" strokeWidth={1.75} />
+            <line x1={x(hover)} x2={x(hover)} y1={pad.t} y2={y(0)} stroke="var(--color-line-strong)" />
+            <circle cx={x(hover)} cy={y(data[hover].value)} r={3.5} fill="var(--color-surface)" stroke="var(--color-ink)" strokeWidth={1.75} />
           </g>
         )}
       </svg>
       {h && hover !== null && (
         <div
-          className="pointer-events-none absolute top-1 rounded-[6px] bg-ink px-2 py-1 text-[12px] whitespace-nowrap text-white tabular-nums"
+          className="pointer-events-none absolute top-1 rounded-[6px] bg-ink px-2 py-1 text-[12px] whitespace-nowrap text-on-ink tabular-nums"
           style={{ left: `${(x(hover) / w) * 100}%`, transform: `translateX(${hover > data.length / 2 ? "-105%" : "5%"})` }}
         >
           {day(h.date)}: {formatValue(h.value, metric)}
@@ -274,7 +274,7 @@ export function StatusPanel({
         {permission ? `This channel was connected without the permission ${platform} needs before Posta can read statistics.` : reason}
       </p>
       {permission && (
-        <ol className="mt-4 flex list-decimal flex-col gap-1.5 pl-5 text-[#3d3d3b]">
+        <ol className="mt-4 flex list-decimal flex-col gap-1.5 pl-5 text-ink-soft">
           <li>
             Add {permission.permissions.map((p, i) => (
               <span key={p}>

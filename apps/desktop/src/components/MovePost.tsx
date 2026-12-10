@@ -10,6 +10,7 @@ import * as api from "../lib/api";
 import { useStore } from "../lib/store";
 import type { Post } from "../lib/types";
 import { previewText } from "../lib/text";
+import { nowZoned, unzoned, zoned } from "../lib/zone";
 import { Button, IconButton, Modal, ModalHeader, useToast } from "./ui";
 
 /** Why a post can't move, in a few words, or null when it can. */
@@ -33,7 +34,8 @@ export const canMove = (p: Post) => cantMoveReason(p) === null;
 
 /** "Thu 12 Dec, 14:30" (with the year when it is not this year). */
 export function shortWhen(d: Date): string {
-  return format(d, isSameYear(d, new Date()) ? "EEE d MMM, HH:mm" : "EEE d MMM yyyy, HH:mm");
+  const z = zoned(d);
+  return format(z, isSameYear(z, nowZoned()) ? "EEE d MMM, HH:mm" : "EEE d MMM yyyy, HH:mm");
 }
 
 /**
@@ -76,8 +78,8 @@ export function useMovePost(onError: (message: string) => void) {
 /** Why a move failed, until dismissed. */
 export function MoveError({ message, onDismiss }: { message: string; onDismiss: () => void }) {
   return (
-    <div role="alert" className="flex items-start gap-3 rounded-[8px] border border-[#f3d0d1] bg-[#fdf6f6] px-3 py-2.5">
-      <p className="min-w-0 flex-1 break-words text-[#8a2a2d]">{message}</p>
+    <div role="alert" className="flex items-start gap-3 rounded-[8px] border border-danger-line bg-danger-bg px-3 py-2.5">
+      <p className="min-w-0 flex-1 break-words text-danger-ink">{message}</p>
       <Button size="sm" variant="ghost" onClick={onDismiss}>
         Dismiss
       </Button>
@@ -117,12 +119,12 @@ export function PostMenu({ post, onOpen, onMove, className = "" }: { post: Post;
         aria-haspopup="menu"
         aria-expanded={open}
         onClick={() => setOpen((o) => !o)}
-        className="h-6 w-6 bg-white/90 hover:bg-hover"
+        className="h-6 w-6 bg-surface/90 hover:bg-hover"
       >
         <Ellipsis size={14} />
       </IconButton>
       {open && (
-        <div role="menu" aria-label="Post options" className="anim-pop absolute right-0 z-30 mt-1 w-56 rounded-[8px] border border-line bg-white p-1 text-[13px] shadow-[0_12px_32px_-8px_rgba(0,0,0,0.18)]">
+        <div role="menu" aria-label="Post options" className="anim-pop absolute right-0 z-30 mt-1 w-56 rounded-[8px] border border-line bg-surface p-1 text-[13px] shadow-[0_12px_32px_-8px_rgba(0,0,0,0.18)]">
           <button type="button" role="menuitem" autoFocus className={item} onClick={() => (setOpen(false), onOpen())}>
             Open
           </button>
@@ -150,17 +152,17 @@ export function PostMenu({ post, onOpen, onMove, className = "" }: { post: Post;
 
 /** Pick a new date and time for a post; the keyboard way to do what dragging does. */
 export function MoveDialog({ post, onClose, onMove }: { post: Post; onClose: () => void; onMove: (at: Date) => Promise<boolean> }) {
-  const start = post.publishAt ? new Date(post.publishAt) : new Date();
+  const start = post.publishAt ? zoned(post.publishAt) : nowZoned();
   const [value, setValue] = useState(start);
   const [busy, setBusy] = useState(false);
   const dateId = useId();
   const timeId = useId();
-  const past = post.status === "scheduled" && value.getTime() < Date.now();
-  const cls = `h-9 rounded-[8px] border bg-white px-2.5 text-[13px] outline-none focus:border-ink ${past ? "border-st-failed" : "border-line-strong"}`;
+  const past = post.status === "scheduled" && unzoned(value).getTime() < Date.now();
+  const cls = `h-9 rounded-[8px] border bg-surface px-2.5 text-[13px] outline-none focus:border-ink ${past ? "border-st-failed" : "border-line-strong"}`;
   const submit = async () => {
     if (past) return;
     setBusy(true);
-    const ok = await onMove(value);
+    const ok = await onMove(unzoned(value));
     setBusy(false);
     if (ok) onClose();
   };

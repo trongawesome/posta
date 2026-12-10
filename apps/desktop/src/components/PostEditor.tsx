@@ -718,7 +718,7 @@ function EmojiPicker({ onPick, onClose }: { onPick: (e: string) => void; onClose
     <div
       role="dialog"
       aria-label="Emoji"
-      className="anim-pop absolute top-full left-1.5 z-20 mt-1 w-[284px] rounded-[8px] border border-line bg-white p-2 shadow-[0_12px_32px_-8px_rgba(0,0,0,0.18)]"
+      className="anim-pop absolute top-full left-1.5 z-20 mt-1 w-[284px] rounded-[8px] border border-line bg-surface p-2 shadow-[0_12px_32px_-8px_rgba(0,0,0,0.18)]"
       onKeyDown={(e) => {
         // Arrow keys move through the grid.
         const keys: Record<string, number> = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: 8, ArrowUp: -8 };

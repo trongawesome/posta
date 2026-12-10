@@ -9,10 +9,10 @@ import { mediaUrl } from "../lib/api";
 type Variant = "primary" | "secondary" | "ghost" | "danger";
 
 const variants: Record<Variant, string> = {
-  primary: "bg-ink text-white hover:bg-[#2a2a2a] disabled:bg-[#bdbdbb]",
-  secondary: "bg-white text-ink border border-line-strong hover:bg-hover disabled:text-faint",
+  primary: "bg-ink text-on-ink hover:bg-ink-hover disabled:bg-ink-disabled",
+  secondary: "bg-surface text-ink border border-line-strong hover:bg-hover disabled:text-faint",
   ghost: "text-ink hover:bg-hover disabled:text-faint",
-  danger: "bg-white text-st-failed border border-line-strong hover:bg-[#fdf2f2]",
+  danger: "bg-surface text-st-failed border border-line-strong hover:bg-danger-bg",
 };
 
 export function Button({
@@ -102,7 +102,7 @@ export function Avatar({ channel, size = 24, badge = true }: { channel: Pick<Cha
         </span>
       )}
       {badge && (
-        <span className="absolute -right-[3px] -bottom-[3px] rounded-full bg-white p-px shadow-[0_0_0_1px_rgba(0,0,0,0.06)]" style={{ lineHeight: 0 }}>
+        <span className="absolute -right-[3px] -bottom-[3px] rounded-full bg-surface p-px shadow-[0_0_0_1px_rgba(0,0,0,0.06)]" style={{ lineHeight: 0 }}>
           <PlatformMark provider={channel.provider} size={badgeSize} />
         </span>
       )}
@@ -187,7 +187,7 @@ export function Modal({
 
   return (
     <div
-      className="anim-fade fixed inset-0 z-40 flex items-center justify-center bg-black/20 p-6"
+      className="anim-fade fixed inset-0 z-40 flex items-center justify-center bg-scrim p-6"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -198,7 +198,7 @@ export function Modal({
         aria-modal="true"
         aria-label={label}
         tabIndex={-1}
-        className={`anim-pop flex max-h-full flex-col overflow-hidden rounded-[12px] bg-white shadow-[0_24px_64px_-12px_rgba(0,0,0,0.25),0_0_0_1px_rgba(0,0,0,0.06)] outline-none ${className}`}
+        className={`anim-pop flex max-h-full flex-col overflow-hidden rounded-[12px] bg-surface shadow-[0_24px_64px_-12px_rgba(0,0,0,0.25),0_0_0_1px_var(--color-line)] outline-none ${className}`}
       >
         {children}
       </div>
@@ -248,7 +248,7 @@ export function TextField({
         {label}
       </label>
       <div
-        className={`flex h-9 items-center rounded-[8px] border bg-white pr-1 transition-colors focus-within:border-ink ${invalid ? "border-st-failed" : "border-line-strong"}`}
+        className={`flex h-9 items-center rounded-[8px] border bg-surface pr-1 transition-colors focus-within:border-ink ${invalid ? "border-st-failed" : "border-line-strong"}`}
       >
         <input
           id={id}
@@ -302,7 +302,7 @@ export function Toggle({
         aria-checked={checked}
         disabled={disabled}
         onClick={() => onChange(!checked)}
-        className={`relative mt-0.5 h-5 w-9 shrink-0 rounded-full transition-colors disabled:opacity-50 ${checked ? "bg-ink" : "bg-[#d6d6d4]"}`}
+        className={`relative mt-0.5 h-5 w-9 shrink-0 rounded-full transition-colors disabled:opacity-50 ${checked ? "bg-switch-on" : "bg-track"}`}
       >
         <span className={`absolute top-0.5 left-0.5 h-4 w-4 rounded-full bg-white shadow-sm transition-transform ${checked ? "translate-x-4" : ""}`} />
       </button>
@@ -334,9 +334,9 @@ export function EmptyState({ title, body, action, icon }: { title: string; body?
 
 export function ErrorNote({ message, onRetry }: { message: string; onRetry?: () => void }) {
   return (
-    <div role="alert" className="flex items-start gap-3 rounded-[8px] border border-[#f3d0d1] bg-[#fdf6f6] px-3 py-2.5">
+    <div role="alert" className="flex items-start gap-3 rounded-[8px] border border-danger-line bg-danger-bg px-3 py-2.5">
       <span className="mt-[5px] h-[7px] w-[7px] shrink-0 rounded-full bg-st-failed" aria-hidden />
-      <p className="min-w-0 flex-1 break-words text-[#8a2a2d]">{message}</p>
+      <p className="min-w-0 flex-1 break-words text-danger-ink">{message}</p>
       {onRetry && (
         <Button size="sm" variant="ghost" onClick={onRetry}>
           Try again
@@ -374,7 +374,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
         {toasts.map((t) => (
           <div
             key={t.id}
-            className="anim-pop flex items-center gap-2 rounded-[8px] bg-ink px-3 py-2 text-white shadow-[0_8px_24px_-6px_rgba(0,0,0,0.3)]"
+            className="anim-pop flex items-center gap-2 rounded-[8px] bg-ink px-3 py-2 text-on-ink shadow-[0_8px_24px_-6px_rgba(0,0,0,0.3)]"
           >
             <Check size={14} aria-hidden />
             {t.text}
@@ -385,7 +385,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
                   setToasts((all) => all.filter((x) => x.id !== t.id));
                   t.action!.onClick();
                 }}
-                className="pointer-events-auto -my-1 ml-1 rounded-[5px] px-2 py-1 font-medium text-white underline-offset-2 hover:bg-white/15 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-white"
+                className="pointer-events-auto -my-1 ml-1 rounded-[5px] px-2 py-1 font-medium text-on-ink underline-offset-2 hover:bg-on-ink/15 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-white"
               >
                 {t.action.label}
               </button>

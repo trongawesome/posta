@@ -43,7 +43,7 @@ export function GuideLimits({ guide, title = "What you can and can’t do with y
         <Info size={14} className="text-muted" aria-hidden />
         {title}
       </h3>
-      <ul className="mt-2 flex list-disc flex-col gap-1.5 pl-5 text-[#3d3d3b] marker:text-faint">
+      <ul className="mt-2 flex list-disc flex-col gap-1.5 pl-5 text-ink-soft marker:text-faint">
         {guide.limits.map((l) => {
           const { lead, text } = splitLimit(l);
           return (
@@ -68,7 +68,7 @@ export function GuideBefore({ guide }: { guide: Guide }) {
       {needs.length > 0 && (
         <>
           <p className="mt-3 font-medium">You need</p>
-          <ul className="mt-1 flex list-disc flex-col gap-1 pl-5 text-[#3d3d3b] marker:text-faint">
+          <ul className="mt-1 flex list-disc flex-col gap-1 pl-5 text-ink-soft marker:text-faint">
             {needs.map((n) => (
               <li key={n}>{n}</li>
             ))}
@@ -129,7 +129,7 @@ export function GuideTroubleshooting({ guide, values }: { guide: Guide; values: 
   if (!guide.troubleshooting.length) return null;
   return (
     <div className="mt-6 rounded-[8px] border border-line">
-      <button type="button" aria-expanded={open} onClick={() => setOpen((o) => !o)} className="flex h-10 w-full items-center gap-2 px-3.5 text-left font-medium hover:bg-[#fcfcfb]">
+      <button type="button" aria-expanded={open} onClick={() => setOpen((o) => !o)} className="flex h-10 w-full items-center gap-2 px-3.5 text-left font-medium hover:bg-subtle">
         If something goes wrong
         <span className="flex-1" />
         <ChevronDown size={15} className={`text-muted transition-transform ${open ? "rotate-180" : ""}`} aria-hidden />
@@ -139,7 +139,7 @@ export function GuideTroubleshooting({ guide, values }: { guide: Guide; values: 
           {guide.troubleshooting.map((t) => (
             <div key={t.problem}>
               <dt className="font-medium">{t.problem}</dt>
-              <dd className="mt-0.5 text-[#3d3d3b]">
+              <dd className="mt-0.5 text-ink-soft">
                 <GuideText text={t.fix} values={values} />
               </dd>
             </div>
@@ -159,16 +159,16 @@ export function StepList({ items }: { items: { text: ReactNode; extra?: ReactNod
           {i < items.length - 1 && <span className="absolute top-7 bottom-1 left-[11px] w-px bg-line" aria-hidden />}
           <span
             className={`relative flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[12px] font-medium transition-colors ${
-              s.done ? "bg-ink text-white" : s.active ? "border border-ink bg-white text-ink" : "border border-line-strong bg-white text-muted"
+              s.done ? "bg-ink text-on-ink" : s.active ? "border border-ink bg-surface text-ink" : "border border-line-strong bg-surface text-muted"
             }`}
             aria-hidden
           >
             {s.done ? <Check size={12} /> : i + 1}
           </span>
           <div className="min-w-0 flex-1 pt-0.5">
-            <p className={`transition-colors ${s.active ? "text-ink" : "text-[#3d3d3b]"}`}>{s.text}</p>
+            <p className={`transition-colors ${s.active ? "text-ink" : "text-ink-soft"}`}>{s.text}</p>
             {s.extra}
-            {s.after && <p className="mt-2 text-[#3d3d3b]">{s.after}</p>}
+            {s.after && <p className="mt-2 text-ink-soft">{s.after}</p>}
           </div>
         </li>
       ))}

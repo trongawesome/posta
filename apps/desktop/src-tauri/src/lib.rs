@@ -1,10 +1,12 @@
 //! Posta desktop app: a thin Tauri shell over `posta-core`.
 
 pub mod ai_commands;
+pub mod app_commands;
 pub mod calendar_commands;
 pub mod changes;
 pub mod channel_commands;
 pub mod commands;
+pub mod notifier;
 
 use std::sync::Mutex;
 use std::time::Duration;
@@ -32,6 +34,7 @@ pub fn run() {
             tauri_plugin_autostart::MacosLauncher::LaunchAgent,
             None,
         ))
+        .plugin(tauri_plugin_notification::init())
         // Closing the window hides it: the scheduler keeps running and the
         // tray icon brings the window back or quits.
         .on_window_event(|window, event| {
@@ -79,12 +82,31 @@ pub fn run() {
                 ))
             };
 
+            // Desktop and email notifications; a click opens what it is about.
+            let alerts = {
+                let targets = std::sync::Arc::new(notifier::Targets::default());
+                notifier::on_click(app.handle(), targets.clone());
+                let sink = std::sync::Arc::new(notifier::SystemSink {
+                    app: app.handle().clone(),
+                    targets,
+                });
+                tauri::async_runtime::spawn(notifier::run(
+                    posta.clone(),
+                    stop.subscribe(),
+                    notifier::CHECK_EVERY,
+                    sink,
+                ))
+            };
+
+            // The window in the saved theme's colours before the page paints.
+            app_commands::apply_theme(app.handle(), posta.theme().unwrap_or_default());
+
             create_tray(app.handle())?;
 
             app.manage(posta);
             app.manage(Background {
                 stop,
-                tasks: Mutex::new(vec![scheduler, watcher]),
+                tasks: Mutex::new(vec![scheduler, watcher, alerts]),
             });
             Ok(())
         })
@@ -169,6 +191,18 @@ pub fn run() {
             ai_commands::ai_generate,
             ai_commands::ai_split,
             ai_commands::ai_image,
+            app_commands::time_zone,
+            app_commands::set_time_zone,
+            app_commands::time_zones,
+            app_commands::theme,
+            app_commands::set_theme,
+            app_commands::notification_settings,
+            app_commands::set_notification_settings,
+            app_commands::send_test_notification,
+            app_commands::email_settings,
+            app_commands::set_email_settings,
+            app_commands::clear_email_settings,
+            app_commands::send_test_email,
             calendar_commands::query_posts,
             calendar_commands::move_post,
             calendar_commands::search_media,

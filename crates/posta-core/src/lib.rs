@@ -4,17 +4,20 @@
 
 pub mod ai;
 pub mod analytics;
+pub mod appearance;
 pub mod calendar;
 pub mod channel_org;
 pub mod clock;
 pub mod connect;
 pub mod db;
+pub mod email;
 pub mod error;
 mod extras;
 mod library;
 pub mod media;
 pub mod media_host;
 pub mod mentions;
+pub mod notices;
 pub mod oauth;
 pub mod providers;
 pub mod scheduler;
@@ -22,6 +25,7 @@ pub mod secrets;
 pub mod series;
 pub mod text;
 pub mod types;
+pub mod zone;
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -44,17 +48,23 @@ pub use analytics::{
     AnalyticsStatus, AnalyticsSupport, BreakdownPart, ChannelAnalytics, PermissionHint,
     PostAnalytics, PreviousPeriod,
 };
+pub use appearance::Theme;
 pub use channel_org::{Customer, DEFAULT_TIME_SLOTS};
 pub use clock::{Clock, MockClock, RecordingSleeper, Sleeper, SystemClock, TokioSleeper};
+pub use email::{EmailSettings, MailSender, SmtpSecurity};
 pub use error::{Error, Result};
 pub use media_host::{MediaHost, S3Host};
 pub use mentions::{MAX_MENTION_RESULTS, MIN_MENTION_QUERY};
+pub use notices::{
+    Notice, NoticeEvent, NoticeKind, NoticeKinds, NotificationSettings, group_notices,
+};
 pub use providers::{
     PendingCheck, Provider, ProviderContext, ProviderError, ProviderRegistry, PublishResult,
 };
 pub use scheduler::SchedulerConfig;
 pub use secrets::{FileSecretStore, KeyringSecretStore, MemorySecretStore, SecretStore};
 pub use types::*;
+pub use zone::{TimeZoneSetting, Zone};
 
 use db::{CHANNEL_COLS, MEDIA_COLS, POST_COLS, ts};
 
@@ -114,6 +124,8 @@ pub(crate) struct Inner {
     pub(crate) change_seq: AtomicU64,
     /// `POSTA_OAUTH_BOUNCE_URL`, read once at open.
     pub(crate) sign_in_page_env: Option<String>,
+    /// Replaces SMTP for email notifications (tests).
+    pub(crate) mail_sender: Mutex<Option<Arc<dyn email::MailSender>>>,
     /// Analytics results kept for an hour (`analytics.rs`).
     pub(crate) analytics_cache: analytics::Cache,
 }
@@ -179,6 +191,7 @@ impl Posta {
                 media_host: Mutex::new(HostSlot::default()),
                 change_seq: AtomicU64::new(0),
                 sign_in_page_env: std::env::var(oauth::BOUNCE_URL_ENV).ok(),
+                mail_sender: Mutex::new(None),
                 analytics_cache: analytics::Cache::default(),
             }),
         })

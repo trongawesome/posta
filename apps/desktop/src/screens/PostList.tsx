@@ -5,7 +5,8 @@
 // every post, not only upcoming ones.
 
 import { useEffect, useMemo, useState } from "react";
-import { format, isToday, isTomorrow, isYesterday, startOfDay } from "date-fns";
+import { addDays, format, startOfDay } from "date-fns";
+import { isTodayZoned, isTomorrowZoned, zoned } from "../lib/zone";
 import { Repeat2, Search } from "lucide-react";
 import * as api from "../lib/api";
 import { useStore } from "../lib/store";
@@ -54,9 +55,9 @@ const EMPTY: Record<ListTab, string> = {
 };
 
 function dayLabel(d: Date) {
-  if (isToday(d)) return "Today";
-  if (isTomorrow(d)) return "Tomorrow";
-  if (isYesterday(d)) return "Yesterday";
+  if (isTodayZoned(d)) return "Today";
+  if (isTomorrowZoned(d)) return "Tomorrow";
+  if (isTodayZoned(addDays(d, 1))) return "Yesterday";
   return format(d, "EEEE d MMMM yyyy");
 }
 
@@ -104,7 +105,7 @@ export function PostList({
     for (const p of result?.items ?? []) {
       const c = channel(p.channelId);
       if (c && !inGroup(c)) continue;
-      const day = startOfDay(new Date(p.publishAt ?? p.createdAt));
+      const day = startOfDay(zoned(p.publishAt ?? p.createdAt));
       const last = out[out.length - 1];
       if (last && last.day.getTime() === day.getTime()) last.posts.push(p);
       else out.push({ day, posts: [p] });
@@ -162,14 +163,14 @@ export function PostList({
 function ListRow({ post, onOpen, onMove }: { post: Post; onOpen: () => void; onMove: () => void }) {
   const { channel } = useStore();
   const ch = channel(post.channelId);
-  const when = new Date(post.publishAt ?? post.createdAt);
+  const when = zoned(post.publishAt ?? post.createdAt);
   const thumb = post.media[0];
   // A scheduled post whose time passed shows as late, as in the late notice.
   const late = isOverdue(post);
   const status: PostStatus = late ? "needs_review" : post.status;
   const label = late ? "Late" : STATUS_LABEL[status];
   return (
-    <li className="group relative flex items-start gap-3 px-3 py-2.5 hover:bg-[#fcfcfb]">
+    <li className="group relative flex items-start gap-3 px-3 py-2.5 hover:bg-subtle">
       <button
         type="button"
         onClick={onOpen}

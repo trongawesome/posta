@@ -25,9 +25,9 @@ function Section({ title, description, children }: { title: string; description?
 function Outcome({ result }: { result: { ok: boolean; message: string } | null }) {
   if (!result) return null;
   return result.ok ? (
-    <div role="status" className="flex items-start gap-3 rounded-[8px] border border-[#cfe9dc] bg-[#f3faf6] px-3 py-2.5">
+    <div role="status" className="flex items-start gap-3 rounded-[8px] border border-ok-line bg-ok-bg px-3 py-2.5">
       <Check size={14} className="mt-0.5 shrink-0 text-st-published" aria-hidden />
-      <p className="min-w-0 flex-1 break-words text-[#1d5c40]">{result.message}</p>
+      <p className="min-w-0 flex-1 break-words text-ok-ink">{result.message}</p>
     </div>
   ) : (
     <ErrorNote message={result.message} />
@@ -39,7 +39,7 @@ export function AiPrivacyNote({ provider }: { provider: string }) {
   return (
     <div className="flex items-start gap-2.5 rounded-[8px] border border-line bg-side px-3 py-2.5" role="note">
       <ShieldCheck size={14} className="mt-0.5 shrink-0" aria-hidden />
-      <p className="flex-1 text-[#3d3d3b]">
+      <p className="flex-1 text-ink-soft">
         Your text is sent to {provider} only when you press an AI button in the composer. Nothing is sent otherwise, and Posta never sends your channels’ passwords or keys.
       </p>
     </div>
@@ -220,7 +220,7 @@ function TextForm({ saved, onSaved }: { saved: AiSettings; onSaved: (s: AiSettin
               id="ai-model"
               value={form.model}
               onChange={(e) => set("model")(e.target.value)}
-              className="h-9 rounded-[8px] border border-line-strong bg-white px-2.5 outline-none focus:border-ink"
+              className="h-9 rounded-[8px] border border-line-strong bg-surface px-2.5 outline-none focus:border-ink"
             >
               {saved.models.map((m) => (
                 <option key={m.id} value={m.id}>

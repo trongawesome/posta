@@ -165,7 +165,7 @@ function ChannelRow({ channel }: { channel: Channel }) {
       </div>
       {confirm && (
         <div className="basis-full pl-11">
-          <p className="rounded-[6px] bg-[#fdf3f2] px-3 py-2 text-[12px] text-ink" role="status">
+          <p className="rounded-[6px] bg-danger-bg px-3 py-2 text-[12px] text-ink" role="status">
             {removeNote}
           </p>
         </div>
@@ -202,9 +202,9 @@ export function PlatformList({ providers }: { providers: ProviderInfo[] }) {
         <li key={p.id}>
           <a
             href={routeHref({ name: "channel-setup", provider: p.id })}
-            className="flex h-full items-center gap-3 rounded-[8px] border border-line px-3.5 py-3 transition-colors hover:border-line-strong hover:bg-[#fcfcfb]"
+            className="flex h-full items-center gap-3 rounded-[8px] border border-line px-3.5 py-3 transition-colors hover:border-line-strong hover:bg-subtle"
           >
-            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[8px] border border-line bg-white">
+            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[8px] border border-line bg-surface">
               <PlatformMark provider={p.id} size={20} />
             </span>
             <span className="min-w-0 flex-1">
@@ -290,7 +290,7 @@ function MethodChoice({ name, methods, chosen, onChoose }: { name: string; metho
           return (
             <label
               key={m.id}
-              className={`flex cursor-pointer items-start gap-3 rounded-[8px] border px-4 py-3.5 ${on ? "border-ink bg-white" : "border-line hover:border-line-strong hover:bg-[#fcfcfb]"}`}
+              className={`flex cursor-pointer items-start gap-3 rounded-[8px] border px-4 py-3.5 ${on ? "border-ink bg-surface" : "border-line hover:border-line-strong hover:bg-subtle"}`}
             >
               <input type="radio" name="connect-method" checked={on} onChange={() => onChoose(m.id)} className="mt-1 accent-ink" />
               <span>
@@ -452,7 +452,7 @@ function OAuthSetup({ info, reconnecting, options }: { info: ProviderInfo; recon
             aria-expanded={open}
             aria-controls="own-keys"
             onClick={() => setOpen((o) => !o)}
-            className="flex w-full items-start gap-3 rounded-[8px] px-4 py-3.5 text-left hover:bg-[#fcfcfb]"
+            className="flex w-full items-start gap-3 rounded-[8px] px-4 py-3.5 text-left hover:bg-subtle"
           >
             <KeyRound size={15} className="mt-0.5 shrink-0 text-muted" aria-hidden />
             <span className="flex-1">
@@ -727,7 +727,7 @@ function OwnKeys({
 /** The sign-in page is turned off in Settings, so this platform can't sign in. */
 function SignInPageOff({ info }: { info: ProviderInfo }) {
   return (
-    <p className="rounded-[6px] bg-[#fdf6ec] px-3 py-2 text-[12px] text-ink" role="alert">
+    <p className="rounded-[6px] bg-warn-bg px-3 py-2 text-[12px] text-ink" role="alert">
       {signInSite(info)} only sends you back to an https:// address, so Posta signs in through its sign-in page, and that page is turned off. Turn it back on, or enter your own, in{" "}
       <a href={routeHref({ name: "settings", tab: "general" })} className="font-medium underline underline-offset-2">
         Settings, Sign-in page
@@ -739,7 +739,7 @@ function SignInPageOff({ info }: { info: ProviderInfo }) {
 
 function PlatformGlyphOnDark({ provider }: { provider: string }) {
   return (
-    <span className="flex h-4 w-4 items-center justify-center rounded-full bg-white" aria-hidden>
+    <span className="flex h-4 w-4 items-center justify-center rounded-full bg-surface" aria-hidden>
       <PlatformMark provider={provider} size={12} />
     </span>
   );
@@ -752,7 +752,7 @@ function ConnectPaths({ info }: { info: ProviderInfo }) {
     <fieldset>
       <legend className="sr-only">How to connect {info.name}</legend>
       <div className="grid grid-cols-2 gap-3">
-        <label className="flex cursor-default items-start gap-3 rounded-[8px] border border-ink bg-white px-4 py-3.5">
+        <label className="flex cursor-default items-start gap-3 rounded-[8px] border border-ink bg-surface px-4 py-3.5">
           <input type="radio" name="connect-path" defaultChecked className="mt-1 accent-ink" />
           <span>
             <span className="flex items-center gap-2 font-medium">
@@ -783,7 +783,7 @@ function ConnectPaths({ info }: { info: ProviderInfo }) {
 /** Facebook, Instagram, TikTok: the one-click path is the main option, though not available yet. */
 function ConnectWithPosta({ info }: { info: ProviderInfo }) {
   return (
-    <section aria-labelledby="posta-connect-h" className="flex items-start gap-4 rounded-[8px] border border-ink bg-white px-5 py-4">
+    <section aria-labelledby="posta-connect-h" className="flex items-start gap-4 rounded-[8px] border border-ink bg-surface px-5 py-4">
       <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[8px] border border-line bg-side">
         <Sparkles size={16} aria-hidden />
       </span>
@@ -893,7 +893,7 @@ function Waiting({
               placeholder={`${session.redirectUri}?code=…`}
               spellCheck={false}
               aria-invalid={!!error || undefined}
-              className={`h-9 rounded-[8px] border bg-white px-3 font-mono text-[12px] outline-none focus:border-ink ${error ? "border-st-failed" : "border-line-strong"}`}
+              className={`h-9 rounded-[8px] border bg-surface px-3 font-mono text-[12px] outline-none focus:border-ink ${error ? "border-st-failed" : "border-line-strong"}`}
             />
             {error && <ErrorNote message={error} />}
             <div>
@@ -995,7 +995,7 @@ function Connected({ info, channels, reconnected }: { info: ProviderInfo; channe
   const first = channels[0];
   return (
     <div className="flex flex-col items-center gap-3 px-6 py-10 text-center" role="status">
-      <span className="flex h-10 w-10 items-center justify-center rounded-full bg-[#e7f5ee] text-st-published">
+      <span className="flex h-10 w-10 items-center justify-center rounded-full bg-ok-bg text-st-published">
         <Check size={20} aria-hidden />
       </span>
       <div>

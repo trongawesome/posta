@@ -15,6 +15,7 @@ use serde::Serialize;
 
 mod ai;
 mod org;
+mod settings;
 
 #[derive(Parser)]
 #[command(name = "posta", version, about = "Local-first social media scheduler")]
@@ -77,6 +78,9 @@ enum Cmd {
     /// images. Text is sent to the AI service only by these commands.
     #[command(subcommand)]
     Ai(ai::AiCmd),
+    /// App settings: the time zone.
+    #[command(subcommand)]
+    Settings(settings::SettingsCmd),
 }
 
 #[derive(Subcommand)]
@@ -1056,6 +1060,7 @@ async fn run(cli: Cli) -> Result<()> {
         }
         Cmd::Groups(cmd) => org::run_groups(&posta, &out, cmd).await?,
         Cmd::Ai(cmd) => ai::run(&posta, &out, cmd).await?,
+        Cmd::Settings(cmd) => settings::run(&posta, &out, cmd).await?,
         Cmd::Daemon => {
             if !out.json {
                 eprintln!(

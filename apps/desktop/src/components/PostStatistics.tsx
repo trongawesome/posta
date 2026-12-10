@@ -43,7 +43,7 @@ export function PostStatistics({ post, channel, platform, onClose }: { post: Pos
         <div className="flex items-start gap-3 border-b border-line px-5 py-4">
           <Avatar channel={channel} size={28} />
           <div className="min-w-0 flex-1">
-            <p className="line-clamp-2 text-[#3d3d3b]">{post.content || "(no text)"}</p>
+            <p className="line-clamp-2 text-ink-soft">{post.content || "(no text)"}</p>
             <p className="mt-1 text-[12px] text-muted">
               {channel.name} · {post.publishedAt ? `published ${format(new Date(post.publishedAt), "d MMM yyyy 'at' HH:mm")}` : "not published"}
               {post.releaseUrl && (

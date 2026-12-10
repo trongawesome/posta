@@ -136,8 +136,8 @@ export type Route =
   | { name: "channel-setup"; provider: string; reconnect?: string; options?: string[] }
   | { name: "settings"; tab: SettingsTab };
 
-export type SettingsTab = "general" | "recurring" | "library" | "media-hosting" | "ai" | "assistants" | "about";
-const SETTINGS_TABS: SettingsTab[] = ["general", "recurring", "library", "media-hosting", "ai", "assistants", "about"];
+export type SettingsTab = "general" | "recurring" | "library" | "media-hosting" | "ai" | "assistants" | "appearance" | "notifications" | "about";
+const SETTINGS_TABS: SettingsTab[] = ["general", "recurring", "library", "media-hosting", "ai", "assistants", "appearance", "notifications", "about"];
 
 export function parseHash(hash: string): Route {
   const parts = hash.replace(/^#\/?/, "").split("/").filter(Boolean);

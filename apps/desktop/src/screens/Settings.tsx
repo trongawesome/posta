@@ -5,6 +5,8 @@ import { routeHref, useStore, type SettingsTab as Tab } from "../lib/store";
 import type { StorageSettings } from "../lib/types";
 import { Library, RecurringPosts } from "./LibrarySettings";
 import { AiSettingsTab } from "./AiSettings";
+import { AppearanceSettings } from "./AppearanceSettings";
+import { NotificationSettings } from "./NotificationSettings";
 import { Button, ErrorNote, IconButton, PageHeader, Spinner, TextField, Toggle, useToast } from "../components/ui";
 
 const TABS: { id: Tab; label: string }[] = [
@@ -14,6 +16,8 @@ const TABS: { id: Tab; label: string }[] = [
   { id: "media-hosting", label: "Media hosting" },
   { id: "ai", label: "AI" },
   { id: "assistants", label: "Assistants" },
+  { id: "appearance", label: "Appearance" },
+  { id: "notifications", label: "Notifications" },
   { id: "about", label: "About" },
 ];
 
@@ -28,7 +32,7 @@ export function Settings({ tab }: { tab: Tab }) {
               key={t.id}
               href={routeHref({ name: "settings", tab: t.id })}
               aria-current={tab === t.id ? "page" : undefined}
-              className={`flex h-8 items-center rounded-[6px] px-2.5 ${tab === t.id ? "bg-hover font-medium" : "text-[#3d3d3b] hover:bg-hover"}`}
+              className={`flex h-8 items-center rounded-[6px] px-2.5 ${tab === t.id ? "bg-hover font-medium" : "text-ink-soft hover:bg-hover"}`}
             >
               {t.label}
             </a>
@@ -42,6 +46,8 @@ export function Settings({ tab }: { tab: Tab }) {
             {tab === "media-hosting" && <MediaHosting />}
             {tab === "ai" && <AiSettingsTab />}
             {tab === "assistants" && <Assistants />}
+            {tab === "appearance" && <AppearanceSettings />}
+            {tab === "notifications" && <NotificationSettings />}
             {tab === "about" && <About />}
           </div>
         </div>
@@ -116,7 +122,7 @@ function General() {
             value={lateWindow ?? ""}
             disabled={lateWindow === null}
             onChange={(e) => void changeLateWindow(Number(e.target.value))}
-            className="h-8 rounded-[6px] border border-line-strong bg-white px-2 outline-none focus:border-ink"
+            className="h-8 rounded-[6px] border border-line-strong bg-surface px-2 outline-none focus:border-ink"
           >
             {lateWindow === null && <option value="">Loading</option>}
             {choices.map((m) => (
@@ -400,9 +406,9 @@ function MediaHosting() {
           />
           {test &&
             (test.ok ? (
-              <div role="status" className="flex items-start gap-3 rounded-[8px] border border-[#cfe9dc] bg-[#f3faf6] px-3 py-2.5">
+              <div role="status" className="flex items-start gap-3 rounded-[8px] border border-ok-line bg-ok-bg px-3 py-2.5">
                 <Check size={14} className="mt-0.5 shrink-0 text-st-published" aria-hidden />
-                <p className="min-w-0 flex-1 break-words text-[#1d5c40]">{test.message}</p>
+                <p className="min-w-0 flex-1 break-words text-ok-ink">{test.message}</p>
               </div>
             ) : (
               <ErrorNote message={test.message} />
@@ -507,7 +513,7 @@ function About() {
         </dl>
       </Section>
       <Section title="Credits">
-        <p className="text-[#3d3d3b]">
+        <p className="text-ink-soft">
           Posta is a local-first scheduler built with{" "}
           <a href="https://github.com/gitroomhq/postiz-app" target="_blank" rel="noreferrer" className="underline underline-offset-2">
             Postiz

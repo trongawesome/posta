@@ -1,3 +1,4 @@
+import { zoned } from "../lib/zone";
 // The posts of a thread, each with its own status. Replies go out one after
 // another once the post before them is live, so a thread is often partly
 // published: the first post live, a reply sending, the rest waiting.
@@ -91,7 +92,7 @@ export function ThreadStatusList({ chain }: { chain: Post[] }) {
               <span className="w-[72px] shrink-0 text-muted">{i === 0 ? "First post" : `Reply ${i}`}</span>
               <span className="w-[86px] shrink-0 font-medium">{threadStatusLabel(p.status, i > 0)}</span>
               <span className="min-w-0 flex-1 truncate text-muted">
-                {p.status === "failed" && p.error ? p.error : at ? `${p.status === "published" ? "" : "Due "}${format(new Date(at), "EEE d MMM, HH:mm")}` : ""}
+                {p.status === "failed" && p.error ? p.error : at ? `${p.status === "published" ? "" : "Due "}${format(zoned(at), "EEE d MMM, HH:mm")}` : ""}
               </span>
               {p.releaseUrl && (
                 <a href={p.releaseUrl} target="_blank" rel="noreferrer" className="inline-flex shrink-0 items-center gap-1 text-ink underline underline-offset-2">

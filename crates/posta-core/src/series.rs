@@ -20,7 +20,7 @@
 //!   scheduling) can't be changed from here; series edits and stops report
 //!   it instead.
 
-use chrono::{DateTime, Datelike, Duration, Local, Months, NaiveDate, TimeZone, Utc};
+use chrono::{DateTime, Datelike, Duration, Months, NaiveDate, TimeZone, Utc};
 use rusqlite::{Connection, OptionalExtension, params};
 
 use crate::db::{self, POST_COLS, ts};
@@ -223,11 +223,11 @@ fn row(r: &rusqlite::Row) -> rusqlite::Result<Row> {
     })
 }
 
-fn view(r: Row) -> Series {
+fn view(r: Row, zone: &crate::zone::Zone) -> Series {
     let upcoming = if r.stopped_at.is_some() {
         Vec::new()
     } else {
-        upcoming(&r.rule, r.anchor, r.last_at, 5, &Local)
+        upcoming(&r.rule, r.anchor, r.last_at, 5, zone)
     };
     Series {
         id: r.id,
@@ -330,7 +330,7 @@ impl Posta {
     }
 
     pub async fn get_series(&self, id: &str) -> Result<Series> {
-        Ok(view(self.series_row(id)?))
+        Ok(view(self.series_row(id)?, &self.zone()))
     }
 
     /// Every series, repeating ones first, newest first.
@@ -343,7 +343,8 @@ impl Posta {
             let rows = st.query_map([], row)?;
             Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
         })?;
-        Ok(rows.into_iter().map(view).collect())
+        let zone = self.zone();
+        Ok(rows.into_iter().map(|r| view(r, &zone)).collect())
     }
 
     /// Changes the post, rule or tags of every occurrence not sent yet.
@@ -372,7 +373,7 @@ impl Posta {
         template.mode = PostMode::Schedule;
         // Check the new post as it will be sent.
         let check_at = new_anchor
-            .or_else(|| next_slot(&rule, s.anchor, now, &Local))
+            .or_else(|| next_slot(&rule, s.anchor, now, &self.zone()))
             .unwrap_or(now + Duration::days(1));
         let mut probe = template.clone();
         probe.publish_at = Some(check_at);
@@ -512,8 +513,9 @@ impl Posta {
         // Every time after last_at up to now, and the first one after now.
         let mut slots = Vec::new();
         let mut t = s.last_at;
+        let zone = self.zone();
         while t <= now {
-            match next_slot(&s.rule, s.anchor, t, &Local) {
+            match next_slot(&s.rule, s.anchor, t, &zone) {
                 Some(n) => {
                     slots.push(n);
                     t = n;

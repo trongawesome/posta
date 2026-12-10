@@ -9,7 +9,6 @@ import {
   format,
   isSameDay,
   isSameMonth,
-  isToday,
   setHours,
   startOfDay,
   startOfHour,
@@ -27,6 +26,7 @@ import { SlotChip, type FreeSlot } from "../components/ChannelOrg";
 import { PlatformMark } from "../lib/platforms";
 import { Button, ErrorNote, IconButton, MediaThumb, STATUS_LABEL, Segmented, StatusDot, useToast } from "../components/ui";
 import { previewText } from "../lib/text";
+import { isTodayZoned, nowZoned, unzoned, useZoneVersion, zoned } from "../lib/zone";
 import { MoveDialog, MoveError, PostMenu, canMove, useMovePost } from "../components/MovePost";
 import { LIST_TABS, PostList, type ListTab } from "./PostList";
 
@@ -77,8 +77,8 @@ const useDrag = () => useContext(DragCtx)!;
 
 /** Where `p` lands on `day` (and `hour`, in the day and week views). */
 function landing(p: Post, day: Date, hour: number | null): Date {
-  const was = new Date(p.publishAt ?? p.createdAt);
-  return new Date(day.getFullYear(), day.getMonth(), day.getDate(), hour ?? was.getHours(), was.getMinutes());
+  const was = zoned(p.publishAt ?? p.createdAt);
+  return unzoned(new Date(day.getFullYear(), day.getMonth(), day.getDate(), hour ?? was.getHours(), was.getMinutes()));
 }
 
 /** Props that make a calendar cell a drop target. */
@@ -112,7 +112,8 @@ function useDropTarget(day: Date, hour: number | null) {
 export function Calendar({ channelFilter, onCompose }: { channelFilter: string | null; onCompose: (r: ComposerRequest) => void }) {
   const { postsVersion, channel, channels, inGroup, status: schedStatus } = useStore();
   const [view, setViewState] = useState<View>(savedView);
-  const [cursor, setCursor] = useState(() => new Date());
+  const [cursor, setCursor] = useState(() => nowZoned());
+  const zoneVersion = useZoneVersion();
   const [statusFilter, setStatusFilter] = useState<PostStatus | null>(null);
   const [tagFilter, setTagFilter] = useState<string | null>(null);
   const [listTab, setListTab] = useState<ListTab>("all");
@@ -173,13 +174,13 @@ export function Calendar({ channelFilter, onCompose }: { channelFilter: string |
     let live = true;
     setError(null);
     api
-      .listPosts(range.from, range.to, statusFilter, tagFilter, search)
+      .listPosts(unzoned(range.from), unzoned(range.to), statusFilter, tagFilter, search)
       .then((p) => live && setPosts(p))
       .catch((e: Error) => live && setError(e.message));
     return () => {
       live = false;
     };
-  }, [view, range, statusFilter, tagFilter, search, postsVersion, reload]);
+  }, [view, range, statusFilter, tagFilter, search, postsVersion, reload, zoneVersion]);
 
   const visible = useMemo(
     () =>
@@ -197,7 +198,7 @@ export function Calendar({ channelFilter, onCompose }: { channelFilter: string |
   const freeSlots = useMemo(() => {
     if ((view !== "week" && view !== "day") || statusFilter || search || !posts) return [];
     const shown = (channels ?? []).filter((c) => !c.disabled && inGroup(c) && (!channelFilter || c.id === channelFilter));
-    return timeSlotsBetween(shown, posts, range.from, range.to, new Date());
+    return timeSlotsBetween(shown, posts, range.from, range.to, nowZoned());
   }, [view, statusFilter, search, posts, channels, inGroup, channelFilter, range]);
   // Each thread's replies, so a card can show them with their own status.
   const replies = useMemo(() => repliesByRoot(posts ?? []), [posts]);
@@ -277,7 +278,7 @@ export function Calendar({ channelFilter, onCompose }: { channelFilter: string |
           <h1 className="min-w-[120px] truncate text-[15px] font-medium">{title}</h1>
           {view !== "list" && (
             <div className="flex shrink-0 items-center gap-1">
-              <Button size="sm" onClick={() => setCursor(new Date())}>
+              <Button size="sm" onClick={() => setCursor(nowZoned())}>
                 Today
               </Button>
               <IconButton label={`Previous ${unit}`} onClick={() => step(-1)}>
@@ -371,7 +372,7 @@ export function Calendar({ channelFilter, onCompose }: { channelFilter: string |
 /** Finds posts by words in their text, a reply's text, the channel's name or a tag (case ignored). Esc clears it. */
 function SearchBox({ value, onChange, inputRef }: { value: string; onChange: (v: string) => void; inputRef: RefObject<HTMLInputElement | null> }) {
   return (
-    <div className="relative flex h-8 w-[190px] shrink items-center rounded-[6px] border border-line-strong bg-white focus-within:border-ink">
+    <div className="relative flex h-8 w-[190px] shrink items-center rounded-[6px] border border-line-strong bg-surface focus-within:border-ink">
       <Search size={14} className="pointer-events-none absolute left-2.5 text-faint" aria-hidden />
       <input
         ref={inputRef}
@@ -433,7 +434,7 @@ function StatusFilter({ value, onChange }: { value: PostStatus | null; onChange:
         <ChevronDown size={14} className="text-muted" aria-hidden />
       </Button>
       {open && (
-        <div role="menu" aria-label="Filter by status" className="anim-pop absolute right-0 z-30 mt-1 w-48 rounded-[8px] border border-line bg-white p-1 shadow-[0_12px_32px_-8px_rgba(0,0,0,0.18)]">
+        <div role="menu" aria-label="Filter by status" className="anim-pop absolute right-0 z-30 mt-1 w-48 rounded-[8px] border border-line bg-surface p-1 shadow-[0_12px_32px_-8px_rgba(0,0,0,0.18)]">
           {options.map((o) => (
             <button
               key={o ?? "all"}
@@ -502,7 +503,7 @@ function TagFilter({ value, onChange }: { value: string | null; onChange: (v: st
         <ChevronDown size={14} className="text-muted" aria-hidden />
       </Button>
       {open && (
-        <div role="menu" aria-label="Filter by tag" className="anim-pop absolute right-0 z-30 mt-1 max-h-80 w-52 overflow-y-auto rounded-[8px] border border-line bg-white p-1 shadow-[0_12px_32px_-8px_rgba(0,0,0,0.18)]">
+        <div role="menu" aria-label="Filter by tag" className="anim-pop absolute right-0 z-30 mt-1 max-h-80 w-52 overflow-y-auto rounded-[8px] border border-line bg-surface p-1 shadow-[0_12px_32px_-8px_rgba(0,0,0,0.18)]">
           {[null, ...tags].map((t) => (
             <button
               key={t?.id ?? "all"}
@@ -573,7 +574,7 @@ function LateNotice() {
           return (
             <li key={p.id} className="flex items-center gap-3 px-4 py-2">
               {ch && <PlatformMark provider={ch.provider} size={16} />}
-              <span className="shrink-0 text-muted">Due {p.publishAt && format(new Date(p.publishAt), "EEE HH:mm")}</span>
+              <span className="shrink-0 text-muted">Due {p.publishAt && format(zoned(p.publishAt), "EEE HH:mm")}</span>
               <span className="min-w-0 flex-1 truncate">{previewText(p.content)}</span>
               <Button size="sm" variant="primary" busy={busy === p.id + "send"} onClick={() => resolve(p, "send")}>
                 Send now
@@ -610,7 +611,7 @@ function TimeGrid({
   onOpenDay: (d: Date) => void;
 }) {
   const scrollRef = useRef<HTMLDivElement>(null);
-  const nowHour = startOfHour(new Date());
+  const nowHour = startOfHour(nowZoned());
   const single = days.length === 1;
 
   useEffect(() => {
@@ -622,7 +623,7 @@ function TimeGrid({
   const byCell = useMemo(() => {
     const m = new Map<string, Post[]>();
     for (const p of posts) {
-      const d = new Date(p.publishAt ?? p.createdAt);
+      const d = zoned(p.publishAt ?? p.createdAt);
       const key = `${format(d, "yyyy-MM-dd")}:${d.getHours()}`;
       m.set(key, [...(m.get(key) ?? []), p]);
     }
@@ -648,8 +649,8 @@ function TimeGrid({
             <>
               <span className="text-[12px] text-muted">{format(d, single ? "EEEE" : "EEE")}</span>
               <span
-                className={`flex h-6 min-w-6 items-center justify-center rounded-full px-1 text-[13px] font-medium ${isToday(d) ? "bg-ink text-white" : "text-ink"}`}
-                aria-current={isToday(d) ? "date" : undefined}
+                className={`flex h-6 min-w-6 items-center justify-center rounded-full px-1 text-[13px] font-medium ${isTodayZoned(d) ? "bg-ink text-on-ink" : "text-ink"}`}
+                aria-current={isTodayZoned(d) ? "date" : undefined}
               >
                 {format(d, "d")}
               </span>
@@ -722,7 +723,7 @@ function HourCell({
   return (
     <div
       {...target.props}
-      className={`group relative flex min-h-[52px] flex-col gap-1 border-l border-line p-1 transition-colors ${past ? "bg-[#fcfcfb]" : ""} ${target.over ? "bg-[#f3f6fd] outline-1 -outline-offset-1 outline-st-scheduled outline-dashed" : ""}`}
+      className={`group relative flex min-h-[52px] flex-col gap-1 border-l border-line p-1 transition-colors ${past ? "bg-subtle" : ""} ${target.over ? "bg-drop outline-1 -outline-offset-1 outline-st-scheduled outline-dashed" : ""}`}
     >
       <div className={roomy ? "grid grid-cols-[repeat(auto-fill,minmax(260px,1fr))] gap-1" : "flex flex-col gap-1"}>
         {posts.map((p) => (
@@ -774,7 +775,7 @@ function PostCard({ post, replies = [], onOpen, compact, roomy }: { post: Post; 
   const drag = useDrag();
   const draggable = useDraggable(post);
   const ch = channel(post.channelId);
-  const when = new Date(post.publishAt ?? post.createdAt);
+  const when = zoned(post.publishAt ?? post.createdAt);
   const thumb = post.media[0];
   const thread = replies.length ? `, with ${replies.length} ${replies.length === 1 ? "reply" : "replies"}: ${replies.map((r, i) => `reply ${i + 1} ${threadStatusLabel(r.status, true).toLowerCase()}`).join(", ")}` : "";
   const repeating = post.seriesId ? ", repeating" : "";
@@ -820,7 +821,7 @@ function PostCard({ post, replies = [], onOpen, compact, roomy }: { post: Post; 
         type="button"
         onClick={onOpen}
         aria-label={label}
-        className={`flex w-full items-start gap-1.5 rounded-[6px] border bg-white p-1.5 text-left transition-colors hover:border-line-strong hover:bg-[#fcfcfb] ${post.status === "failed" ? "border-[#f3d0d1]" : "border-line"} ${post.status === "draft" ? "border-dashed" : ""}`}
+        className={`flex w-full items-start gap-1.5 rounded-[6px] border bg-surface p-1.5 text-left transition-colors hover:border-line-strong hover:bg-subtle ${post.status === "failed" ? "border-danger-line" : "border-line"} ${post.status === "draft" ? "border-dashed" : ""}`}
       >
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-1.5">
@@ -925,7 +926,7 @@ function MonthGrid({
             key={d.toISOString()}
             day={d}
             month={month}
-            posts={posts.filter((p) => isSameDay(new Date(p.publishAt ?? p.createdAt), d))}
+            posts={posts.filter((p) => isSameDay(zoned(p.publishAt ?? p.createdAt), d))}
             replies={replies}
             onCompose={onCompose}
             onOpenDay={onOpenDay}
@@ -953,20 +954,20 @@ function DayCell({
 }) {
   const MAX = 3;
   const target = useDropTarget(d, null);
-  const past = startOfDay(d) < startOfDay(new Date());
-  const slot = isToday(d) ? addDays(startOfHour(new Date()), 0) : setHours(startOfDay(d), 9);
-  if (isToday(d)) slot.setHours(slot.getHours() + 1);
+  const past = startOfDay(d) < startOfDay(nowZoned());
+  const slot = isTodayZoned(d) ? addDays(startOfHour(nowZoned()), 0) : setHours(startOfDay(d), 9);
+  if (isTodayZoned(d)) slot.setHours(slot.getHours() + 1);
   return (
     <div
       {...target.props}
-      className={`group flex min-h-0 flex-col gap-0.5 overflow-hidden border-b border-l border-line p-1 transition-colors [&:nth-child(7n+1)]:border-l-0 ${isSameMonth(d, month) ? "" : "bg-[#fcfcfb]"} ${target.over ? "bg-[#f3f6fd] outline-1 -outline-offset-1 outline-st-scheduled outline-dashed" : ""}`}
+      className={`group flex min-h-0 flex-col gap-0.5 overflow-hidden border-b border-l border-line p-1 transition-colors [&:nth-child(7n+1)]:border-l-0 ${isSameMonth(d, month) ? "" : "bg-subtle"} ${target.over ? "bg-drop outline-1 -outline-offset-1 outline-st-scheduled outline-dashed" : ""}`}
     >
       <div className="flex items-center justify-between px-1">
         <button
           type="button"
           onClick={() => onOpenDay(d)}
           aria-label={`Show ${format(d, "EEEE d MMMM")}`}
-          className={`flex h-6 min-w-6 items-center justify-center rounded-full px-1 text-[12px] font-medium ${isToday(d) ? "bg-ink text-white" : isSameMonth(d, month) ? "text-ink hover:bg-hover" : "text-faint hover:bg-hover"}`}
+          className={`flex h-6 min-w-6 items-center justify-center rounded-full px-1 text-[12px] font-medium ${isTodayZoned(d) ? "bg-ink text-on-ink" : isSameMonth(d, month) ? "text-ink hover:bg-hover" : "text-faint hover:bg-hover"}`}
         >
           {format(d, "d")}
         </button>
@@ -991,7 +992,7 @@ function DayCell({
 
 /** Every channel's time slots from `from` to `to`, after `now`, that none of that channel's posts is at, grouped by time. */
 function timeSlotsBetween(channels: Channel[], posts: Post[], from: Date, to: Date, now: Date): FreeSlot[] {
-  const taken = new Set(posts.filter((p) => !p.parentId && p.publishAt).map((p) => `${p.channelId}@${Math.floor(new Date(p.publishAt!).getTime() / 60000)}`));
+  const taken = new Set(posts.filter((p) => !p.parentId && p.publishAt).map((p) => `${p.channelId}@${Math.floor(zoned(p.publishAt!).getTime() / 60000)}`));
   const at = new Map<number, FreeSlot>();
   for (let day = startOfDay(from); day < to; day = addDays(day, 1)) {
     for (const c of channels) {
