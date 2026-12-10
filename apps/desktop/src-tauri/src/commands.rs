@@ -10,7 +10,7 @@ use posta_core::{
     Channel, Fields, LateAction, Media, NewPost, Post, PostPatch, PostStatus, Posta, ProviderInfo,
     SchedulerStatus,
 };
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use tauri::State;
 
 // ------------------------------------------------------------------ arguments
@@ -63,6 +63,22 @@ pub struct ResolveLateArgs {
 #[derive(Debug, Clone, Deserialize)]
 pub struct SetLateWindowArgs {
     pub minutes: i64,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct SetChannelDisabledArgs {
+    pub id: String,
+    pub disabled: bool,
+}
+
+/// One row of a post's attempt log, as the UI shows it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Attempt {
+    pub attempt: i64,
+    /// `ok`, `failed`, `retry`, ..., or `running` while it is in progress.
+    pub outcome: String,
+    pub message: Option<String>,
 }
 
 /// Error returned to the frontend as a plain string.
@@ -160,6 +176,27 @@ pub mod ops {
     pub async fn set_late_window_minutes(p: &Posta, a: SetLateWindowArgs) -> CmdResult<()> {
         p.set_late_window_minutes(a.minutes).await.map_err(message)
     }
+
+    pub async fn set_channel_disabled(p: &Posta, a: SetChannelDisabledArgs) -> CmdResult<Channel> {
+        p.set_channel_disabled(&a.id, a.disabled)
+            .await
+            .map_err(message)
+    }
+
+    /// The attempt log of a post, oldest first. Checks the post exists so a
+    /// wrong id reads as "not found" rather than an empty log.
+    pub async fn attempts(p: &Posta, a: IdArgs) -> CmdResult<Vec<Attempt>> {
+        p.get_post(&a.id).await.map_err(message)?;
+        let rows = p.attempts(&a.id).await.map_err(message)?;
+        Ok(rows
+            .into_iter()
+            .map(|(attempt, outcome, message)| Attempt {
+                attempt,
+                outcome,
+                message,
+            })
+            .collect())
+    }
 }
 
 // ------------------------------------------------------------------ Tauri commands
@@ -256,4 +293,17 @@ pub async fn set_late_window_minutes(
     args: SetLateWindowArgs,
 ) -> CmdResult<()> {
     ops::set_late_window_minutes(&posta, args).await
+}
+
+#[tauri::command]
+pub async fn set_channel_disabled(
+    posta: State<'_, Posta>,
+    args: SetChannelDisabledArgs,
+) -> CmdResult<Channel> {
+    ops::set_channel_disabled(&posta, args).await
+}
+
+#[tauri::command]
+pub async fn attempts(posta: State<'_, Posta>, args: IdArgs) -> CmdResult<Vec<Attempt>> {
+    ops::attempts(&posta, args).await
 }

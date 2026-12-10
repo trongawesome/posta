@@ -81,8 +81,11 @@ export function Sidebar({
               title={active ? "Show all channels" : `Show only ${c.name}`}
               className={`flex h-9 items-center gap-2.5 rounded-[6px] px-2 text-left transition-colors ${active ? "bg-[#efefed]" : "hover:bg-hover"}`}
             >
-              <Avatar channel={c} size={22} />
-              <span className="min-w-0 flex-1 truncate">{c.name}</span>
+              <span className={c.disabled ? "opacity-45 grayscale" : ""}>
+                <Avatar channel={c} size={22} />
+              </span>
+              <span className={`min-w-0 flex-1 truncate ${c.disabled ? "text-muted" : ""}`}>{c.name}</span>
+              {c.disabled && !c.needsReconnect && <span className="text-[11px] text-faint">Off</span>}
               {c.needsReconnect && <TriangleAlert size={13} className="text-st-review" aria-label="Needs reconnecting" />}
             </button>
           );

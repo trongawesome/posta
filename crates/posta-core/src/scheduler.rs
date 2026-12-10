@@ -18,6 +18,24 @@
 //! 6. A post found in `publishing` when the scheduler starts was interrupted
 //!    mid-send (crash, quit, power loss): it becomes `needs_review`.
 //! 7. Each provider has a concurrency limit (`Provider::max_concurrent`).
+//! 8. `RefreshToken` refreshes through `Posta::refreshed_secrets`: one refresh
+//!    per channel at a time, rotated tokens saved at once. Tokens with a known
+//!    `expiresAt` are refreshed before the call when they expire within five
+//!    minutes.
+//! 9. Content is converted with the provider's editor (`text::for_provider`)
+//!    right before the call.
+//! 10. Asynchronous publishing: `PublishResult::Pending(data)` keeps the post
+//!     `publishing` with its data stored. `check_status` is polled every
+//!     `pending_interval` (Postiz: 20 s), at most `max_pending_checks` times
+//!     (Postiz: 90); `Ready` runs `finalize`. Five failed checks in a row, or
+//!     the cap, give `needs_review`. A restart resumes polling: a pending post
+//!     is never marked `needs_review` for being interrupted.
+//! 11. Platform scheduling: a post with `sendFrom: platform` is sent at its
+//!     `handoff_at` with `ctx.scheduled_for()` set, then stays `scheduled`
+//!     (handed off) until its time, when it is marked `published`. If the
+//!     hand-off comes too late for the platform's window it is sent from this
+//!     computer at its time instead.
+//! 12. Media uploaded to the user's bucket is deleted once the post is final.
 
 use std::future::Future;
 use std::path::PathBuf;
@@ -34,8 +52,11 @@ use tokio::task::JoinHandle;
 use crate::Posta;
 use crate::db::{self, ts};
 use crate::error::{Error, Result};
-use crate::providers::{MediaFile, OutgoingPost, Provider, ProviderError, Release, ReplyTo};
-use crate::types::{LateAction, MediaRef, Post, PostStatus, SchedulerStatus};
+use crate::providers::{
+    MediaFile, OutgoingPost, PendingCheck, Provider, ProviderContext, ProviderError, PublishResult,
+    Release, ReplyTo, Secrets,
+};
+use crate::types::{LateAction, MediaRef, Post, PostStatus, SchedulerStatus, SendFrom};
 
 const HEARTBEAT_KEY: &str = "scheduler_heartbeat";
 
@@ -49,6 +70,12 @@ pub struct SchedulerConfig {
     pub publish_timeout: Duration,
     /// Longest the loop sleeps before looking at the table again.
     pub poll_interval: Duration,
+    /// Wait between status checks of a pending post (Postiz: 20 s).
+    pub pending_interval: chrono::Duration,
+    /// Status checks before giving up on a pending post (Postiz: 90).
+    pub max_pending_checks: u32,
+    /// Failed checks in a row before giving up (Postiz: 5).
+    pub max_pending_errors: u32,
 }
 
 impl Default for SchedulerConfig {
@@ -58,6 +85,9 @@ impl Default for SchedulerConfig {
             retry_backoff: chrono::Duration::minutes(2),
             publish_timeout: Duration::from_secs(30 * 60),
             poll_interval: Duration::from_secs(15),
+            pending_interval: chrono::Duration::seconds(20),
+            max_pending_checks: 90,
+            max_pending_errors: 5,
         }
     }
 }
@@ -110,15 +140,34 @@ pub(crate) fn descendants(c: &Connection, id: &str) -> Result<Vec<String>> {
     }
 }
 
-/// A due candidate: (post id, provider, due time, late_ok).
-type Candidate = (String, String, DateTime<Utc>, bool);
+/// A scheduled post that may be due.
+struct Candidate {
+    id: String,
+    provider: String,
+    /// When it should be sent (retry time, hand-off time or publish time).
+    due: DateTime<Utc>,
+    /// The time lateness is measured from (retry or publish time).
+    late_ref: DateTime<Utc>,
+    late_ok: bool,
+}
 
 enum Outcome {
     Published(Release),
+    /// The platform holds the post until its time.
+    HandedOff(Release),
+    /// The platform accepted the post and is processing it.
+    Pending(Value),
     Failed(String),
     Disconnected(String),
     Retry(String),
     NeedsReview(String),
+}
+
+/// One more status check is needed.
+struct NextCheck {
+    data: Value,
+    checks: i64,
+    errors: i64,
 }
 
 impl Posta {
@@ -130,12 +179,12 @@ impl Posta {
         let cands = self.candidates(None)?;
         let late_count = cands
             .iter()
-            .filter(|(_, _, due, ok)| !ok && *due < now - window)
+            .filter(|c| !c.late_ok && c.late_ref < now - window)
             .count();
         let next_post_at = cands
             .iter()
-            .filter(|(_, _, due, ok)| *ok || *due >= now - window)
-            .map(|c| c.2)
+            .filter(|c| c.late_ok || c.late_ref >= now - window)
+            .map(|c| c.due)
             .min();
         let heartbeat = self.db(|c| db::get_setting(c, HEARTBEAT_KEY))?;
         let running = self.inner.running.load(Ordering::SeqCst)
@@ -159,9 +208,9 @@ impl Posta {
         let now = self.now();
         let window = chrono::Duration::minutes(self.late_window_minutes().await?);
         let mut out = Vec::new();
-        for (id, _, due, ok) in self.candidates(None)? {
-            if !ok && due < now - window {
-                out.push(self.get_post(&id).await?);
+        for c in self.candidates(None)? {
+            if !c.late_ok && c.late_ref < now - window {
+                out.push(self.get_post(&c.id).await?);
             }
         }
         Ok(out)
@@ -200,18 +249,26 @@ impl Posta {
             }
             Ok(())
         })?;
+        self.changed();
         self.inner.notify.notify_one();
         self.get_post(id).await
     }
 
     /// Marks posts left in `publishing` by a previous run as `needs_review`.
-    /// Called when the scheduler starts. Returns how many were found.
+    /// Pending posts (accepted by the platform, being processed) are not
+    /// interrupted sends: their polling resumes. Called when the scheduler
+    /// starts. Returns how many were marked.
     pub async fn recover_interrupted(&self) -> Result<usize> {
         let now = ts(self.now());
-        self.db(|c| {
+        let n = self.db(|c| {
+            c.execute(
+                "UPDATE posts SET pending_next_at = COALESCE(pending_next_at, ?1) \
+                 WHERE status = 'publishing' AND pending_data IS NOT NULL",
+                params![now],
+            )?;
             let mut st = c.prepare(
                 "SELECT p.id, ch.name FROM posts p JOIN channels ch ON ch.id = p.channel_id \
-                 WHERE p.status = 'publishing'",
+                 WHERE p.status = 'publishing' AND p.pending_data IS NULL",
             )?;
             let rows: Vec<(String, String)> = st
                 .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
@@ -239,7 +296,11 @@ impl Posta {
                 )?;
             }
             Ok(rows.len())
-        })
+        })?;
+        if n > 0 {
+            self.changed();
+        }
+        Ok(n)
     }
 
     /// Starts every due post and waits for all of them to finish. Tests and
@@ -276,6 +337,7 @@ impl Posta {
         F: Future<Output = ()> + Send,
     {
         self.recover_interrupted().await?;
+        self.cleanup_hosted(None).await;
         tokio::pin!(shutdown);
         let mut running: Vec<JoinHandle<()>> = Vec::new();
         loop {
@@ -306,7 +368,13 @@ impl Posta {
         let poll = self.inner.config.poll_interval;
         let next = self.db(|c| {
             Ok(c.query_row(
-                "SELECT MIN(COALESCE(retry_at, publish_at)) FROM posts WHERE status = 'scheduled'",
+                "SELECT MIN(t) FROM ( \
+                   SELECT COALESCE(retry_at, handoff_at, publish_at) AS t FROM posts \
+                     WHERE status = 'scheduled' AND handed_off = 0 \
+                   UNION ALL SELECT publish_at FROM posts \
+                     WHERE status = 'scheduled' AND handed_off = 1 \
+                   UNION ALL SELECT pending_next_at FROM posts \
+                     WHERE status = 'publishing' AND pending_next_at IS NOT NULL)",
                 [],
                 |r| r.get::<_, Option<String>>(0),
             )?)
@@ -322,31 +390,44 @@ impl Posta {
 
     // -------------------------------------------------------------- internals
 
-    /// Scheduled posts whose parent (if any) is published. With `now`, only
-    /// those already due.
+    /// Scheduled posts whose parent (if any) is published and that are not
+    /// held by the platform. With `now`, only those already due.
     fn candidates(&self, now: Option<DateTime<Utc>>) -> Result<Vec<Candidate>> {
         let limit = now.map(ts).unwrap_or_else(|| "9999".into());
         self.db(|c| {
             let mut st = c.prepare(
-                "SELECT p.id, ch.provider, COALESCE(p.retry_at, p.publish_at) AS due, p.late_ok \
+                "SELECT p.id, ch.provider, COALESCE(p.retry_at, p.handoff_at, p.publish_at) AS due, \
+                        COALESCE(p.retry_at, p.publish_at), p.late_ok \
                  FROM posts p \
                  JOIN channels ch ON ch.id = p.channel_id \
                  LEFT JOIN posts parent ON parent.id = p.parent_id \
-                 WHERE p.status = 'scheduled' \
-                   AND COALESCE(p.retry_at, p.publish_at) IS NOT NULL \
-                   AND COALESCE(p.retry_at, p.publish_at) <= ?1 \
+                 WHERE p.status = 'scheduled' AND p.handed_off = 0 \
+                   AND COALESCE(p.retry_at, p.handoff_at, p.publish_at) IS NOT NULL \
+                   AND COALESCE(p.retry_at, p.handoff_at, p.publish_at) <= ?1 \
                    AND (p.parent_id IS NULL OR parent.status = 'published') \
                  ORDER BY due",
             )?;
             let rows = st.query_map(params![limit], |r| {
-                let due: String = r.get(2)?;
-                Ok((r.get(0)?, r.get(1)?, due, r.get(3)?))
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, String>(2)?,
+                    r.get::<_, String>(3)?,
+                    r.get::<_, bool>(4)?,
+                ))
             })?;
+            let parse = |s: &str| DateTime::parse_from_rfc3339(s).ok().map(|d| d.with_timezone(&Utc));
             let mut out = Vec::new();
             for row in rows {
-                let (id, provider, due, ok): (String, String, String, bool) = row?;
-                if let Ok(d) = DateTime::parse_from_rfc3339(&due) {
-                    out.push((id, provider, d.with_timezone(&Utc), ok));
+                let (id, provider, due, late_ref, late_ok) = row?;
+                if let (Some(due), Some(late_ref)) = (parse(&due), parse(&late_ref)) {
+                    out.push(Candidate {
+                        id,
+                        provider,
+                        due,
+                        late_ref,
+                        late_ok,
+                    });
                 }
             }
             Ok(out)
@@ -363,22 +444,55 @@ impl Posta {
             .clone()
     }
 
-    /// Starts a task for every due post not already in flight.
+    /// Starts a task for every due post (and every due status check) not
+    /// already in flight, after marking handed-off posts whose time came as
+    /// published.
     pub async fn dispatch_due(&self) -> Result<Vec<JoinHandle<()>>> {
         let now = self.now();
         let window = chrono::Duration::minutes(self.late_window_minutes().await?);
+        let n = self.db(|c| {
+            Ok(c.execute(
+                "UPDATE posts SET status = 'published', published_at = publish_at, updated_at = ?1 \
+                 WHERE status = 'scheduled' AND handed_off = 1 AND publish_at <= ?1",
+                params![ts(now)],
+            )?)
+        })?;
+        if n > 0 {
+            self.changed();
+        }
         let mut handles = Vec::new();
-        for (id, provider, due, late_ok) in self.candidates(Some(now))? {
-            if !late_ok && due < now - window {
+        for c in self.candidates(Some(now))? {
+            if !c.late_ok && c.late_ref < now - window {
                 continue; // late: waits for resolve_late
             }
+            if !self.inner.in_flight.lock().unwrap().insert(c.id.clone()) {
+                continue;
+            }
+            let this = self.clone();
+            handles.push(tokio::spawn(async move {
+                if let Err(e) = this.process(&c.id, &c.provider).await {
+                    tracing::error!("scheduler: post {}: {e}", c.id);
+                }
+                this.inner.in_flight.lock().unwrap().remove(&c.id);
+            }));
+        }
+        let pending: Vec<(String, String)> = self.db(|c| {
+            let mut st = c.prepare(
+                "SELECT p.id, ch.provider FROM posts p JOIN channels ch ON ch.id = p.channel_id \
+                 WHERE p.status = 'publishing' AND p.pending_data IS NOT NULL \
+                   AND p.pending_next_at IS NOT NULL AND p.pending_next_at <= ?1",
+            )?;
+            let rows = st.query_map(params![ts(now)], |r| Ok((r.get(0)?, r.get(1)?)))?;
+            Ok(rows.collect::<rusqlite::Result<_>>()?)
+        })?;
+        for (id, provider) in pending {
             if !self.inner.in_flight.lock().unwrap().insert(id.clone()) {
                 continue;
             }
             let this = self.clone();
             handles.push(tokio::spawn(async move {
-                if let Err(e) = this.process(&id, &provider).await {
-                    tracing::error!("scheduler: post {id}: {e}");
+                if let Err(e) = this.process_pending(&id, &provider).await {
+                    tracing::error!("scheduler: pending post {id}: {e}");
                 }
                 this.inner.in_flight.lock().unwrap().remove(&id);
             }));
@@ -392,18 +506,58 @@ impl Posta {
         let sem = self.semaphore(provider_id, limit);
         let _permit = sem.acquire_owned().await.expect("semaphore open");
 
+        // A hand-off that comes too late for the platform's window is sent
+        // from this computer at the post's time instead.
+        let now_t = self.now();
+        let (send_from, publish_at, handoff): (String, Option<String>, Option<String>) =
+            self.db(|c| {
+                Ok(c.query_row(
+                    "SELECT send_from, publish_at, handoff_at FROM posts WHERE id = ?1",
+                    params![id],
+                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+                )?)
+            })?;
+        let publish_at = publish_at
+            .and_then(|s| DateTime::parse_from_rfc3339(&s).ok())
+            .map(|d| d.with_timezone(&Utc));
+        let mut scheduled_for = None;
+        if SendFrom::parse(&send_from) == SendFrom::Platform && handoff.is_some() {
+            let min = provider
+                .as_ref()
+                .and_then(|p| p.platform_scheduling())
+                .map(|ps| chrono::Duration::minutes(ps.min_lead_minutes));
+            match (min, publish_at) {
+                (Some(min), Some(at)) if at - now_t >= min => scheduled_for = Some(at),
+                _ => {
+                    self.db(|c| {
+                        c.execute(
+                            "UPDATE posts SET send_from = 'this_computer', handoff_at = NULL \
+                             WHERE id = ?1 AND status = 'scheduled'",
+                            params![id],
+                        )?;
+                        Ok(())
+                    })?;
+                    self.changed();
+                    if publish_at.is_some_and(|at| at > now_t) {
+                        return Ok(()); // due again at its time
+                    }
+                }
+            }
+        }
+
         // Claim. Only one claimer wins, even across processes.
-        let now = ts(self.now());
+        let now = ts(now_t);
         let claimed = self.db(|c| {
             Ok(c.execute(
                 "UPDATE posts SET status = 'publishing', attempts = attempts + 1, updated_at = ?2 \
-                 WHERE id = ?1 AND status = 'scheduled'",
+                 WHERE id = ?1 AND status = 'scheduled' AND handed_off = 0",
                 params![id, now],
             )?)
         })?;
         if claimed == 0 {
             return Ok(());
         }
+        self.changed();
         let attempt: i64 = self.db(|c| {
             let a = c.query_row(
                 "SELECT attempts FROM posts WHERE id = ?1",
@@ -417,42 +571,80 @@ impl Posta {
             Ok(a)
         })?;
 
-        let outcome = self.attempt(id, provider).await;
-        self.finish(id, attempt, outcome)
+        let outcome = self.attempt(id, provider, scheduled_for).await;
+        let pending = matches!(outcome, Outcome::Pending(_));
+        self.finish(id, attempt, outcome)?;
+        if !pending {
+            self.cleanup_hosted(Some(id)).await;
+        }
+        Ok(())
+    }
+
+    /// The context for one publish: uploads to the bucket are recorded
+    /// against the post at once, so they are deleted even after a crash.
+    fn publish_ctx(&self, p: &dyn Provider, post_id: &str) -> ProviderContext {
+        let this = self.clone();
+        let pid = post_id.to_string();
+        self.provider_ctx(p).with_post_id(post_id).on_hosted(Arc::new(move |key: &str| {
+            let _ = this.db(|c| {
+                c.execute(
+                    "INSERT OR IGNORE INTO hosted_media (key, post_id, created_at) VALUES (?1, ?2, ?3)",
+                    params![key, pid, ts(this.now())],
+                )?;
+                Ok(())
+            });
+        }))
     }
 
     /// Everything between claim and result. Never returns Err: every failure
     /// is an outcome.
-    async fn attempt(&self, id: &str, provider: Option<Arc<dyn Provider>>) -> Outcome {
+    async fn attempt(
+        &self,
+        id: &str,
+        provider: Option<Arc<dyn Provider>>,
+        scheduled_for: Option<DateTime<Utc>>,
+    ) -> Outcome {
         let Some(provider) = provider else {
             return Outcome::Failed(
                 "this channel's platform is not available in this build".into(),
             );
         };
-        let prepared = match self.prepare(id).await {
+        let prepared = match self.prepare(id, provider.as_ref()).await {
             Ok(p) => p,
             Err(o) => return o,
         };
         let Prepared {
             channel_id,
             channel_name,
-            mut secrets,
+            secrets,
             post,
             reply,
         } = prepared;
+        let mut secrets = match self.fresh_secrets(&provider, &channel_id, secrets).await {
+            Ok(s) => s,
+            Err(e) => return refresh_failure(e),
+        };
+        let ctx = self
+            .publish_ctx(provider.as_ref(), id)
+            .with_scheduled_for(scheduled_for);
 
         let mut refreshed = false;
         loop {
             let result = self
                 .call(
                     provider.clone(),
+                    ctx.clone(),
                     secrets.clone(),
                     post.clone(),
                     reply.clone(),
                 )
                 .await;
             return match result {
-                Ok(release) => Outcome::Published(release),
+                Ok(PublishResult::Done(release)) if scheduled_for.is_some() => {
+                    Outcome::HandedOff(release)
+                }
+                Ok(PublishResult::Done(release)) => Outcome::Published(release),
+                Ok(PublishResult::Pending(data)) => Outcome::Pending(data),
                 Err(CallError::Timeout) => Outcome::NeedsReview(needs_review_message(
                     &channel_name,
                     "the platform did not answer in time",
@@ -464,20 +656,15 @@ impl Posta {
                 Err(CallError::Provider(e)) => match e {
                     ProviderError::RefreshToken if !refreshed => {
                         refreshed = true;
-                        match provider.refresh(&secrets).await {
+                        match self
+                            .refreshed_secrets(&provider, &channel_id, &secrets)
+                            .await
+                        {
                             Ok(new) => {
-                                if let Err(e) = self.inner.secrets.set(&channel_id, &new) {
-                                    return Outcome::Retry(format!(
-                                        "could not save the new sign-in: {e}"
-                                    ));
-                                }
                                 secrets = new;
                                 continue;
                             }
-                            Err(ProviderError::Retryable(m)) => Outcome::Retry(m),
-                            Err(e) => Outcome::Disconnected(format!(
-                                "The sign-in expired and could not be renewed; reconnect the channel ({e})"
-                            )),
+                            Err(e) => refresh_failure(e),
                         }
                     }
                     ProviderError::RefreshToken => Outcome::Disconnected(
@@ -485,6 +672,9 @@ impl Posta {
                             .into(),
                     ),
                     ProviderError::BadBody(m) => Outcome::Failed(m),
+                    ProviderError::MediaHostRequired(m) => {
+                        Outcome::Failed(crate::error::sentence(&m))
+                    }
                     ProviderError::Retryable(m) => Outcome::Retry(m),
                     ProviderError::Disconnected(m) => Outcome::Disconnected(m),
                     ProviderError::Unknown(m) => {
@@ -498,16 +688,24 @@ impl Posta {
     async fn call(
         &self,
         provider: Arc<dyn Provider>,
-        secrets: crate::providers::Secrets,
+        ctx: ProviderContext,
+        secrets: Secrets,
         post: OutgoingPost,
         reply: Option<ReplyTo>,
-    ) -> std::result::Result<Release, CallError> {
+    ) -> std::result::Result<PublishResult, CallError> {
         let task = tokio::spawn(async move {
             match reply {
-                None => provider.publish(&secrets, &post).await,
-                Some(r) => provider.comment(&secrets, &post, &r).await,
+                None => provider.publish_with(&ctx, &secrets, &post).await,
+                Some(r) => provider.comment_with(&ctx, &secrets, &post, &r).await,
             }
         });
+        self.timed(task).await
+    }
+
+    async fn timed<T: Send + 'static>(
+        &self,
+        task: JoinHandle<std::result::Result<T, ProviderError>>,
+    ) -> std::result::Result<T, CallError> {
         let abort = task.abort_handle();
         match tokio::time::timeout(self.inner.config.publish_timeout, task).await {
             Err(_) => {
@@ -521,27 +719,14 @@ impl Posta {
 
     /// Loads what the provider needs. Failures here happen before anything
     /// is sent.
-    async fn prepare(&self, id: &str) -> std::result::Result<Prepared, Outcome> {
+    async fn prepare(
+        &self,
+        id: &str,
+        provider: &dyn Provider,
+    ) -> std::result::Result<Prepared, Outcome> {
         let retry = |e: Error| Outcome::Retry(format!("could not prepare the post: {e}"));
         let post = self.get_post(id).await.map_err(retry)?;
-        let channel = self.get_channel(&post.channel_id).await.map_err(retry)?;
-        if channel.disabled {
-            return Err(Outcome::Failed("The channel is disabled".into()));
-        }
-        if channel.needs_reconnect {
-            return Err(Outcome::Failed(
-                "The channel needs to be reconnected before it can post".into(),
-            ));
-        }
-        let secrets = match self.inner.secrets.get(&channel.id) {
-            Ok(Some(s)) => s,
-            Ok(None) => {
-                return Err(Outcome::Disconnected(
-                    "The channel's sign-in is missing; reconnect it".into(),
-                ));
-            }
-            Err(e) => return Err(Outcome::Retry(format!("could not read the sign-in: {e}"))),
-        };
+        let (channel, secrets) = self.channel_secrets(&post.channel_id).await?;
         let mut media = Vec::new();
         for m in &post.media {
             if !std::path::Path::new(&m.path).exists() {
@@ -588,18 +773,261 @@ impl Posta {
                 }
             }
         };
+        let content =
+            crate::text::for_provider(provider, &post.content, &post.settings, reply.is_none());
         Ok(Prepared {
             channel_id: channel.id,
             channel_name: channel.name,
             secrets,
             post: OutgoingPost {
                 post_id: post.id,
-                content: post.content,
+                content,
                 media,
                 settings: post.settings,
             },
             reply,
         })
+    }
+
+    /// The channel and its secrets, if it can post.
+    async fn channel_secrets(
+        &self,
+        channel_id: &str,
+    ) -> std::result::Result<(crate::types::Channel, Secrets), Outcome> {
+        let channel = self
+            .get_channel(channel_id)
+            .await
+            .map_err(|e| Outcome::Retry(format!("could not prepare the post: {e}")))?;
+        if channel.disabled {
+            return Err(Outcome::Failed("The channel is disabled".into()));
+        }
+        if channel.needs_reconnect {
+            return Err(Outcome::Failed(
+                "The channel needs to be reconnected before it can post".into(),
+            ));
+        }
+        match self.inner.secrets.get(&channel.id) {
+            Ok(Some(s)) => Ok((channel, s)),
+            Ok(None) => Err(Outcome::Disconnected(
+                "The channel's sign-in is missing; reconnect it".into(),
+            )),
+            Err(e) => Err(Outcome::Retry(format!("could not read the sign-in: {e}"))),
+        }
+    }
+
+    // ----------------------------------------------------- pending posts
+
+    /// One status check of a pending post (and `finalize` when it is ready).
+    async fn process_pending(&self, id: &str, provider_id: &str) -> Result<()> {
+        let now = ts(self.now());
+        // Claim this check.
+        let claimed = self.db(|c| {
+            Ok(c.execute(
+                "UPDATE posts SET pending_next_at = NULL WHERE id = ?1 AND status = 'publishing' \
+                 AND pending_data IS NOT NULL AND pending_next_at IS NOT NULL AND pending_next_at <= ?2",
+                params![id, now],
+            )?)
+        })?;
+        if claimed == 0 {
+            return Ok(());
+        }
+        let (data, checks, errors, attempt): (String, i64, i64, i64) = self.db(|c| {
+            Ok(c.query_row(
+                "SELECT pending_data, pending_checks, pending_errors, attempts FROM posts WHERE id = ?1",
+                params![id],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+            )?)
+        })?;
+        let data: Value = serde_json::from_str(&data).unwrap_or(Value::Null);
+        let result = self.check_once(id, provider_id, data, checks, errors).await;
+        match result {
+            Ok(next) => self.reschedule_check(id, next),
+            Err(outcome) => {
+                self.finish(id, attempt, outcome)?;
+                self.cleanup_hosted(Some(id)).await;
+                Ok(())
+            }
+        }
+    }
+
+    /// `Ok`: check again later. `Err`: the final outcome.
+    async fn check_once(
+        &self,
+        id: &str,
+        provider_id: &str,
+        mut data: Value,
+        checks: i64,
+        errors: i64,
+    ) -> std::result::Result<NextCheck, Outcome> {
+        let cfg = &self.inner.config;
+        let post = self
+            .get_post(id)
+            .await
+            .map_err(|e| Outcome::NeedsReview(format!("could not read the post: {e}")))?;
+        let channel_name = self
+            .get_channel(&post.channel_id)
+            .await
+            .map(|c| c.name)
+            .unwrap_or_else(|_| "the platform".into());
+        let review =
+            |detail: &str| Outcome::NeedsReview(needs_review_message(&channel_name, detail));
+        let Some(provider) = self.inner.registry.get(provider_id) else {
+            return Err(review(
+                "this channel's platform is not available in this build",
+            ));
+        };
+        let mut secrets = match self.inner.secrets.get(&post.channel_id) {
+            Ok(Some(s)) => s,
+            _ => return Err(review("the channel's sign-in is missing")),
+        };
+        if let Ok(s) = self
+            .fresh_secrets(&provider, &post.channel_id, secrets.clone())
+            .await
+        {
+            secrets = s;
+        }
+        let ctx = self.publish_ctx(provider.as_ref(), id);
+        let next = |data: Value, errors: i64| -> std::result::Result<NextCheck, Outcome> {
+            if checks + 1 >= cfg.max_pending_checks as i64 {
+                return Err(review(&format!(
+                    "the platform was still processing it after {} status checks",
+                    checks + 1
+                )));
+            }
+            Ok(NextCheck {
+                data,
+                checks: checks + 1,
+                errors,
+            })
+        };
+        let mut refreshed = false;
+        loop {
+            let (p, c, s, d) = (provider.clone(), ctx.clone(), secrets.clone(), data.clone());
+            let checked = self
+                .timed(tokio::spawn(
+                    async move { p.check_status(&c, &s, &d).await },
+                ))
+                .await;
+            let checked = match checked {
+                Ok(PendingCheck::Ready(d)) => {
+                    // Store what the check authorized before running the
+                    // mutation, so an interrupted finalize is detectable.
+                    data = d.clone();
+                    let _ = self.db(|c| {
+                        c.execute(
+                            "UPDATE posts SET pending_data = ?2 WHERE id = ?1",
+                            params![id, d.to_string()],
+                        )?;
+                        Ok(())
+                    });
+                    let (p, c, s) = (provider.clone(), ctx.clone(), secrets.clone());
+                    self.timed(tokio::spawn(async move { p.finalize(&c, &s, &d).await }))
+                        .await
+                }
+                other => other,
+            };
+            return match checked {
+                Ok(PendingCheck::Completed(r)) => Err(Outcome::Published(r)),
+                Ok(PendingCheck::Pending(d)) | Ok(PendingCheck::Ready(d)) => next(d, 0),
+                Err(CallError::Provider(ProviderError::RefreshToken)) if !refreshed => {
+                    refreshed = true;
+                    match self
+                        .refreshed_secrets(&provider, &post.channel_id, &secrets)
+                        .await
+                    {
+                        Ok(new) => {
+                            secrets = new;
+                            continue;
+                        }
+                        Err(e) => Err(review(&format!(
+                            "the sign-in expired while checking the post ({e})"
+                        ))),
+                    }
+                }
+                Err(CallError::Provider(ProviderError::BadBody(m)))
+                | Err(CallError::Provider(ProviderError::MediaHostRequired(m))) => {
+                    Err(Outcome::Failed(m))
+                }
+                Err(CallError::Provider(ProviderError::Disconnected(m))) => {
+                    let _ = self.mark_reconnect(&post.channel_id);
+                    Err(review(&format!(
+                        "the channel was disconnected while checking ({m})"
+                    )))
+                }
+                Err(CallError::Provider(ProviderError::RefreshToken)) => {
+                    Err(review("the sign-in expired while checking the post"))
+                }
+                Err(e) => {
+                    let detail = match e {
+                        CallError::Timeout => "the status check did not answer in time".to_string(),
+                        CallError::Panic => "internal error while checking".to_string(),
+                        CallError::Provider(p) => p.to_string(),
+                    };
+                    if errors + 1 >= cfg.max_pending_errors as i64 {
+                        Err(review(&format!("the status checks kept failing: {detail}")))
+                    } else {
+                        next(data, errors + 1)
+                    }
+                }
+            };
+        }
+    }
+
+    fn reschedule_check(&self, id: &str, n: NextCheck) -> Result<()> {
+        let now = self.now();
+        self.db(|c| {
+            c.execute(
+                "UPDATE posts SET pending_data = ?2, pending_checks = ?3, pending_errors = ?4, \
+                 pending_next_at = ?5 WHERE id = ?1 AND status = 'publishing'",
+                params![
+                    id,
+                    n.data.to_string(),
+                    n.checks,
+                    n.errors,
+                    ts(now + self.inner.config.pending_interval)
+                ],
+            )?;
+            Ok(())
+        })?;
+        self.changed();
+        self.inner.notify.notify_one();
+        Ok(())
+    }
+
+    // ------------------------------------------------------- hosted media
+
+    /// Deletes bucket objects of `post_id` (or, with `None`, of every post
+    /// that is no longer being sent). Objects that can't be deleted now are
+    /// kept in the table and tried again later.
+    pub(crate) async fn cleanup_hosted(&self, post_id: Option<&str>) {
+        let rows: Vec<String> = self
+            .db(|c| {
+                let mut st = c.prepare(
+                    "SELECT h.key FROM hosted_media h LEFT JOIN posts p ON p.id = h.post_id \
+                     WHERE (?1 IS NULL OR h.post_id = ?1) \
+                       AND (p.id IS NULL OR p.status <> 'publishing' OR ?1 IS NOT NULL)",
+                )?;
+                let rows = st.query_map(params![post_id], |r| r.get(0))?;
+                Ok(rows.collect::<rusqlite::Result<_>>()?)
+            })
+            .unwrap_or_default();
+        if rows.is_empty() {
+            return;
+        }
+        let Some(host) = self.media_host() else {
+            return;
+        };
+        for key in rows {
+            match host.delete(&key).await {
+                Ok(()) => {
+                    let _ = self.db(|c| {
+                        c.execute("DELETE FROM hosted_media WHERE key = ?1", params![key])?;
+                        Ok(())
+                    });
+                }
+                Err(e) => tracing::warn!("could not delete {key} from the bucket: {e}"),
+            }
+        }
     }
 
     fn release_of(&self, id: &str) -> Result<Option<Release>> {
@@ -628,6 +1056,7 @@ impl Posta {
         let now = ts(now_t);
         let max = self.inner.config.max_attempts as i64;
         let backoff = self.inner.config.retry_backoff;
+        let interval = self.inner.config.pending_interval;
         self.db(|c| {
             let tx = c.unchecked_transaction()?;
             let (job_outcome, msg): (&str, Option<String>) = match outcome {
@@ -635,7 +1064,7 @@ impl Posta {
                     tx.execute(
                         "UPDATE posts SET status = 'published', published_at = ?2, release_id = ?3, \
                          release_url = ?4, release_meta = ?5, error = NULL, retry_at = NULL, \
-                         updated_at = ?2 WHERE id = ?1",
+                         pending_data = NULL, pending_next_at = NULL, updated_at = ?2 WHERE id = ?1",
                         params![id, now, r.id, r.url, r.meta.to_string()],
                     )?;
                     // The next reply is due after its delay from now.
@@ -654,6 +1083,23 @@ impl Posta {
                         )?;
                     }
                     ("published", None)
+                }
+                Outcome::HandedOff(r) => {
+                    tx.execute(
+                        "UPDATE posts SET status = 'scheduled', handed_off = 1, release_id = ?2, \
+                         release_url = ?3, release_meta = ?4, error = NULL, retry_at = NULL, \
+                         updated_at = ?5 WHERE id = ?1",
+                        params![id, r.id, r.url, r.meta.to_string(), now],
+                    )?;
+                    ("handed_off", None)
+                }
+                Outcome::Pending(data) => {
+                    tx.execute(
+                        "UPDATE posts SET pending_data = ?2, pending_checks = 0, pending_errors = 0, \
+                         pending_next_at = ?3, error = NULL, updated_at = ?4 WHERE id = ?1",
+                        params![id, data.to_string(), ts(now_t + interval), now],
+                    )?;
+                    ("pending", None)
                 }
                 Outcome::Failed(m) => {
                     set_final(&tx, id, "failed", &m, &now)?;
@@ -700,23 +1146,42 @@ impl Posta {
                     ("needs_review", Some(m))
                 }
             };
-            tx.execute(
+            let updated = tx.execute(
                 "UPDATE jobs SET finished_at = ?3, outcome = ?4, message = ?5 \
                  WHERE post_id = ?1 AND attempt = ?2 AND finished_at IS NULL",
                 params![id, attempt, now, job_outcome, msg],
             )?;
+            if updated == 0 {
+                // The end of a pending post: its publish row is closed.
+                tx.execute(
+                    "INSERT INTO jobs (post_id, attempt, started_at, finished_at, outcome, message) \
+                     VALUES (?1, ?2, ?3, ?3, ?4, ?5)",
+                    params![id, attempt, now, job_outcome, msg],
+                )?;
+            }
             tx.commit()?;
             Ok(())
         })?;
+        self.changed();
         self.inner.notify.notify_one();
         Ok(())
+    }
+}
+
+/// A refresh that failed before anything was sent.
+fn refresh_failure(e: ProviderError) -> Outcome {
+    match e {
+        ProviderError::Retryable(m) => Outcome::Retry(m),
+        e => Outcome::Disconnected(format!(
+            "The sign-in expired and could not be renewed; reconnect the channel ({e})"
+        )),
     }
 }
 
 struct Prepared {
     channel_id: String,
     channel_name: String,
-    secrets: crate::providers::Secrets,
+    secrets: Secrets,
     post: OutgoingPost,
     reply: Option<ReplyTo>,
 }
@@ -729,7 +1194,8 @@ enum CallError {
 
 fn set_final(c: &Connection, id: &str, status: &str, msg: &str, now: &str) -> Result<()> {
     c.execute(
-        "UPDATE posts SET status = ?2, error = ?3, retry_at = NULL, updated_at = ?4 WHERE id = ?1",
+        "UPDATE posts SET status = ?2, error = ?3, retry_at = NULL, pending_data = NULL, \
+         pending_next_at = NULL, updated_at = ?4 WHERE id = ?1",
         params![id, status, msg, now],
     )?;
     Ok(())

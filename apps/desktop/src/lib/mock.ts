@@ -70,7 +70,7 @@ const providers: ProviderInfo[] = [
     maxLength: 280,
     supportsThreads: true,
     supportsMedia: true,
-    fields: [{ key: "clientId", label: "Client ID", kind: "text", hint: "Keys and tokens > OAuth 2.0 Client ID and Client Secret" }],
+    fields: [{ key: "clientId", label: "Client ID", kind: "text", hint: "Keys and tokens > OAuth 2.0 Client ID" }],
   },
   {
     id: "linkedin",
@@ -442,7 +442,7 @@ const POST_SETTINGS: Record<string, SettingField[]> = {
       kind: "select",
       required: true,
       placeholder: "Choose who can see it",
-      hint: "While your TikTok app is unreviewed, only Only me works.",
+      hint: "Until TikTok reviews your app, posts can only be private (Only me).",
       options: [
         { value: "PUBLIC_TO_EVERYONE", label: "Everyone" },
         { value: "MUTUAL_FOLLOW_FRIENDS", label: "Friends" },

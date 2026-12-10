@@ -1,13 +1,13 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Check, Copy } from "lucide-react";
 import * as api from "../lib/api";
-import { routeHref, type Route } from "../lib/store";
-import { ErrorNote, IconButton, PageHeader, Toggle } from "../components/ui";
-
-type Tab = Extract<Route, { name: "settings" }>["tab"];
+import { routeHref, type SettingsTab as Tab } from "../lib/store";
+import type { StorageSettings } from "../lib/types";
+import { Button, ErrorNote, IconButton, PageHeader, Spinner, TextField, Toggle, useToast } from "../components/ui";
 
 const TABS: { id: Tab; label: string }[] = [
   { id: "general", label: "General" },
+  { id: "media-hosting", label: "Media hosting" },
   { id: "assistants", label: "Assistants" },
   { id: "about", label: "About" },
 ];
@@ -32,6 +32,7 @@ export function Settings({ tab }: { tab: Tab }) {
         <div className="scroll-quiet min-h-0 flex-1 overflow-y-auto">
           <div className="max-w-[640px] px-10 py-8">
             {tab === "general" && <General />}
+            {tab === "media-hosting" && <MediaHosting />}
             {tab === "assistants" && <Assistants />}
             {tab === "about" && <About />}
           </div>
@@ -52,11 +53,25 @@ function Section({ title, description, children }: { title: string; description?
 }
 
 function General() {
-  const [prefs, setPrefs] = useState(api.loadPreferences);
-  const update = (p: Partial<api.Preferences>) => {
-    const next = { ...prefs, ...p };
-    setPrefs(next);
-    api.savePreferences(next);
+  // Open at login: the autostart plugin inside Tauri.
+  const [launch, setLaunch] = useState<boolean | null>(null);
+  const [launchError, setLaunchError] = useState<string | null>(null);
+  useEffect(() => {
+    api
+      .getLaunchAtLogin()
+      .then(setLaunch)
+      .catch((e: Error) => setLaunchError(`Couldn’t read the start-up setting. ${e.message ?? e}`));
+  }, []);
+  const changeLaunch = async (on: boolean) => {
+    const before = launch;
+    setLaunch(on);
+    setLaunchError(null);
+    try {
+      await api.setLaunchAtLogin(on);
+    } catch (e) {
+      setLaunch(before);
+      setLaunchError(`Couldn’t change the start-up setting. ${(e as Error).message ?? e}`);
+    }
   };
   // The late window lives in core, where the scheduler reads it.
   const [lateWindow, setLateWindow] = useState<number | null>(null);
@@ -113,12 +128,145 @@ function General() {
       <Section title="Start up">
         <Toggle
           label="Open Posta when I log in"
-          description="Scheduled posts only go out from this computer while Posta is running."
-          checked={prefs.launchAtLogin}
-          onChange={(v) => update({ launchAtLogin: v })}
+          description="Scheduled posts only go out from this computer while Posta is running. Closing the window keeps Posta running in the menu bar (the system tray on Windows and Linux). Quit it from there."
+          checked={!!launch}
+          disabled={launch === null}
+          onChange={(v) => void changeLaunch(v)}
         />
+        {launchError && (
+          <div className="mt-2">
+            <ErrorNote message={launchError} />
+          </div>
+        )}
       </Section>
     </>
+  );
+}
+
+const EMPTY_STORAGE: StorageSettings = { endpoint: "", region: "", bucket: "", accessKey: "", secretKey: "", publicUrl: "" };
+
+function MediaHosting() {
+  const toast = useToast();
+  const [saved, setSaved] = useState<StorageSettings | null | undefined>(undefined);
+  const [form, setForm] = useState<StorageSettings>(EMPTY_STORAGE);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [test, setTest] = useState<{ ok: boolean; message: string } | null>(null);
+  const [busy, setBusy] = useState<"test" | "save" | null>(null);
+
+  useEffect(() => {
+    api
+      .storageSettings()
+      .then((s) => {
+        setSaved(s);
+        if (s) setForm({ ...EMPTY_STORAGE, ...s, publicUrl: s.publicUrl ?? "" });
+      })
+      .catch((e: Error) => setLoadError(e.message));
+  }, []);
+
+  const set = (k: keyof StorageSettings) => (v: string) => {
+    setForm((f) => ({ ...f, [k]: v }));
+    setTest(null);
+  };
+  const clean = (): StorageSettings => ({
+    endpoint: form.endpoint.trim(),
+    region: form.region.trim(),
+    bucket: form.bucket.trim(),
+    accessKey: form.accessKey.trim(),
+    secretKey: form.secretKey.trim(),
+    publicUrl: form.publicUrl?.trim() || null,
+  });
+  const secretMissing = !form.secretKey.trim() && !saved;
+  const missing = !form.endpoint.trim() || !form.bucket.trim() || !form.accessKey.trim() || secretMissing;
+
+  const runTest = async () => {
+    setBusy("test");
+    setTest(null);
+    try {
+      const r = await api.testStorage(clean());
+      setTest({ ok: true, message: r.message });
+    } catch (e) {
+      setTest({ ok: false, message: (e as Error).message });
+    } finally {
+      setBusy(null);
+    }
+  };
+  const save = async () => {
+    setBusy("save");
+    try {
+      await api.saveStorageSettings(clean());
+      setSaved(clean());
+      setForm((f) => ({ ...f, secretKey: "" }));
+      toast("Media hosting saved");
+    } catch (e) {
+      setTest({ ok: false, message: (e as Error).message });
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  return (
+    <Section
+      title="Media hosting"
+      description="Instagram and Threads don’t accept uploads: they fetch each photo from a public web address at the moment of posting. Posta puts the file in your own storage bucket for that moment and deletes it afterwards."
+    >
+      {loadError ? (
+        <ErrorNote message={loadError} />
+      ) : saved === undefined ? (
+        <Spinner />
+      ) : (
+        <form
+          className="flex flex-col gap-4"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!missing) void save();
+          }}
+        >
+          <p className="text-muted">
+            Any S3-compatible bucket works, for example Cloudflare R2, Backblaze B2, AWS S3 or DigitalOcean Spaces.
+            {saved && <span className="text-ink"> A bucket is set up: {saved.bucket}.</span>}
+          </p>
+          <TextField label="Endpoint" value={form.endpoint} onChange={set("endpoint")} placeholder="https://<account>.r2.cloudflarestorage.com" hint="The S3 API address from your storage provider." />
+          <div className="grid grid-cols-2 gap-3">
+            <TextField label="Region" value={form.region} onChange={set("region")} placeholder="auto" hint="Use auto for R2." />
+            <TextField label="Bucket" value={form.bucket} onChange={set("bucket")} placeholder="posta-media" />
+          </div>
+          <TextField label="Access key" value={form.accessKey} onChange={set("accessKey")} />
+          <TextField
+            label="Secret key"
+            kind="password"
+            value={form.secretKey}
+            onChange={set("secretKey")}
+            placeholder={saved ? "Saved. Paste a new one to replace it" : undefined}
+          />
+          <TextField
+            label="Public address (optional)"
+            value={form.publicUrl ?? ""}
+            onChange={set("publicUrl")}
+            placeholder="https://media.example.com"
+            hint="If your bucket is served from its own web address, put it here. Otherwise Posta uses the endpoint."
+          />
+          {test &&
+            (test.ok ? (
+              <div role="status" className="flex items-start gap-3 rounded-[8px] border border-[#cfe9dc] bg-[#f3faf6] px-3 py-2.5">
+                <Check size={14} className="mt-0.5 shrink-0 text-st-published" aria-hidden />
+                <p className="flex-1 text-[#1d5c40]">It works. {test.message}</p>
+              </div>
+            ) : (
+              <ErrorNote message={test.message} />
+            ))}
+          <div className="flex items-center gap-2 pt-1">
+            <Button onClick={() => void runTest()} busy={busy === "test"} disabled={missing}>
+              Test
+            </Button>
+            <Button type="submit" variant="primary" busy={busy === "save"} disabled={missing}>
+              Save
+            </Button>
+            <p className="ml-1 text-[12px] text-muted">{missing ? "Fill in the endpoint, bucket and both keys." : "The test uploads a tiny file, fetches it and deletes it."}</p>
+          </div>
+          <p className="text-[12px] text-muted">The keys are stored on this computer. Posta only uses them to upload and delete files in this bucket.</p>
+        </form>
+      )}
+    </Section>
   );
 }
 

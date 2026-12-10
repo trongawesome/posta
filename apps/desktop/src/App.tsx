@@ -59,7 +59,7 @@ function Shell() {
         main = <Channels />;
         break;
       case "channel-setup":
-        main = <ChannelSetup key={route.provider} providerId={route.provider} />;
+        main = <ChannelSetup key={`${route.provider}/${route.reconnect ?? ""}`} providerId={route.provider} reconnect={route.reconnect} />;
         break;
       case "settings":
         main = <Settings tab={route.tab} />;

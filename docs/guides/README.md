@@ -1,0 +1,20 @@
+# Setup guides
+
+Posta posts to your accounts from your own computer. For each platform below you create a developer app: a registration that lets Posta post for you. Then you paste its values into Posta and sign in through your browser.
+
+The guides were written from each platform's official documentation on 2026-12-10, without access to the real screens. Steps marked `<!-- unverified label -->` in the source still need checking with a real account.
+
+| Platform | Guide | Time it takes | Cost | What works | What does not |
+|---|---|---|---|---|---|
+| X | [x.md](x.md) | Varies | Pay per use: $0.015 per post, $0.200 per post with a link, bought as prepaid credits | Posting to your own account | Free posting; posting while your computer is off |
+| LinkedIn | [linkedin.md](linkedin.md) | Varies | No fee in LinkedIn's docs | Posting to your personal profile, up to 150 posts a day | Company pages; posting while your computer is off |
+| Facebook | [facebook.md](facebook.md) | Varies | No fee in Meta's docs | Posting to a Page you manage; Facebook holds scheduled posts, so your computer can be off | Public visibility before Meta reviews your app: posts may be visible only to you |
+| Instagram | [instagram.md](instagram.md) | Varies | No fee in Meta's docs; needs a storage bucket | Posting to a professional account, up to 100 posts in 24 hours | Images without a storage bucket; public visibility from an unreviewed app is not documented; posting while your computer is off |
+| TikTok | [tiktok.md](tiktok.md) | Varies | No fee in TikTok's docs | Private video posts, on an account set to private | Public posts, photo slideshows, library music, editing or deleting; posting while your computer is off |
+| Storage bucket (Cloudflare R2) | [storage-bucket.md](storage-bucket.md) | Varies | Free tier: 10 GB-month storage, 1 million Class A and 10 million Class B operations a month; usage above is billed | Images for Instagram | Needs an R2 subscription in your Cloudflare account |
+
+"Connect with Posta" will connect these platforms in one click, without a developer app. It is coming later and will be part of the paid service.
+
+## For the app
+
+`steps.json` holds the same steps in a form the setup screen can show. Text in double braces, such as `{{redirect_uri}}`, is filled in by Posta.

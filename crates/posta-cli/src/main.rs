@@ -6,7 +6,9 @@ use std::path::PathBuf;
 use anyhow::{Context, Result, anyhow, bail};
 use chrono::{DateTime, Utc};
 use clap::{Args, Parser, Subcommand};
-use posta_core::{Fields, LateAction, NewPost, PostMode, PostStatus, Posta, default_data_dir};
+use posta_core::{
+    ConnectOutcome, Fields, LateAction, NewPost, PostMode, PostStatus, Posta, default_data_dir,
+};
 use serde::Serialize;
 
 #[derive(Parser)]
@@ -53,6 +55,26 @@ enum ChannelsCmd {
     },
     Remove {
         id: String,
+    },
+    /// Connect an account through the browser (OAuth platforms):
+    /// `posta channels connect <provider> --field client_id=...`. Prints the
+    /// sign-in address on stderr and waits for the browser to come back.
+    Connect {
+        provider: String,
+        /// App credentials, key=value, repeatable (asked once per platform;
+        /// saved for the next account).
+        #[arg(long = "field", short = 'f', value_parser = parse_kv)]
+        fields: Vec<(String, String)>,
+        /// Account to connect when the sign-in offers several, repeatable.
+        #[arg(long = "account")]
+        accounts: Vec<String>,
+        /// Don't wait for the browser: paste the address the browser ended
+        /// on (stdin) instead.
+        #[arg(long)]
+        paste: bool,
+        /// Don't open a browser; only print the address.
+        #[arg(long)]
+        no_browser: bool,
     },
 }
 
@@ -238,6 +260,22 @@ async fn run(cli: Cli) -> Result<()> {
                     format!("Connected {} as {} ({})", c.provider, c.name, c.id)
                 })?;
             }
+            ChannelsCmd::Connect {
+                provider,
+                fields,
+                accounts,
+                paste,
+                no_browser,
+            } => {
+                let chans = connect(&posta, &provider, fields, accounts, paste, no_browser).await?;
+                out.print(&chans, || {
+                    chans
+                        .iter()
+                        .map(|c| format!("Connected {} as {} ({})", c.provider, c.name, c.id))
+                        .collect::<Vec<_>>()
+                        .join("\n")
+                })?;
+            }
             ChannelsCmd::Remove { id } => {
                 posta.remove_channel(&id).await?;
                 out.print(&serde_json::json!({ "removed": id }), || {
@@ -362,6 +400,86 @@ async fn run(cli: Cli) -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// Browser sign-in: print the address, wait for the redirect (or a pasted
+/// address), pick accounts.
+async fn connect(
+    posta: &Posta,
+    provider: &str,
+    fields: Vec<(String, String)>,
+    accounts: Vec<String>,
+    paste: bool,
+    no_browser: bool,
+) -> Result<Vec<posta_core::Channel>> {
+    let mut map = Fields::new();
+    for (k, v) in fields {
+        map.insert(k, serde_json::Value::String(v));
+    }
+    let start = posta.begin_connect(provider, map).await?;
+    eprintln!(
+        "Open this address in your browser to sign in:\n{}",
+        start.auth_url
+    );
+    if !no_browser {
+        open_browser(&start.auth_url);
+    }
+    let outcome = if paste {
+        eprintln!("Then paste the address the browser ends on and press Enter:");
+        let line = tokio::task::spawn_blocking(|| {
+            let mut s = String::new();
+            std::io::stdin().read_line(&mut s).map(|_| s)
+        })
+        .await??;
+        posta
+            .finish_connect_with_url(&start.session_id, line.trim())
+            .await?
+    } else {
+        eprintln!("Waiting for the browser (Ctrl-C to cancel)...");
+        tokio::select! {
+            r = posta.finish_connect(&start.session_id) => r?,
+            _ = tokio::signal::ctrl_c() => {
+                posta.cancel_connect(&start.session_id).await?;
+                bail!("the sign-in was cancelled");
+            }
+        }
+    };
+    match outcome {
+        ConnectOutcome::Connected { channel } => Ok(vec![channel]),
+        ConnectOutcome::ChooseAccount {
+            session_id,
+            accounts: offered,
+        } => {
+            let chosen = if !accounts.is_empty() {
+                accounts
+            } else if offered.len() == 1 {
+                vec![offered[0].id.clone()]
+            } else {
+                let list = offered
+                    .iter()
+                    .map(|a| format!("  {}  {}", a.id, a.name))
+                    .collect::<Vec<_>>()
+                    .join("\n");
+                posta.cancel_connect(&session_id).await?;
+                bail!("this sign-in has several accounts; run again with --account <id>:\n{list}");
+            };
+            Ok(posta.choose_accounts(&session_id, chosen).await?)
+        }
+    }
+}
+
+fn open_browser(url: &str) {
+    #[cfg(target_os = "macos")]
+    let r = std::process::Command::new("open").arg(url).status();
+    #[cfg(target_os = "windows")]
+    let r = std::process::Command::new("cmd")
+        .args(["/C", "start", "", url])
+        .status();
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    let r = std::process::Command::new("xdg-open").arg(url).status();
+    if r.map(|s| !s.success()).unwrap_or(true) {
+        eprintln!("(Could not open a browser; open the address yourself.)");
+    }
 }
 
 async fn shutdown_signal() {

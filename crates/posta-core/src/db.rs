@@ -10,7 +10,8 @@ use crate::error::Result;
 use crate::types::{Channel, Media, MediaRef, Post, PostStatus, SendFrom};
 
 /// Each entry moves the schema up one version. Never edit a shipped entry.
-const MIGRATIONS: &[&str] = &[r#"
+const MIGRATIONS: &[&str] = &[
+    r#"
 CREATE TABLE channels (
     id              TEXT PRIMARY KEY,
     provider        TEXT NOT NULL,
@@ -79,7 +80,29 @@ CREATE TABLE settings (
     key   TEXT PRIMARY KEY,
     value TEXT NOT NULL
 );
-"#];
+"#,
+    r#"
+-- Asynchronous publishing: the platform accepted the post and is processing
+-- it. `pending_data` is the provider's opaque state; the post stays
+-- `publishing` and is polled until `pending_checks` reaches the cap.
+ALTER TABLE posts ADD COLUMN pending_data TEXT;
+ALTER TABLE posts ADD COLUMN pending_checks INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE posts ADD COLUMN pending_errors INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE posts ADD COLUMN pending_next_at TEXT;
+-- Platform-side scheduling: when to hand the post to the platform, and
+-- whether it has been (it then stays `scheduled` until its time).
+ALTER TABLE posts ADD COLUMN handoff_at TEXT;
+ALTER TABLE posts ADD COLUMN handed_off INTEGER NOT NULL DEFAULT 0;
+CREATE INDEX posts_pending ON posts(status, pending_next_at);
+
+-- Objects uploaded to the user's bucket, deleted once the post is final.
+CREATE TABLE hosted_media (
+    key        TEXT PRIMARY KEY,
+    post_id    TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+"#,
+];
 
 pub fn open(path: &Path) -> Result<Connection> {
     let conn = Connection::open(path)?;

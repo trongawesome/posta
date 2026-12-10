@@ -124,7 +124,10 @@ impl SigV4 {
     }
 
     fn signing_key(&self, date: &str) -> [u8; 32] {
-        let k = hmac_sha256(format!("AWS4{}", self.secret_key).as_bytes(), date.as_bytes());
+        let k = hmac_sha256(
+            format!("AWS4{}", self.secret_key).as_bytes(),
+            date.as_bytes(),
+        );
         let k = hmac_sha256(&k, self.region.as_bytes());
         let k = hmac_sha256(&k, self.service.as_bytes());
         hmac_sha256(&k, b"aws4_request")
@@ -149,7 +152,11 @@ impl SigV4 {
             .collect();
         h.sort();
         let canon_headers: String = h.iter().map(|(k, v)| format!("{k}:{v}\n")).collect();
-        let signed = h.iter().map(|(k, _)| k.as_str()).collect::<Vec<_>>().join(";");
+        let signed = h
+            .iter()
+            .map(|(k, _)| k.as_str())
+            .collect::<Vec<_>>()
+            .join(";");
         (
             format!(
                 "{}\n{}\n{query}\n{canon_headers}\n{signed}\n{}",
@@ -188,8 +195,11 @@ impl SigV4 {
         expires: u64,
     ) -> String {
         let (stamp, date) = amz_date(t);
-        let mut query = vec![
-            ("X-Amz-Algorithm".to_string(), "AWS4-HMAC-SHA256".to_string()),
+        let query = vec![
+            (
+                "X-Amz-Algorithm".to_string(),
+                "AWS4-HMAC-SHA256".to_string(),
+            ),
             (
                 "X-Amz-Credential".to_string(),
                 format!("{}/{}", self.access_key, self.scope(&date)),
@@ -212,12 +222,12 @@ impl SigV4 {
             sha256_hex(canonical.as_bytes())
         );
         let sig = hex::encode(hmac_sha256(&self.signing_key(&date), sts.as_bytes()));
-        query.push(("X-Amz-Signature".into(), sig));
         let mut q: Vec<(String, String)> = query
             .iter()
             .map(|(k, v)| (uri_encode(k, false), uri_encode(v, false)))
             .collect();
         q.sort();
+        q.push(("X-Amz-Signature".into(), sig));
         q.iter()
             .map(|(k, v)| format!("{k}={v}"))
             .collect::<Vec<_>>()
@@ -307,7 +317,12 @@ impl S3Host {
 
     /// The URL a platform gets for `key`.
     pub fn url_for(&self, key: &str) -> String {
-        if let Some(base) = self.cfg.public_base_url.as_deref().filter(|b| !b.is_empty()) {
+        if let Some(base) = self
+            .cfg
+            .public_base_url
+            .as_deref()
+            .filter(|b| !b.is_empty())
+        {
             return format!("{}/{}", base.trim_end_matches('/'), uri_encode(key, true));
         }
         let (origin, host, path) = self.locate(key);
@@ -355,10 +370,9 @@ impl S3Host {
         if let Some(ct) = content_type {
             r = r.header("Content-Type", ct);
         }
-        r.body(body)
-            .send()
-            .await
-            .map_err(|e| ProviderError::Retryable(format!("could not reach the storage bucket: {e}")))
+        r.body(body).send().await.map_err(|e| {
+            ProviderError::Retryable(format!("could not reach the storage bucket: {e}"))
+        })
     }
 }
 
@@ -375,7 +389,9 @@ async fn bucket_error(resp: reqwest::Response) -> ProviderError {
             "the storage bucket rejected the secret access key".to_string()
         }
         (403, _) | (401, _) => {
-            format!("the storage bucket refused access ({code}); check the keys and their permissions")
+            format!(
+                "the storage bucket refused access ({code}); check the keys and their permissions"
+            )
         }
         (404, _) => "the storage bucket was not found; check its name and endpoint".to_string(),
         _ => format!("the storage bucket answered HTTP {status} {code}"),
@@ -547,7 +563,9 @@ mod tests {
             ),
             "{q}"
         );
-        assert!(q.contains("X-Amz-Credential=AKIAIOSFODNN7EXAMPLE%2F20130524%2Fus-east-1%2Fs3%2Faws4_request"));
+        assert!(q.contains(
+            "X-Amz-Credential=AKIAIOSFODNN7EXAMPLE%2F20130524%2Fus-east-1%2Fs3%2Faws4_request"
+        ));
     }
 
     #[test]
@@ -584,11 +602,11 @@ mod tests {
             clock,
         )
         .unwrap();
-        assert_eq!(aws.url_for("posta/x.jpg"), "https://cdn.example.com/posta/x.jpg");
         assert_eq!(
-            aws.locate("k").0,
-            "https://b.s3.eu-west-1.amazonaws.com"
+            aws.url_for("posta/x.jpg"),
+            "https://cdn.example.com/posta/x.jpg"
         );
+        assert_eq!(aws.locate("k").0, "https://b.s3.eu-west-1.amazonaws.com");
         assert!(S3Host::new(BucketConfig::default(), Arc::new(crate::clock::SystemClock)).is_err());
     }
 }

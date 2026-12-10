@@ -9,7 +9,8 @@ use std::time::Duration;
 use posta_core::{NewPost, PostMode, PostPatch, PostStatus, Posta, ThreadItem};
 use posta_desktop_lib::changes;
 use posta_desktop_lib::commands::{
-    ops, AddChannelArgs, IdArgs, ImportMediaArgs, ListPostsArgs, SetLateWindowArgs, UpdatePostArgs,
+    ops, AddChannelArgs, IdArgs, ImportMediaArgs, ListPostsArgs, SetChannelDisabledArgs,
+    SetLateWindowArgs, UpdatePostArgs,
 };
 use serde_json::json;
 
@@ -263,4 +264,109 @@ async fn watcher_reports_status_changes() {
         .await
         .unwrap()
         .unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn channel_can_be_turned_off_and_on() {
+    let dir = tempfile::tempdir().unwrap();
+    let posta = open(dir.path());
+    let fields = json!({ "name": "Switch" }).as_object().unwrap().clone();
+    let ch = ops::add_channel(
+        &posta,
+        AddChannelArgs {
+            provider: "mock".into(),
+            fields,
+        },
+    )
+    .await
+    .unwrap();
+    assert!(!ch.disabled);
+
+    // The args shape the frontend sends.
+    let args: SetChannelDisabledArgs =
+        serde_json::from_value(json!({ "id": ch.id, "disabled": true })).unwrap();
+    let off = ops::set_channel_disabled(&posta, args).await.unwrap();
+    assert!(off.disabled);
+    assert!(ops::channels(&posta).await.unwrap()[0].disabled);
+
+    let on = ops::set_channel_disabled(
+        &posta,
+        SetChannelDisabledArgs {
+            id: ch.id.clone(),
+            disabled: false,
+        },
+    )
+    .await
+    .unwrap();
+    assert!(!on.disabled);
+
+    let missing = ops::set_channel_disabled(
+        &posta,
+        SetChannelDisabledArgs {
+            id: "nope".into(),
+            disabled: true,
+        },
+    )
+    .await
+    .unwrap_err();
+    assert!(missing.starts_with("Could not find"), "{missing}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn attempts_lists_the_send_log() {
+    let dir = tempfile::tempdir().unwrap();
+    let posta = open(dir.path());
+    let fields = json!({ "name": "Logger" }).as_object().unwrap().clone();
+    let ch = ops::add_channel(
+        &posta,
+        AddChannelArgs {
+            provider: "mock".into(),
+            fields,
+        },
+    )
+    .await
+    .unwrap();
+    let post = ops::create_post(
+        &posta,
+        NewPost {
+            channel_ids: vec![ch.id.clone()],
+            content: "log me".into(),
+            mode: PostMode::Now,
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap()
+    .remove(0);
+
+    // Nothing tried yet.
+    let none = ops::attempts(
+        &posta,
+        IdArgs {
+            id: post.id.clone(),
+        },
+    )
+    .await
+    .unwrap();
+    assert!(none.is_empty(), "{none:?}");
+
+    posta.tick().await.unwrap();
+    let log = ops::attempts(
+        &posta,
+        IdArgs {
+            id: post.id.clone(),
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(log.len(), 1, "{log:?}");
+    assert_eq!(log[0].attempt, 1);
+    // camelCase JSON for the UI.
+    let v = serde_json::to_value(&log[0]).unwrap();
+    assert!(v.get("attempt").is_some() && v.get("outcome").is_some() && v.get("message").is_some());
+
+    let err = ops::attempts(&posta, IdArgs { id: "nope".into() })
+        .await
+        .unwrap_err();
+    assert!(err.starts_with("Could not find"), "{err}");
 }

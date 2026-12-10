@@ -1,0 +1,827 @@
+{
+  "x": {
+    "limits": [
+      "You can: Publish posts to your own X account from Posta, at the time you choose.",
+      "You can't: Post for free. X charges for every post. Its pricing page lists $0.015 for each post and $0.200 for each post that contains a link. You buy credits (prepaid API balance) in advance.",
+      "You can't: Post when your computer is off. X has no way to hold a post until later, so Posta sends it at the scheduled time from your computer.",
+      "If you would rather skip this setup, \"Connect with Posta\" will connect X in one click. It is coming later and will be part of the paid service."
+    ],
+    "before": [
+      "You will create a developer app: a registration that lets Posta post for you. It lives in your own X account.",
+      "An X account.",
+      "A payment card, to buy X API credits.",
+      "Posta open on the X setup screen, so you can copy the values it shows you."
+    ],
+    "steps": [
+      {
+        "title": "Go to console.x.com and sign in with your X account.",
+        "body": "",
+        "link": "https://console.x.com"
+      },
+      {
+        "title": "Read and accept the Developer Agreement and Policy.",
+        "body": "",
+        "link": null
+      },
+      {
+        "title": "Fill in your profile.",
+        "body": "When asked how you will use the API, type: Scheduling and publishing my own posts with the Posta desktop app.",
+        "link": null
+      },
+      {
+        "title": "Click New App.",
+        "body": "",
+        "link": null
+      },
+      {
+        "title": "Enter a name (for example Posta for <your name>), a description and a use case.",
+        "body": "Any short plain description works, for example: Posts to my own account from my computer.",
+        "link": null
+      },
+      {
+        "title": "Open your app's settings and find the authentication settings.",
+        "body": "",
+        "link": null
+      },
+      {
+        "title": "Turn on OAuth 2.0 (X's way of signing in other apps).",
+        "body": "",
+        "link": null
+      },
+      {
+        "title": "For the type of app, choose Native App.",
+        "body": "This kind of app has no secret, which is what Posta needs.",
+        "link": null
+      },
+      {
+        "title": "In the callback address list, paste {{redirect_uri}} exactly as Posta shows it.",
+        "body": "Do not add or remove a slash at the end.",
+        "link": null
+      },
+      {
+        "title": "If X asks for a website address, paste {{website_url}}.",
+        "body": "",
+        "link": null
+      },
+      {
+        "title": "Save the settings.",
+        "body": "",
+        "link": null
+      },
+      {
+        "title": "Open Keys and Tokens and copy the Client ID.",
+        "body": "",
+        "link": null
+      },
+      {
+        "title": "In the Developer Console, buy credits.",
+        "body": "",
+        "link": null
+      },
+      {
+        "title": "Set a Spending limit, so you never spend more than you plan to in a billing cycle.",
+        "body": "",
+        "link": null
+      },
+      {
+        "title": "In Posta, paste the Client ID and click the button to sign in.",
+        "body": "Your browser opens X. Approve access.",
+        "link": null
+      }
+    ],
+    "fields": [
+      {
+        "key": "client_id",
+        "platformLabel": "Client ID (in Keys and Tokens)",
+        "help": "Paste the Client ID from Keys and Tokens. X gives a Native App no secret."
+      }
+    ],
+    "troubleshooting": [
+      {
+        "problem": "\"Callback URL not approved\" (error 415)",
+        "fix": "The callback address on X does not match Posta's. Copy {{redirect_uri}} from Posta again and paste it exactly, including any slash at the end."
+      },
+      {
+        "problem": "X asks for a client secret, or you see one",
+        "fix": "You chose Web App or Automated App. Change the type of app to Native App."
+      },
+      {
+        "problem": "Posting fails with a billing or credits message",
+        "fix": "You have no credits left, or you reached your spending limit. Buy credits or raise the limit in the Developer Console."
+      },
+      {
+        "problem": "Sign-in fails after waiting on the X page",
+        "fix": "X's sign-in code lasts 30 seconds after you approve. Start the sign-in again from Posta and approve straight away."
+      },
+      {
+        "problem": "You lost the keys X showed once",
+        "fix": "Posta only needs the Client ID, which stays in Keys and Tokens."
+      }
+    ]
+  },
+  "linkedin": {
+    "limits": [
+      "You can: Publish posts to your personal LinkedIn profile from Posta: text, links and images.",
+      "You can: Post up to 150 times a day. That is LinkedIn's daily limit per member for its posting service.",
+      "You can't: Post to a company page. Company pages need a LinkedIn product that only approved, registered businesses can get.",
+      "You can't: Post when your computer is off. LinkedIn has no way to hold a post until later, so Posta sends it at the scheduled time from your computer.",
+      "If you would rather skip this setup, \"Connect with Posta\" will connect LinkedIn in one click. It is coming later and will be part of the paid service."
+    ],
+    "before": [
+      "You will create a developer app: a registration that lets Posta post for you. It lives in your own LinkedIn account.",
+      "A LinkedIn account.",
+      "A LinkedIn Page. LinkedIn's app form asks for one. If you have none, the form offers to create one.",
+      "Posta open on the LinkedIn setup screen, so you can copy the values it shows you."
+    ],
+    "steps": [
+      {
+        "title": "Go to linkedin.com/developers and sign in.",
+        "body": "",
+        "link": "https://www.linkedin.com/developers/"
+      },
+      {
+        "title": "Click My apps, then Create app.",
+        "body": "",
+        "link": null
+      },
+      {
+        "title": "In App name, type a name, for example Posta for <your name>.",
+        "body": "",
+        "link": null
+      },
+      {
+        "title": "In LinkedIn Page, type your page name or address.",
+        "body": "If you have none, click Create a new LinkedIn Page and follow the steps.",
+        "link": null
+      },
+      {
+        "title": "In Privacy policy URL, paste {{privacy_policy_url}}.",
+        "body": "",
+        "link": null
+      },
+      {
+        "title": "Click Upload a logo and choose {{app_logo}}.",
+        "body": "",
+        "link": null
+      },
+      {
+        "title": "Tick I have read and agree to these terms.",
+        "body": "",
+        "link": null
+      },
+      {
+        "title": "Click Create app.",
+        "body": "",
+        "link": null
+      },
+      {
+        "title": "Open the Products tab.",
+        "body": "",
+        "link": null
+      },
+      {
+        "title": "Find Share on LinkedIn and add it.",
+        "body": "",
+        "link": null
+      },
+      {
+        "title": "Find Sign in with LinkedIn using OpenID Connect and add it.",
+        "body": "Posta uses it to know which profile you are.",
+        "link": null
+      },
+      {
+        "title": "Open the Auth tab.",
+        "body": "",
+        "link": null
+      },
+      {
+        "title": "Under the redirect addresses, add {{redirect_uri}} exactly as Posta shows it.",
+        "body": "",
+        "link": null
+      },
+      {
+        "title": "Save.",
+        "body": "",
+        "link": null
+      },
+      {
+        "title": "On the same Auth tab, copy the Client ID and the Client Secret.",
+        "body": "",
+        "link": null
+      },
+      {
+        "title": "In Posta, paste both values and click the button to sign in.",
+        "body": "Your browser opens LinkedIn. Click Allow.",
+        "link": null
+      }
+    ],
+    "fields": [
+      {
+        "key": "client_id",
+        "platformLabel": "Client ID",
+        "help": "Paste the Client ID from your app's Auth tab."
+      },
+      {
+        "key": "client_secret",
+        "platformLabel": "Client Secret",
+        "help": "Paste the Client Secret from your app's Auth tab. Keep it private."
+      }
+    ],
+    "troubleshooting": [
+      {
+        "problem": "\"Redirect_uri doesn't match\"",
+        "fix": "The address on the Auth tab differs from Posta's. Copy {{redirect_uri}} from Posta again and paste it exactly."
+      },
+      {
+        "problem": "\"Client_id doesn't match\"",
+        "fix": "You pasted the Client ID of another app, or only part of it. Copy it again from the Auth tab."
+      },
+      {
+        "problem": "\"Invalid scope\"",
+        "fix": "A product is missing. Check that the Products tab lists both Share on LinkedIn and Sign in with LinkedIn using OpenID Connect."
+      },
+      {
+        "problem": "\"authorization code not found\" or \"authorization code expired\"",
+        "fix": "The sign-in took too long or was used twice. Start the sign-in again from Posta."
+      },
+      {
+        "problem": "\"user_cancelled_authorize\"",
+        "fix": "You clicked cancel on LinkedIn's screen. Start again and click Allow."
+      },
+      {
+        "problem": "Posta says you must sign in again after about two months",
+        "fix": "LinkedIn sign-ins last 60 days. Sign in again from Posta."
+      }
+    ]
+  },
+  "facebook": {
+    "limits": [
+      "You can: Publish posts with text, photos and videos to a Facebook Page you manage.",
+      "You can: Let Facebook hold a scheduled post, from 10 minutes to 30 days ahead, so it goes out even when your computer is off.",
+      "You can't: Reach the public straight away. Your app stays in development mode (Meta's unreviewed test state). Meta says that anything created in development mode \"can only be seen by role users\": people with a role on your app. Your posts may be visible only to you until Meta reviews your app. Review needs Meta's App Review and Business Verification.",
+      "You can't: Post to a personal Facebook profile. Meta only allows posting to Pages.",
+      "If you would rather skip this setup, \"Connect with Posta\" will connect Facebook in one click with an app Meta has already reviewed. It is coming later and will be part of the paid service."
+    ],
+    "before": [
+      "You will create a developer app: a registration that lets Posta post for you. It lives in your own Meta developer account.",
+      "A Facebook account.",
+      "A Facebook Page on which you can create content.",
+      "Posta open on the Facebook setup screen, so you can copy the values it shows you."
+    ],
+    "steps": [
+      {
+        "title": "Go to developers.facebook.com/apps/creation and sign in with Facebook.",
+        "body": "If asked, register as a developer first.",
+        "link": "https://developers.facebook.com/apps/creation/"
+      },
+      {
+        "title": "Enter an app name, for example Posta for <your name>, and your contact email.",
+        "body": "Click Next.",
+        "link": null
+      },
+      {
+        "title": "Select the use case Manage everything on your Page.",
+        "body": "Click Next.",
+        "link": null
+      },
+      {
+        "title": "When asked about a business portfolio, choose I don't want to connect a business portfolio yet.",
+        "body": "Click Next.",
+        "link": null
+      },
+      {
+        "title": "On the requirements screen, click Next.",
+        "body": "",
+        "link": null
+      },
+      {
+        "title": "Check the overview and click Go to dashboard.",
+        "body": "",
+        "link": null
+      },
+      {
+        "title": "In the left menu, click Dashboard, then open Customize the Manage everything on your Page use case.",
+        "body": "",
+        "link": null
+      },
+      {
+        "title": "Click Add next to pages_manage_posts.",
+        "body": "",
+        "link": null
+      },
+      {
+        "title": "Click Add next to pages_read_engagement.",
+        "body": "",
+        "link": null
+      },
+      {
+        "title": "In the left menu, click Facebook Login for Business, then Settings.",
+        "body": "",
+        "link": null
+      },
+      {
+        "title": "Under Client OAuth settings, paste {{redirect_uri}} into Valid OAuth redirect URIs.",
+        "body": "",
+        "link": null
+      },
+      {
+        "title": "Click Save changes.",
+        "body": "",
+        "link": null
+      },
+      {
+        "title": "In the left menu, open App settings, then Basic.",
+        "body": "",
+        "link": null
+      },
+      {
+        "title": "Copy the App ID.",
+        "body": "",
+        "link": null
+      },
+      {
+        "title": "Click Show next to App secret, enter your Facebook password if asked, and copy it.",
+        "body": "",
+        "link": null
+      },
+      {
+        "title": "In Posta, paste both values and click the button to sign in.",
+        "body": "Your browser opens Facebook. Choose your Page and approve every permission.",
+        "link": null
+      }
+    ],
+    "fields": [
+      {
+        "key": "client_id",
+        "platformLabel": "App ID",
+        "help": "Paste the App ID from App settings, Basic."
+      },
+      {
+        "key": "client_secret",
+        "platformLabel": "App secret",
+        "help": "Paste the App secret from App settings, Basic. Keep it private."
+      }
+    ],
+    "troubleshooting": [
+      {
+        "problem": "Facebook says the address is not allowed",
+        "fix": "The address in Valid OAuth redirect URIs differs from Posta's. Copy {{redirect_uri}} from Posta again and paste it exactly."
+      },
+      {
+        "problem": "Your Page is not in the list during sign-in",
+        "fix": "Sign in again and select the Page on Facebook's screen. You need permission to create content on that Page."
+      },
+      {
+        "problem": "Posta says a permission is missing",
+        "fix": "Go back to step 8 and check that pages_manage_posts and pages_read_engagement are added, then sign in again."
+      },
+      {
+        "problem": "Friends cannot see your posts",
+        "fix": "Expected for an unreviewed app: development mode posts are visible to people with a role on the app. Add them under App roles, use \"Connect with Posta\" when it is available, or submit your app for App Review."
+      },
+      {
+        "problem": "\"access_denied\"",
+        "fix": "You cancelled the Facebook screen. Start again and approve."
+      }
+    ]
+  },
+  "instagram": {
+    "limits": [
+      "You can: Publish photos, videos and carousels (up to 20 items) to your Instagram professional account from Posta.",
+      "You can: Post up to 100 times in 24 hours. That is Instagram's limit for posts made through its API.",
+      "You can't: Post images without a storage bucket (online file storage Instagram can fetch from). Instagram only takes images from a public web address, and only JPEG. Set up a bucket first: see storage-bucket.md.",
+      "You can't: Count on the public seeing your posts. Your app stays in development mode (Meta's unreviewed test state). Meta does not say whether posts from an unreviewed app are public. Meta also says Instagram \"requires successful completion of the App Review process before your app can access live data.\"",
+      "You can't: Post when your computer is off. Instagram has no way to hold a post until later, so Posta sends it at the scheduled time from your computer.",
+      "You can't: Add shopping tags or filters.",
+      "If you would rather skip this setup, \"Connect with Posta\" will connect Instagram in one click, with no bucket needed. It is coming later and will be part of the paid service."
+    ],
+    "before": [
+      "You will create a developer app: a registration that lets Posta post for you. It lives in your own Meta developer account.",
+      "An Instagram professional account (Business or Creator). A personal account will not work. To switch, search \"switch to a professional account\" in the Instagram Help Center.",
+      "The Instagram account set to public. Meta's setup asks for a public account.",
+      "A Facebook account, to sign in to Meta for Developers.",
+      "A storage bucket connected in Posta. See storage-bucket.md.",
+      "Posta open on the Instagram setup screen, so you can copy the values it shows you."
+    ],
+    "steps": [
+      {
+        "title": "Go to developers.facebook.com/apps/creation and sign in with Facebook.",
+        "body": "",
+        "link": "https://developers.facebook.com/apps/creation/"
+      },
+      {
+        "title": "Enter an app name, for example Posta for <your name>, and your contact email.",
+        "body": "Click Next.",
+        "link": null
+      },
+      {
+        "title": "Select the use case Manage messaging and content on Instagram.",
+        "body": "Click Next.",
+        "link": null
+      },
+      {
+        "title": "When asked about a business portfolio, choose I don't want to connect a business portfolio yet.",
+        "body": "Click Next.",
+        "link": null
+      },
+      {
+        "title": "On the requirements screen, click Next.",
+        "body": "",
+        "link": null
+      },
+      {
+        "title": "Check the overview and click Go to dashboard.",
+        "body": "",
+        "link": null
+      },
+      {
+        "title": "Open the Instagram use case and click Add next to instagram_business_basic and instagram_business_content_publish.",
+        "body": "",
+        "link": null
+      },
+      {
+        "title": "In the left menu, open Instagram, then API setup with Instagram login.",
+        "body": "",
+        "link": null
+      },
+      {
+        "title": "In the section for generating access tokens, add your Instagram account and sign in to it when asked.",
+        "body": "",
+        "link": null
+      },
+      {
+        "title": "In 3.",
+        "body": "Set up Instagram business login, click Set up.",
+        "link": null
+      },
+      {
+        "title": "In Redirect URL, paste {{redirect_uri}} exactly as Posta shows it.",
+        "body": "Click Save.",
+        "link": null
+      },
+      {
+        "title": "Click Business login settings.",
+        "body": "",
+        "link": null
+      },
+      {
+        "title": "Check that OAuth Redirect URIs contains {{redirect_uri}} with no extra slash at the end.",
+        "body": "Meta may add one. Remove it if it does not match Posta's address, then click Save.",
+        "link": null
+      },
+      {
+        "title": "On the same screen, copy the Instagram App ID and the Instagram app secret.",
+        "body": "Do not use the App ID from App settings: it is a different number.",
+        "link": null
+      },
+      {
+        "title": "In Posta, paste both values and click the button to sign in.",
+        "body": "Your browser opens Instagram. Approve access.",
+        "link": null
+      }
+    ],
+    "fields": [
+      {
+        "key": "client_id",
+        "platformLabel": "Instagram App ID",
+        "help": "Paste the Instagram App ID from Business login settings, not the App ID from App settings."
+      },
+      {
+        "key": "client_secret",
+        "platformLabel": "Instagram app secret",
+        "help": "Paste the Instagram app secret from Business login settings. Keep it private."
+      }
+    ],
+    "troubleshooting": [
+      {
+        "problem": "Instagram says the redirect address is invalid",
+        "fix": "The address in Business login settings differs from Posta's. Meta may have added a slash at the end. Make it match {{redirect_uri}} exactly."
+      },
+      {
+        "problem": "\"Matching code was not found or was already used\"",
+        "fix": "The sign-in code was used or expired (it lasts 1 hour, once). Start the sign-in again from Posta."
+      },
+      {
+        "problem": "Sign-in fails and you used the App ID from App settings",
+        "fix": "That is the Facebook App ID. Use the Instagram App ID and Instagram app secret from Business login settings."
+      },
+      {
+        "problem": "Posta cannot post an image",
+        "fix": "Check your storage bucket in Posta. The image must be JPEG and reachable at a public address."
+      },
+      {
+        "problem": "Posta says to sign in again after about two months",
+        "fix": "Instagram sign-ins last 60 days unless Posta refreshes them. Sign in again from Posta."
+      },
+      {
+        "problem": "\"access_denied\"",
+        "fix": "You cancelled the Instagram screen. Start again and approve."
+      }
+    ]
+  },
+  "tiktok": {
+    "limits": [
+      "You can: Upload videos from Posta to your TikTok account as private posts that only you can see.",
+      "You can: Make a post public later by hand, in the TikTok app.",
+      "You can't: Publish public posts. An app TikTok has not audited can only post as \"only me\". Your whole account must also be set to private when Posta posts. To make a post public afterwards, switch your account to public, then set each post's privacy to \"Everyone\".",
+      "You can't: Post photo slideshows. TikTok only takes photos from a website you have proven you own.",
+      "You can't: Add music from TikTok's library, or edit or delete a post after it is up.",
+      "You can't: Post when your computer is off. TikTok has no way to hold a post until later, so Posta sends it at the scheduled time from your computer.",
+      "You can't: Post many times a day. TikTok limits each account to a number of posts a day, typically around 15.",
+      "If you would rather skip this setup, \"Connect with Posta\" will post publicly to TikTok with an app TikTok has audited. It is coming later and will be part of the paid service."
+    ],
+    "before": [
+      "You will create a developer app: a registration that lets Posta post for you. You will use it in sandbox mode (TikTok's private test mode), which needs no review.",
+      "A TikTok account, set to private while you use this.",
+      "Posta open on the TikTok setup screen, so you can copy the values it shows you."
+    ],
+    "steps": [
+      {
+        "title": "Go to developers.tiktok.com and log in with your TikTok account.",
+        "body": "",
+        "link": "https://developers.tiktok.com"
+      },
+      {
+        "title": "Click your profile icon, then Manage apps.",
+        "body": "",
+        "link": null
+      },
+      {
+        "title": "Click Connect an app.",
+        "body": "",
+        "link": null
+      },
+      {
+        "title": "At Select the app owner, choose yourself and confirm.",
+        "body": "",
+        "link": null
+      },
+      {
+        "title": "Switch the toggle at the top to Sandbox.",
+        "body": "",
+        "link": null
+      },
+      {
+        "title": "Click Create Sandbox, type a name such as Posta, and click Confirm.",
+        "body": "",
+        "link": null
+      },
+      {
+        "title": "Upload {{app_logo}} as the app icon.",
+        "body": "Type a name, for example Posta for <your name>, pick a category, and type a short description such as Posts my own videos from my computer.",
+        "link": null
+      },
+      {
+        "title": "If the form asks for a terms of service or privacy policy address, paste {{terms_of_service_url}} and {{privacy_policy_url}}.",
+        "body": "",
+        "link": null
+      },
+      {
+        "title": "Under platforms, choose Desktop.",
+        "body": "If asked for a website, paste {{website_url}}.",
+        "link": null
+      },
+      {
+        "title": "Click Add products and add Login Kit.",
+        "body": "",
+        "link": null
+      },
+      {
+        "title": "In Login Kit, add the redirect address {{redirect_uri}} exactly as Posta shows it.",
+        "body": "",
+        "link": null
+      },
+      {
+        "title": "Click Add products again and add Content Posting API.",
+        "body": "",
+        "link": null
+      },
+      {
+        "title": "In Content Posting API, turn on Direct Post.",
+        "body": "",
+        "link": null
+      },
+      {
+        "title": "In the scopes section, check that user.info.basic, video.publish and video.upload are listed.",
+        "body": "Add any that are missing.",
+        "link": null
+      },
+      {
+        "title": "Under Target users, click Add account and log in with your TikTok account.",
+        "body": "",
+        "link": null
+      },
+      {
+        "title": "Click Apply changes.",
+        "body": "",
+        "link": null
+      },
+      {
+        "title": "Under Credentials, copy the Client key and the Client secret.",
+        "body": "",
+        "link": null
+      },
+      {
+        "title": "In the TikTok app on your phone, set your account to private.",
+        "body": "",
+        "link": null
+      },
+      {
+        "title": "In Posta, paste both values and click the button to sign in.",
+        "body": "Your browser opens TikTok. Approve access.",
+        "link": null
+      }
+    ],
+    "fields": [
+      {
+        "key": "client_id",
+        "platformLabel": "Client key",
+        "help": "Paste the Client key from Credentials."
+      },
+      {
+        "key": "client_secret",
+        "platformLabel": "Client secret",
+        "help": "Paste the Client secret from Credentials. Keep it private."
+      }
+    ],
+    "troubleshooting": [
+      {
+        "problem": "\"unaudited_client_can_only_post_to_private_accounts\"",
+        "fix": "Your TikTok account is public. Set it to private in the TikTok app, then retry the post."
+      },
+      {
+        "problem": "TikTok says the redirect address is wrong",
+        "fix": "The address in Login Kit differs from Posta's. Copy {{redirect_uri}} from Posta again and paste it exactly."
+      },
+      {
+        "problem": "\"scope_not_authorized\"",
+        "fix": "Your sign-in does not include posting. Check video.publish in step 14, then sign in again from Posta."
+      },
+      {
+        "problem": "\"access_token_invalid\"",
+        "fix": "Your sign-in expired. Sign in again from Posta."
+      },
+      {
+        "problem": "\"spam_risk_too_many_posts\"",
+        "fix": "You reached TikTok's daily post limit for your account. Try again tomorrow."
+      },
+      {
+        "problem": "\"reached_active_user_cap\"",
+        "fix": "Too many accounts posted through your app today. Try again tomorrow."
+      },
+      {
+        "problem": "You cannot sign in with a TikTok account",
+        "fix": "A sandbox app is for the accounts listed under Target users (up to 10). Add the account in step 15."
+      }
+    ]
+  },
+  "storage-bucket": {
+    "limits": [
+      "Why: Instagram does not accept image files sent directly. It fetches each image from a public web address. A storage bucket (online file storage you own) gives Posta that address. Posta uploads the image just before posting and deletes it afterwards.",
+      "Why: This guide uses Cloudflare R2. Posta also works with other S3-compatible buckets (S3: a common storage standard).",
+      "You can: Post images to Instagram from Posta.",
+      "You can't: Use it without a Cloudflare account and an R2 subscription. Cloudflare's free tier for standard storage is 10 GB-month of storage, 1 million Class A operations (mostly uploads) and 10 million Class B operations (mostly reads) a month, with free data transfer. Cloudflare bills usage above that monthly.",
+      "If you would rather skip this setup, \"Connect with Posta\" will hold images for you for a few minutes. It is coming later and will be part of the paid service."
+    ],
+    "before": [
+      "A Cloudflare account. Sign up at dash.cloudflare.com.",
+      "Posta open on the storage bucket screen."
+    ],
+    "steps": [
+      {
+        "title": "Sign in to the Cloudflare dashboard.",
+        "body": "",
+        "link": "https://dash.cloudflare.com"
+      },
+      {
+        "title": "Go to Storage & databases, then R2, then Overview.",
+        "body": "",
+        "link": null
+      },
+      {
+        "title": "If Cloudflare asks, complete the checkout to add an R2 subscription.",
+        "body": "",
+        "link": null
+      },
+      {
+        "title": "Create a bucket.",
+        "body": "Name it posta-media. Names may use lowercase letters, numbers and hyphens, 3 to 63 characters.",
+        "link": null
+      },
+      {
+        "title": "Go back to R2 Overview.",
+        "body": "Under Account Details, click Manage next to API Tokens.",
+        "link": null
+      },
+      {
+        "title": "Click Create Account API token.",
+        "body": "",
+        "link": null
+      },
+      {
+        "title": "Under Permissions, choose Object Read and Write.",
+        "body": "",
+        "link": null
+      },
+      {
+        "title": "Limit the token to the posta-media bucket.",
+        "body": "",
+        "link": null
+      },
+      {
+        "title": "Click Create Account API token.",
+        "body": "",
+        "link": null
+      },
+      {
+        "title": "Copy the Access Key ID and the Secret Access Key now.",
+        "body": "Cloudflare will not show the secret again.",
+        "link": null
+      },
+      {
+        "title": "Find your Account ID: press Cmd+K (Mac) or Ctrl+K (Windows), type Copy account ID and select the result.",
+        "body": "",
+        "link": null
+      },
+      {
+        "title": "In Posta, fill in the fields below and click the button to test the bucket.",
+        "body": "Posta uploads a test file, fetches it and deletes it.",
+        "link": null
+      },
+      {
+        "title": "Optional: In R2, select your bucket, then Settings.",
+        "body": "Posta works without this step: it hands Instagram a private link that lasts 15 minutes. Add a public address only if Instagram fails to fetch your images.",
+        "link": null
+      },
+      {
+        "title": "Optional: Under Public Development URL, click Enable.",
+        "body": "",
+        "link": null
+      },
+      {
+        "title": "Optional: Type allow and click Allow.",
+        "body": "",
+        "link": null
+      },
+      {
+        "title": "Optional: Copy the address it shows and paste it into Posta's public address field.",
+        "body": "Cloudflare says this address \"is rate-limited and should only be used for development purposes.\" If you own a domain on Cloudflare, use Custom Domains on the same Settings page instead.",
+        "link": null
+      }
+    ],
+    "fields": [
+      {
+        "key": "endpoint",
+        "platformLabel": "https:// + your Account ID + .r2.cloudflarestorage.com",
+        "help": "Type https:// then your Cloudflare Account ID then .r2.cloudflarestorage.com (.eu.r2.cloudflarestorage.com for an EU bucket)."
+      },
+      {
+        "key": "region",
+        "platformLabel": "auto (type it)",
+        "help": "Type auto."
+      },
+      {
+        "key": "bucket",
+        "platformLabel": "posta-media (your bucket name)",
+        "help": "Type your bucket name, for example posta-media."
+      },
+      {
+        "key": "access_key_id",
+        "platformLabel": "Access Key ID",
+        "help": "Paste the Access Key ID from your R2 API token."
+      },
+      {
+        "key": "secret_access_key",
+        "platformLabel": "Secret Access Key",
+        "help": "Paste the Secret Access Key from your R2 API token. Cloudflare shows it once."
+      },
+      {
+        "key": "public_base_url",
+        "platformLabel": "Public Development URL (optional)",
+        "help": "Optional. Paste the Public Development URL of your bucket. Leave empty to use 15-minute private links."
+      }
+    ],
+    "troubleshooting": [
+      {
+        "problem": "\"the storage bucket rejected the secret access key\"",
+        "fix": "Copy the Secret Access Key again. If you lost it, create a new token."
+      },
+      {
+        "problem": "\"the storage bucket refused access\"",
+        "fix": "The token lacks permission. Create a token with Object Read and Write for this bucket."
+      },
+      {
+        "problem": "\"the storage bucket was not found\"",
+        "fix": "Check the bucket name and that the endpoint contains your own Account ID."
+      },
+      {
+        "problem": "\"The file's address redirects\"",
+        "fix": "Instagram needs a direct link. Remove the public address, or use the r2.dev address exactly as Cloudflare shows it."
+      },
+      {
+        "problem": "The test says the address answered with an error",
+        "fix": "The public address is wrong or public access is off. Check step 2 of the optional section, or clear the public address field."
+      }
+    ]
+  }
+}

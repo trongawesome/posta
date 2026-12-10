@@ -17,10 +17,14 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 pub use crate::media_host::MediaHost;
-pub use crate::oauth::{AppCredentials, AuthorizeRequest, OAuthSpec, Pkce, RedirectStyle, TokenSet};
+pub use crate::oauth::{
+    AppCredentials, AuthorizeRequest, OAuthSpec, Pkce, RedirectStyle, TokenSet,
+};
 pub use posta_text::{Editor, MentionFormat};
 
-use crate::types::{AccountOption, Fields, PlatformScheduling, ProviderInfo, SettingField, ToolSpec};
+use crate::types::{
+    AccountOption, Fields, PlatformScheduling, ProviderInfo, SettingField, ToolSpec,
+};
 
 /// Declares the built-in provider modules and registers them. Each module
 /// has `pub fn register(env: &ProviderEnv) -> Option<Arc<dyn Provider>>`.
@@ -175,6 +179,9 @@ pub enum PendingCheck {
     Completed(Release),
 }
 
+/// Called with each key uploaded to the media host.
+pub(crate) type HostedHook = Arc<dyn Fn(&str) + Send + Sync>;
+
 /// Everything a provider call may need besides secrets and the post. Cheap to
 /// clone.
 #[derive(Clone)]
@@ -186,7 +193,7 @@ pub struct ProviderContext {
     media_host: Option<Arc<dyn MediaHost>>,
     platform: String,
     hosted: Arc<Mutex<Vec<String>>>,
-    on_hosted: Option<Arc<dyn Fn(&str) + Send + Sync>>,
+    on_hosted: Option<HostedHook>,
 }
 
 impl ProviderContext {
@@ -224,7 +231,7 @@ impl ProviderContext {
         self.platform = name.into();
         self
     }
-    pub(crate) fn on_hosted(mut self, f: Arc<dyn Fn(&str) + Send + Sync>) -> Self {
+    pub(crate) fn on_hosted(mut self, f: HostedHook) -> Self {
         self.on_hosted = Some(f);
         self
     }

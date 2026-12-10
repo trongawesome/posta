@@ -197,6 +197,11 @@ fn classify_connect(body: &str, status: u16) -> Option<Classified> {
     classify(body, status)
 }
 
+/// Registration hook for the `providers!` list.
+pub fn register(env: &super::ProviderEnv) -> Option<std::sync::Arc<dyn Provider>> {
+    Some(std::sync::Arc::new(Mastodon::new(env.http.clone())))
+}
+
 #[async_trait]
 impl Provider for Mastodon {
     fn info(&self) -> ProviderInfo {
@@ -221,6 +226,7 @@ impl Provider for Mastodon {
             max_length: MAX_LENGTH,
             supports_threads: true,
             supports_media: true,
+            ..Default::default()
         }
     }
 

@@ -267,6 +267,11 @@ fn shrink_image(bytes: Vec<u8>, mime: &str) -> Result<(Vec<u8>, String), Provide
     }
 }
 
+/// Registration hook for the `providers!` list.
+pub fn register(env: &super::ProviderEnv) -> Option<std::sync::Arc<dyn Provider>> {
+    Some(std::sync::Arc::new(Bluesky::new(env.http.clone())))
+}
+
 #[async_trait]
 impl Provider for Bluesky {
     fn info(&self) -> ProviderInfo {
@@ -280,7 +285,9 @@ impl Provider for Bluesky {
                     "Service",
                     FieldKind::Text,
                     Some("https://bsky.social unless you use another server"),
-                ),
+                )
+                .with_default("https://bsky.social")
+                .optional(),
                 FieldSpec::new(
                     "identifier",
                     "Handle or email",
@@ -299,7 +306,13 @@ impl Provider for Bluesky {
             max_length: MAX_GRAPHEMES,
             supports_threads: true,
             supports_media: true,
+            ..Default::default()
         }
+    }
+
+    fn mention_format(&self) -> Option<super::MentionFormat> {
+        // bluesky.provider.ts mentionFormat: `@handle`.
+        Some(super::MentionFormat::Handle)
     }
 
     fn max_concurrent(&self) -> usize {

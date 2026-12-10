@@ -1,0 +1,78 @@
+# Connect Instagram to Posta
+
+## What you'll be able to do
+
+- Publish photos, videos and carousels (up to 20 items) to your Instagram professional account from Posta.
+- Post up to 100 times in 24 hours. That is Instagram's limit for posts made through its API.
+
+## What you won't
+
+- Post images without a storage bucket (online file storage Instagram can fetch from). Instagram only takes images from a public web address, and only JPEG. Set up a bucket first: see [storage-bucket.md](storage-bucket.md).
+- Count on the public seeing your posts. Your app stays in development mode (Meta's unreviewed test state). Meta does not say whether posts from an unreviewed app are public. Meta also says Instagram "requires successful completion of the App Review process before your app can access live data."
+- Post when your computer is off. Instagram has no way to hold a post until later, so Posta sends it at the scheduled time from your computer.
+- Add shopping tags or filters.
+
+If you would rather skip this setup, "Connect with Posta" will connect Instagram in one click, with no bucket needed. It is coming later and will be part of the paid service.
+
+## Before you start
+
+You will create a developer app: a registration that lets Posta post for you. It lives in your own Meta developer account.
+
+- An Instagram professional account (Business or Creator). A personal account will not work. To switch, search "switch to a professional account" in the Instagram Help Center.
+- The Instagram account set to public. Meta's setup asks for a public account.
+- A Facebook account, to sign in to Meta for Developers.
+- A storage bucket connected in Posta. See [storage-bucket.md](storage-bucket.md).
+- Posta open on the Instagram setup screen, so you can copy the values it shows you.
+
+## Values Posta shows you
+
+| Placeholder | What it is |
+|---|---|
+| `{{redirect_uri}}` | The return address: where Instagram sends you back to Posta after you sign in. |
+
+## Steps
+
+1. Go to [developers.facebook.com/apps/creation](https://developers.facebook.com/apps/creation/) and sign in with Facebook.
+2. Enter an app name, for example `Posta for <your name>`, and your contact email. Click **Next**.
+3. Select the use case **Manage messaging and content on Instagram**. Click **Next**. <!-- unverified label: this use case name is in Meta's mapping table; Meta's Instagram guide instead says to choose "Other", then the "Business" app type -->
+4. When asked about a business portfolio, choose **I don't want to connect a business portfolio yet.** Click **Next**.
+5. On the requirements screen, click **Next**.
+6. Check the overview and click **Go to dashboard**.
+7. Open the Instagram use case and click **Add** next to `instagram_business_basic` and `instagram_business_content_publish`. <!-- unverified label: they may already be added -->
+8. In the left menu, open **Instagram**, then **API setup with Instagram login**.
+9. In the section for generating access tokens, add your Instagram account and sign in to it when asked. <!-- unverified label -->
+10. In **3. Set up Instagram business login**, click **Set up**.
+11. In **Redirect URL**, paste `{{redirect_uri}}` exactly as Posta shows it. Click **Save**.
+12. Click **Business login settings**.
+13. Check that **OAuth Redirect URIs** contains `{{redirect_uri}}` with no extra slash at the end. Meta may add one. Remove it if it does not match Posta's address, then click **Save**.
+14. On the same screen, copy the **Instagram App ID** and the **Instagram app secret**. Do not use the App ID from App settings: it is a different number.
+15. In Posta, paste both values and click the button to sign in. Your browser opens Instagram. Approve access.
+
+## Copy these into Posta
+
+| On Meta's screen (Business login settings) | Posta field |
+|---|---|
+| Instagram App ID | Client ID |
+| Instagram app secret | Client secret |
+
+## If something goes wrong
+
+| Problem | Fix |
+|---|---|
+| Instagram says the redirect address is invalid | The address in Business login settings differs from Posta's. Meta may have added a slash at the end. Make it match `{{redirect_uri}}` exactly. |
+| "Matching code was not found or was already used" | The sign-in code was used or expired (it lasts 1 hour, once). Start the sign-in again from Posta. |
+| Sign-in fails and you used the App ID from App settings | That is the Facebook App ID. Use the Instagram App ID and Instagram app secret from Business login settings. |
+| Posta cannot post an image | Check your storage bucket in Posta. The image must be JPEG and reachable at a public address. |
+| Posta says to sign in again after about two months | Instagram sign-ins last 60 days unless Posta refreshes them. Sign in again from Posta. |
+| "access_denied" | You cancelled the Instagram screen. Start again and approve. |
+
+## Sources
+
+- https://developers.facebook.com/docs/development/create-an-app
+- https://developers.facebook.com/documentation/development/create-an-app/other-app-types/instagram-apis
+- https://developers.facebook.com/docs/instagram-platform/create-an-instagram-app
+- https://developers.facebook.com/documentation/development/create-an-app/use-cases-permission-mapping
+- https://developers.facebook.com/documentation/instagram-platform/instagram-api-with-instagram-login/business-login
+- https://developers.facebook.com/docs/instagram-platform/instagram-api-with-instagram-login
+- https://developers.facebook.com/docs/instagram-platform/content-publishing
+- docs/PLATFORM-RULES.md (checked 2026-12-10)

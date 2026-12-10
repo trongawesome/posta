@@ -72,8 +72,8 @@ For other distributions see Tauri's [prerequisites page](https://v2.tauri.app/st
 ### Run the desktop app
 
 ```sh
-git clone <this repository>
-cd postiz-native/apps/desktop
+git clone <repository-url> posta
+cd posta/apps/desktop
 pnpm install
 pnpm tauri dev
 ```
@@ -87,7 +87,7 @@ pnpm tauri build
 
 The installers are written to `target/release/bundle/`. They are not code-signed, so macOS and Windows will warn when you open them on another computer.
 
-If you have `make`, the same commands are available from the repository root: `make dev`, `make package`, `make build`, `make test`, `make lint` (run `make help` for the list).
+If you have `make`, the same commands are available from the repository root: `make dev`, `make package`, `make build`, `make test`, `make lint` (run `make help` for the list). `make package` also puts the `posta` and `posta-mcp` programs inside the app.
 
 ### Build the command-line programs
 

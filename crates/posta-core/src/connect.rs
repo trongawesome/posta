@@ -1,0 +1,532 @@
+//! Browser sign-in for `oauth` providers, provider-agnostic:
+//!
+//! 1. `begin_connect(provider, app_fields)` checks the app credentials (the
+//!    ones saved for the provider are reused), starts a loopback HTTP listener
+//!    on 127.0.0.1 and returns the URL to open and a session id.
+//! 2. `finish_connect(session_id)` waits for the browser's redirect (until the
+//!    connect timeout or `cancel_connect`), checks `state`, exchanges the code,
+//!    and creates the channel. `finish_connect_with_url` does the same with a
+//!    redirected URL pasted by the user.
+//! 3. Providers that need it answer `ChooseAccount`; `choose_accounts` then
+//!    creates one channel per picked account.
+//!
+//! Also here: token refresh shared by the scheduler and tools (one refresh at
+//! a time per channel; rotated tokens are saved at once).
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use serde_json::Value;
+use tokio::sync::{Notify, oneshot};
+
+use crate::Posta;
+use crate::error::{Error, Result};
+use crate::oauth::{
+    self, APP, AppCredentials, AuthorizeRequest, CallbackParams, OAuthSpec, RedirectStyle,
+};
+use crate::providers::{Provider, ProviderContext, ProviderError, Secrets};
+use crate::types::{
+    AccountOption, AppCredentialStatus, Channel, ConnectOutcome, ConnectStart, FieldKind, Fields,
+};
+
+/// Default time to wait for the browser.
+pub const DEFAULT_CONNECT_TIMEOUT: Duration = Duration::from_secs(10 * 60);
+
+/// Refresh this long before the stored expiry.
+pub const REFRESH_MARGIN_SECONDS: i64 = 5 * 60;
+
+pub(crate) struct Session {
+    provider: String,
+    spec: OAuthSpec,
+    app: AppCredentials,
+    state: String,
+    verifier: Option<String>,
+    redirect_uri: String,
+    rx: Option<oneshot::Receiver<CallbackParams>>,
+    server: Option<tokio::task::JoinHandle<()>>,
+    cancel: Arc<Notify>,
+    deadline: tokio::time::Instant,
+    /// After sign-in, while the user picks accounts.
+    signed_in: Option<Secrets>,
+    accounts: Vec<AccountOption>,
+}
+
+impl Drop for Session {
+    fn drop(&mut self) {
+        if let Some(s) = self.server.take() {
+            s.abort();
+        }
+    }
+}
+
+fn app_key(provider: &str) -> String {
+    format!("oauth-app:{provider}")
+}
+
+impl Posta {
+    /// The context a provider call gets.
+    pub(crate) fn provider_ctx(&self, p: &dyn Provider) -> ProviderContext {
+        ProviderContext::new(self.inner.http.clone())
+            .with_now(self.now())
+            .with_platform(&p.info().name)
+            .with_media_host(self.media_host())
+    }
+
+    /// How long `finish_connect` waits for the browser (default 10 minutes).
+    pub fn set_connect_timeout(&self, d: Duration) {
+        *self.inner.connect_timeout.lock().unwrap() = d;
+    }
+
+    /// Starts a browser sign-in. `app_fields` are the provider's `fields`
+    /// (client id, client secret); empty values fall back to the ones saved
+    /// from an earlier connection, so a second account does not ask again.
+    pub async fn begin_connect(&self, provider: &str, app_fields: Fields) -> Result<ConnectStart> {
+        let p = self.provider(provider)?;
+        let info = p.info();
+        let spec = p.oauth().ok_or_else(|| {
+            Error::Invalid(format!(
+                "{} connects with fields, not through the browser",
+                info.name
+            ))
+        })?;
+        let mut fields = self
+            .inner
+            .secrets
+            .get(&app_key(provider))?
+            .unwrap_or_default();
+        for (k, v) in app_fields {
+            if v.as_str().is_some_and(|s| !s.trim().is_empty()) {
+                fields.insert(k, v);
+            }
+        }
+        for f in &info.fields {
+            let filled = fields
+                .get(&f.key)
+                .and_then(Value::as_str)
+                .is_some_and(|s| !s.trim().is_empty());
+            if f.required && !filled {
+                return Err(Error::Invalid(format!(
+                    "Enter the {} of your {} app",
+                    f.label.to_lowercase(),
+                    info.name
+                )));
+            }
+        }
+        let app = AppCredentials { fields };
+
+        let (listener, redirect_uri, state) = match &spec.redirect {
+            RedirectStyle::LoopbackFixed { host, port, path } => {
+                let l = oauth::bind(host, *port).await.map_err(|e| {
+                    Error::Connect(format!(
+                        "Posta could not listen on port {port} for the sign-in ({e}). Close the app using that port and try again"
+                    ))
+                })?;
+                (
+                    l,
+                    format!("http://{host}:{port}{path}"),
+                    oauth::random_hex(16),
+                )
+            }
+            RedirectStyle::LoopbackAny { host, path } => {
+                let l = oauth::bind(host, 0).await?;
+                let port = l.local_addr()?.port();
+                (
+                    l,
+                    format!("http://{host}:{port}{path}"),
+                    oauth::random_hex(16),
+                )
+            }
+            RedirectStyle::Bounce { url, .. } => {
+                let l = oauth::bind("127.0.0.1", 0).await?;
+                let port = l.local_addr()?.port();
+                (l, url.clone(), format!("{}.{port}", oauth::random_hex(16)))
+            }
+        };
+        let verifier = (spec.pkce != oauth::Pkce::None).then(oauth::new_verifier);
+        let challenge = verifier
+            .as_deref()
+            .and_then(|v| oauth::code_challenge(spec.pkce, v));
+        let auth_url = p.authorize_url(
+            &spec,
+            &AuthorizeRequest {
+                client_id: app.client_id().to_string(),
+                redirect_uri: redirect_uri.clone(),
+                state: state.clone(),
+                code_challenge: challenge,
+                scope: spec.scopes.join(&spec.scope_separator),
+            },
+        );
+        let (tx, rx) = oneshot::channel();
+        let server = oauth::serve(
+            listener,
+            spec.redirect_path().to_string(),
+            state.clone(),
+            tx,
+        );
+        let session_id = uuid::Uuid::new_v4().to_string();
+        let timeout = *self.inner.connect_timeout.lock().unwrap();
+        let mut sessions = self.inner.oauth_sessions.lock().unwrap();
+        let now = tokio::time::Instant::now();
+        sessions.retain(|_, s| s.deadline + Duration::from_secs(600) > now);
+        sessions.insert(
+            session_id.clone(),
+            Session {
+                provider: provider.into(),
+                spec,
+                app,
+                state,
+                verifier,
+                redirect_uri: redirect_uri.clone(),
+                rx: Some(rx),
+                server: Some(server),
+                cancel: Arc::new(Notify::new()),
+                deadline: now + timeout,
+                signed_in: None,
+                accounts: Vec::new(),
+            },
+        );
+        Ok(ConnectStart {
+            session_id,
+            auth_url,
+            redirect_uri,
+        })
+    }
+
+    /// Waits for the browser to come back, then creates the channel (or asks
+    /// which accounts to add).
+    pub async fn finish_connect(&self, session_id: &str) -> Result<ConnectOutcome> {
+        let (rx, cancel, deadline) = {
+            let mut sessions = self.inner.oauth_sessions.lock().unwrap();
+            let s = sessions
+                .get_mut(session_id)
+                .ok_or_else(|| Error::NotFound("this sign-in session".into()))?;
+            let rx = s
+                .rx
+                .take()
+                .ok_or_else(|| Error::Invalid("this sign-in is already being finished".into()))?;
+            (rx, s.cancel.clone(), s.deadline)
+        };
+        let params = tokio::select! {
+            r = rx => r.map_err(|_| Error::Connect("the sign-in listener stopped".into())),
+            _ = cancel.notified() => Err(Error::Connect("the sign-in was cancelled".into())),
+            _ = tokio::time::sleep_until(deadline) => Err(Error::Connect(
+                "the sign-in timed out. Start again, or paste the address the browser ended on".into(),
+            )),
+        };
+        match params {
+            Ok(p) => self.complete_connect(session_id, p).await,
+            Err(e) => {
+                self.inner.oauth_sessions.lock().unwrap().remove(session_id);
+                Err(e)
+            }
+        }
+    }
+
+    /// Finishes with the full address the browser was redirected to, for
+    /// when the redirect could not reach Posta (another device, a bounce page
+    /// that shows the address).
+    pub async fn finish_connect_with_url(
+        &self,
+        session_id: &str,
+        redirected_url: &str,
+    ) -> Result<ConnectOutcome> {
+        let params = CallbackParams::from_url(redirected_url.trim());
+        {
+            let mut sessions = self.inner.oauth_sessions.lock().unwrap();
+            let s = sessions
+                .get_mut(session_id)
+                .ok_or_else(|| Error::NotFound("this sign-in session".into()))?;
+            if params.get("state") != Some(s.state.as_str()) {
+                return Err(Error::Connect(
+                    "that address is not from this sign-in (the state does not match)".into(),
+                ));
+            }
+            if let Some(srv) = s.server.take() {
+                srv.abort();
+            }
+            s.rx = None;
+        }
+        self.complete_connect(session_id, params).await
+    }
+
+    /// Stops a sign-in in progress; a waiting `finish_connect` returns an
+    /// error.
+    pub async fn cancel_connect(&self, session_id: &str) -> Result<()> {
+        let s = self.inner.oauth_sessions.lock().unwrap().remove(session_id);
+        match s {
+            Some(s) => {
+                s.cancel.notify_one();
+                Ok(())
+            }
+            None => Err(Error::NotFound("this sign-in session".into())),
+        }
+    }
+
+    async fn complete_connect(
+        &self,
+        session_id: &str,
+        params: CallbackParams,
+    ) -> Result<ConnectOutcome> {
+        let result = self.complete_inner(session_id, params).await;
+        let keep = matches!(result, Ok(ConnectOutcome::ChooseAccount { .. }));
+        if !keep {
+            self.inner.oauth_sessions.lock().unwrap().remove(session_id);
+        }
+        result
+    }
+
+    async fn complete_inner(
+        &self,
+        session_id: &str,
+        params: CallbackParams,
+    ) -> Result<ConnectOutcome> {
+        let (provider, spec, app, verifier, redirect_uri) = {
+            let sessions = self.inner.oauth_sessions.lock().unwrap();
+            let s = sessions
+                .get(session_id)
+                .ok_or_else(|| Error::NotFound("this sign-in session".into()))?;
+            if params.get("state") != Some(s.state.as_str()) {
+                return Err(Error::Connect("the sign-in state does not match".into()));
+            }
+            (
+                s.provider.clone(),
+                s.spec.clone(),
+                s.app.clone(),
+                s.verifier.clone(),
+                s.redirect_uri.clone(),
+            )
+        };
+        if let Some(err) = params.get("error") {
+            let detail = params.get("error_description").unwrap_or(err);
+            return Err(Error::Connect(if err == "access_denied" {
+                "the sign-in was declined in the browser".into()
+            } else {
+                format!("the platform did not sign you in: {detail}")
+            }));
+        }
+        let code = params
+            .get("code")
+            .ok_or_else(|| Error::Connect("the platform sent no sign-in code".into()))?;
+        let p = self.provider(&provider)?;
+        let ctx = self.provider_ctx(p.as_ref());
+        let tokens = p
+            .exchange_code(&ctx, &spec, &app, code, verifier.as_deref(), &redirect_uri)
+            .await?;
+        let mut connected = p.oauth_connect(&ctx, &app, tokens).await?;
+        connected
+            .secrets
+            .entry(APP)
+            .or_insert_with(|| Value::Object(app.fields.clone()));
+        self.inner.secrets.set(&app_key(&provider), &app.fields)?;
+
+        if p.needs_account_selection() {
+            let accounts = p.list_accounts(&ctx, &connected.secrets).await?;
+            if accounts.is_empty() {
+                return Err(Error::Connect(format!(
+                    "this {} sign-in has no accounts Posta can post to",
+                    p.info().name
+                )));
+            }
+            let mut sessions = self.inner.oauth_sessions.lock().unwrap();
+            if let Some(s) = sessions.get_mut(session_id) {
+                s.signed_in = Some(connected.secrets);
+                s.accounts = accounts.clone();
+                s.deadline = tokio::time::Instant::now() + DEFAULT_CONNECT_TIMEOUT;
+            }
+            return Ok(ConnectOutcome::ChooseAccount {
+                session_id: session_id.into(),
+                accounts,
+            });
+        }
+        let channel = self.save_connected(&provider, connected).await?;
+        Ok(ConnectOutcome::Connected { channel })
+    }
+
+    /// After `ChooseAccount`: adds one channel per picked account id.
+    pub async fn choose_accounts(
+        &self,
+        session_id: &str,
+        account_ids: Vec<String>,
+    ) -> Result<Vec<Channel>> {
+        if account_ids.is_empty() {
+            return Err(Error::Invalid("pick at least one account".into()));
+        }
+        let (provider, secrets, accounts, app) = {
+            let sessions = self.inner.oauth_sessions.lock().unwrap();
+            let s = sessions
+                .get(session_id)
+                .ok_or_else(|| Error::NotFound("this sign-in session".into()))?;
+            let secrets = s
+                .signed_in
+                .clone()
+                .ok_or_else(|| Error::Invalid("this sign-in has not finished yet".into()))?;
+            (
+                s.provider.clone(),
+                secrets,
+                s.accounts.clone(),
+                s.app.clone(),
+            )
+        };
+        let p = self.provider(&provider)?;
+        let ctx = self.provider_ctx(p.as_ref());
+        let mut out = Vec::new();
+        for id in &account_ids {
+            if !accounts.iter().any(|a| &a.id == id) {
+                return Err(Error::Invalid(format!(
+                    "account {id} is not one of the choices"
+                )));
+            }
+            let mut c = p.select_account(&ctx, &secrets, id).await?;
+            c.secrets
+                .entry(APP)
+                .or_insert_with(|| Value::Object(app.fields.clone()));
+            out.push(self.save_connected(&provider, c).await?);
+        }
+        self.inner.oauth_sessions.lock().unwrap().remove(session_id);
+        Ok(out)
+    }
+
+    /// Whether app credentials are saved for `provider`. Password fields are
+    /// never returned.
+    pub async fn oauth_app(&self, provider: &str) -> Result<AppCredentialStatus> {
+        let p = self.provider(provider)?;
+        let saved = self.inner.secrets.get(&app_key(provider))?;
+        let mut fields = Fields::new();
+        if let Some(s) = &saved {
+            for f in p.info().fields {
+                if f.kind != FieldKind::Password
+                    && let Some(v) = s.get(&f.key)
+                {
+                    fields.insert(f.key, v.clone());
+                }
+            }
+        }
+        Ok(AppCredentialStatus {
+            provider: provider.into(),
+            configured: saved.is_some(),
+            fields,
+        })
+    }
+
+    /// Forgets the saved app credentials of `provider` (existing channels
+    /// keep working: each keeps the credentials it was created with).
+    pub async fn clear_oauth_app(&self, provider: &str) -> Result<()> {
+        self.inner.secrets.delete(&app_key(provider))
+    }
+
+    // ------------------------------------------------------------ refresh
+
+    fn refresh_lock(&self, channel_id: &str) -> Arc<tokio::sync::Mutex<()>> {
+        self.inner
+            .refresh_locks
+            .lock()
+            .unwrap()
+            .entry(channel_id.to_string())
+            .or_default()
+            .clone()
+    }
+
+    /// New credentials after `used` was refused. Only one refresh runs per
+    /// channel; a caller that waited gets the credentials the other one
+    /// saved instead of refreshing again (refresh tokens rotate).
+    pub(crate) async fn refreshed_secrets(
+        &self,
+        p: &Arc<dyn Provider>,
+        channel_id: &str,
+        used: &Secrets,
+    ) -> std::result::Result<Secrets, ProviderError> {
+        let lock = self.refresh_lock(channel_id);
+        let _g = lock.lock().await;
+        let current =
+            self.inner.secrets.get(channel_id).map_err(|e| {
+                ProviderError::Retryable(format!("could not read the sign-in: {e}"))
+            })?;
+        if let Some(cur) = current
+            && &cur != used
+        {
+            return Ok(cur);
+        }
+        let ctx = self.provider_ctx(p.as_ref());
+        let new = p.refresh_with(&ctx, used).await?;
+        self.inner.secrets.set(channel_id, &new).map_err(|e| {
+            ProviderError::Retryable(format!("could not save the new sign-in: {e}"))
+        })?;
+        self.changed();
+        Ok(new)
+    }
+
+    /// Refreshes ahead of time when the stored token expires within five
+    /// minutes (`expiresAt`).
+    pub(crate) async fn fresh_secrets(
+        &self,
+        p: &Arc<dyn Provider>,
+        channel_id: &str,
+        secrets: Secrets,
+    ) -> std::result::Result<Secrets, ProviderError> {
+        match oauth::expires_at(&secrets) {
+            Some(at) if at.timestamp() - REFRESH_MARGIN_SECONDS <= self.now().timestamp() => {
+                self.refreshed_secrets(p, channel_id, &secrets).await
+            }
+            _ => Ok(secrets),
+        }
+    }
+
+    /// Calls one of the provider's tools for a channel (Postiz integration
+    /// functions), refreshing the sign-in if needed.
+    pub async fn run_provider_tool(
+        &self,
+        channel_id: &str,
+        tool: &str,
+        args: Value,
+    ) -> Result<Value> {
+        let ch = self.get_channel(channel_id).await?;
+        let p = self.provider(&ch.provider)?;
+        if !p.tools().iter().any(|t| t.name == tool) {
+            return Err(Error::Invalid(format!(
+                "{} has no tool `{tool}`",
+                p.info().name
+            )));
+        }
+        let secrets = self.inner.secrets.get(channel_id)?.ok_or_else(|| {
+            Error::Invalid("the channel's sign-in is missing; reconnect it".into())
+        })?;
+        let mut secrets = self.fresh_secrets(&p, channel_id, secrets).await?;
+        let ctx = self.provider_ctx(p.as_ref());
+        let mut refreshed = false;
+        loop {
+            match p.run_tool(&ctx, &secrets, tool, &args).await {
+                Err(ProviderError::RefreshToken) if !refreshed => {
+                    refreshed = true;
+                    secrets = self.refreshed_secrets(&p, channel_id, &secrets).await?;
+                }
+                Err(ProviderError::Disconnected(m)) => {
+                    self.mark_reconnect(channel_id)?;
+                    return Err(ProviderError::Disconnected(m).into());
+                }
+                r => return Ok(r?),
+            }
+        }
+    }
+
+    pub(crate) fn mark_reconnect(&self, channel_id: &str) -> Result<()> {
+        self.db(|c| {
+            c.execute(
+                "UPDATE channels SET needs_reconnect = 1 WHERE id = ?1",
+                rusqlite::params![channel_id],
+            )?;
+            Ok(())
+        })?;
+        self.changed();
+        Ok(())
+    }
+}
+
+/// `{"id": ..., "name": ...}`-style helper for providers listing accounts.
+pub fn account(id: &str, name: &str) -> AccountOption {
+    AccountOption {
+        id: id.into(),
+        name: name.into(),
+        username: None,
+        avatar_url: None,
+    }
+}

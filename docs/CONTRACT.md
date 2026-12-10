@@ -43,7 +43,48 @@ Rust signatures, where they add detail to or differ from the list above. Everyth
 - `resolve_late(id, LateAction)`, where `LateAction` is `"send" | "skip"`. `skip` turns the post and the rest of its thread back into drafts.
 - `run_scheduler(shutdown: impl Future<Output = ()>)`.
 - Additions (not in the list above): `get_channel(id)`, `set_channel_disabled(id, bool)`, `get_media(id)`, `tick()` (sends every due post and waits; used by tests and `posta post create --now`), `dispatch_due()`, `recover_interrupted()`, `late_window_minutes()` / `set_late_window_minutes(n)` (the catch-up setting, default 10), `attempts(post_id)` (the attempt log).
-- Secrets: OS keychain by default. `POSTA_SECRETS=file` uses `<data_dir>/secrets.json` (mode 0600); `POSTA_SECRETS=memory` keeps them in memory only. The `mock` provider is registered only when `POSTA_ENABLE_MOCK=1`.
+- Secrets: OS keychain by default. `POSTA_SECRETS=file` uses `<data_dir>/secrets.json` (mode 0600); `POSTA_SECRETS=memory` keeps them in memory only. The `mock` and `mock-oauth` providers are registered only when `POSTA_ENABLE_MOCK=1` (`mock-oauth` talks to `POSTA_MOCK_OAUTH_URL`).
+
+### Additions (posta-core 0.2)
+
+All additive: existing methods keep their signatures. New JSON fields have serde defaults, so older JSON still deserializes.
+
+Type additions:
+
+- `ProviderInfo` gains `editor` (`"normal" | "markdown" | "html" | "none"`), `settingsFields: [SettingField]`, `tools: [{name, description}]`, `platformScheduling: {minLeadMinutes, maxLeadMinutes} | null`, `needsMediaHost`, `accountSelection`, `oauth: {redirectUri, anyPort, scopes} | null`. `authKind` is `"oauth"` for browser sign-in platforms.
+- `FieldSpec` gains `defaultValue: string | null` (Bluesky's `service` defaults to `https://bsky.social`) and `required` (default true). An empty field with a default gets the default in `add_channel`.
+- `SettingField { key, label, kind: "text" | "textarea" | "number" | "select" | "checkbox", required, hint, options: [{value, label}], optionsTool, defaultValue, maxLength }`.
+- `ConnectStart { sessionId, authUrl, redirectUri }`; `ConnectOutcome` is `{status: "connected", channel}` or `{status: "chooseAccount", sessionId, accounts: [{id, name, username, avatarUrl}]}`; `AppCredentialStatus { provider, configured, fields }` (secret fields left out).
+- `BucketConfig { endpoint, region, bucket, accessKeyId, secretAccessKey, publicBaseUrl?, virtualHostStyle? }`.
+- `Error` gains `MediaHostRequired` and `Connect`; `Error::code()` gives a stable code (`not_found`, `invalid`, `database`, `file`, `keychain`, `data`, `media_host_required`, `connect`, `provider_<kind>`). Messages are sentences starting with a capital letter (for example `Could not find post X. It may have been deleted.`). Error messages from a platform stored on a post are kept as the platform/provider wrote them.
+
+Browser sign-in (OAuth):
+
+- `begin_connect(provider, app_fields) -> ConnectStart`: checks the app credentials (saved ones are reused, fields given here replace them), opens a 127.0.0.1 listener, returns the address to open in the browser.
+- `finish_connect(session_id) -> ConnectOutcome`: waits for the browser (10 min default, `set_connect_timeout(Duration)`), checks `state`, exchanges the code (PKCE), stores tokens, creates or updates the channel. `finish_connect_with_url(session_id, url)` does the same with an address the person pasted. `cancel_connect(session_id)` ends a waiting session.
+- `choose_accounts(session_id, account_ids) -> Vec<Channel>` after `chooseAccount`.
+- `oauth_app(provider) -> AppCredentialStatus`, `clear_oauth_app(provider)`.
+- `run_provider_tool(channel_id, tool, args) -> JSON` (dynamic setting lists such as boards; refreshes the token once if needed).
+- Tokens are refreshed when a platform says they expired and before a call when they expire within 5 minutes; one refresh per channel at a time; rotated refresh tokens are saved.
+
+Media hosting (platforms that fetch media by URL):
+
+- `media_bucket() -> Option<BucketConfig>` (secret blanked), `set_media_bucket(BucketConfig) -> BucketConfig` (an empty secret keeps the saved one), `test_media_bucket(Option<BucketConfig>) -> String` (uploads, fetches and deletes a small file; returns the URL it fetched), `clear_media_bucket()`. `set_media_host(Option<Arc<dyn MediaHost>>)` replaces the host in-process (tests).
+- Scheduling a post with media on such a platform with no bucket fails with `media_host_required`.
+
+Posts:
+
+- `validate_post(&NewPost)`: the checks `create_post` runs (settings, platform rules, length after conversion), without saving.
+- `predict_send_from(&NewPost) -> {channelId: sendFrom}`: `platform` when the platform will hold the post (Facebook-style platform scheduling and far enough ahead), else `this_computer`. `create_post` and `update_post` set `sendFrom` the same way.
+- A post handed to the platform stays `scheduled` (with `releaseUrl`) until its time, then shows as `published`; it can no longer be edited here.
+- Platforms that process posts (video): the post stays `publishing` while Posta checks its status every 20 s (90 checks at most); this survives restarts and never becomes `needs_review` because of a restart.
+- Text is converted per platform with `posta-text` before validating and sending (stored content is unchanged).
+
+Other:
+
+- `change_seq() -> u64` (sync): increases on every write, including writes by another process on the same database (the scheduler daemon). Poll it to know when to refetch.
+- Provider authors: see `docs/PROVIDER-GUIDE.md`.
+- CLI: `posta channels connect <provider> [--field k=v] [--account id] [--paste] [--no-browser]`.
 
 ## Tauri commands
 

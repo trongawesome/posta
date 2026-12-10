@@ -153,5 +153,5 @@ fn now_media_draft_delete_and_errors() {
         .unwrap();
     assert!(!out.status.success());
     let v: Value = serde_json::from_slice(&out.stdout).unwrap();
-    assert!(v["error"].as_str().unwrap().contains("not found"));
+    assert!(v["error"].as_str().unwrap().contains("Could not find"));
 }

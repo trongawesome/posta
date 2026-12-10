@@ -1,15 +1,34 @@
-import { useEffect, useId, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { addHours, format, isToday, isTomorrow, startOfHour } from "date-fns";
-import { Cloud, ExternalLink, Laptop, Plus, Server, Trash2, Upload, X } from "lucide-react";
+import { ArrowDown, ArrowUp, ChevronDown, Cloud, ExternalLink, Laptop, Plus, Server, Trash2, TriangleAlert, Upload, X } from "lucide-react";
 import * as api from "../lib/api";
-import { useStore } from "../lib/store";
-import type { Channel, Media, MediaRef, Post, PostMode, ProviderInfo, SendFrom } from "../lib/types";
-import { PlatformMark } from "../lib/platforms";
-import { countChars, PostEditor } from "../components/PostEditor";
-import { Avatar, Button, ErrorNote, IconButton, Modal, ModalHeader, STATUS_LABEL, Segmented, Spinner, StatusDot, useToast } from "../components/ui";
+import { navigate, useStore } from "../lib/store";
+import type { Attempt, Channel, Media, MediaRef, Post, PostMode, ProviderInfo, SendFrom, SettingField, ThreadEdit } from "../lib/types";
+import { PlatformMark, platformMeta } from "../lib/platforms";
+import { countStored, isBlank } from "../lib/text";
+import { PostEditor } from "../components/PostEditor";
+import { PlatformPreview } from "../components/Previews";
+import { Avatar, Button, ErrorNote, IconButton, MediaThumb, Modal, ModalHeader, STATUS_LABEL, Segmented, Spinner, StatusDot, useToast } from "../components/ui";
 import type { ComposerRequest } from "./Calendar";
 
 const SHARED = "__shared__";
+
+type Settings = Record<string, unknown>;
+
+/** A thread reply as the composer edits it. `key` is only for React. */
+interface Reply extends ThreadEdit {
+  key: string;
+}
+
+let replyKey = 0;
+const newReply = (content = "", delayMinutes = 0, id: string | null = null, media: string[] = []): Reply => ({
+  key: `r${++replyKey}`,
+  id,
+  content,
+  media,
+  delayMinutes,
+});
+const replySignature = (rs: Reply[]) => JSON.stringify(rs.map(({ id, content, media, delayMinutes }) => [id, content, media, delayMinutes]));
 
 function defaultTime(at?: Date) {
   return at ?? addHours(startOfHour(new Date()), 1);
@@ -21,6 +40,13 @@ function whenLabel(d: Date) {
   return format(d, "EEE d MMM 'at' HH:mm");
 }
 
+/** Initial values of a provider's setting fields: only the defaults it gives. */
+function initialSettings(fields: SettingField[]): Settings {
+  const out: Settings = {};
+  for (const f of fields) if (f.default !== undefined && f.default !== null) out[f.key] = f.default;
+  return out;
+}
+
 export function Composer({ request, onClose }: { request: ComposerRequest; onClose: () => void }) {
   const { channels, providers, provider, postsChanged } = useStore();
   const toast = useToast();
@@ -29,12 +55,19 @@ export function Composer({ request, onClose }: { request: ComposerRequest; onClo
   const [existing, setExisting] = useState<Post | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
 
-  const [selected, setSelected] = useState<string[]>(() => (channels ?? []).filter((c) => !c.disabled).map((c) => c.id).slice(0, 2));
+  const [selected, setSelected] = useState<string[]>(() =>
+    (channels ?? [])
+      .filter((c) => !c.disabled && !c.needsReconnect)
+      .map((c) => c.id)
+      .slice(0, 2),
+  );
   const [content, setContent] = useState("");
   const [overrides, setOverrides] = useState<Record<string, string>>({});
   const [tab, setTab] = useState<string>(SHARED);
   const [media, setMedia] = useState<MediaRef[]>([]);
-  const [thread, setThread] = useState<string[]>([]);
+  const [replies, setReplies] = useState<Reply[]>([]);
+  const loadedReplies = useRef<string>(replySignature([]));
+  const [settings, setSettings] = useState<Record<string, Settings>>({});
   const [mode, setMode] = useState<PostMode>("schedule");
   const [when, setWhen] = useState<Date>(() => defaultTime(request.at));
   const [previewChannel, setPreviewChannel] = useState<string | null>(null);
@@ -42,16 +75,28 @@ export function Composer({ request, onClose }: { request: ComposerRequest; onClo
   const [error, setError] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
 
-  // Load an existing post for editing.
+  // Load an existing post, with the rest of its thread.
   useEffect(() => {
     if (!request.postId) return;
     api
-      .getPost(request.postId)
-      .then((p) => {
+      .threadOf(request.postId)
+      .then((chain) => {
+        const p = chain[0];
         setExisting(p);
         setSelected([p.channelId]);
         setContent(p.content);
         setMedia(p.media);
+        const rs = chain.slice(1).map((r, i) =>
+          newReply(
+            r.content,
+            api.inferredDelay(chain[i], r),
+            r.id,
+            r.media.map((m) => m.id),
+          ),
+        );
+        setReplies(rs);
+        loadedReplies.current = replySignature(rs);
+        if (p.settings && typeof p.settings === "object" && Object.keys(p.settings).length) setSettings({ [p.channelId]: p.settings as Settings });
         setMode(p.status === "draft" ? "draft" : "schedule");
         // A failed or missed post keeps its old time only if that is still ahead.
         if (p.publishAt && new Date(p.publishAt).getTime() > Date.now()) setWhen(new Date(p.publishAt));
@@ -65,6 +110,20 @@ export function Composer({ request, onClose }: { request: ComposerRequest; onClo
     [selected, channels],
   );
   const infoFor = (c: Channel): ProviderInfo | undefined => provider(c.provider);
+
+  // Setting fields per provider, as each provider supplies them.
+  const fields = useProviderSettings(selectedChannels.map((c) => c.provider));
+  // Fill in defaults the first time a channel's fields arrive.
+  useEffect(() => {
+    setSettings((s) => {
+      let next = s;
+      for (const c of selectedChannels) {
+        const f = fields[c.provider];
+        if (f && !next[c.id]) next = { ...next, [c.id]: initialSettings(f) };
+      }
+      return next;
+    });
+  }, [fields, selectedChannels]);
 
   const textFor = (channelId: string) => overrides[channelId] ?? content;
   const activeText = tab === SHARED ? content : textFor(tab);
@@ -83,26 +142,56 @@ export function Composer({ request, onClose }: { request: ComposerRequest; onClo
 
   const counts = selectedChannels.map((c) => {
     const max = infoFor(c)?.maxLength ?? Infinity;
-    const n = countChars(textFor(c.id));
+    const n = countStored(textFor(c.id));
     return { channel: c, n, max, over: n - max };
   });
   const overflowing = counts.filter((c) => c.over > 0);
 
-  const supportsThreads = selectedChannels.some((c) => infoFor(c)?.supportsThreads);
-  const threadLabel = supportsThreads ? "Thread" : "First comment";
+  const threadless = selectedChannels.filter((c) => !infoFor(c)?.supportsThreads);
+  const canThread = selectedChannels.length > 0 && threadless.length === 0;
+  const replyLimit = useMemo(() => {
+    const limits = selectedChannels.map((c) => infoFor(c)?.maxLength).filter((n): n is number => !!n);
+    return limits.length ? Math.min(...limits) : undefined;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedChannels, providers]);
+  const overReplies = replyLimit ? replies.filter((r) => countStored(r.content) > replyLimit) : [];
 
   const previewId = previewChannel && selected.includes(previewChannel) ? previewChannel : tab !== SHARED ? tab : selected[0];
   const preview = selectedChannels.find((c) => c.id === previewId);
 
   const readOnly = existing?.status === "published" || existing?.status === "publishing";
   const past = mode === "schedule" && when.getTime() < Date.now() - 60_000;
-  const empty = !content.trim() && !media.length && Object.values(overrides).every((v) => !v.trim());
+  const empty = isBlank(content) && !media.length && Object.values(overrides).every((v) => isBlank(v));
+
+  // Media hosting: some platforms fetch media from a public address.
+  const hosting = useStorageConfigured();
+  const needsHosting = selectedChannels.filter((c) => platformMeta(c.provider).needsPublicMedia);
+
+  // Platform rules that the settings must meet before posting.
+  const settingProblems: string[] = [];
+  for (const c of selectedChannels) {
+    const f = fields[c.provider];
+    if (!f || mode === "draft") continue;
+    const v = settings[c.id] ?? {};
+    for (const field of f) {
+      if (field.required && (field.showIf ? v[field.showIf] : true) && (v[field.key] === undefined || v[field.key] === "")) {
+        settingProblems.push(`${c.name} on ${infoFor(c)?.name}: choose “${field.label.toLowerCase()}”.`);
+      }
+    }
+    if (c.provider === "tiktok") {
+      if (v.discloseCommercial && !v.yourBrand && !v.brandedContent) settingProblems.push("TikTok: choose Your brand, Branded content, or both.");
+      if (v.brandedContent && v.privacy === "SELF_ONLY") settingProblems.push("TikTok: branded content can’t be private. Choose who can see it.");
+    }
+  }
 
   let blocker: string | null = null;
   if (!selected.length) blocker = "Choose at least one channel.";
   else if (empty) blocker = "Write something or add media.";
   else if (overflowing.length)
     blocker = overflowing.map((o) => `${o.channel.name} on ${infoFor(o.channel)?.name ?? o.channel.provider} is ${o.over} over`).join(", ") + ".";
+  else if (overReplies.length) blocker = `A thread post is over the ${replyLimit?.toLocaleString()} character limit.`;
+  else if (replies.length && !canThread) blocker = `${[...new Set(threadless.map((c) => infoFor(c)?.name ?? c.provider))].join(", ")} can’t take a thread. Remove the extra posts or that channel.`;
+  else if (settingProblems.length) blocker = settingProblems[0];
   else if (past) blocker = "That time has passed. Pick a later time or post now.";
 
   const toggleChannel = (id: string) => {
@@ -117,21 +206,34 @@ export function Composer({ request, onClose }: { request: ComposerRequest; onClo
     setError(null);
     try {
       if (existing) {
+        // The thread first: if a change can't be saved yet, nothing is written.
+        if (replySignature(replies) !== loadedReplies.current) {
+          await api.saveThread(
+            existing.id,
+            replies.filter((r) => !isBlank(r.content) || r.media.length).map(({ id, content, media, delayMinutes }) => ({ id, content, media, delayMinutes })),
+          );
+        }
         // "Now" is a scheduled post due now; the scheduler sends it.
         await api.updatePost(existing.id, {
           content: textFor(existing.channelId),
           media: media.map((m) => m.id),
+          ...(fields[selectedChannels[0]?.provider ?? ""] ? { settings: settings[existing.channelId] ?? {} } : {}),
           publishAt: mode === "now" ? new Date().toISOString() : when.toISOString(),
           status: mode === "draft" ? "draft" : "scheduled",
         });
       } else {
-        const perChannel: Record<string, { content?: string }> = {};
-        for (const [id, text] of Object.entries(overrides)) if (selected.includes(id)) perChannel[id] = { content: text };
+        const perChannel: Record<string, { content?: string; settings?: unknown }> = {};
+        for (const id of selected) {
+          const entry: { content?: string; settings?: unknown } = {};
+          if (overrides[id] !== undefined) entry.content = overrides[id];
+          if (settings[id] && Object.keys(settings[id]).length) entry.settings = settings[id];
+          if (Object.keys(entry).length) perChannel[id] = entry;
+        }
         await api.createPost({
           channelIds: selected,
           content,
           perChannel,
-          thread: thread.filter((t) => t.trim()).map((t) => ({ content: t, media: [] })),
+          thread: replies.filter((r) => !isBlank(r.content)).map((r) => ({ content: r.content, media: r.media, delayMinutes: r.delayMinutes })),
           media: media.map((m) => m.id),
           publishAt: mode === "schedule" ? when.toISOString() : null,
           mode,
@@ -156,7 +258,7 @@ export function Composer({ request, onClose }: { request: ComposerRequest; onClo
     setSaving(true);
     try {
       await api.deletePost(existing.id);
-      toast("Post deleted");
+      toast(replies.length ? "Thread deleted" : "Post deleted");
       postsChanged();
       onClose();
     } catch (e) {
@@ -169,7 +271,7 @@ export function Composer({ request, onClose }: { request: ComposerRequest; onClo
   const loading = editing && !existing && !loadError;
 
   return (
-    <Modal label={title} onClose={onClose} className="h-[min(760px,100%)] w-[min(1120px,100%)]">
+    <Modal label={title} onClose={onClose} className="h-[min(800px,100%)] w-[min(1160px,100%)]">
       <ModalHeader title={title} onClose={onClose}>
         {existing && (
           <span className="flex items-center gap-1.5 text-muted">
@@ -192,7 +294,7 @@ export function Composer({ request, onClose }: { request: ComposerRequest; onClo
           <div className="flex min-h-0 flex-1">
             {/* ------------------------------------------------ editor */}
             <div className="scroll-quiet flex min-w-0 flex-1 flex-col gap-5 overflow-y-auto px-6 py-5">
-              {existing?.status === "failed" && existing.error && <ErrorNote message={existing.error} />}
+              {existing && (existing.status === "failed" || existing.status === "needs_review") && <ProblemPanel post={existing} />}
               {readOnly && (
                 <p className="rounded-[8px] border border-line px-3 py-2.5 text-muted">
                   This post is already live. Changes here won’t update it on the platform.
@@ -227,6 +329,7 @@ export function Composer({ request, onClose }: { request: ComposerRequest; onClo
                   limit={activeLimit}
                   autoFocus={!editing}
                   readOnly={readOnly}
+                  toolbar
                   aria-label={tab === SHARED ? "Post text" : `Text for ${selectedChannels.find((c) => c.id === tab)?.name}`}
                   aria-describedby="composer-counts"
                   placeholder={tab === SHARED ? "What do you want to share?" : "Write a version just for this channel"}
@@ -274,43 +377,62 @@ export function Composer({ request, onClose }: { request: ComposerRequest; onClo
 
               <MediaSection media={media} onChange={setMedia} disabled={readOnly} />
 
-              {!editing && (
-                <section aria-label={threadLabel} className="flex flex-col gap-2">
-                  <h3 className="text-[12px] font-medium text-muted">{threadLabel}</h3>
-                  {thread.map((t, i) => (
-                    <div key={i} className="flex items-start gap-2">
-                      <div className="flex-1 rounded-[8px] border border-line focus-within:border-line-strong">
-                        <PostEditor
-                          value={t}
-                          onChange={(v) => setThread((th) => th.map((x, j) => (j === i ? v : x)))}
-                          minHeight={64}
-                          aria-label={supportsThreads ? `Thread post ${i + 2}` : "First comment"}
-                          placeholder={supportsThreads ? "Continue the thread" : "Add a first comment"}
-                        />
-                      </div>
-                      <IconButton label="Remove" onClick={() => setThread((th) => th.filter((_, j) => j !== i))} className="mt-1.5">
-                        <X size={15} />
-                      </IconButton>
-                    </div>
-                  ))}
-                  {(supportsThreads || thread.length === 0) && (
-                    <button
-                      type="button"
-                      onClick={() => setThread((th) => [...th, ""])}
-                      className="flex h-8 items-center gap-1.5 self-start rounded-[6px] px-2 text-muted hover:bg-hover hover:text-ink"
+              {needsHosting.length > 0 && hosting === false && (
+                <div className="flex items-start gap-2.5 rounded-[8px] border border-line bg-side px-3 py-2.5" role="note">
+                  <TriangleAlert size={14} className="mt-0.5 shrink-0 text-st-review" aria-hidden />
+                  <p className="flex-1 text-[#3d3d3b]">
+                    {[...new Set(needsHosting.map((c) => infoFor(c)?.name ?? c.provider))].join(" and ")} fetches media from a public web address, so Posta needs a storage
+                    bucket to put it in.{" "}
+                    <a
+                      href="#/settings/media-hosting"
+                      className="font-medium text-ink underline underline-offset-2"
+                      onClick={(e) => {
+                        e.preventDefault();
+                        onClose();
+                        navigate({ name: "settings", tab: "media-hosting" });
+                      }}
                     >
-                      <Plus size={14} aria-hidden />
-                      {supportsThreads ? (thread.length ? "Add another post" : "Add a second post to make a thread") : "Add a first comment"}
-                    </button>
-                  )}
-                </section>
+                      Set up media hosting
+                    </a>
+                  </p>
+                </div>
+              )}
+
+              {!readOnly && (
+                <ThreadSection
+                  replies={replies}
+                  onChange={setReplies}
+                  canThread={canThread}
+                  threadless={[...new Set(threadless.map((c) => infoFor(c)?.name ?? c.provider))]}
+                  limit={replyLimit}
+                  hasChannels={selectedChannels.length > 0}
+                />
+              )}
+              {readOnly && replies.length > 0 && (
+                <p className="text-[12px] text-muted">
+                  This thread has {replies.length + 1} posts. The preview shows all of them.
+                </p>
+              )}
+
+              {selectedChannels.map((c) =>
+                fields[c.provider]?.length ? (
+                  <ChannelSettings
+                    key={c.id}
+                    channel={c}
+                    info={infoFor(c)}
+                    fields={fields[c.provider]!}
+                    value={settings[c.id] ?? {}}
+                    onChange={(v) => setSettings((s) => ({ ...s, [c.id]: v }))}
+                    disabled={readOnly}
+                  />
+                ) : null,
               )}
 
               {error && <ErrorNote message={error} />}
             </div>
 
             {/* ------------------------------------------------ preview */}
-            <aside aria-label="Preview" className="scroll-quiet flex w-[400px] shrink-0 flex-col gap-3 overflow-y-auto border-l border-line bg-side px-5 py-5">
+            <aside aria-label="Preview" className="scroll-quiet flex w-[392px] shrink-0 flex-col gap-3 overflow-y-auto border-l border-line bg-side px-5 py-5">
               <div className="flex items-center justify-between">
                 <h3 className="text-[12px] font-medium text-muted">Preview</h3>
                 {selectedChannels.length > 1 && (
@@ -321,7 +443,7 @@ export function Composer({ request, onClose }: { request: ComposerRequest; onClo
                         type="button"
                         role="radio"
                         aria-checked={previewId === c.id}
-                        aria-label={`Preview for ${c.name}`}
+                        aria-label={`Preview for ${c.name} on ${infoFor(c)?.name ?? c.provider}`}
                         onClick={() => setPreviewChannel(c.id)}
                         className={`rounded-full p-0.5 ${previewId === c.id ? "ring-1 ring-ink" : "opacity-50 hover:opacity-100"}`}
                       >
@@ -332,14 +454,23 @@ export function Composer({ request, onClose }: { request: ComposerRequest; onClo
                 )}
               </div>
               {preview ? (
-                <Preview
-                  channel={preview}
-                  info={infoFor(preview)}
-                  text={textFor(preview.id)}
-                  media={media}
-                  thread={thread.filter((t) => t.trim())}
-                  when={mode === "schedule" ? when : new Date()}
-                />
+                <>
+                  <PlatformPreview
+                    channel={preview}
+                    info={infoFor(preview)}
+                    text={textFor(preview.id)}
+                    media={media}
+                    thread={replies.filter((r) => !isBlank(r.content)).map((r) => r.content)}
+                    when={mode === "schedule" ? when : new Date()}
+                    settings={settings[preview.id]}
+                  />
+                  {infoFor(preview) && (
+                    <p className="text-[12px] text-faint">
+                      {infoFor(preview)!.name} allows {infoFor(preview)!.maxLength.toLocaleString()} characters{infoFor(preview)!.supportsThreads ? " per post" : ""}. Preview is
+                      approximate.
+                    </p>
+                  )}
+                </>
               ) : (
                 <p className="py-10 text-center text-muted">Choose a channel to see how the post will look.</p>
               )}
@@ -347,15 +478,16 @@ export function Composer({ request, onClose }: { request: ComposerRequest; onClo
           </div>
 
           {/* ------------------------------------------------ footer */}
-          <footer className="flex min-h-14 shrink-0 flex-wrap items-center gap-3 border-t border-line px-4 py-2.5">
+          <footer className="flex min-h-14 shrink-0 items-center gap-3 border-t border-line px-4 py-2.5">
             {existing && !readOnly && (
               <Button variant={confirmDelete ? "danger" : "ghost"} onClick={remove} disabled={saving} onBlur={() => setConfirmDelete(false)}>
                 <Trash2 size={14} aria-hidden />
-                {confirmDelete ? "Click again to delete" : "Delete"}
+                {confirmDelete ? (replies.length ? "Click again to delete the thread" : "Click again to delete") : "Delete"}
               </Button>
             )}
-            <SendFromLine channels={selectedChannels} existing={existing} mode={mode} when={when} />
-            <div className="flex-1" />
+            <div className="min-w-0 flex-1">
+              <SendFromLine channels={selectedChannels} existing={existing} mode={mode} when={when} />
+            </div>
             {!readOnly && (
               <>
                 <Segmented
@@ -387,6 +519,42 @@ export function Composer({ request, onClose }: { request: ComposerRequest; onClo
   );
 }
 
+// ---------------------------------------------------------------- data hooks
+
+/** Setting fields per provider id. Providers whose fields can't be loaded get none. */
+function useProviderSettings(providerIds: string[]): Record<string, SettingField[] | undefined> {
+  const [fields, setFields] = useState<Record<string, SettingField[] | undefined>>({});
+  const key = [...new Set(providerIds)].sort().join(",");
+  useEffect(() => {
+    let live = true;
+    for (const id of key.split(",").filter(Boolean)) {
+      if (id in fields) continue;
+      api
+        .postSettingsFields(id)
+        .then((f) => live && setFields((x) => ({ ...x, [id]: f })))
+        // Not available yet (inside Tauri) or failed: the platform just has no options here.
+        .catch(() => live && setFields((x) => ({ ...x, [id]: [] })));
+    }
+    return () => {
+      live = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key]);
+  return fields;
+}
+
+/** Whether a storage bucket is set up: true, false, or null while checking. */
+function useStorageConfigured(): boolean | null {
+  const [ok, setOk] = useState<boolean | null>(null);
+  useEffect(() => {
+    api
+      .storageSettings()
+      .then((s) => setOk(!!s))
+      .catch(() => setOk(false));
+  }, []);
+  return ok;
+}
+
 // ---------------------------------------------------------------- parts
 
 function TabButton({ active, onClick, children }: { active: boolean; onClick: () => void; children: ReactNode }) {
@@ -411,25 +579,382 @@ function ChannelPicker({ channels, selected, onToggle, locked }: { channels: Cha
       <div className="flex flex-wrap gap-2">
         {shown.map((c) => {
           const on = selected.includes(c.id);
+          const note = c.disabled ? "Turned off" : c.needsReconnect ? "Needs reconnecting" : null;
           return (
             <button
               key={c.id}
               type="button"
               aria-pressed={on}
-              disabled={locked || c.disabled}
+              disabled={locked || (c.disabled && !on)}
               onClick={() => onToggle(c.id)}
-              className={`flex h-9 items-center gap-2 rounded-full border py-1 pr-3 pl-1 transition-colors ${on ? "border-ink bg-white" : "border-line text-muted hover:border-line-strong"} ${locked ? "cursor-default" : ""}`}
+              title={note ?? undefined}
+              className={`flex h-9 items-center gap-2 rounded-full border py-1 pr-3 pl-1 transition-colors ${on ? "border-ink bg-white" : "border-line text-muted hover:border-line-strong"} ${locked ? "cursor-default" : ""} disabled:opacity-60`}
             >
               <span className={on ? "" : "opacity-45 grayscale"}>
                 <Avatar channel={c} size={26} />
               </span>
               <span className={on ? "text-ink" : ""}>{c.name}</span>
+              {note && (
+                <span className={`text-[11px] ${c.needsReconnect ? "text-st-review" : "text-faint"}`}>
+                  {c.needsReconnect ? <TriangleAlert size={12} aria-label={note} /> : "Off"}
+                </span>
+              )}
             </button>
           );
         })}
       </div>
     </fieldset>
   );
+}
+
+/** Thread replies (or the first comment): edit, reorder, add, remove, and the wait between posts. */
+function ThreadSection({
+  replies,
+  onChange,
+  canThread,
+  threadless,
+  limit,
+  hasChannels,
+}: {
+  replies: Reply[];
+  onChange: (r: Reply[]) => void;
+  canThread: boolean;
+  threadless: string[];
+  limit?: number;
+  hasChannels: boolean;
+}) {
+  const update = (i: number, patch: Partial<Reply>) => onChange(replies.map((r, j) => (j === i ? { ...r, ...patch } : r)));
+  const move = (i: number, by: number) => {
+    const next = [...replies];
+    const [r] = next.splice(i, 1);
+    next.splice(i + by, 0, r);
+    onChange(next);
+  };
+  if (!hasChannels) return null;
+  return (
+    <section aria-labelledby="thread-h" className="flex flex-col gap-2">
+      <h3 id="thread-h" className="text-[12px] font-medium text-muted">
+        Thread
+      </h3>
+      {replies.map((r, i) => (
+        <ReplyEditor
+          key={r.key}
+          reply={r}
+          index={i}
+          count={replies.length}
+          limit={limit}
+          onChange={(p) => update(i, p)}
+          onMove={(by) => move(i, by)}
+          onRemove={() => onChange(replies.filter((_, j) => j !== i))}
+        />
+      ))}
+      {canThread ? (
+        <button
+          type="button"
+          onClick={() => onChange([...replies, newReply("", replies.length ? replies[replies.length - 1].delayMinutes : 0)])}
+          className="flex h-8 items-center gap-1.5 self-start rounded-[6px] px-2 text-muted hover:bg-hover hover:text-ink"
+        >
+          <Plus size={14} aria-hidden />
+          {replies.length ? "Add another post" : "Add a second post to make a thread"}
+        </button>
+      ) : (
+        <p className="text-[12px] text-muted">{threadless.join(", ")} doesn’t take threads in Posta yet.</p>
+      )}
+    </section>
+  );
+}
+
+function ReplyEditor({
+  reply,
+  index,
+  count,
+  limit,
+  onChange,
+  onMove,
+  onRemove,
+}: {
+  reply: Reply;
+  index: number;
+  count: number;
+  limit?: number;
+  onChange: (p: Partial<Reply>) => void;
+  onMove: (by: number) => void;
+  onRemove: () => void;
+}) {
+  const delayId = useId();
+  const n = countStored(reply.content);
+  const label = `Post ${index + 2}`;
+  return (
+    <div className="rounded-[8px] border border-line focus-within:border-line-strong">
+      <div className="flex items-center gap-2 border-b border-line py-1 pr-1 pl-3.5">
+        <span className="text-[12px] font-medium">{label}</span>
+        <label htmlFor={delayId} className="ml-2 text-[12px] text-muted">
+          Wait
+        </label>
+        <input
+          id={delayId}
+          type="number"
+          min={0}
+          max={1440}
+          value={reply.delayMinutes}
+          onChange={(e) => onChange({ delayMinutes: Math.max(0, Math.min(1440, Math.round(Number(e.target.value) || 0))) })}
+          className="h-6 w-14 rounded-[5px] border border-line-strong px-1.5 text-[12px] tabular-nums outline-none focus:border-ink"
+          aria-describedby={`${delayId}-after`}
+        />
+        <span id={`${delayId}-after`} className="text-[12px] text-muted">
+          minutes after the post before
+        </span>
+        <span className="flex-1" />
+        <span className={`text-[12px] tabular-nums ${limit && n > limit ? "font-medium text-st-failed" : "text-faint"}`}>{limit ? `${n} / ${limit.toLocaleString()}` : n}</span>
+        <IconButton label={`Move ${label.toLowerCase()} up`} disabled={index === 0} onClick={() => onMove(-1)}>
+          <ArrowUp size={14} />
+        </IconButton>
+        <IconButton label={`Move ${label.toLowerCase()} down`} disabled={index === count - 1} onClick={() => onMove(1)}>
+          <ArrowDown size={14} />
+        </IconButton>
+        <IconButton label={`Remove ${label.toLowerCase()}`} onClick={onRemove}>
+          <X size={14} />
+        </IconButton>
+      </div>
+      <PostEditor value={reply.content} onChange={(v) => onChange({ content: v })} minHeight={60} limit={limit} aria-label={label} placeholder="Continue the thread" />
+      {reply.media.length > 0 && <p className="px-3.5 pb-2 text-[12px] text-muted">Keeps its {reply.media.length === 1 ? "attachment" : `${reply.media.length} attachments`}.</p>}
+    </div>
+  );
+}
+
+/** Per-channel post settings, rendered from the fields the provider supplies. */
+function ChannelSettings({
+  channel,
+  info,
+  fields,
+  value,
+  onChange,
+  disabled,
+}: {
+  channel: Channel;
+  info?: ProviderInfo;
+  fields: SettingField[];
+  value: Settings;
+  onChange: (v: Settings) => void;
+  disabled?: boolean;
+}) {
+  const [open, setOpen] = useState(true);
+  const bodyId = useId();
+  const set = (k: string, v: unknown) => onChange({ ...value, [k]: v });
+  const shown = fields.filter((f) => !f.showIf || value[f.showIf]);
+  const tiktok = channel.provider === "tiktok";
+  return (
+    <section className="rounded-[8px] border border-line">
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-controls={bodyId}
+        onClick={() => setOpen((o) => !o)}
+        className="flex h-10 w-full items-center gap-2 rounded-[8px] px-3.5 text-left hover:bg-[#fcfcfb]"
+      >
+        <PlatformMark provider={channel.provider} size={14} />
+        <span className="font-medium">
+          {info?.name ?? channel.provider} settings
+        </span>
+        <span className="truncate text-muted">for {channel.name}</span>
+        <span className="flex-1" />
+        <ChevronDown size={15} className={`text-muted transition-transform ${open ? "rotate-180" : ""}`} aria-hidden />
+      </button>
+      {open && (
+        <div id={bodyId} className="flex flex-col gap-3.5 border-t border-line px-3.5 py-3.5">
+          {shown.map((f) => (
+            <SettingInput key={f.key} field={f} value={value[f.key]} onChange={(v) => set(f.key, v)} disabled={disabled} indent={!!f.showIf} />
+          ))}
+          {tiktok && (
+            <p className="text-[12px] text-muted">
+              By posting, you agree to TikTok’s{" "}
+              <a href="https://www.tiktok.com/legal/page/global/music-usage-confirmation/en" target="_blank" rel="noreferrer" className="underline underline-offset-2">
+                Music Usage Confirmation
+              </a>
+              {value.brandedContent ? (
+                <>
+                  {" "}and{" "}
+                  <a href="https://www.tiktok.com/legal/page/global/bc-policy/en" target="_blank" rel="noreferrer" className="underline underline-offset-2">
+                    Branded Content Policy
+                  </a>
+                </>
+              ) : null}
+              .
+              {value.discloseCommercial && (value.yourBrand || value.brandedContent) ? (
+                <> Your video will be labelled “{value.brandedContent ? "Paid partnership" : "Promotional content"}”.</>
+              ) : null}
+            </p>
+          )}
+        </div>
+      )}
+    </section>
+  );
+}
+
+function SettingInput({ field, value, onChange, disabled, indent }: { field: SettingField; value: unknown; onChange: (v: unknown) => void; disabled?: boolean; indent?: boolean }) {
+  const id = useId();
+  const hint = field.hint ? (
+    <p id={`${id}-hint`} className="mt-0.5 text-[12px] text-muted">
+      {field.hint}
+    </p>
+  ) : null;
+  const describedBy = field.hint ? `${id}-hint` : undefined;
+  const wrap = indent ? "ml-6" : "";
+
+  if (field.kind === "toggle") {
+    const on = !!value;
+    return (
+      <div className={`flex items-start justify-between gap-6 ${wrap}`}>
+        <div>
+          <label htmlFor={id} className="font-medium">
+            {field.label}
+          </label>
+          {hint}
+        </div>
+        <button
+          id={id}
+          type="button"
+          role="switch"
+          aria-checked={on}
+          aria-describedby={describedBy}
+          disabled={disabled}
+          onClick={() => onChange(!on)}
+          className={`relative mt-0.5 h-5 w-9 shrink-0 rounded-full transition-colors ${on ? "bg-ink" : "bg-[#d6d6d4]"}`}
+        >
+          <span className={`absolute top-0.5 left-0.5 h-4 w-4 rounded-full bg-white shadow-sm transition-transform ${on ? "translate-x-4" : ""}`} />
+        </button>
+      </div>
+    );
+  }
+  if (field.kind === "checkbox") {
+    return (
+      <div className={`flex items-start gap-2.5 ${wrap}`}>
+        <input
+          id={id}
+          type="checkbox"
+          checked={!!value}
+          disabled={disabled}
+          aria-describedby={describedBy}
+          onChange={(e) => onChange(e.target.checked)}
+          className="mt-[3px] h-3.5 w-3.5 accent-ink"
+        />
+        <div>
+          <label htmlFor={id} className="font-medium">
+            {field.label}
+          </label>
+          {hint}
+        </div>
+      </div>
+    );
+  }
+  const control =
+    field.kind === "select" ? (
+      <select
+        id={id}
+        value={(value as string | undefined) ?? ""}
+        disabled={disabled}
+        aria-describedby={describedBy}
+        aria-required={field.required || undefined}
+        onChange={(e) => onChange(e.target.value || undefined)}
+        className={`h-8 w-full max-w-[320px] rounded-[6px] border bg-white px-2 outline-none focus:border-ink ${field.required && !value ? "border-line-strong text-muted" : "border-line-strong"}`}
+      >
+        {(field.placeholder || !field.default) && (
+          <option value="" disabled={field.required}>
+            {field.placeholder ?? "Choose"}
+          </option>
+        )}
+        {field.options?.map((o) => (
+          <option key={o.value} value={o.value}>
+            {o.label}
+          </option>
+        ))}
+      </select>
+    ) : (
+      <input
+        id={id}
+        value={(value as string | undefined) ?? ""}
+        disabled={disabled}
+        aria-describedby={describedBy}
+        onChange={(e) => onChange(e.target.value)}
+        className="h-8 w-full max-w-[320px] rounded-[6px] border border-line-strong bg-white px-2 outline-none focus:border-ink"
+      />
+    );
+  return (
+    <div className={wrap}>
+      <label htmlFor={id} className="mb-1 block font-medium">
+        {field.label}
+        {field.required && <span className="text-muted"> (required)</span>}
+      </label>
+      {control}
+      {hint}
+    </div>
+  );
+}
+
+/** Why a failed or needs-review post stopped, with its attempt log. */
+function ProblemPanel({ post }: { post: Post }) {
+  const [log, setLog] = useState<Attempt[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    api
+      .attempts(post.id)
+      .then(setLog)
+      .catch((e: Error) => setError(e.message));
+  }, [post.id]);
+  const review = post.status === "needs_review";
+  const message =
+    post.error ?? (review ? "Posta isn’t sure whether this post went out. Check the platform before sending it again." : "This post couldn’t be sent.");
+  return (
+    <div className="rounded-[8px] border border-[#f3d0d1] bg-[#fdf6f6]" role="alert">
+      <div className="flex items-start gap-3 px-3 py-2.5">
+        <span className={`mt-[5px] h-[7px] w-[7px] shrink-0 rounded-full ${review ? "bg-st-review" : "bg-st-failed"}`} aria-hidden />
+        <div className="flex-1">
+          <p className="text-[#8a2a2d]">{message}</p>
+          <p className="mt-1 text-[12px] text-[#8a2a2d]/80">
+            {review ? "To send it again, pick a time and click Save." : "Fix the problem, then pick a time and click Save to try again."}
+          </p>
+        </div>
+        <button
+          type="button"
+          aria-expanded={open}
+          onClick={() => setOpen((o) => !o)}
+          className="flex h-6 shrink-0 items-center gap-1 rounded-[5px] px-1.5 text-[12px] font-medium text-[#8a2a2d] hover:bg-[#fbe9e9]"
+        >
+          {log ? `${log.length} attempt${log.length === 1 ? "" : "s"}` : "Attempts"}
+          <ChevronDown size={13} className={`transition-transform ${open ? "rotate-180" : ""}`} aria-hidden />
+        </button>
+      </div>
+      {open && (
+        <div className="border-t border-[#f3d0d1] px-3 py-2.5">
+          {error ? (
+            <p className="text-[12px] text-st-failed">Couldn’t load the attempt log. {error}</p>
+          ) : !log ? (
+            <Spinner />
+          ) : log.length === 0 ? (
+            <p className="text-[12px] text-muted">No attempts recorded yet.</p>
+          ) : (
+            <ol className="flex flex-col gap-1.5">
+              {log.map((a, i) => (
+                <li key={i} className="flex gap-3 text-[12px]">
+                  <span className="w-[72px] shrink-0 text-muted tabular-nums">Attempt {a.attempt}</span>
+                  <span className={`w-[58px] shrink-0 font-medium ${a.outcome === "ok" ? "text-st-published" : a.outcome === "failed" ? "text-st-failed" : "text-st-review"}`}>
+                    {outcomeLabel(a.outcome)}
+                  </span>
+                  <span className="min-w-0 flex-1 text-[#3d3d3b]">{a.message ?? ""}</span>
+                </li>
+              ))}
+            </ol>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function outcomeLabel(o: string) {
+  const map: Record<string, string> = { ok: "Sent", failed: "Failed", retry: "Retrying", running: "Sending", unknown: "Unclear" };
+  return map[o] ?? o.charAt(0).toUpperCase() + o.slice(1).replace(/_/g, " ");
 }
 
 const toRef = (m: Media): MediaRef => ({ id: m.id, path: m.path, mime: m.mime, alt: m.alt ?? null });
@@ -465,7 +990,7 @@ function MediaSection({ media, onChange, disabled }: { media: MediaRef[]; onChan
       <div className="flex flex-wrap gap-2">
         {media.map((m) => (
           <div key={m.id} className="group relative h-[72px] w-[72px]">
-            <img src={api.mediaUrl(m)} alt="" className="h-full w-full rounded-[8px] border border-line object-cover" />
+            <MediaThumb media={m} className="h-full w-full rounded-[8px] border border-line object-cover" />
             {!disabled && (
               <button
                 type="button"
@@ -514,11 +1039,11 @@ function MediaSection({ media, onChange, disabled }: { media: MediaRef[]; onChan
                     key={m.id}
                     type="button"
                     aria-pressed={on}
-                    aria-label={m.alt ?? `Media from ${format(new Date(m.createdAt), "d MMM")}`}
+                    aria-label={m.alt ?? `${m.mime.startsWith("video/") ? "Video" : "Photo"} from ${format(new Date(m.createdAt), "d MMM")}`}
                     onClick={() => (on ? onChange(media.filter((x) => x.id !== m.id)) : add(m))}
                     className={`aspect-square overflow-hidden rounded-[6px] ${on ? "ring-2 ring-ink ring-offset-1" : "hover:opacity-80"}`}
                   >
-                    <img src={api.mediaUrl(m)} alt="" className="h-full w-full object-cover" />
+                    <MediaThumb media={m} className="h-full w-full object-cover" />
                   </button>
                 );
               })}
@@ -593,71 +1118,12 @@ function SendFromLine({ channels, existing, mode, when }: { channels: Channel[];
     return { from, text: groups.size > 1 ? `${unique} from ${SEND_FROM[from].label}` : `Sends from ${SEND_FROM[from].label}` };
   });
   return (
-    <p className="flex min-w-0 items-center gap-2 text-[12px] text-muted">
-      {SEND_FROM[parts[0].from].icon}
+    <p className="flex min-w-0 items-center gap-2 text-[12px] text-muted" title={groups.size > 1 ? parts.map((p) => p.text).join("; ") : undefined}>
+      <span className="shrink-0">{SEND_FROM[parts[0].from].icon}</span>
       <span className="truncate">
         {groups.size > 1 ? `Sends: ${parts.map((p) => p.text).join("; ")}` : parts[0].text}
         {needsComputer && `. Keep it on and awake ${whenLabel(when)}.`}
       </span>
     </p>
-  );
-}
-
-// ---------------------------------------------------------------- preview
-
-function Preview({ channel, info, text, media, thread, when }: { channel: Channel; info?: ProviderInfo; text: string; media: MediaRef[]; thread: string[]; when: Date }) {
-  const handle = channel.username ? (channel.provider === "x" || channel.provider === "bluesky" ? `@${channel.username}` : channel.username) : info?.name;
-  const isComment = !info?.supportsThreads;
-  const body = (t: string) =>
-    t ? <p className="text-[14px] leading-[1.5] whitespace-pre-wrap break-words">{t}</p> : <p className="text-[14px] text-faint">Your post will appear here.</p>;
-
-  return (
-    <div className="flex flex-col gap-0">
-      <article className="rounded-[10px] border border-line bg-white p-4">
-        <div className="flex gap-3">
-          <div className="flex flex-col items-center">
-            <Avatar channel={channel} size={36} badge={false} />
-            {!isComment && thread.length > 0 && <span className="mt-1.5 w-px flex-1 bg-line-strong" />}
-          </div>
-          <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-1.5 text-[13px]">
-              <span className="truncate font-semibold">{channel.name}</span>
-              <span className="truncate text-muted">{handle}</span>
-              <span className="text-muted">· {format(when, "d MMM")}</span>
-              <span className="flex-1" />
-              <PlatformMark provider={channel.provider} size={14} />
-            </div>
-            <div className="mt-1">{body(text)}</div>
-            {media.length > 0 && (
-              <div className={`mt-3 grid gap-1 overflow-hidden rounded-[10px] border border-line ${media.length > 1 ? "grid-cols-2" : ""}`}>
-                {media.slice(0, 4).map((m) => (
-                  <img key={m.id} src={api.mediaUrl(m)} alt="" className={`w-full object-cover ${media.length > 1 ? "aspect-square" : "aspect-[4/3]"}`} />
-                ))}
-              </div>
-            )}
-            {!isComment &&
-              thread.map((t, i) => (
-                <div key={i} className="mt-4 border-t border-line pt-3">
-                  {body(t)}
-                </div>
-              ))}
-          </div>
-        </div>
-      </article>
-      {isComment && thread[0] && (
-        <div className="mt-2 ml-6 flex gap-2.5 rounded-[10px] border border-line bg-white p-3">
-          <Avatar channel={channel} size={24} badge={false} />
-          <div className="min-w-0">
-            <p className="text-[12px] font-semibold">{channel.name}</p>
-            <p className="text-[13px] whitespace-pre-wrap break-words">{thread[0]}</p>
-          </div>
-        </div>
-      )}
-      {info && (
-        <p className="mt-3 text-[12px] text-faint">
-          {info.name} allows {info.maxLength.toLocaleString()} characters{info.supportsThreads ? " per post" : ""}.
-        </p>
-      )}
-    </div>
   );
 }

@@ -49,7 +49,11 @@ pub enum Pkce {
 pub enum RedirectStyle {
     /// `http://<host>:<port><path>` on a fixed, pre-registered port (X:
     /// host `127.0.0.1`).
-    LoopbackFixed { host: String, port: u16, path: String },
+    LoopbackFixed {
+        host: String,
+        port: u16,
+        path: String,
+    },
     /// `http://<host>:<any port><path>` (TikTok desktop accepts any port).
     LoopbackAny { host: String, path: String },
     /// An HTTPS page registered with the platform that forwards the query to
@@ -87,7 +91,13 @@ pub struct OAuthSpec {
 
 impl OAuthSpec {
     /// A standard spec: space-separated scopes, `client_id`, body auth.
-    pub fn new(auth_url: &str, token_url: &str, scopes: &[&str], pkce: Pkce, redirect: RedirectStyle) -> Self {
+    pub fn new(
+        auth_url: &str,
+        token_url: &str,
+        scopes: &[&str],
+        pkce: Pkce,
+        redirect: RedirectStyle,
+    ) -> Self {
         Self {
             auth_url: auth_url.into(),
             token_url: token_url.into(),
@@ -291,7 +301,11 @@ pub fn standard_authorize_url(spec: &OAuthSpec, req: &AuthorizeRequest) -> Strin
     for (k, v) in &spec.extra_auth_params {
         pairs.push((k, v));
     }
-    let sep = if spec.auth_url.contains('?') { '&' } else { '?' };
+    let sep = if spec.auth_url.contains('?') {
+        '&'
+    } else {
+        '?'
+    };
     format!("{}{sep}{}", spec.auth_url, encode(&pairs))
 }
 
@@ -379,7 +393,10 @@ pub async fn refresh_tokens(
         http,
         spec,
         app,
-        vec![("grant_type", "refresh_token"), ("refresh_token", refresh_token)],
+        vec![
+            ("grant_type", "refresh_token"),
+            ("refresh_token", refresh_token),
+        ],
     )
     .await
 }
@@ -437,7 +454,11 @@ impl CallbackParams {
 
 /// Binds the loopback listener. `localhost` binds 127.0.0.1.
 pub(crate) async fn bind(host: &str, port: u16) -> std::io::Result<TcpListener> {
-    let ip = if host == "localhost" { "127.0.0.1" } else { host };
+    let ip = if host == "localhost" {
+        "127.0.0.1"
+    } else {
+        host
+    };
     TcpListener::bind((ip, port)).await
 }
 
@@ -501,7 +522,12 @@ pub(crate) fn serve(
                 continue;
             }
             let ok = params.get("code").is_some() && params.get("error").is_none();
-            respond(&mut sock, if ok { 200 } else { 400 }, if ok { PAGE_OK } else { PAGE_ERR }).await;
+            respond(
+                &mut sock,
+                if ok { 200 } else { 400 },
+                if ok { PAGE_OK } else { PAGE_ERR },
+            )
+            .await;
             let _ = tx.send(params);
             return;
         }
@@ -537,10 +563,11 @@ mod tests {
         assert_eq!(code_challenge(Pkce::None, v), None);
         let hex = code_challenge(Pkce::HexSha256, v).unwrap();
         assert_eq!(hex.len(), 64);
-        assert_eq!(
-            hex,
-            "13d31e961a1ad8ec2f16b10c4c982e08682a1eadf1451596bb8649464b2dc3e7"
-        );
+        // TikTok's form is the same digest as hex.
+        let raw = base64::engine::general_purpose::URL_SAFE_NO_PAD
+            .decode("E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM")
+            .unwrap();
+        assert_eq!(hex, hex::encode(raw));
     }
 
     #[test]
@@ -564,7 +591,8 @@ mod tests {
                 path: "/callback".into(),
             },
         );
-        spec.extra_auth_params.push(("prompt".into(), "consent".into()));
+        spec.extra_auth_params
+            .push(("prompt".into(), "consent".into()));
         let url = standard_authorize_url(
             &spec,
             &AuthorizeRequest {
@@ -588,7 +616,10 @@ mod tests {
     #[test]
     fn token_set_into_secrets_keeps_old_refresh_token() {
         let now = DateTime::from_timestamp(1_000, 0).unwrap();
-        let t = TokenSet::from_json(json!({"access_token": "a", "refresh_token": "r", "expires_in": "60"})).unwrap();
+        let t = TokenSet::from_json(
+            json!({"access_token": "a", "refresh_token": "r", "expires_in": "60"}),
+        )
+        .unwrap();
         let mut s = t.into_secrets(now);
         assert_eq!(s[EXPIRES_AT], json!(1_060));
         let t2 = TokenSet::from_json(json!({"access_token": "b"})).unwrap();

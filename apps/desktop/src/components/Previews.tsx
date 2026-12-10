@@ -1,0 +1,408 @@
+// Platform previews: close to how each platform lays out a post (avatar,
+// name line, media proportions, action row), drawn with plain line icons.
+// No platform artwork beyond the simple marks in ../lib/platforms.tsx.
+
+import type { ReactNode } from "react";
+import { format } from "date-fns";
+import {
+  BarChart2,
+  Bookmark,
+  Ellipsis,
+  Globe,
+  Heart,
+  MessageCircle,
+  MessageSquare,
+  Music2,
+  Repeat2,
+  Send,
+  Share,
+  Share2,
+  ThumbsUp,
+} from "lucide-react";
+import type { Channel, MediaRef, ProviderInfo } from "../lib/types";
+import { toPlainText } from "../lib/text";
+import { PlatformMark } from "../lib/platforms";
+import { Avatar, MediaThumb } from "./ui";
+
+export interface PreviewProps {
+  channel: Channel;
+  info?: ProviderInfo;
+  /** Stored post text (plain or restricted HTML). */
+  text: string;
+  media: MediaRef[];
+  /** Stored text of the thread replies, or the first comment. */
+  thread: string[];
+  when: Date;
+  settings?: Record<string, unknown>;
+}
+
+export function PlatformPreview(props: PreviewProps) {
+  switch (props.channel.provider) {
+    case "x":
+      return <XPreview {...props} />;
+    case "linkedin":
+      return <LinkedInPreview {...props} />;
+    case "facebook":
+      return <FacebookPreview {...props} />;
+    case "instagram":
+      return <InstagramPreview {...props} />;
+    case "tiktok":
+      return <TikTokPreview {...props} />;
+    default:
+      return <GenericPreview {...props} />;
+  }
+}
+
+// ---------------------------------------------------------------- shared bits
+
+/** Plain text with links, mentions and hashtags tinted the way platforms do. */
+function Body({ stored, tint = "#1d9bf0", className = "", limit, placeholder = "Your post will appear here." }: { stored: string; tint?: string; className?: string; limit?: number; placeholder?: string }) {
+  let text = toPlainText(stored);
+  if (!text.trim()) return <p className={`text-faint ${className}`}>{placeholder}</p>;
+  let more = false;
+  if (limit && [...text].length > limit) {
+    text = [...text].slice(0, limit).join("").trimEnd();
+    more = true;
+  }
+  const parts = text.split(/(https?:\/\/[^\s]*[^\s.,;:!?)]|[@#][\p{L}\p{N}_]+(?:\.[\p{L}\p{N}_]+)*)/u);
+  return (
+    <p className={`whitespace-pre-wrap break-words ${className}`}>
+      {parts.map((p, i) =>
+        i % 2 === 1 ? (
+          <span key={i} style={{ color: tint }}>
+            {p}
+          </span>
+        ) : (
+          p
+        ),
+      )}
+      {more && <span className="text-muted">… more</span>}
+    </p>
+  );
+}
+
+function MediaGrid({ media, rounded = "rounded-[14px]", single = "aspect-[16/9]", border = true }: { media: MediaRef[]; rounded?: string; single?: string; border?: boolean }) {
+  if (!media.length) return null;
+  const shown = media.slice(0, 4);
+  return (
+    <div className={`grid gap-0.5 overflow-hidden ${rounded} ${border ? "border border-line" : ""} ${shown.length > 1 ? "grid-cols-2" : ""}`}>
+      {shown.map((m, i) => (
+        <MediaThumb
+          key={m.id}
+          media={m}
+          alt={m.alt ?? ""}
+          className={`h-full w-full object-cover ${shown.length === 1 ? single : shown.length === 3 && i === 0 ? "row-span-2 aspect-auto" : "aspect-square"}`}
+        />
+      ))}
+    </div>
+  );
+}
+
+function Action({ icon, label }: { icon: ReactNode; label?: string }) {
+  return (
+    <span className="flex items-center gap-1.5 text-muted">
+      {icon}
+      {label && <span className="text-[12px] font-medium">{label}</span>}
+    </span>
+  );
+}
+
+function Frame({ children, className = "" }: { children: ReactNode; className?: string }) {
+  return <article className={`overflow-hidden rounded-[10px] border border-line bg-white ${className}`}>{children}</article>;
+}
+
+const handleFor = (c: Channel) => (c.username ? `@${c.username.replace(/^@/, "")}` : "");
+
+// ---------------------------------------------------------------- X
+
+function XPost({ channel, text, media, when, line, first }: { channel: Channel; text: string; media: MediaRef[]; when: Date; line: boolean; first: boolean }) {
+  return (
+    <div className="flex gap-3">
+      <div className="flex flex-col items-center">
+        <Avatar channel={channel} size={40} badge={false} />
+        {line && <span className="mt-1 w-0.5 flex-1 rounded-full bg-line-strong" aria-hidden />}
+      </div>
+      <div className={`min-w-0 flex-1 ${line ? "pb-4" : ""}`}>
+        <div className="flex items-center gap-1 text-[14px]">
+          <span className="truncate font-bold">{channel.name}</span>
+          <span className="truncate text-muted">{handleFor(channel)}</span>
+          <span className="shrink-0 text-muted">· {format(when, "d MMM")}</span>
+          <span className="flex-1" />
+          <Ellipsis size={16} className="text-muted" aria-hidden />
+        </div>
+        <Body stored={text} className="mt-0.5 text-[14.5px] leading-[1.4]" placeholder={first ? "Your post will appear here." : "Empty reply"} />
+        {media.length > 0 && (
+          <div className="mt-3">
+            <MediaGrid media={media} />
+          </div>
+        )}
+        <div className="mt-3 flex items-center justify-between pr-4" aria-hidden>
+          <Action icon={<MessageCircle size={16} strokeWidth={1.6} />} />
+          <Action icon={<Repeat2 size={17} strokeWidth={1.6} />} />
+          <Action icon={<Heart size={16} strokeWidth={1.6} />} />
+          <Action icon={<BarChart2 size={16} strokeWidth={1.6} />} />
+          <span className="flex gap-3">
+            <Action icon={<Bookmark size={16} strokeWidth={1.6} />} />
+            <Action icon={<Share size={16} strokeWidth={1.6} />} />
+          </span>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function XPreview({ channel, text, media, thread, when }: PreviewProps) {
+  return (
+    <Frame className="px-4 pt-3 pb-3">
+      <XPost channel={channel} text={text} media={media} when={when} line={thread.length > 0} first />
+      {thread.map((t, i) => (
+        <XPost key={i} channel={channel} text={t} media={[]} when={when} line={i < thread.length - 1} first={false} />
+      ))}
+    </Frame>
+  );
+}
+
+// ---------------------------------------------------------------- LinkedIn
+
+function Comment({ channel, text, size = 32 }: { channel: Channel; text: string; size?: number }) {
+  return (
+    <div className="flex gap-2 px-3 pb-3">
+      <Avatar channel={channel} size={size} badge={false} />
+      <div className="min-w-0 flex-1 rounded-[8px] bg-[#f2f2f0] px-3 py-2">
+        <p className="text-[12px] font-semibold">{channel.name}</p>
+        <Body stored={text} className="text-[13px]" tint="#0a66c2" placeholder="Empty comment" />
+      </div>
+    </div>
+  );
+}
+
+function LinkedInPreview({ channel, text, media, thread }: PreviewProps) {
+  return (
+    <Frame>
+      <div className="flex gap-2 px-3 pt-3">
+        <Avatar channel={channel} size={44} badge={false} />
+        <div className="min-w-0 flex-1 leading-tight">
+          <p className="truncate text-[14px] font-semibold">{channel.name}</p>
+          <p className="truncate text-[12px] text-muted">{channel.username ? `linkedin.com/in/${channel.username}` : "LinkedIn member"}</p>
+          <p className="flex items-center gap-1 text-[12px] text-muted">
+            Now · <Globe size={11} aria-label="Anyone" />
+          </p>
+        </div>
+        <Ellipsis size={18} className="text-muted" aria-hidden />
+      </div>
+      <Body stored={text} className="px-3 pt-2 pb-2 text-[14px] leading-[1.45]" tint="#0a66c2" limit={210} />
+      {media.length > 0 && <MediaGrid media={media} rounded="" border={false} single="aspect-[1.2/1]" />}
+      <div className="mx-3 flex items-center justify-between border-b border-line py-1.5 text-[12px] text-muted" aria-hidden>
+        <span className="flex items-center gap-1">
+          <span className="flex h-4 w-4 items-center justify-center rounded-full bg-[#378fe9] text-white">
+            <ThumbsUp size={9} />
+          </span>
+          0
+        </span>
+        <span>{thread[0] ? "1 comment" : ""}</span>
+      </div>
+      <div className="flex items-center justify-around px-2 py-1.5" aria-hidden>
+        <Action icon={<ThumbsUp size={16} strokeWidth={1.6} />} label="Like" />
+        <Action icon={<MessageSquare size={16} strokeWidth={1.6} />} label="Comment" />
+        <Action icon={<Repeat2 size={17} strokeWidth={1.6} />} label="Repost" />
+        <Action icon={<Send size={16} strokeWidth={1.6} />} label="Send" />
+      </div>
+      {thread[0] !== undefined && <Comment channel={channel} text={thread[0]} />}
+    </Frame>
+  );
+}
+
+// ---------------------------------------------------------------- Facebook
+
+function FacebookPreview({ channel, text, media, thread }: PreviewProps) {
+  return (
+    <Frame>
+      <div className="flex items-center gap-2 px-3 pt-3">
+        <Avatar channel={channel} size={40} badge={false} />
+        <div className="min-w-0 flex-1 leading-tight">
+          <p className="truncate text-[14px] font-semibold">{channel.name}</p>
+          <p className="flex items-center gap-1 text-[12px] text-muted">
+            Just now · <Globe size={11} aria-label="Public" />
+          </p>
+        </div>
+        <Ellipsis size={18} className="text-muted" aria-hidden />
+      </div>
+      <Body stored={text} className="px-3 pt-2 pb-2.5 text-[14.5px] leading-[1.4]" tint="#1877f2" limit={480} />
+      {media.length > 0 && <MediaGrid media={media} rounded="" border={false} single="aspect-[4/5]" />}
+      <div className="mx-3 flex items-center justify-between border-b border-line py-1.5 text-[12px] text-muted" aria-hidden>
+        <span className="flex items-center gap-1">
+          <span className="flex h-4 w-4 items-center justify-center rounded-full bg-[#1877f2] text-white">
+            <ThumbsUp size={9} />
+          </span>
+          0
+        </span>
+        <span>{thread[0] ? "1 comment" : ""}</span>
+      </div>
+      <div className="flex items-center justify-around px-2 py-1.5" aria-hidden>
+        <Action icon={<ThumbsUp size={16} strokeWidth={1.6} />} label="Like" />
+        <Action icon={<MessageCircle size={16} strokeWidth={1.6} />} label="Comment" />
+        <Action icon={<Share2 size={16} strokeWidth={1.6} />} label="Share" />
+      </div>
+      {thread[0] !== undefined && <Comment channel={channel} text={thread[0]} />}
+    </Frame>
+  );
+}
+
+// ---------------------------------------------------------------- Instagram
+
+function InstagramPreview({ channel, text, media, thread, settings }: PreviewProps) {
+  const type = (settings?.postType as string | undefined) ?? "post";
+  const tall = type === "reel" || type === "story";
+  const username = channel.username ?? channel.name;
+  const caption = toPlainText(text);
+  return (
+    <Frame>
+      <div className="flex items-center gap-2.5 px-3 py-2.5">
+        <span className="rounded-full p-[1.5px]" style={{ background: "linear-gradient(45deg,#f9b233,#e1306c,#8a3ab9)" }}>
+          <span className="block rounded-full bg-white p-[1.5px]">
+            <Avatar channel={channel} size={28} badge={false} />
+          </span>
+        </span>
+        <p className="min-w-0 flex-1 truncate text-[13px] font-semibold">{username}</p>
+        <Ellipsis size={18} aria-hidden />
+      </div>
+      {media.length > 0 ? (
+        <div className="relative">
+          <MediaThumb media={media[0]} alt={media[0].alt ?? ""} className={`block w-full object-cover ${tall ? "aspect-[9/16]" : "aspect-[4/5]"}`} />
+          {media.length > 1 && (
+            <span className="absolute top-2.5 right-2.5 rounded-full bg-black/60 px-2 py-0.5 text-[11px] text-white">1/{media.length}</span>
+          )}
+        </div>
+      ) : (
+        <div className={`flex items-center justify-center bg-[#f2f2f0] px-8 text-center text-[13px] text-muted ${tall ? "aspect-[9/16]" : "aspect-[4/5]"}`}>
+          Instagram needs a photo or video. Add one under Media.
+        </div>
+      )}
+      <div className="relative flex items-center gap-3.5 px-3 pt-2.5" aria-hidden>
+        <Heart size={22} strokeWidth={1.6} />
+        <MessageCircle size={22} strokeWidth={1.6} className="-scale-x-100" />
+        <Send size={21} strokeWidth={1.6} />
+        <span className="flex-1" />
+        {media.length > 1 && (
+          <span className="absolute left-1/2 flex -translate-x-1/2 gap-1">
+            {media.slice(0, 5).map((m, i) => (
+              <span key={m.id} className={`h-1.5 w-1.5 rounded-full ${i === 0 ? "bg-[#0095f6]" : "bg-line-strong"}`} />
+            ))}
+          </span>
+        )}
+        <Bookmark size={21} strokeWidth={1.6} />
+      </div>
+      <p className="px-3 pt-2 pb-3 text-[13px] leading-[1.4] break-words whitespace-pre-wrap">
+        <span className="font-semibold">{username}</span>{" "}
+        {caption.trim() ? ([...caption].length > 125 ? <>{[...caption].slice(0, 125).join("")}<span className="text-muted">… more</span></> : caption) : <span className="text-faint">Your caption will appear here.</span>}
+        {thread[0] && (
+          <span className="mt-1.5 block">
+            <span className="font-semibold">{username}</span> {toPlainText(thread[0])}
+          </span>
+        )}
+      </p>
+    </Frame>
+  );
+}
+
+// ---------------------------------------------------------------- TikTok
+
+function TikTokPreview({ channel, text, media }: PreviewProps) {
+  const username = channel.username ?? channel.name;
+  const v = media[0];
+  return (
+    <article className="relative mx-auto aspect-[9/16] w-[300px] overflow-hidden rounded-[14px] bg-[#161616] text-white">
+      {v ? (
+        <MediaThumb media={v} alt={v.alt ?? ""} className="absolute inset-0 h-full w-full object-cover" />
+      ) : (
+        <div className="absolute inset-0 flex items-center justify-center px-10 text-center text-[13px] text-white/60">TikTok needs a video. Add one under Media.</div>
+      )}
+      <div className="absolute inset-x-0 bottom-0 h-1/2 bg-gradient-to-t from-black/70 to-transparent" aria-hidden />
+      <div className="absolute top-3 inset-x-0 flex justify-center gap-4 text-[13px] font-semibold" aria-hidden>
+        <span className="text-white/60">Following</span>
+        <span className="border-b-2 border-white pb-0.5">For You</span>
+      </div>
+      <div className="absolute right-2 bottom-20 flex flex-col items-center gap-4 text-[11px] font-semibold" aria-hidden>
+        <span className="rounded-full ring-2 ring-white">
+          <Avatar channel={channel} size={36} badge={false} />
+        </span>
+        <span className="flex flex-col items-center gap-0.5">
+          <Heart size={26} strokeWidth={1.6} />0
+        </span>
+        <span className="flex flex-col items-center gap-0.5">
+          <MessageCircle size={25} strokeWidth={1.6} />0
+        </span>
+        <span className="flex flex-col items-center gap-0.5">
+          <Bookmark size={24} strokeWidth={1.6} />0
+        </span>
+        <span className="flex flex-col items-center gap-0.5">
+          <Share size={24} strokeWidth={1.6} />
+          Share
+        </span>
+      </div>
+      <div className="absolute right-16 bottom-4 left-3">
+        <p className="text-[14px] font-semibold">{username}</p>
+        <Body stored={text} className="mt-1 text-[13px] leading-[1.35] text-white" tint="#ffffff" limit={90} placeholder="Your caption will appear here." />
+        <p className="mt-2 flex items-center gap-1.5 text-[12px] text-white/90">
+          <Music2 size={12} aria-hidden /> original sound · {username}
+        </p>
+      </div>
+    </article>
+  );
+}
+
+// ---------------------------------------------------------------- everything else
+
+function GenericPreview({ channel, info, text, media, thread, when }: PreviewProps) {
+  const isComment = !info?.supportsThreads;
+  const handle = channel.username ? (channel.provider === "bluesky" || channel.provider === "mastodon" ? `@${channel.username}` : channel.username) : info?.name;
+  const tint = channel.provider === "mastodon" ? "#6364ff" : "#1185fe";
+  return (
+    <div className="flex flex-col">
+      <Frame className="p-4">
+        <div className="flex gap-3">
+          <div className="flex flex-col items-center">
+            <Avatar channel={channel} size={38} badge={false} />
+            {!isComment && thread.length > 0 && <span className="mt-1.5 w-px flex-1 bg-line-strong" />}
+          </div>
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-1.5 text-[13px]">
+              <span className="truncate font-semibold">{channel.name}</span>
+              <span className="truncate text-muted">{handle}</span>
+              <span className="shrink-0 text-muted">· {format(when, "d MMM")}</span>
+              <span className="flex-1" />
+              <PlatformMark provider={channel.provider} size={14} />
+            </div>
+            <Body stored={text} className="mt-1 text-[14px] leading-[1.5]" tint={tint} />
+            {media.length > 0 && (
+              <div className="mt-3">
+                <MediaGrid media={media} rounded="rounded-[10px]" single="aspect-[4/3]" />
+              </div>
+            )}
+            <div className="mt-3 flex items-center gap-8" aria-hidden>
+              <Action icon={<MessageCircle size={15} strokeWidth={1.6} />} />
+              <Action icon={<Repeat2 size={16} strokeWidth={1.6} />} />
+              <Action icon={<Heart size={15} strokeWidth={1.6} />} />
+              <Action icon={<Ellipsis size={15} strokeWidth={1.6} />} />
+            </div>
+            {!isComment &&
+              thread.map((t, i) => (
+                <div key={i} className="mt-4 border-t border-line pt-3">
+                  <Body stored={t} className="text-[14px] leading-[1.5]" tint={tint} placeholder="Empty reply" />
+                </div>
+              ))}
+          </div>
+        </div>
+      </Frame>
+      {isComment && thread[0] && (
+        <div className="mt-2 ml-6 flex gap-2.5 rounded-[10px] border border-line bg-white p-3">
+          <Avatar channel={channel} size={24} badge={false} />
+          <div className="min-w-0">
+            <p className="text-[12px] font-semibold">{channel.name}</p>
+            <Body stored={thread[0]} className="text-[13px]" tint={tint} />
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

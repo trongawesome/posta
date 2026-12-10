@@ -3,5 +3,5 @@
   "identifier": "default",
   "description": "Permissions for the main Posta window",
   "windows": ["main"],
-  "permissions": ["core:default", "dialog:allow-open", "opener:default"]
+  "permissions": ["core:default", "dialog:allow-open", "opener:default", "autostart:default"]
 }

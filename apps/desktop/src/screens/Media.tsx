@@ -3,7 +3,7 @@ import { format, isToday, isYesterday, startOfDay } from "date-fns";
 import { Film, ImagePlus, Trash2, Upload } from "lucide-react";
 import * as api from "../lib/api";
 import type { Media as MediaItem } from "../lib/types";
-import { Button, EmptyState, ErrorNote, IconButton, PageHeader, Segmented, Spinner, useToast } from "../components/ui";
+import { Button, EmptyState, ErrorNote, IconButton, MediaThumb, PageHeader, Segmented, Spinner, useToast } from "../components/ui";
 
 type Kind = "all" | "image" | "video";
 
@@ -186,7 +186,7 @@ export function Media() {
                     return (
                       <li key={m.id} className="group">
                         <div className="relative aspect-[4/3] overflow-hidden rounded-[8px] border border-line bg-hover">
-                          <img src={api.mediaUrl(m)} alt={m.alt ?? ""} className="h-full w-full object-cover" />
+                          <MediaThumb media={m} alt={m.alt ?? ""} className="h-full w-full object-cover" />
                           {m.mime.startsWith("video/") && (
                             <span className="absolute bottom-2 left-2 flex items-center gap-1 rounded-[4px] bg-black/60 px-1.5 py-0.5 text-[11px] text-white">
                               <Film size={11} aria-hidden /> Video

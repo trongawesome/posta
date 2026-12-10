@@ -170,6 +170,12 @@ impl MockProvider {
     }
 }
 
+/// Registered only with `POSTA_ENABLE_MOCK=1`.
+pub fn register(env: &super::ProviderEnv) -> Option<std::sync::Arc<dyn Provider>> {
+    env.mock_enabled
+        .then(|| std::sync::Arc::new(MockProvider::new()) as std::sync::Arc<dyn Provider>)
+}
+
 #[async_trait]
 impl Provider for MockProvider {
     fn info(&self) -> ProviderInfo {
@@ -186,6 +192,7 @@ impl Provider for MockProvider {
             max_length: 500,
             supports_threads: true,
             supports_media: true,
+            ..Default::default()
         }
     }
 

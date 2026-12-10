@@ -1,0 +1,410 @@
+//! `mock-oauth`: a provider for a fictional platform that exercises every
+//! part of the framework the big platforms need: browser sign-in with PKCE,
+//! account selection, refresh-token rotation, asynchronous publishing
+//! (pending -> ready -> finalize), media by public URL, per-post settings with
+//! a dynamic list (tool), X-style weighted length, and platform-side
+//! scheduling. Registered only with `POSTA_ENABLE_MOCK=1`; it talks to the
+//! server at `POSTA_MOCK_OAUTH_URL` (tests start one with wiremock).
+//!
+//! It is also the worked example for `docs/PROVIDER-GUIDE.md`.
+//!
+//! The fictional API (all JSON, bearer token from the token endpoint):
+//!
+//! | Request | Answer |
+//! |---|---|
+//! | `POST /oauth/token` (form) | `{access_token, refresh_token, expires_in}` |
+//! | `GET /me` | `{id, name, username}` |
+//! | `GET /accounts` | `{data: [{id, name, username}]}` |
+//! | `POST /accounts/{id}/posts` `{text, media_urls, settings, scheduled_at?, reply_to?}` | `{id, status: published\|scheduled\|processing, url?}` |
+//! | `GET /posts/{id}` | `{status: processing\|ready\|published\|failed, url?, error?}` |
+//! | `POST /posts/{id}/publish` | `{status: published, url}` |
+//! | `GET /accounts/{id}/boards` | `{data: [{id, name}]}` |
+
+use std::sync::Arc;
+
+use async_trait::async_trait;
+use serde_json::{Value, json};
+
+use super::http::{Effect, HttpClient, no_classifier};
+use super::{
+    AccountDetails, Connected, OutgoingPost, PendingCheck, Provider, ProviderContext,
+    ProviderEnv, ProviderError, PublishResult, Release, ReplyTo, Secrets,
+};
+use crate::oauth::{self, AppCredentials, OAuthSpec, Pkce, RedirectStyle, TokenSet};
+use crate::types::{
+    AccountOption, FieldKind, FieldSpec, PlatformScheduling, ProviderInfo, SettingField,
+    SettingKind, ToolSpec,
+};
+
+pub const ID: &str = "mock-oauth";
+/// X-style weighted length limit.
+pub const MAX_WEIGHTED: i64 = 280;
+
+pub struct MockOAuth {
+    http: HttpClient,
+    base: String,
+    redirect: RedirectStyle,
+    pkce: Pkce,
+    max_concurrent: usize,
+}
+
+/// Registered only with `POSTA_ENABLE_MOCK=1`.
+pub fn register(env: &ProviderEnv) -> Option<Arc<dyn Provider>> {
+    if !env.mock_enabled {
+        return None;
+    }
+    let base =
+        std::env::var("POSTA_MOCK_OAUTH_URL").unwrap_or_else(|_| "http://127.0.0.1:9".into());
+    Some(Arc::new(MockOAuth::new(env.http.clone(), &base)))
+}
+
+impl MockOAuth {
+    /// Loopback on any port, PKCE S256.
+    pub fn new(http: HttpClient, base: &str) -> Self {
+        Self {
+            http,
+            base: base.trim_end_matches('/').into(),
+            redirect: RedirectStyle::LoopbackAny {
+                host: "127.0.0.1".into(),
+                path: "/callback".into(),
+            },
+            pkce: Pkce::S256,
+            max_concurrent: 1,
+        }
+    }
+
+    pub fn with_max_concurrent(mut self, n: usize) -> Self {
+        self.max_concurrent = n;
+        self
+    }
+
+    pub fn with_redirect(mut self, r: RedirectStyle) -> Self {
+        self.redirect = r;
+        self
+    }
+
+    pub fn with_pkce(mut self, p: Pkce) -> Self {
+        self.pkce = p;
+        self
+    }
+
+    fn spec(&self) -> OAuthSpec {
+        OAuthSpec::new(
+            &format!("{}/oauth/authorize", self.base),
+            &format!("{}/oauth/token", self.base),
+            &["posts.write", "offline"],
+            self.pkce,
+            self.redirect.clone(),
+        )
+    }
+
+    async fn get(&self, token: &str, path: &str) -> Result<Value, ProviderError> {
+        let url = format!("{}{path}", self.base);
+        self.http
+            .send_json(Effect::Safe, no_classifier, |c| c.get(&url).bearer_auth(token))
+            .await
+    }
+
+    async fn accounts(&self, token: &str) -> Result<Vec<AccountOption>, ProviderError> {
+        let v = self.get(token, "/accounts").await?;
+        Ok(v["data"]
+            .as_array()
+            .cloned()
+            .unwrap_or_default()
+            .iter()
+            .map(|a| AccountOption {
+                id: a["id"].as_str().unwrap_or_default().into(),
+                name: a["name"].as_str().unwrap_or_default().into(),
+                username: a["username"].as_str().map(String::from),
+                avatar_url: None,
+            })
+            .collect())
+    }
+
+    async fn create(
+        &self,
+        ctx: &ProviderContext,
+        secrets: &Secrets,
+        post: &OutgoingPost,
+        reply_to: Option<&ReplyTo>,
+    ) -> Result<PublishResult, ProviderError> {
+        let token = oauth::access_token(secrets)?.to_string();
+        let account = account_id(secrets)?;
+        // Media goes to the user's bucket first; the platform fetches it.
+        let mut media_urls = Vec::new();
+        for m in &post.media {
+            media_urls.push(ctx.public_url(m).await?);
+        }
+        let mut body = json!({
+            "text": post.content,
+            "media_urls": media_urls,
+            "settings": post.settings,
+            "idempotency_key": post.post_id,
+        });
+        if let Some(at) = ctx.scheduled_for() {
+            body["scheduled_at"] = json!(at.timestamp());
+        }
+        if let Some(r) = reply_to {
+            body["reply_to"] = json!(r.parent.id);
+        }
+        let url = format!("{}/accounts/{account}/posts", self.base);
+        let v: Value = self
+            .http
+            .send_json(Effect::Publish, no_classifier, |c| {
+                c.post(&url).bearer_auth(&token).json(&body)
+            })
+            .await?;
+        let id = v["id"].as_str().ok_or_else(|| {
+            ProviderError::Unknown("the platform accepted the post but returned no id".into())
+        })?;
+        match v["status"].as_str() {
+            Some("processing") => Ok(PublishResult::Pending(json!({ "id": id }))),
+            _ => Ok(PublishResult::Done(Release {
+                id: id.into(),
+                url: v["url"].as_str().unwrap_or_default().into(),
+                meta: Value::Null,
+            })),
+        }
+    }
+
+    fn status(&self, v: &Value, pending: &Value) -> Result<PendingCheck, ProviderError> {
+        match v["status"].as_str() {
+            Some("published") => Ok(PendingCheck::Completed(Release {
+                id: pending["id"].as_str().unwrap_or_default().into(),
+                url: v["url"].as_str().unwrap_or_default().into(),
+                meta: Value::Null,
+            })),
+            Some("ready") => Ok(PendingCheck::Ready(pending.clone())),
+            // The status service is down: a failed check, not a failed post.
+            Some("unavailable") => Err(ProviderError::Retryable(
+                "the platform's status service is unavailable".into(),
+            )),
+            Some("failed") => Err(ProviderError::BadBody(
+                v["error"]
+                    .as_str()
+                    .unwrap_or("the platform could not process the post")
+                    .into(),
+            )),
+            _ => Ok(PendingCheck::Pending(pending.clone())),
+        }
+    }
+}
+
+fn account_id(s: &Secrets) -> Result<String, ProviderError> {
+    s.get("accountId")
+        .and_then(Value::as_str)
+        .map(String::from)
+        .ok_or_else(|| ProviderError::Disconnected("the stored sign-in has no account".into()))
+}
+
+#[async_trait]
+impl Provider for MockOAuth {
+    fn info(&self) -> ProviderInfo {
+        ProviderInfo {
+            id: ID.into(),
+            name: "Mock OAuth (testing)".into(),
+            fields: vec![
+                FieldSpec::new("client_id", "Client ID", FieldKind::Text, None),
+                FieldSpec::new(
+                    "client_secret",
+                    "Client secret",
+                    FieldKind::Password,
+                    Some("Optional"),
+                )
+                .optional(),
+            ],
+            max_length: MAX_WEIGHTED as usize,
+            supports_threads: true,
+            supports_media: true,
+            ..Default::default()
+        }
+    }
+
+    fn oauth(&self) -> Option<OAuthSpec> {
+        Some(self.spec())
+    }
+
+    fn max_concurrent(&self) -> usize {
+        self.max_concurrent
+    }
+
+    fn needs_media_host(&self) -> bool {
+        true
+    }
+
+    fn platform_scheduling(&self) -> Option<PlatformScheduling> {
+        Some(PlatformScheduling {
+            min_lead_minutes: 10,
+            max_lead_minutes: 30 * 24 * 60,
+        })
+    }
+
+    fn settings_fields(&self) -> Vec<SettingField> {
+        vec![
+            SettingField::new("visibility", "Visibility", SettingKind::Select)
+                .required()
+                .option("public", "Everyone")
+                .option("private", "Only me"),
+            SettingField::new("title", "Title", SettingKind::Text).max_length(50),
+            SettingField::new("board", "Board", SettingKind::Select).options_tool("boards"),
+        ]
+    }
+
+    fn tools(&self) -> Vec<ToolSpec> {
+        vec![ToolSpec::new("boards", "The account's boards, as {value, label}")]
+    }
+
+    fn validate(&self, post: &OutgoingPost, _is_reply: bool) -> Result<(), String> {
+        let n = crate::text::weighted_length(&post.content);
+        if n > MAX_WEIGHTED {
+            return Err(format!(
+                "posts can be at most {MAX_WEIGHTED} characters, counted like X (this one has {n})"
+            ));
+        }
+        if post.content.trim().is_empty() && post.media.is_empty() {
+            return Err("the post is empty".into());
+        }
+        Ok(())
+    }
+
+    async fn oauth_connect(
+        &self,
+        ctx: &ProviderContext,
+        _app: &AppCredentials,
+        tokens: TokenSet,
+    ) -> Result<Connected, ProviderError> {
+        let me = self.get(&tokens.access_token, "/me").await?;
+        Ok(Connected {
+            account: AccountDetails {
+                external_id: me["id"].as_str().unwrap_or_default().into(),
+                name: me["name"].as_str().unwrap_or_default().into(),
+                username: me["username"].as_str().map(String::from),
+                avatar_url: None,
+            },
+            secrets: tokens.into_secrets(ctx.now()),
+        })
+    }
+
+    fn needs_account_selection(&self) -> bool {
+        true
+    }
+
+    async fn list_accounts(
+        &self,
+        _ctx: &ProviderContext,
+        secrets: &Secrets,
+    ) -> Result<Vec<AccountOption>, ProviderError> {
+        self.accounts(oauth::access_token(secrets)?).await
+    }
+
+    async fn select_account(
+        &self,
+        _ctx: &ProviderContext,
+        secrets: &Secrets,
+        account_id: &str,
+    ) -> Result<Connected, ProviderError> {
+        let a = self
+            .accounts(oauth::access_token(secrets)?)
+            .await?
+            .into_iter()
+            .find(|a| a.id == account_id)
+            .ok_or_else(|| ProviderError::BadBody("that account is no longer available".into()))?;
+        let mut s = secrets.clone();
+        s.insert("accountId".into(), json!(a.id));
+        Ok(Connected {
+            account: AccountDetails {
+                external_id: a.id,
+                name: a.name,
+                username: a.username,
+                avatar_url: a.avatar_url,
+            },
+            secrets: s,
+        })
+    }
+
+    async fn refresh_with(
+        &self,
+        ctx: &ProviderContext,
+        secrets: &Secrets,
+    ) -> Result<Secrets, ProviderError> {
+        oauth::refresh_secrets(ctx.http(), &self.spec(), secrets, ctx.now()).await
+    }
+
+    async fn publish_with(
+        &self,
+        ctx: &ProviderContext,
+        secrets: &Secrets,
+        post: &OutgoingPost,
+    ) -> Result<PublishResult, ProviderError> {
+        self.create(ctx, secrets, post, None).await
+    }
+
+    async fn comment_with(
+        &self,
+        ctx: &ProviderContext,
+        secrets: &Secrets,
+        post: &OutgoingPost,
+        reply_to: &ReplyTo,
+    ) -> Result<PublishResult, ProviderError> {
+        self.create(ctx, secrets, post, Some(reply_to)).await
+    }
+
+    async fn check_status(
+        &self,
+        _ctx: &ProviderContext,
+        secrets: &Secrets,
+        pending: &Value,
+    ) -> Result<PendingCheck, ProviderError> {
+        let id = pending["id"].as_str().unwrap_or_default();
+        let v = self
+            .get(oauth::access_token(secrets)?, &format!("/posts/{id}"))
+            .await?;
+        self.status(&v, pending)
+    }
+
+    async fn finalize(
+        &self,
+        _ctx: &ProviderContext,
+        secrets: &Secrets,
+        pending: &Value,
+    ) -> Result<PendingCheck, ProviderError> {
+        let token = oauth::access_token(secrets)?.to_string();
+        let id = pending["id"].as_str().unwrap_or_default();
+        let url = format!("{}/posts/{id}/publish", self.base);
+        let v: Value = self
+            .http
+            .send_json(Effect::Publish, no_classifier, |c| c.post(&url).bearer_auth(&token))
+            .await?;
+        self.status(&v, pending)
+    }
+
+    async fn run_tool(
+        &self,
+        _ctx: &ProviderContext,
+        secrets: &Secrets,
+        name: &str,
+        _args: &Value,
+    ) -> Result<Value, ProviderError> {
+        match name {
+            "boards" => {
+                let account = account_id(secrets)?;
+                let v = self
+                    .get(
+                        oauth::access_token(secrets)?,
+                        &format!("/accounts/{account}/boards"),
+                    )
+                    .await?;
+                Ok(Value::Array(
+                    v["data"]
+                        .as_array()
+                        .cloned()
+                        .unwrap_or_default()
+                        .iter()
+                        .map(|b| json!({ "value": b["id"], "label": b["name"] }))
+                        .collect(),
+                ))
+            }
+            other => Err(ProviderError::BadBody(format!("unknown tool `{other}`"))),
+        }
+    }
+}

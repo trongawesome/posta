@@ -22,7 +22,8 @@ import * as api from "../lib/api";
 import { useStore } from "../lib/store";
 import type { Post, PostStatus } from "../lib/types";
 import { PlatformMark } from "../lib/platforms";
-import { Button, ErrorNote, IconButton, STATUS_LABEL, Segmented, StatusDot, useToast } from "../components/ui";
+import { Button, ErrorNote, IconButton, MediaThumb, STATUS_LABEL, Segmented, StatusDot, useToast } from "../components/ui";
+import { previewText } from "../lib/text";
 
 type View = "week" | "month";
 const WEEK = { weekStartsOn: 1 as const };
@@ -229,7 +230,7 @@ function LateNotice() {
             <li key={p.id} className="flex items-center gap-3 px-4 py-2">
               {ch && <PlatformMark provider={ch.provider} size={16} />}
               <span className="shrink-0 text-muted">Due {p.publishAt && format(new Date(p.publishAt), "EEE HH:mm")}</span>
-              <span className="min-w-0 flex-1 truncate">{p.content}</span>
+              <span className="min-w-0 flex-1 truncate">{previewText(p.content)}</span>
               <Button size="sm" variant="primary" busy={busy === p.id + "send"} onClick={() => resolve(p, "send")}>
                 Send now
               </Button>
@@ -330,7 +331,7 @@ function PostCard({ post, onOpen, compact }: { post: Post; onOpen: () => void; c
   const ch = channel(post.channelId);
   const when = new Date(post.publishAt ?? post.createdAt);
   const thumb = post.media[0];
-  const label = `${STATUS_LABEL[post.status]} post${ch ? ` for ${ch.name}` : ""} at ${format(when, "HH:mm")}: ${post.content}`;
+  const label = `${STATUS_LABEL[post.status]} post${ch ? ` for ${ch.name}` : ""} at ${format(when, "HH:mm")}: ${previewText(post.content)}`;
 
   if (compact) {
     return (
@@ -346,7 +347,7 @@ function PostCard({ post, onOpen, compact }: { post: Post; onOpen: () => void; c
         <StatusDot status={post.status} />
         {ch && <PlatformMark provider={ch.provider} size={12} />}
         <span className="shrink-0 text-muted tabular-nums">{format(when, "HH:mm")}</span>
-        <span className="min-w-0 flex-1 truncate">{post.content}</span>
+        <span className="min-w-0 flex-1 truncate">{previewText(post.content)}</span>
       </button>
     );
   }
@@ -365,9 +366,9 @@ function PostCard({ post, onOpen, compact }: { post: Post; onOpen: () => void; c
           <span className="flex-1" />
           <StatusDot status={post.status} />
         </div>
-        <p className="mt-1 truncate text-[12px] leading-[1.35]">{post.content}</p>
+        <p className="mt-1 truncate text-[12px] leading-[1.35]">{previewText(post.content)}</p>
       </div>
-      {thumb && <img src={api.mediaUrl(thumb)} alt="" className="h-[34px] w-[34px] shrink-0 rounded-[4px] object-cover" />}
+      {thumb && <MediaThumb media={thumb} className="h-[34px] w-[34px] shrink-0 rounded-[4px] object-cover" />}
     </button>
   );
 }

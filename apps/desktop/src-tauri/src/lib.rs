@@ -8,7 +8,9 @@ use std::time::Duration;
 
 use posta_core::Posta;
 use tauri::async_runtime::JoinHandle;
-use tauri::{Emitter, Manager, RunEvent};
+use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
+use tauri::tray::TrayIconBuilder;
+use tauri::{AppHandle, Emitter, Manager, RunEvent, WindowEvent};
 use tokio::sync::watch;
 
 /// Background work started at launch: the scheduler loop and the change
@@ -23,6 +25,18 @@ pub fn run() {
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_autostart::init(
+            tauri_plugin_autostart::MacosLauncher::LaunchAgent,
+            None,
+        ))
+        // Closing the window hides it: the scheduler keeps running and the
+        // tray icon brings the window back or quits.
+        .on_window_event(|window, event| {
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                api.prevent_close();
+                let _ = window.hide();
+            }
+        })
         .setup(|app| {
             let dir = posta_core::default_data_dir();
             let posta = Posta::open(&dir)
@@ -62,6 +76,8 @@ pub fn run() {
                 ))
             };
 
+            create_tray(app.handle())?;
+
             app.manage(posta);
             app.manage(Background {
                 stop,
@@ -87,15 +103,48 @@ pub fn run() {
             commands::resolve_late,
             commands::late_window_minutes,
             commands::set_late_window_minutes,
+            commands::set_channel_disabled,
+            commands::attempts,
         ])
         .build(tauri::generate_context!())
         .expect("error while building Posta");
 
-    app.run(|handle, event| {
-        if let RunEvent::Exit = event {
-            shutdown(handle);
-        }
+    app.run(|handle, event| match event {
+        RunEvent::Exit => shutdown(handle),
+        // Clicking the Dock icon while the window is hidden.
+        #[cfg(target_os = "macos")]
+        RunEvent::Reopen { .. } => show_main_window(handle),
+        _ => {}
     });
+}
+
+/// The tray (menu bar) icon with Open and Quit.
+fn create_tray(app: &AppHandle) -> tauri::Result<()> {
+    let open = MenuItem::with_id(app, "open", "Open Posta", true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, "quit", "Quit Posta", true, None::<&str>)?;
+    let menu = Menu::with_items(app, &[&open, &PredefinedMenuItem::separator(app)?, &quit])?;
+    let mut tray = TrayIconBuilder::with_id("posta")
+        .tooltip("Posta")
+        .menu(&menu)
+        .show_menu_on_left_click(true)
+        .on_menu_event(|app, event| match event.id().as_ref() {
+            "open" => show_main_window(app),
+            "quit" => app.exit(0),
+            _ => {}
+        });
+    if let Some(icon) = app.default_window_icon() {
+        tray = tray.icon(icon.clone());
+    }
+    tray.build(app)?;
+    Ok(())
+}
+
+fn show_main_window(app: &AppHandle) {
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.show();
+        let _ = w.unminimize();
+        let _ = w.set_focus();
+    }
 }
 
 /// Stops the scheduler and the watcher, letting sends in progress finish

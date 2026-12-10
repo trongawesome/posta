@@ -95,8 +95,11 @@ export type Route =
   | { name: "calendar" }
   | { name: "media" }
   | { name: "channels" }
-  | { name: "channel-setup"; provider: string }
-  | { name: "settings"; tab: "general" | "assistants" | "about" };
+  | { name: "channel-setup"; provider: string; reconnect?: string }
+  | { name: "settings"; tab: SettingsTab };
+
+export type SettingsTab = "general" | "media-hosting" | "assistants" | "about";
+const SETTINGS_TABS: SettingsTab[] = ["general", "media-hosting", "assistants", "about"];
 
 export function parseHash(hash: string): Route {
   const parts = hash.replace(/^#\/?/, "").split("/").filter(Boolean);
@@ -104,10 +107,10 @@ export function parseHash(hash: string): Route {
     case "media":
       return { name: "media" };
     case "channels":
-      if (parts[1] === "add" && parts[2]) return { name: "channel-setup", provider: parts[2] };
+      if (parts[1] === "add" && parts[2]) return { name: "channel-setup", provider: parts[2], reconnect: parts[3] };
       return { name: "channels" };
     case "settings": {
-      const tab = parts[1] === "assistants" || parts[1] === "about" ? parts[1] : "general";
+      const tab = SETTINGS_TABS.find((t) => t === parts[1]) ?? "general";
       return { name: "settings", tab };
     }
     default:
@@ -124,7 +127,7 @@ export function routeHref(r: Route): string {
     case "channels":
       return "#/channels";
     case "channel-setup":
-      return `#/channels/add/${r.provider}`;
+      return `#/channels/add/${r.provider}${r.reconnect ? `/${r.reconnect}` : ""}`;
     case "settings":
       return `#/settings/${r.tab}`;
   }
