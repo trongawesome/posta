@@ -557,6 +557,116 @@ export interface EmailSettings {
 
 /** What a click on a desktop notification opens. */
 export type OpenTarget = { kind: "post"; id: string } | { kind: "channels" } | { kind: "calendar" };
+
+// ---------------------------------------------------------------- automation (0.11)
+
+/** What becomes of a feed's new items: a draft each, or scheduled at the channels' next free slot. */
+export type FeedMode = "draft" | "nextSlot";
+
+/** An RSS or Atom feed whose new items become posts. */
+export interface Feed {
+  id: string;
+  url: string;
+  /** The feed's own title, as last read. */
+  title: string;
+  channelIds: string[];
+  /** Text of each post; {title}, {link} and {summary} are filled in. */
+  template: string;
+  mode: FeedMode;
+  enabled: boolean;
+  intervalMinutes: number;
+  checkedAt: string | null;
+  nextCheckAt: string | null;
+  /** Failed checks in a row. */
+  failures: number;
+  lastError: string | null;
+  /** A sentence about the last check that found items. */
+  note: string | null;
+  postedCount: number;
+  lastPostedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface FeedInput {
+  /** Absent: a new feed. */
+  id?: string | null;
+  url: string;
+  channelIds: string[];
+  template?: string | null;
+  mode: FeedMode;
+  enabled?: boolean | null;
+  intervalMinutes?: number | null;
+}
+
+/** What one check of a feed did. */
+export interface FeedCheck {
+  feed: Feed;
+  notModified: boolean;
+  newItems: number;
+  posts: Post[];
+  skipped: number;
+}
+
+export type WebhookEvent = "post.published" | "post.failed" | "post.needs_attention" | "test";
+
+export interface WebhookDelivery {
+  id: number;
+  webhookId: string;
+  deliveryId: string;
+  event: string;
+  postId: string | null;
+  outcome: "sending" | "delivered" | "failed";
+  attempts: number;
+  statusCode: number | null;
+  message: string | null;
+  createdAt: string;
+  finishedAt: string | null;
+}
+
+export interface Webhook {
+  id: string;
+  name: string;
+  url: string;
+  events: WebhookEvent[];
+  /** Empty: posts on every channel. */
+  channelIds: string[];
+  enabled: boolean;
+  /** A signing secret is saved; it is never returned. */
+  hasSecret: boolean;
+  lastDelivery: WebhookDelivery | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface WebhookInput {
+  id?: string | null;
+  name: string;
+  url: string;
+  events: WebhookEvent[];
+  channelIds: string[];
+  enabled?: boolean | null;
+  /** Absent: keep the saved secret. "": remove it. Otherwise the new secret (16 characters or more). */
+  secret?: string | null;
+}
+
+export interface LocalApiStatus {
+  enabled: boolean;
+  port: number;
+  running: boolean;
+  /** http://127.0.0.1:<port> while running. */
+  address: string | null;
+  /** Why it could not start. */
+  error: string | null;
+  hasToken: boolean;
+}
+
+/** `token` is set only when a new access key was made: show it once. */
+export interface LocalApiChange {
+  status: LocalApiStatus;
+  token: string | null;
+}
+
 // ---------------------------------------------------------------- calendar views and search (0.9)
 
 /** Filters and paging for query_posts (the core's PostQuery). Every field is optional. */

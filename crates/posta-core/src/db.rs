@@ -202,6 +202,7 @@ CREATE INDEX post_tags_tag ON post_tags(tag_id);
 "#,
     CHANNEL_ORGANIZATION,
     MEDIA_NAMES,
+    crate::automation::AUTOMATION_MIGRATION,
 ];
 
 /// Migration 6: channel organization (`channel_org.rs`). Self-contained:
@@ -498,6 +499,55 @@ mod tests {
         // Four checks 20 s apart, the fifth already scheduled.
         assert_eq!(waited("a"), 100_000);
         assert_eq!(waited("b"), 0);
+    }
+
+    /// The automation migration (feeds, webhooks) upgrades a database built
+    /// from every earlier step, keeps its data, and can run again (as when
+    /// it is renumbered at a merge).
+    #[test]
+    fn automation_tables_join_an_existing_database() {
+        let c = Connection::open_in_memory().unwrap();
+        let pos = MIGRATIONS
+            .iter()
+            .position(|s| *s == crate::automation::AUTOMATION_MIGRATION)
+            .unwrap();
+        for (i, sql) in MIGRATIONS.iter().take(pos).enumerate() {
+            c.execute_batch(sql).unwrap();
+            c.pragma_update(None, "user_version", (i + 1) as i64)
+                .unwrap();
+        }
+        c.execute_batch(
+            "INSERT INTO channels (id, provider, external_id, name, created_at) \
+               VALUES ('c', 'p', 'e', 'n', '2026-01-01T00:00:00Z'); \
+             INSERT INTO posts (id, group_id, channel_id, content, status, created_at, updated_at) \
+               VALUES ('a', 'g', 'c', 'x', 'draft', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z');",
+        )
+        .unwrap();
+        assert!(c.execute_batch("SELECT 1 FROM feeds").is_err());
+        migrate(&c).unwrap();
+        assert_eq!(schema_version(&c).unwrap(), MIGRATIONS.len() as i64);
+        assert!(get_post(&c, "a").unwrap().is_some());
+        c.execute_batch(
+            "INSERT INTO feeds (id, url, template, created_at, updated_at) VALUES ('f', 'u', 't', 'x', 'x'); \
+             INSERT INTO feed_items (feed_id, item_key, seen_at) VALUES ('f', 'k', 'x'); \
+             INSERT INTO webhooks (id, name, url, created_at, updated_at) VALUES ('w', 'n', 'u', 'x', 'x'); \
+             INSERT INTO webhook_deliveries (webhook_id, delivery_id, event, outcome, created_at) \
+               VALUES ('w', 'd', 'test', 'delivered', 'x');",
+        )
+        .unwrap();
+        // One item per key and feed.
+        assert!(
+            c.execute_batch(
+                "INSERT INTO feed_items (feed_id, item_key, seen_at) VALUES ('f', 'k', 'y')"
+            )
+            .is_err()
+        );
+        c.execute_batch(crate::automation::AUTOMATION_MIGRATION)
+            .unwrap();
+        let n: i64 = c
+            .query_row("SELECT COUNT(*) FROM feed_items", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(n, 1);
     }
 
     /// The mention cache migration builds on a database at version 3 and

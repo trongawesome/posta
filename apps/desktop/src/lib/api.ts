@@ -18,6 +18,14 @@ import type {
   ConnectOutcome,
   CopyPost,
   Customer,
+  Feed,
+  FeedCheck,
+  FeedInput,
+  LocalApiChange,
+  LocalApiStatus,
+  Webhook,
+  WebhookDelivery,
+  WebhookInput,
   LateAction,
   Media,
   MentionSearch,
@@ -428,6 +436,27 @@ export const movePost = (id: string, at: Date | null): Promise<Post> => call("mo
 /** A page of the media library, newest first; `search` finds files by name (or alt text), case ignored. */
 export const searchMedia = (search: string | null, limit: number | null = null, offset = 0): Promise<Page<Media>> =>
   call("search_media", { search: search?.trim() || null, limit, offset });
+
+// Automation (0.11): feeds, webhooks, the local HTTP API, media from a web address.
+export const feeds = (): Promise<Feed[]> => call("feeds");
+/** Adding a feed reads it once and marks what is there as seen: only later items become posts. */
+export const saveFeed = (feed: FeedInput): Promise<Feed> => call("save_feed", { feed });
+export const removeFeed = (id: string): Promise<void> => call("remove_feed", { id });
+export const checkFeed = (id: string): Promise<FeedCheck> => call("check_feed", { id });
+export const webhooks = (): Promise<Webhook[]> => call("webhooks");
+export const saveWebhook = (webhook: WebhookInput): Promise<Webhook> => call("save_webhook", { webhook });
+export const removeWebhook = (id: string): Promise<void> => call("remove_webhook", { id });
+/** Sends a test event now (one try) and returns how it went. */
+export const testWebhook = (id: string): Promise<WebhookDelivery> => call("test_webhook", { id });
+/** The last 20 deliveries, newest first. */
+export const webhookDeliveries = (id: string): Promise<WebhookDelivery[]> => call("webhook_deliveries", { id });
+export const localApiStatus = (): Promise<LocalApiStatus> => call("local_api_status");
+/** Turns the local API on or off, or changes its port. A new key comes back once, when one is made. */
+export const setLocalApi = (enabled: boolean, port?: number): Promise<LocalApiChange> => call("set_local_api", { enabled, port });
+/** A new access key; the old one stops working at once. Shown once. */
+export const regenerateLocalApiToken = (): Promise<string> => call("regenerate_local_api_token");
+/** Downloads an image or video into the media library. */
+export const uploadMediaFromUrl = (url: string): Promise<Media> => call("upload_media_from_url", { url });
 
 /** "HH:MM" for a slot (minutes after midnight). */
 export const formatSlot = (m: number) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;

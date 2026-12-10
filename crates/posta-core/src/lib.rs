@@ -5,6 +5,7 @@
 pub mod ai;
 pub mod analytics;
 pub mod appearance;
+pub mod automation;
 pub mod calendar;
 pub mod channel_org;
 pub mod clock;
@@ -49,6 +50,10 @@ pub use analytics::{
     PostAnalytics, PreviousPeriod,
 };
 pub use appearance::Theme;
+pub use automation::{
+    Feed, FeedCheck, FeedInput, FeedMode, LocalApiChange, LocalApiStatus, Reach, Webhook,
+    WebhookDelivery, WebhookEvent, WebhookInput,
+};
 pub use channel_org::{Customer, DEFAULT_TIME_SLOTS};
 pub use clock::{Clock, MockClock, RecordingSleeper, Sleeper, SystemClock, TokioSleeper};
 pub use email::{EmailSettings, MailSender, SmtpSecurity};
@@ -126,6 +131,8 @@ pub(crate) struct Inner {
     pub(crate) sign_in_page_env: Option<String>,
     /// Replaces SMTP for email notifications (tests).
     pub(crate) mail_sender: Mutex<Option<Arc<dyn email::MailSender>>>,
+    /// Feeds, webhooks and the local API (`automation`).
+    pub(crate) automation: automation::State,
     /// Analytics results kept for an hour (`analytics.rs`).
     pub(crate) analytics_cache: analytics::Cache,
 }
@@ -192,6 +199,7 @@ impl Posta {
                 change_seq: AtomicU64::new(0),
                 sign_in_page_env: std::env::var(oauth::BOUNCE_URL_ENV).ok(),
                 mail_sender: Mutex::new(None),
+                automation: automation::State::default(),
                 analytics_cache: analytics::Cache::default(),
             }),
         })
@@ -390,9 +398,27 @@ impl Posta {
     pub async fn import_media(&self, path: impl AsRef<Path>) -> Result<Media> {
         let id = Uuid::new_v4().to_string();
         let imp = media::import(path.as_ref(), &self.inner.media_dir, &id)?;
+        let name = calendar::media_file_name(path.as_ref());
+        self.save_media(&id, imp, name).await
+    }
+
+    /// Adds a file's bytes to the media library (same checks as
+    /// `import_media`), with the file name to keep, if known.
+    pub async fn import_media_bytes(&self, bytes: &[u8], name: Option<&str>) -> Result<Media> {
+        let id = Uuid::new_v4().to_string();
+        let imp = media::import_bytes(bytes, &self.inner.media_dir, &id)?;
+        let name = name.map(|n| n.trim().to_string()).filter(|n| !n.is_empty());
+        self.save_media(&id, imp, name).await
+    }
+
+    async fn save_media(
+        &self,
+        id: &str,
+        imp: media::Imported,
+        name: Option<String>,
+    ) -> Result<Media> {
         let now = ts(self.now());
         let stored = imp.stored_path.to_string_lossy().into_owned();
-        let name = calendar::media_file_name(path.as_ref());
         self.db(|c| {
             c.execute(
                 "INSERT INTO media (id, path, mime, size, width, height, created_at, name) \
@@ -411,7 +437,7 @@ impl Posta {
             Ok(())
         })?;
         self.changed();
-        self.get_media(&id).await
+        self.get_media(id).await
     }
 
     pub async fn get_media(&self, id: &str) -> Result<Media> {

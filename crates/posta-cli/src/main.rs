@@ -14,6 +14,7 @@ use posta_core::{
 use serde::Serialize;
 
 mod ai;
+mod automation;
 mod org;
 mod settings;
 
@@ -81,6 +82,12 @@ enum Cmd {
     /// App settings: the time zone.
     #[command(subcommand)]
     Settings(settings::SettingsCmd),
+    /// Post new items of RSS and Atom feeds.
+    #[command(subcommand)]
+    Feeds(automation::FeedsCmd),
+    /// Tell another program when posts are published or fail.
+    #[command(subcommand)]
+    Webhooks(automation::WebhooksCmd),
 }
 
 #[derive(Subcommand)]
@@ -277,6 +284,13 @@ enum SetsCmd {
 enum MediaCmd {
     Add {
         path: PathBuf,
+    },
+    /// Download an image or video into the library. Addresses on this
+    /// computer or a private network need --allow-local.
+    AddUrl {
+        url: String,
+        #[arg(long)]
+        allow_local: bool,
     },
     List {
         /// Only files with these words (any case) in the name or alt text.
@@ -784,6 +798,9 @@ async fn run(cli: Cli) -> Result<()> {
                 let m = posta.import_media(&path).await?;
                 out.print(&m, || format!("{}  {}  {} bytes", m.id, m.mime, m.size))?;
             }
+            MediaCmd::AddUrl { url, allow_local } => {
+                automation::add_url(&posta, &out, &url, allow_local).await?
+            }
             MediaCmd::List { search } => {
                 let ms = posta.search_media(search.as_deref(), None, 0).await?.items;
                 out.print(&ms, || {
@@ -1061,6 +1078,8 @@ async fn run(cli: Cli) -> Result<()> {
         Cmd::Groups(cmd) => org::run_groups(&posta, &out, cmd).await?,
         Cmd::Ai(cmd) => ai::run(&posta, &out, cmd).await?,
         Cmd::Settings(cmd) => settings::run(&posta, &out, cmd).await?,
+        Cmd::Feeds(cmd) => automation::run_feeds(&posta, &out, cmd).await?,
+        Cmd::Webhooks(cmd) => automation::run_webhooks(&posta, &out, cmd).await?,
         Cmd::Daemon => {
             if !out.json {
                 eprintln!(
@@ -1071,6 +1090,9 @@ async fn run(cli: Cli) -> Result<()> {
             posta.run_scheduler(shutdown_signal()).await?;
         }
     }
+    // Webhook deliveries started by this command (a post resolved, a daemon
+    // run) get up to 20 seconds to finish before the process exits.
+    let _ = tokio::time::timeout(std::time::Duration::from_secs(20), posta.flush_webhooks()).await;
     Ok(())
 }
 

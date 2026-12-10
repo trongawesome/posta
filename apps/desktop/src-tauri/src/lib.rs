@@ -2,6 +2,7 @@
 
 pub mod ai_commands;
 pub mod app_commands;
+pub mod automation_commands;
 pub mod calendar_commands;
 pub mod changes;
 pub mod channel_commands;
@@ -69,6 +70,11 @@ pub fn run() {
                 })
             };
 
+            let local_api = tauri::async_runtime::spawn(automation_commands::run_local_api(
+                posta.clone(),
+                stop_rx.clone(),
+            ));
+
             let watcher = {
                 let posta = posta.clone();
                 let handle = app.handle().clone();
@@ -106,7 +112,7 @@ pub fn run() {
             app.manage(posta);
             app.manage(Background {
                 stop,
-                tasks: Mutex::new(vec![scheduler, watcher, alerts]),
+                tasks: Mutex::new(vec![scheduler, watcher, alerts, local_api]),
             });
             Ok(())
         })
@@ -203,6 +209,19 @@ pub fn run() {
             app_commands::set_email_settings,
             app_commands::clear_email_settings,
             app_commands::send_test_email,
+            automation_commands::feeds,
+            automation_commands::save_feed,
+            automation_commands::remove_feed,
+            automation_commands::check_feed,
+            automation_commands::webhooks,
+            automation_commands::save_webhook,
+            automation_commands::remove_webhook,
+            automation_commands::test_webhook,
+            automation_commands::webhook_deliveries,
+            automation_commands::local_api_status,
+            automation_commands::set_local_api,
+            automation_commands::regenerate_local_api_token,
+            automation_commands::upload_media_from_url,
             calendar_commands::query_posts,
             calendar_commands::move_post,
             calendar_commands::search_media,

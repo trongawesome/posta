@@ -49,12 +49,17 @@ pub fn sniff(bytes: &[u8]) -> Result<(&'static str, &'static str)> {
 pub fn import(src: &Path, media_dir: &Path, id: &str) -> Result<Imported> {
     let bytes = std::fs::read(src)
         .map_err(|e| Error::Invalid(format!("could not read {}: {e}", src.display())))?;
-    let (mime, ext) = sniff(&bytes)?;
+    import_bytes(&bytes, media_dir, id)
+}
+
+/// Stores `bytes` in `media_dir` as `<id>.<ext>` after the same checks.
+pub fn import_bytes(bytes: &[u8], media_dir: &Path, id: &str) -> Result<Imported> {
+    let (mime, ext) = sniff(bytes)?;
     let (width, height) = if mime.starts_with("image/") {
         let fmt = image::ImageFormat::from_mime_type(mime);
         let reader = match fmt {
-            Some(f) => image::ImageReader::with_format(std::io::Cursor::new(&bytes), f),
-            None => image::ImageReader::new(std::io::Cursor::new(&bytes))
+            Some(f) => image::ImageReader::with_format(std::io::Cursor::new(bytes), f),
+            None => image::ImageReader::new(std::io::Cursor::new(bytes))
                 .with_guessed_format()
                 .map_err(Error::Io)?,
         };
@@ -67,7 +72,7 @@ pub fn import(src: &Path, media_dir: &Path, id: &str) -> Result<Imported> {
     };
     std::fs::create_dir_all(media_dir)?;
     let stored_path = media_dir.join(format!("{id}.{ext}"));
-    std::fs::write(&stored_path, &bytes)?;
+    std::fs::write(&stored_path, bytes)?;
     Ok(Imported {
         mime: mime.into(),
         size: bytes.len() as u64,

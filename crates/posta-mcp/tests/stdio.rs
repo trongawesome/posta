@@ -297,12 +297,14 @@ async fn every_tool_over_stdio() {
             "get_setting_options",
             "import_media",
             "list_channels",
+            "list_feeds",
             "list_library",
             "list_media",
             "list_platforms",
             "list_posts",
             "list_posts_needing_attention",
             "list_recurring_posts",
+            "list_webhooks",
             "rename_channel",
             "resolve_late_post",
             "scheduler_status",
@@ -313,6 +315,7 @@ async fn every_tool_over_stdio() {
             "stop_recurring_post",
             "update_post",
             "update_recurring_post",
+            "upload_media_from_url",
             "validate_post",
         ]
     );
@@ -332,6 +335,8 @@ async fn every_tool_over_stdio() {
         "list_recurring_posts",
         "list_library",
         "find_free_slot",
+        "list_feeds",
+        "list_webhooks",
     ] {
         assert_eq!(
             find(&tools, name)["annotations"]["readOnlyHint"],
@@ -351,6 +356,7 @@ async fn every_tool_over_stdio() {
         "set_time_slots",
         "rename_channel",
         "set_channel_group",
+        "upload_media_from_url",
     ] {
         let a = &find(&tools, name)["annotations"];
         assert_eq!(a["readOnlyHint"], false, "{name}");
@@ -1166,5 +1172,64 @@ async fn channel_organization_tools() {
         .call("rename_channel", json!({ "channelId": alice, "name": "" }))
         .await;
     assert!(r["channel"].get("platformName").is_none(), "{r}");
+    c.stop().await;
+}
+
+/// Automation (0.11): webhooks are listed without their path or secret,
+/// and media from a URL never reaches this computer or a private network.
+#[tokio::test(flavor = "multi_thread")]
+async fn automation_tools() {
+    let dir = tempfile::tempdir().unwrap();
+    seed(dir.path()).await;
+    {
+        let posta = Posta::open_with(
+            dir.path(),
+            PostaOptions {
+                clock: Arc::new(MockClock::new(Utc::now())),
+                secrets: Box::new(FileSecretStore::new(dir.path().join("secrets.json"))),
+                registry: ProviderRegistry::new(),
+                config: SchedulerConfig::default(),
+            },
+        )
+        .unwrap();
+        posta
+            .save_webhook(posta_core::WebhookInput {
+                name: "Chat".into(),
+                url: "https://hooks.example.com/services/T0/B0/very-secret-path".into(),
+                events: vec![posta_core::WebhookEvent::PostPublished],
+                secret: Some("signing-secret-0123456789".into()),
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+    }
+    let mut c = Client::start(dir.path()).await;
+    let (is_error, text) = c.tool("list_webhooks", json!({})).await;
+    assert!(!is_error, "{text}");
+    assert!(!text.contains("very-secret-path"), "{text}");
+    assert!(!text.contains("signing-secret"), "{text}");
+    let v: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(v["webhooks"][0]["site"], "https://hooks.example.com");
+    assert_eq!(v["webhooks"][0]["signed"], true);
+    assert_eq!(v["webhooks"][0]["events"], json!(["post.published"]));
+
+    let r = c.call("list_feeds", json!({})).await;
+    assert_eq!(r["feeds"], json!([]));
+
+    for url in [
+        "http://127.0.0.1:9/pic.png",
+        "http://localhost/pic.png",
+        "http://192.168.1.10/pic.png",
+    ] {
+        let err = c.fail("upload_media_from_url", json!({ "url": url })).await;
+        assert!(err.contains("private network"), "{url}: {err}");
+    }
+    let err = c
+        .fail(
+            "upload_media_from_url",
+            json!({ "url": "file:///etc/hosts" }),
+        )
+        .await;
+    assert!(err.contains("http"), "{err}");
     c.stop().await;
 }
