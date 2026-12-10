@@ -552,11 +552,9 @@ async fn scheduler_stops_when_its_lock_file_is_removed() {
         // Without the check a second scheduler could lock a new file now.
         assert!(e.scheduler_lock().unwrap().is_some());
     };
-    let (r, ()) = tokio::time::timeout(Duration::from_secs(5), async {
-        tokio::join!(run, remove)
-    })
-    .await
-    .expect("stopped well before its shutdown");
+    let (r, ()) = tokio::time::timeout(Duration::from_secs(5), async { tokio::join!(run, remove) })
+        .await
+        .expect("stopped well before its shutdown");
     let err = r.unwrap_err().to_string();
     assert!(err.contains("lock file"), "{err}");
     // Recorded for the fronts (the app's banner, `posta workspaces list`).

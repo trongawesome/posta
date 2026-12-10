@@ -1111,7 +1111,11 @@ async fn run(cli: Cli) -> Result<()> {
             }
             // Stops if scheduler.lock is deleted under it.
             posta
-                .run_scheduler_locked(lock, shutdown_signal(), posta_core::workspace::LOCK_CHECK_EVERY)
+                .run_scheduler_locked(
+                    lock,
+                    shutdown_signal(),
+                    posta_core::workspace::LOCK_CHECK_EVERY,
+                )
                 .await?;
         }
     }

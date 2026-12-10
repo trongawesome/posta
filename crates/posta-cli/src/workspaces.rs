@@ -70,7 +70,10 @@ fn line(w: &Listed) -> String {
     );
     if let Some(p) = &w.scheduler_problem {
         s.push_str("\n    ");
-        s.push_str(&posta_core::scheduler_state::problem_sentence(w.info.name(), &p.reason));
+        s.push_str(&posta_core::scheduler_state::problem_sentence(
+            w.info.name(),
+            &p.reason,
+        ));
     }
     s
 }

@@ -1392,7 +1392,10 @@ impl Posta {
         };
         let acted = match action {
             None => Acted::Failed("The rule has no text to reply with".into()),
-            Some(a) => self.act(&post_id, &channel_id, a, &format!("plug-watch-{id}")).await,
+            Some(a) => {
+                self.act(&post_id, &channel_id, a, &format!("plug-watch-{id}"))
+                    .await
+            }
         };
         self.record("plug_watch", id, attempts, acted)?;
         Ok(true)
@@ -1446,7 +1449,10 @@ impl Posta {
         };
         let acted = match action {
             None => Acted::Failed("There is no text to comment with".into()),
-            Some(a) => self.act(&post_id, &channel_id, a, &format!("plug-job-{id}")).await,
+            Some(a) => {
+                self.act(&post_id, &channel_id, a, &format!("plug-job-{id}"))
+                    .await
+            }
         };
         self.record("plug_jobs", id, attempts, acted)?;
         Ok(true)

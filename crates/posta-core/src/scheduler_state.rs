@@ -38,7 +38,10 @@ pub fn record_scheduler_problem(dir: &Path, reason: &str) {
         std::fs::rename(&tmp, dir.join(SCHEDULER_PROBLEM_FILE))
     };
     if let Err(e) = write() {
-        tracing::warn!("could not record the scheduler problem in {}: {e}", dir.display());
+        tracing::warn!(
+            "could not record the scheduler problem in {}: {e}",
+            dir.display()
+        );
     }
 }
 

@@ -681,7 +681,10 @@ fn record_keys_are_fixed_tids() {
         let v = t.chars().fold(0u64, |acc, c| {
             (acc << 5) | CHARS.find(c).expect("TID character") as u64
         });
-        assert!("234567abcdefghij".contains(t.chars().next().unwrap()), "{t}");
+        assert!(
+            "234567abcdefghij".contains(t.chars().next().unwrap()),
+            "{t}"
+        );
         // A microsecond time from 2023 on, before mid-2024.
         let micros = v >> 10;
         assert!(micros >= 1_672_531_200_000_000, "{t}");

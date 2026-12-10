@@ -549,26 +549,21 @@ async fn describes_itself_with_the_fixed_loopback_redirect() {
 #[tokio::test]
 async fn an_abandoned_sign_in_does_not_hold_the_fixed_port() {
     // X listens on one fixed port. A sign-in started and abandoned (the
-    // window closed, nobody waits for it) used to keep listening, so the
-    // next "Connect X" failed with "could not listen on port".
+    // window closed, nobody waits for it) kept listening past its time, so
+    // the next "Connect X" failed with "could not listen on port".
     let e = XEnv::new().await;
     let mut f = Fields::new();
     f.insert("client_id".into(), json!("cid-123"));
-    let first = e.posta.begin_connect("x", f.clone()).await.unwrap();
-    let second = e.posta.begin_connect("x", f.clone()).await;
-    let second = second.expect("a second sign-in can listen on the port");
-    assert_ne!(first.session_id, second.session_id);
-    // The replaced one is gone; the new one completes.
-    assert!(e.posta.finish_connect(&first.session_id).await.is_err());
-    drop(second);
-
-    // A sign-in whose time ran out stops listening by itself.
     e.posta.set_connect_timeout(Duration::from_millis(100));
     let _ = e.posta.begin_connect("x", f.clone()).await.unwrap();
     tokio::time::sleep(Duration::from_millis(400)).await;
+    // The listener stopped by itself at the deadline...
     let free = std::net::TcpListener::bind(("127.0.0.1", e.port));
     assert!(free.is_ok(), "the port is free after the time ran out");
     drop(free);
+    // ...and the next sign-in can listen on the port.
+    let _ = e.posta.begin_connect("x", f.clone()).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(400)).await;
     e.posta.set_connect_timeout(Duration::from_secs(300));
     let (ch, _) = e.connect_with_query().await;
     assert_eq!(ch.provider, "x");

@@ -172,25 +172,16 @@ impl Posta {
         }
         let app = AppCredentials { fields };
 
-        // Before listening: sign-ins whose time ran out stop listening, and
-        // an earlier, unfinished sign-in on the same fixed port (X's
-        // 127.0.0.1:7777) is replaced by this one. They used to keep the
-        // port until the next sign-in, which then could not listen on it.
+        // Before listening: sign-ins whose time ran out stop listening and
+        // are forgotten (kept 10 minutes more only after the sign-in, while
+        // accounts are picked). They used to be pruned after binding, so an
+        // abandoned sign-in kept a fixed port (X's) for 10 more minutes.
         {
             let now = tokio::time::Instant::now();
-            let fixed = match &spec.redirect {
-                RedirectStyle::LoopbackFixed { host, port, path } => {
-                    Some(format!("http://{host}:{port}{path}"))
-                }
-                _ => None,
-            };
             let mut sessions = self.inner.oauth_sessions.lock().unwrap();
             sessions.retain(|_, s| {
-                let same_port = s.signed_in.is_none() && fixed.as_deref() == Some(&s.redirect_uri);
-                if same_port {
-                    s.cancel.notify_waiters();
-                }
-                !same_port && s.deadline + Duration::from_secs(600) > now
+                s.deadline > now
+                    || (s.signed_in.is_some() && s.deadline + Duration::from_secs(600) > now)
             });
             for s in sessions.values_mut() {
                 if s.deadline <= now
@@ -550,7 +541,13 @@ impl Posta {
         let dir = self.data_dir().join("locks");
         let name: String = channel_id
             .chars()
-            .map(|c| if c.is_ascii_alphanumeric() || c == '-' { c } else { '_' })
+            .map(|c| {
+                if c.is_ascii_alphanumeric() || c == '-' {
+                    c
+                } else {
+                    '_'
+                }
+            })
             .collect();
         let open = || {
             std::fs::create_dir_all(&dir)?;

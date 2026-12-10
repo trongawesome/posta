@@ -487,8 +487,7 @@ impl Posta {
         // Every active series: one whose `last_at` is ahead of now is
         // checked for a clock that jumped forward and came back.
         let due: Vec<String> = self.db(|c| {
-            let mut st =
-                c.prepare("SELECT id FROM series WHERE stopped_at IS NULL")?;
+            let mut st = c.prepare("SELECT id FROM series WHERE stopped_at IS NULL")?;
             let rows = st.query_map([], |r| r.get(0))?;
             Ok(rows.collect::<rusqlite::Result<_>>()?)
         })?;

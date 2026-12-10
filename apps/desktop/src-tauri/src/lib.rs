@@ -94,9 +94,10 @@ pub fn run() {
                     targets,
                 });
                 let handle = app.handle().clone();
-                let on_state: workspace_commands::OnSchedulerState = std::sync::Arc::new(move || {
-                    let _ = handle.emit(workspace_commands::SCHEDULER_STATE_EVENT, ());
-                });
+                let on_state: workspace_commands::OnSchedulerState =
+                    std::sync::Arc::new(move || {
+                        let _ = handle.emit(workspace_commands::SCHEDULER_STATE_EVENT, ());
+                    });
                 workspace_commands::start_all(workspaces, &shown, &posta, sink, on_state)
             };
 

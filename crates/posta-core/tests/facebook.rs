@@ -1698,7 +1698,12 @@ async fn background_post_with_an_unknown_error_is_sent_once() {
             .remove(0);
         fb.settle(&[&p.id], 3).await;
         let got = fb.post(&p.id).await;
-        assert_eq!(got.status, PostStatus::NeedsReview, "{text}: {:?}", got.error);
+        assert_eq!(
+            got.status,
+            PostStatus::NeedsReview,
+            "{text}: {:?}",
+            got.error
+        );
         assert_eq!(
             fb.requests("POST", "/v27.0/p1/feed").await.len(),
             1,

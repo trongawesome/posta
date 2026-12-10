@@ -143,7 +143,9 @@ fn workspaces_list_create_use_rename_delete() {
 fn a_daemon_whose_lock_file_is_deleted_stops_and_says_why() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
-    posta(root, &["workspaces", "list"]);
+    // Opened (and migrated) before the daemon starts: two processes
+    // migrating a new database at once is a separate, known race.
+    posta(root, &["status"]);
     let mut daemon = Command::new(env!("CARGO_BIN_EXE_posta"))
         .args(["daemon"])
         .env("POSTA_DATA_DIR", root)
@@ -155,7 +157,14 @@ fn a_daemon_whose_lock_file_is_deleted_stops_and_says_why() {
         .unwrap();
     let deadline = Instant::now() + Duration::from_secs(20);
     while posta(root, &["status"])["running"] != true {
-        assert!(Instant::now() < deadline, "the daemon started");
+        if Instant::now() >= deadline || daemon.try_wait().unwrap().is_some() {
+            let _ = daemon.kill();
+            let out = daemon.wait_with_output().unwrap();
+            panic!(
+                "the daemon did not start: {}",
+                String::from_utf8_lossy(&out.stderr)
+            );
+        }
         std::thread::sleep(Duration::from_millis(100));
     }
     std::fs::remove_file(root.join("scheduler.lock")).unwrap();
@@ -175,7 +184,9 @@ fn a_daemon_whose_lock_file_is_deleted_stops_and_says_why() {
     assert!(err.contains("lock file"), "{err}");
 
     let list = posta(root, &["workspaces", "list"]);
-    let reason = list[0]["schedulerProblem"]["reason"].as_str().unwrap_or_default();
+    let reason = list[0]["schedulerProblem"]["reason"]
+        .as_str()
+        .unwrap_or_default();
     assert!(reason.contains("lock file"), "{list}");
     let out = Command::new(env!("CARGO_BIN_EXE_posta"))
         .args(["workspaces", "list"])
@@ -184,7 +195,10 @@ fn a_daemon_whose_lock_file_is_deleted_stops_and_says_why() {
         .output()
         .unwrap();
     let text = String::from_utf8_lossy(&out.stdout);
-    assert!(text.contains("Posts in Default are not being sent:"), "{text}");
+    assert!(
+        text.contains("Posts in Default are not being sent:"),
+        "{text}"
+    );
 }
 
 #[test]

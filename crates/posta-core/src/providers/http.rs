@@ -186,9 +186,11 @@ impl HttpClient {
                         Effect::Safe => {
                             ProviderError::Retryable(format!("could not read the response: {e}"))
                         }
-                        Effect::Publish | Effect::PublishDeduplicated => ProviderError::Unknown(format!(
-                            "the platform accepted the request but the response could not be read: {e}"
-                        )),
+                        Effect::Publish | Effect::PublishDeduplicated => {
+                            ProviderError::Unknown(format!(
+                                "the platform accepted the request but the response could not be read: {e}"
+                            ))
+                        }
                     });
                 }
                 Err(_) => Vec::new(),
