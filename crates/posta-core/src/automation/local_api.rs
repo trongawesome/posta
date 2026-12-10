@@ -404,6 +404,8 @@ fn core_fail(e: &Error) -> Resp {
     let status = match e.code() {
         "not_found" => StatusCode::NOT_FOUND,
         "invalid" | "media_host_required" | "data" => StatusCode::BAD_REQUEST,
+        // The platform's answer (addition 0.18: listing, linking, live edits).
+        c if c.starts_with("provider_") => StatusCode::BAD_GATEWAY,
         _ => StatusCode::INTERNAL_SERVER_ERROR,
     };
     // Database, file and keychain errors can name paths and internals:
@@ -561,6 +563,32 @@ struct UrlBody {
     url: String,
 }
 
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct LinkBody {
+    remote_id: String,
+    #[serde(default)]
+    confirmation_token: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct NotSentBody {
+    status: NewStatus,
+    #[serde(default)]
+    publish_at: Option<DateTime<Utc>>,
+    #[serde(default)]
+    confirmation_token: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct EditLiveBody {
+    content: String,
+    #[serde(default)]
+    confirmation_token: Option<String>,
+}
+
 #[derive(Debug, Default, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct ConfirmBody {
@@ -714,6 +742,36 @@ impl Ctx {
                         self.delete_post(&id, in_query.or(b.confirmation_token))
                             .await
                     }
+                    Err(r) => r,
+                }
+            }
+            (Method::GET, ["v1", "posts", id, "platform-posts"]) => {
+                let q = query(&req);
+                let opts = crate::remote::FindOptions {
+                    limit: param(&q, "limit").and_then(|l| l.parse().ok()),
+                    go_ahead: param(&q, "goAhead") == Some("true"),
+                    refresh: param(&q, "refresh") == Some("true"),
+                };
+                ok(&core!(p.platform_posts(id, opts).await))
+            }
+            (Method::POST, ["v1", "posts", id, "link"]) => {
+                let id = id.to_string();
+                match Self::json_and_value::<LinkBody>(req).await {
+                    Ok((b, v)) => self.link_post(&id, b, v).await,
+                    Err(r) => r,
+                }
+            }
+            (Method::POST, ["v1", "posts", id, "not-sent"]) => {
+                let id = id.to_string();
+                match Self::json_and_value::<NotSentBody>(req).await {
+                    Ok((b, v)) => self.not_sent(&id, b, v).await,
+                    Err(r) => r,
+                }
+            }
+            (Method::POST, ["v1", "posts", id, "edit-live"]) => {
+                let id = id.to_string();
+                match Self::json_and_value::<EditLiveBody>(req).await {
+                    Ok((b, v)) => self.edit_live(&id, b, v).await,
                     Err(r) => r,
                 }
             }
@@ -925,6 +983,91 @@ impl Ctx {
         }
         core!(p.delete_post(id).await);
         ok(&json!({ "deleted": id }))
+    }
+
+    /// Connects a post to one already on the platform: always confirmed.
+    async fn link_post(&self, id: &str, b: LinkBody, body: Value) -> Resp {
+        let p = &self.posta;
+        let post = core!(p.get_post(id).await);
+        let summary = core!(p.link_summary(id, &b.remote_id).await);
+        if let Some(refusal) = self.confirmation(
+            &format!("POST /v1/posts/{id}/link"),
+            &body,
+            b.confirmation_token.as_deref(),
+            Some(confirm::for_link(
+                &post,
+                &summary.platform,
+                &summary.url,
+                summary.replies_follow,
+            )),
+        ) {
+            return refusal;
+        }
+        ok(&json!({ "post": core!(p.link_platform_post(id, &b.remote_id).await) }))
+    }
+
+    /// "It did not go out": the post-edit rule decides what is confirmed.
+    async fn not_sent(&self, id: &str, b: NotSentBody, body: Value) -> Resp {
+        let p = &self.posta;
+        let current = core!(p.get_post(id).await);
+        let status = match b.status {
+            NewStatus::Draft => PostStatus::Draft,
+            NewStatus::Scheduled => PostStatus::Scheduled,
+        };
+        if status == PostStatus::Scheduled && b.publish_at.is_none() {
+            return fail(
+                StatusCode::BAD_REQUEST,
+                "invalid",
+                "to schedule this post again, give it a publishAt",
+            );
+        }
+        let edit = confirm::PostEdit {
+            status_after: Some(status),
+            publish_at_after: b.publish_at.or(current.publish_at),
+            changes_anything: true,
+            deletes_replies: 0,
+        };
+        if current.status == PostStatus::NeedsReview
+            && let Some(refusal) = self.confirmation(
+                &format!("POST /v1/posts/{id}/not-sent"),
+                &body,
+                b.confirmation_token.as_deref(),
+                confirm::for_post_edit(p.now(), &current, false, &edit),
+            )
+        {
+            return refusal;
+        }
+        ok(&json!({ "post": core!(p.mark_not_published(id, status, b.publish_at).await) }))
+    }
+
+    /// Changes a live post's text: always confirmed.
+    async fn edit_live(&self, id: &str, b: EditLiveBody, body: Value) -> Resp {
+        let p = &self.posta;
+        let post = core!(p.get_post(id).await);
+        if post.status != PostStatus::Published {
+            return fail(
+                StatusCode::CONFLICT,
+                "cannot_change",
+                format!(
+                    "only a published post can be changed on the platform; this one is {}",
+                    post.status.as_str()
+                ),
+            );
+        }
+        let provider = core!(p.get_channel(&post.channel_id).await).provider;
+        let platform = core!(p.provider(&provider)).info().name;
+        if let Some(refusal) = self.confirmation(
+            &format!("POST /v1/posts/{id}/edit-live"),
+            &body,
+            b.confirmation_token.as_deref(),
+            Some(confirm::for_live_edit(
+                &platform,
+                post.release_url.as_deref().unwrap_or_default(),
+            )),
+        ) {
+            return refusal;
+        }
+        ok(&json!({ "post": core!(p.edit_live_post(id, &b.content).await) }))
     }
 }
 

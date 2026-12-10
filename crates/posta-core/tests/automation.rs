@@ -1181,3 +1181,77 @@ async fn turning_the_api_on_makes_a_key_once() {
     assert_eq!(s, 200);
     e.posta.stop_local_api().await;
 }
+
+#[tokio::test]
+async fn the_api_finds_links_and_edits_posts_on_the_platform_behind_confirmation() {
+    let api = Api::new().await;
+    let e = &api.e;
+    let ch = e.channel("A").await;
+    let p = e.schedule(&ch.id, "Did it go out?", t0()).await;
+    e.mock
+        .fail_next(ProviderError::Unknown("HTTP 502".into()));
+    e.posta.tick().await.unwrap();
+    let sent = e.mock.attempts();
+    e.mock
+        .set_platform_posts(vec![posta_core::providers::RemotePost {
+            id: "r1".into(),
+            url: "https://mock.invalid/post/r1".into(),
+            text: "Did it go out?".into(),
+            created_at: Some(t0() + Dur::minutes(1)),
+            media_thumb: None,
+            meta: Value::Null,
+        }]);
+    let (s, list) = api
+        .call("GET", &format!("/v1/posts/{}/platform-posts", p.id), None)
+        .await;
+    assert_eq!(s, 200, "{list}");
+    assert_eq!(list["suggestion"], "r1");
+
+    // Linking: refused with a token first, then done.
+    let link = format!("/v1/posts/{}/link", p.id);
+    let (s, r) = api
+        .call("POST", &link, Some(json!({ "remoteId": "r1" })))
+        .await;
+    assert_eq!((s, r["error"]["code"].as_str()), (409, Some("confirm_required")));
+    let token = r["error"]["confirmationToken"].as_str().unwrap();
+    let (s, r) = api
+        .call(
+            "POST",
+            &link,
+            Some(json!({ "remoteId": "r1", "confirmationToken": token })),
+        )
+        .await;
+    assert_eq!(s, 200, "{r}");
+    assert_eq!(r["post"]["status"], "published");
+    assert_eq!(r["post"]["releaseUrl"], "https://mock.invalid/post/r1");
+
+    // Live edit: refused with a token first, then sent once.
+    let edit = format!("/v1/posts/{}/edit-live", p.id);
+    let (s, r) = api
+        .call("POST", &edit, Some(json!({ "content": "Yes it did" })))
+        .await;
+    assert_eq!(s, 409, "{r}");
+    let token = r["error"]["confirmationToken"].as_str().unwrap();
+    let (s, r) = api
+        .call(
+            "POST",
+            &edit,
+            Some(json!({ "content": "Yes it did", "confirmationToken": token })),
+        )
+        .await;
+    assert_eq!(s, 200, "{r}");
+    assert_eq!(e.mock.edits(), [("r1".to_string(), "Yes it did".to_string())]);
+
+    // "Not sent" only for a post waiting for review.
+    let (s, r) = api
+        .call(
+            "POST",
+            &format!("/v1/posts/{}/not-sent", p.id),
+            Some(json!({ "status": "draft" })),
+        )
+        .await;
+    assert_eq!((s, r["error"]["code"].as_str()), (400, Some("invalid")));
+    // Nothing here published anything.
+    assert_eq!(e.mock.attempts(), sent);
+    e.posta.stop_local_api().await;
+}
