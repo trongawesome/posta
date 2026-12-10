@@ -173,6 +173,7 @@ pub fn run() {
             commands::cancel_connect,
             commands::choose_accounts,
             commands::oauth_app,
+            commands::granted_options,
             commands::media_bucket,
             commands::set_media_bucket,
             commands::test_media_bucket,

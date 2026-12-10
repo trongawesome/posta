@@ -2,7 +2,7 @@
 
 Posta posts to your accounts from your own computer. For each platform below you create a developer app: a registration that lets Posta post for you. Then you paste its values into Posta and sign in through your browser.
 
-The guides were written from each platform's official documentation on 2026-12-10, without access to the real screens. Steps marked `<!-- unverified label -->` in the source still need checking with a real account. Labels a tester saw on the real screens on 2026-12-10 (Facebook, Instagram through Facebook) are no longer marked.
+The guides were written from each platform's official documentation on 2026-12-10, without access to the real screens. Steps marked `<!-- unverified label -->` in the source still need checking with a real account. Labels a tester saw on the real screens on 2026-12-10 (Facebook, Instagram through Facebook) are no longer marked. The "Optional permissions" sections (Facebook, Instagram, Threads, TikTok) say *Unverified* in the text itself next to a label nobody has checked yet, because Posta shows those steps on the setup screen and in `posta channels connect --option`; the steps there come from the core (`ScopeOption.steps`) and say what to look for rather than where, since the dashboards change.
 
 | Platform | Guide | Time it takes | Cost | What works | What does not |
 |---|---|---|---|---|---|

@@ -30,16 +30,20 @@ use serde_json::{Value, json};
 
 use super::http::{Effect, HttpClient, no_classifier};
 use super::{
-    AccountDetails, Connected, OutgoingPost, PendingCheck, Provider, ProviderContext,
-    ProviderEnv, ProviderError, PublishResult, Release, ReplyTo, Secrets,
+    AccountDetails, Connected, GRANTED_SCOPES, OutgoingPost, PendingCheck, Provider,
+    ProviderContext, ProviderEnv, ProviderError, PublishResult, Release, ReplyTo, Secrets,
 };
 use crate::oauth::{self, AppCredentials, OAuthSpec, Pkce, RedirectStyle, TokenSet};
 use crate::types::{
-    AccountOption, FieldKind, FieldSpec, PlatformScheduling, ProviderInfo, SettingField,
-    SettingKind, ToolSpec,
+    AccountOption, FieldKind, FieldSpec, PlatformScheduling, ProviderInfo, ScopeOption,
+    SettingField, SettingKind, ToolSpec,
 };
 
 pub const ID: &str = "mock-oauth";
+/// The sign-in choice that adds [`STATS_SCOPE`].
+pub const ANALYTICS_OPTION: &str = "analytics";
+/// The optional permission (`analytics`).
+pub const STATS_SCOPE: &str = "stats.read";
 /// X-style weighted length limit.
 pub const MAX_WEIGHTED: i64 = 280;
 
@@ -92,13 +96,26 @@ impl MockOAuth {
     }
 
     fn spec(&self) -> OAuthSpec {
-        OAuthSpec::new(
+        let mut s = OAuthSpec::new(
             &format!("{}/oauth/authorize", self.base),
             &format!("{}/oauth/token", self.base),
             &["posts.write", "offline"],
             self.pkce,
             self.redirect.clone(),
-        )
+        );
+        s.optional_scopes.push(ScopeOption {
+            key: ANALYTICS_OPTION.into(),
+            label: "Also read statistics (Analytics)".into(),
+            hint: "Add stats.read to your mock app first.".into(),
+            scopes: vec![STATS_SCOPE.into()],
+            app: "Mock app".into(),
+            steps: vec![
+                "Open your mock app.".into(),
+                "Find stats.read and add it.".into(),
+            ],
+            guide_anchor: String::new(),
+        });
+        s
     }
 
     async fn get(&self, token: &str, path: &str) -> Result<Value, ProviderError> {
@@ -294,6 +311,18 @@ impl Provider for MockOAuth {
         tokens: TokenSet,
     ) -> Result<Connected, ProviderError> {
         let me = self.get(&tokens.access_token, "/me").await?;
+        // The token answer's `scope`, when it has one: what was granted.
+        let granted: Option<Vec<Value>> = tokens.scope.as_ref().map(|g| {
+            g.split([',', ' '])
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(|s| json!(s))
+                .collect()
+        });
+        let mut secrets = tokens.into_secrets(ctx.now());
+        if let Some(g) = granted {
+            secrets.insert(GRANTED_SCOPES.into(), Value::Array(g));
+        }
         Ok(Connected {
             account: AccountDetails {
                 external_id: me["id"].as_str().unwrap_or_default().into(),
@@ -301,7 +330,7 @@ impl Provider for MockOAuth {
                 username: me["username"].as_str().map(String::from),
                 avatar_url: None,
             },
-            secrets: tokens.into_secrets(ctx.now()),
+            secrets,
         })
     }
 

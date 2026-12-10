@@ -244,6 +244,80 @@ fn a_closed_stderr_does_not_stop_the_sign_in() {
     assert!(v["error"].as_str().unwrap().contains("state"), "{v}");
 }
 
+/// `--option`: the steps are printed before the browser opens; a choice
+/// the platform did not grant still connects, and says what is off.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_option_prints_its_steps_and_a_declined_one_still_connects() {
+    let s = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/oauth/token"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "access_token": "at", "refresh_token": "rt", "expires_in": 3600,
+            "scope": "posts.write offline"
+        })))
+        .mount(&s)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/me"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"id": "u1", "name": "U"})))
+        .mount(&s)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/accounts"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_json(json!({"data": [{"id": "a1", "name": "Page One"}]})),
+        )
+        .mount(&s)
+        .await;
+    let dir = tempfile::tempdir().unwrap();
+    let mut child = connect(
+        dir.path(),
+        &s.uri(),
+        &["--field", "client_id=cid", "--option", "analytics"],
+    );
+    let q = child.auth_query().await;
+    assert_eq!(q["scope"], "posts.write offline stats.read");
+    let url = format!("{}?code=c1&state={}", q["redirect_uri"], q["state"]);
+    reqwest::get(&url).await.unwrap();
+    let (ok, out, err) = child.wait().await;
+    assert!(ok, "stdout: {out}\nstderr: {err}");
+    assert!(
+        err.contains("--option analytics (Also read statistics (Analytics)) needs stats.read in your Mock app. Do this first:"),
+        "{err}"
+    );
+    assert!(err.contains("  2. Find stats.read and add it."), "{err}");
+    assert!(
+        err.contains(
+            "Connected without “Also read statistics (Analytics)”: stats.read was not granted"
+        ),
+        "{err}"
+    );
+    let chans: Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(chans[0]["name"], "Page One");
+
+    // The platform comes back refusing the permission: the CLI says to run
+    // again without the option.
+    let mut child = connect(dir.path(), &s.uri(), &["--option", "analytics"]);
+    let q = child.auth_query().await;
+    let url = format!(
+        "{}?error=invalid_scope&error_description=Invalid+Scopes%3A+stats.read&state={}",
+        q["redirect_uri"], q["state"]
+    );
+    reqwest::get(&url).await.unwrap();
+    let (ok, out, err) = child.wait().await;
+    assert!(!ok);
+    let v: Value = serde_json::from_str(&out).unwrap_or_else(|e| panic!("{e}: {out}"));
+    assert!(
+        v["error"]
+            .as_str()
+            .unwrap()
+            .contains("your Mock app doesn't have stats.read yet"),
+        "{v}"
+    );
+    assert!(err.contains("without --option analytics"), "{err}");
+}
+
 /// `posta channels connect mastodon`: the server is required, and an
 /// address on this computer or a private network is refused before
 /// anything is sent (the sign-in itself is tested in posta-core,

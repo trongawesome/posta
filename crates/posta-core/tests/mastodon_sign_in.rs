@@ -147,7 +147,7 @@ impl Env {
             200
         );
         match waiting.await.unwrap().unwrap() {
-            ConnectOutcome::Connected { channel } => channel,
+            ConnectOutcome::Connected { channel, .. } => channel,
             other => panic!("expected a channel, got {other:?}"),
         }
     }
@@ -239,7 +239,7 @@ async fn registers_posta_signs_in_with_pkce_and_keeps_the_token() {
         back_to_posta(&q, &[("code", "the-code"), ("state", &q["state"])]).await,
         200
     );
-    let ConnectOutcome::Connected { channel } = waiting.await.unwrap().unwrap() else {
+    let ConnectOutcome::Connected { channel, .. } = waiting.await.unwrap().unwrap() else {
         panic!("expected a channel");
     };
     assert_eq!(channel.provider, "mastodon");

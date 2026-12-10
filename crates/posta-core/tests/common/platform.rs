@@ -60,6 +60,8 @@ pub struct State {
     pub check_after: Option<u64>,
     /// Delay of every refresh answer (milliseconds).
     pub refresh_delay_ms: u64,
+    /// `scope` in the token answer (what was granted), when set.
+    pub granted_scope: Option<String>,
 }
 
 #[derive(Clone)]
@@ -103,6 +105,7 @@ impl Platform {
             finalize_calls: 0,
             check_after: None,
             refresh_delay_ms: 0,
+            granted_scope: None,
         }));
 
         let st = state.clone();
@@ -149,13 +152,17 @@ impl Platform {
                 s.generation += 1;
                 s.access = format!("access-{}", s.generation);
                 s.refresh = format!("refresh-{}", s.generation);
+                let mut body = json!({
+                    "access_token": s.access,
+                    "refresh_token": s.refresh,
+                    "expires_in": s.expires_in,
+                    "token_type": "bearer",
+                });
+                if let Some(g) = &s.granted_scope {
+                    body["scope"] = json!(g);
+                }
                 ResponseTemplate::new(200)
-                    .set_body_json(json!({
-                        "access_token": s.access,
-                        "refresh_token": s.refresh,
-                        "expires_in": s.expires_in,
-                        "token_type": "bearer",
-                    }))
+                    .set_body_json(body)
                     .set_delay(std::time::Duration::from_millis(delay))
             })
             .mount(&server)
@@ -496,6 +503,7 @@ impl OEnv {
             ConnectOutcome::ChooseAccount {
                 session_id,
                 accounts,
+                ..
             } => {
                 assert_eq!(accounts.len(), 2);
                 self.posta

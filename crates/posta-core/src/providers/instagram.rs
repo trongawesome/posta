@@ -171,12 +171,24 @@ impl Instagram {
             label: "Also post thread replies as comments".into(),
             hint: "Thread replies become comments under your post, such as a first comment. Add instagram_business_manage_comments to your app first.".into(),
             scopes: vec![COMMENT_PERMISSION.into()],
+            app: "Meta app".into(),
+            steps: super::facebook::meta_use_case_steps(
+                super::facebook::INSTAGRAM_USE_CASE,
+                &[COMMENT_PERMISSION],
+            ),
+            guide_anchor: "instagram.md#optional-comments".into(),
         });
         spec.optional_scopes.push(ScopeOption {
             key: ANALYTICS_OPTION.into(),
             label: "Also read statistics (Analytics)".into(),
             hint: "Posta reads the account's reach, views and interactions, and each post's statistics. Add instagram_business_manage_insights to your app first.".into(),
             scopes: vec![INSIGHTS_PERMISSION.into()],
+            app: "Meta app".into(),
+            steps: super::facebook::meta_use_case_steps(
+                super::facebook::INSTAGRAM_USE_CASE,
+                &[INSIGHTS_PERMISSION],
+            ),
+            guide_anchor: "instagram.md#optional-statistics".into(),
         });
         spec
     }
@@ -946,7 +958,16 @@ impl Provider for Instagram {
                 meta_message(&short.to_string())
             ))
         })?;
-        check_permissions(&short["permissions"], &spec.scopes)?;
+        // The permissions of sign-in choices may be declined: the channel is
+        // then connected without the choice (`ConnectOutcome.declined`).
+        let optional = super::facebook::optional_scope_names(spec);
+        let required: Vec<String> = spec
+            .scopes
+            .iter()
+            .filter(|s| !optional.contains(s))
+            .cloned()
+            .collect();
+        check_permissions(&short["permissions"], &required)?;
 
         // Long-lived token (instagram.standalone.provider.ts:184-192). Meta's
         // page lists grant_type, client_secret and access_token; Postiz also

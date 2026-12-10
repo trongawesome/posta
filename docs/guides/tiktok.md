@@ -57,6 +57,23 @@ You will create a developer app: a registration that lets Posta post for you. Yo
 20. In the TikTok app on your phone, set your account to private. <!-- unverified label: TikTok's app menus are not in the developer docs -->
 21. In Posta, paste both values and click the button to sign in. Your browser opens TikTok. Approve access.
 
+## Optional permissions
+
+Posta's setup screen has one choice that asks TikTok for more. It starts unticked. Tick it only after you add its scopes to your app: if Posta asks for a scope your app doesn't have, the sign-in can stop on TikTok's page or come back with an error. *Unverified: what TikTok shows in that case.* When TikTok comes back to Posta with an error about scopes, Posta says which one your app lacks.
+
+When you tick it, Posta shows the same steps as below and asks you to tick **I've added it** before it signs in. If the sign-in seems stuck, Posta offers **Connect without statistics** after about 20 seconds. If you approve the sign-in but TikTok does not grant a scope, Posta connects the account anyway and tells you statistics are off. You can turn it on later: add the scopes, then reconnect the channel with the choice ticked. A reconnect starts with the choice ticked only if TikTok granted it last time.
+
+TikTok's developer portal changes its layout. Look for the words below rather than an exact place. All labels in this section are *unverified*.
+
+### Optional: statistics
+
+For **Also read statistics (Analytics)** (CLI: `--option analytics`). Posta reads follower, like and video counts, and the views, likes, comments and shares of your videos. Needs `user.info.stats` and `video.list`.
+
+1. On developers.tiktok.com, open **Manage apps** and choose the app you use with Posta.
+2. Find the app's list of scopes (next to Login Kit and Content Posting API).
+3. Add `user.info.stats` and `video.list`. If `video.list` is not offered, add the product that lists it (**Display API**) first.
+4. Click **Apply changes** (or **Save**) so TikTok keeps them.
+
 ## Copy these into Posta
 
 | On TikTok's screen (Credentials) | Posta field |

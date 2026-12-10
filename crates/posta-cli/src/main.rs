@@ -148,7 +148,10 @@ enum ChannelsCmd {
         accounts: Vec<String>,
         /// Sign-in choice that asks for more permissions, repeatable. For
         /// Facebook and Instagram, `comments` lets thread replies be posted
-        /// as comments (add those permissions to your app first).
+        /// as comments; `analytics` (Facebook, Instagram, Threads, TikTok)
+        /// reads statistics. Add the permissions to your app first: Posta
+        /// prints the steps, and the platform refuses the whole sign-in
+        /// when one is missing.
         #[arg(long = "option")]
         options: Vec<String>,
         /// Don't wait for the browser: paste the address the browser ended
@@ -775,10 +778,36 @@ async fn run(cli: Cli) -> Result<()> {
                         for (k, v) in fields {
                             map.insert(k, serde_json::Value::String(v));
                         }
+                        // What each chosen option needs in the developer
+                        // app, before the browser opens: the platform
+                        // refuses the whole sign-in when one is missing.
+                        if !options.is_empty() {
+                            print_option_steps(&posta, &provider, &options).await;
+                        }
                         posta.begin_connect_with(&provider, map, &options).await?
                     }
                 };
-                let chans = connect(&posta, start, accounts, paste, no_browser).await?;
+                let chans = match connect(&posta, start, accounts, paste, no_browser).await {
+                    Ok(c) => c,
+                    Err(e) => {
+                        // A sign-in that did not come back, was cancelled
+                        // or refused (not wrong keys or a network problem).
+                        let sign_in = e
+                            .downcast_ref::<posta_core::Error>()
+                            .is_some_and(|e| e.code() == "connect");
+                        if sign_in && !options.is_empty() {
+                            let flags = options
+                                .iter()
+                                .map(|o| format!("--option {o}"))
+                                .collect::<Vec<_>>()
+                                .join(" ");
+                            note!(
+                                "If the sign-in page said \"Invalid Scopes\" or \"content isn't available\", your app doesn't have a permission an option needs yet: add it (steps above), or run the command again without {flags}."
+                            );
+                        }
+                        return Err(e);
+                    }
+                };
                 out.print(&chans, || {
                     chans
                         .iter()
@@ -1404,15 +1433,27 @@ async fn connect(
             r = posta.finish_connect(&start.session_id) => r?,
             _ = tokio::signal::ctrl_c() => {
                 posta.cancel_connect(&start.session_id).await?;
-                bail!("the sign-in was cancelled");
+                return Err(posta_core::Error::Connect(
+                    posta_core::messages::Msg::SignInCancelled.to_string(),
+                )
+                .into());
             }
         }
     };
+    // Choices whose permissions were not granted: connected without them.
+    let declined = match &outcome {
+        ConnectOutcome::Connected { declined, .. }
+        | ConnectOutcome::ChooseAccount { declined, .. } => declined.clone(),
+    };
+    for d in &declined {
+        note!("{}", d.message);
+    }
     match outcome {
-        ConnectOutcome::Connected { channel } => Ok(vec![channel]),
+        ConnectOutcome::Connected { channel, .. } => Ok(vec![channel]),
         ConnectOutcome::ChooseAccount {
             session_id,
             accounts: offered,
+            ..
         } => {
             let chosen = if !accounts.is_empty() {
                 accounts
@@ -1428,6 +1469,41 @@ async fn connect(
                 bail!("this sign-in has several accounts; run again with --account <id>:\n{list}");
             };
             Ok(posta.choose_accounts(&session_id, chosen).await?)
+        }
+    }
+}
+
+/// Before a sign-in with `--option`: what each chosen option needs in the
+/// developer app, in the same steps the app shows (`ScopeOption.steps`).
+async fn print_option_steps(posta: &Posta, provider: &str, options: &[String]) {
+    let Some(oauth) = posta
+        .providers()
+        .await
+        .into_iter()
+        .find(|p| p.id == provider)
+        .and_then(|p| p.oauth)
+    else {
+        return;
+    };
+    for key in options {
+        let Some(o) = oauth.optional_scopes.iter().find(|o| &o.key == key) else {
+            continue;
+        };
+        let app = if o.app.is_empty() {
+            "developer app"
+        } else {
+            o.app.as_str()
+        };
+        note!(
+            "--option {key} ({}) needs {} in your {app}. Do this first:",
+            o.label,
+            o.scopes.join(" and ")
+        );
+        for (i, step) in o.steps.iter().enumerate() {
+            note!("  {}. {step}", i + 1);
+        }
+        if !o.guide_anchor.is_empty() {
+            note!("  Guide: docs/guides/{}", o.guide_anchor);
         }
     }
 }

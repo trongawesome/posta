@@ -386,7 +386,7 @@ impl TEnv {
 
     async fn connect(&self) -> Channel {
         let ch = match self.sign_in().await.unwrap() {
-            ConnectOutcome::Connected { channel } => channel,
+            ConnectOutcome::Connected { channel, .. } => channel,
             other => panic!("expected a channel, got {other:?}"),
         };
         self.fake.clear_log();
@@ -576,7 +576,7 @@ async fn sign_in_exchanges_for_a_long_lived_token_and_reads_the_account() {
     e.posta.cancel_connect(&start.session_id).await.unwrap();
 
     let ch = match e.sign_in().await.unwrap() {
-        ConnectOutcome::Connected { channel } => channel,
+        ConnectOutcome::Connected { channel, .. } => channel,
         other => panic!("{other:?}"),
     };
     assert_eq!(ch.name, "Maya Makes");

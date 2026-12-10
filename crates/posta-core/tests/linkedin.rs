@@ -418,7 +418,7 @@ impl Env {
 
     async fn connect(&self) -> Channel {
         match self.try_connect().await.1.unwrap() {
-            ConnectOutcome::Connected { channel } => channel,
+            ConnectOutcome::Connected { channel, .. } => channel,
             other => panic!("expected a channel, got {other:?}"),
         }
     }
@@ -505,7 +505,7 @@ async fn sign_in_asks_for_the_self_serve_scopes_through_the_bounce_page() {
 
     let (q, out) = e.try_connect().await;
     let ch = match out.unwrap() {
-        ConnectOutcome::Connected { channel } => channel,
+        ConnectOutcome::Connected { channel, .. } => channel,
         other => panic!("{other:?}"),
     };
     // Authorize URL: the documented authorization-code parameters. Postiz
