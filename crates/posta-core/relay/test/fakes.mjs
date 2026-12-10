@@ -1,0 +1,112 @@
+// Stand-ins for the Durable Object storage, R2 and the desktop's signing,
+// shared by the Worker tests and the end-to-end harness.
+import { webcrypto } from "node:crypto";
+
+const subtle = globalThis.crypto?.subtle ?? webcrypto.subtle;
+const enc = new TextEncoder();
+
+/** Yields to other events, as an await on real storage would. */
+export const tick = () => new Promise((r) => setImmediate(r));
+
+/** The Durable Object storage API the relay uses (get, put, delete, list,
+ * setAlarm), over a Map that outlives an instance (a restart). Every call
+ * yields, so tests see the interleavings that real awaits allow. */
+export class FakeStorage {
+  constructor() {
+    this.map = new Map();
+    this.alarm = null;
+    this.puts = 0;
+    /** Throw on every put after this many (a crash). */
+    this.failPutAfter = null;
+    /** Every put, in order: [key, value]. */
+    this.log = [];
+  }
+  async get(k) {
+    await tick();
+    const v = this.map.get(k);
+    return v === undefined ? undefined : structuredClone(v);
+  }
+  async put(k, v) {
+    await tick();
+    this.puts++;
+    if (this.failPutAfter !== null && this.puts > this.failPutAfter) {
+      throw new Error("storage stopped (simulated crash)");
+    }
+    this.map.set(k, structuredClone(v));
+    this.log.push([k, structuredClone(v)]);
+  }
+  async delete(k) {
+    await tick();
+    return this.map.delete(k);
+  }
+  async list({ prefix }) {
+    await tick();
+    return new Map(
+      [...this.map]
+        .filter(([k]) => k.startsWith(prefix))
+        .sort(([a], [b]) => (a < b ? -1 : 1))
+        .map(([k, v]) => [k, structuredClone(v)]),
+    );
+  }
+  async setAlarm(t) {
+    this.alarm = t;
+  }
+  async getAlarm() {
+    return this.alarm;
+  }
+}
+
+/** An R2 bucket binding with `get(key)`. */
+export class FakeBucket {
+  constructor(objects = {}) {
+    this.objects = objects;
+  }
+  async get(key) {
+    const o = this.objects[key];
+    if (!o) return null;
+    const bytes = typeof o === "string" ? enc.encode(o) : o;
+    return {
+      body: new Blob([bytes]).stream(),
+      arrayBuffer: async () => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength),
+    };
+  }
+}
+
+export function b64(bytes) {
+  return Buffer.from(bytes).toString("base64");
+}
+
+export function randomKey() {
+  return b64(webcrypto.getRandomValues(new Uint8Array(32)));
+}
+
+async function hexDigest(text) {
+  return Buffer.from(await subtle.digest("SHA-256", enc.encode(text))).toString("hex");
+}
+
+async function hmacHex(keyB64, text) {
+  const key = await subtle.importKey(
+    "raw",
+    Buffer.from(keyB64, "base64"),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"],
+  );
+  return Buffer.from(await subtle.sign("HMAC", key, enc.encode(text))).toString("hex");
+}
+
+/** Headers of a signed desktop request (as relay/client.rs signs). */
+export async function signedHeaders(keyB64, method, path, body, timeSecs, nonce) {
+  const msg = `${method}\n${path}\n${await hexDigest(body)}\n${timeSecs}\n${nonce}`;
+  return {
+    "x-posta-time": String(timeSecs),
+    "x-posta-nonce": nonce,
+    "x-posta-signature": await hmacHex(keyB64, msg),
+    "content-type": "application/json",
+  };
+}
+
+/** Whether a reply carries the relay's signature for `nonce`. */
+export async function replyOk(keyB64, nonce, body, header) {
+  return header === (await hmacHex(keyB64, `reply\n${nonce}\n${await hexDigest(body)}`));
+}
