@@ -538,6 +538,135 @@
       }
     ]
   },
+  "threads": {
+    "limits": [
+      "You can: Publish text posts, photos, videos and carousels (up to 20 items) to your Threads profile from Posta.",
+      "You can: Publish threads: each reply in a Posta thread is posted as a reply to the one before.",
+      "You can: Write up to 500 characters per post. Threads counts an emoji as several characters (its size in bytes), so a post full of emoji holds fewer.",
+      "You can: Post up to 250 times in 24 hours, plus up to 1,000 replies. Those are Threads' limits for posts made through its API.",
+      "You can: Post text without a storage bucket.",
+      "You can't: Post photos or videos without a storage bucket (online file storage Threads can fetch from). Threads only takes media from a public web address. Set up a bucket first: see storage-bucket.md.",
+      "You can't: Count on the public seeing your posts. Your app stays unreviewed (Meta's test state). Meta says an unapproved app can \"only post on behalf of Threads testers on your app\"; it does not say whether those posts are public.",
+      "You can't: Post when your computer is off. Threads has no way to hold a post until later, so Posta sends it at the scheduled time from your computer.",
+      "You can't: Put more than 5 links in one post, or add polls, topic tags, link previews or location tags.",
+      "If you would rather skip this setup, \"Connect with Posta\" will connect Threads in one click, with no bucket needed. It is coming later and will be part of the paid service."
+    ],
+    "before": [
+      "You will create a developer app: a registration that lets Posta post for you. It lives in your own Meta developer account.",
+      "A Threads profile, and the Threads app or threads.com signed in to it.",
+      "A Facebook account, to sign in to Meta for Developers.",
+      "A storage bucket connected in Posta, if you will post photos or videos. See storage-bucket.md.",
+      "Posta open on the Threads setup screen, so you can copy the values it shows you."
+    ],
+    "steps": [
+      {
+        "title": "Go to developers.facebook.com/apps/creation and sign in with Facebook.",
+        "body": "",
+        "link": "https://developers.facebook.com/apps/creation/"
+      },
+      {
+        "title": "Enter an app name, for example Posta for <your name>, and your contact email.",
+        "body": "Click Next.",
+        "link": null
+      },
+      {
+        "title": "Select the use case Access the Threads API.",
+        "body": "Click Next.",
+        "link": null
+      },
+      {
+        "title": "When asked about a business portfolio, choose I don't want to connect a business portfolio yet.",
+        "body": "Click Next.",
+        "link": null
+      },
+      {
+        "title": "On the requirements screen, click Next, then check the overview and click Go to dashboard.",
+        "body": "",
+        "link": null
+      },
+      {
+        "title": "In the left menu, click Use cases, then open Access the Threads API. Click Add next to threads_content_publish and threads_manage_replies.",
+        "body": "threads_basic is already there and can't be removed. Posta uses threads_manage_replies to post the replies of a thread.",
+        "link": null
+      },
+      {
+        "title": "In the left menu of the use case, click Settings.",
+        "body": "",
+        "link": null
+      },
+      {
+        "title": "In Client OAuth Settings, add {{redirect_uri}} as a valid OAuth redirect URI, exactly as Posta shows it, with the slash at the end.",
+        "body": "Unless you changed it in Posta, it is https://posta.undivided.app/oauth/ If Meta also asks for a Deauthorize callback URL and a Data Deletion Requests URL, enter the same address in both. Click Save.",
+        "link": null
+      },
+      {
+        "title": "On the same page, copy the Threads app ID and the Threads app secret.",
+        "body": "Do not use the App ID from App settings: it is a different number.",
+        "link": null
+      },
+      {
+        "title": "On the same page, click Add or Remove Threads Test Users.",
+        "body": "The page changes to App roles > Roles. Click Add People, choose Threads Tester, enter your Threads username and send the invitation.",
+        "link": null
+      },
+      {
+        "title": "In the Threads app or on threads.com, open your account settings, then Website permissions, and accept the invitation from your app.",
+        "body": "",
+        "link": null
+      },
+      {
+        "title": "In Posta, paste both values and click the button to sign in.",
+        "body": "Your browser opens Threads. Approve access.",
+        "link": null
+      }
+    ],
+    "fields": [
+      {
+        "key": "client_id",
+        "platformLabel": "Threads app ID",
+        "help": "Paste the Threads app ID from the Access the Threads API use case's Settings, not the App ID from App settings."
+      },
+      {
+        "key": "client_secret",
+        "platformLabel": "Threads app secret",
+        "help": "Paste the Threads app secret from the same Settings page. Keep it private."
+      }
+    ],
+    "troubleshooting": [
+      {
+        "problem": "Threads says the redirect address is invalid",
+        "fix": "The address in Client OAuth Settings differs from Posta's. Meta may have added or removed the slash at the end. Make it match {{redirect_uri}} exactly."
+      },
+      {
+        "problem": "\"The user has not accepted the invite to test the app\"",
+        "fix": "Accept the invitation in Threads (step 11), then sign in again from Posta."
+      },
+      {
+        "problem": "\"Matching code was not found or was already used\"",
+        "fix": "The sign-in code was used or expired (it lasts 1 hour, once). Start the sign-in again from Posta."
+      },
+      {
+        "problem": "Sign-in fails and you used the App ID from App settings",
+        "fix": "That is the Facebook App ID. Use the Threads app ID and Threads app secret from the use case's Settings."
+      },
+      {
+        "problem": "The first post works but the replies of a thread fail",
+        "fix": "threads_manage_replies is missing. Go back to step 6, add it, then sign in again from Posta and approve every permission."
+      },
+      {
+        "problem": "Posta cannot post a photo or video",
+        "fix": "Check your storage bucket in Posta. Photos must be JPEG or PNG, videos MP4 or MOV, at most 5 minutes."
+      },
+      {
+        "problem": "Posta says to sign in again after about two months",
+        "fix": "Threads sign-ins last 60 days unless Posta renews them. Sign in again from Posta."
+      },
+      {
+        "problem": "\"access_denied\"",
+        "fix": "You cancelled the Threads screen. Start again and approve."
+      }
+    ]
+  },
   "tiktok": {
     "limits": [
       "You can: Upload a video, or a photo post of up to 35 photos, from Posta to your TikTok account as a private post that only you can see.",

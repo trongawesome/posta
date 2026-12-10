@@ -1,10 +1,10 @@
 # Platform status
 
-What Posta's core does for each of the five priority platforms, what the tests prove, and what is still unproven. Written 2026-12-10.
+What Posta's core does for each of the five priority platforms (and Threads), what the tests prove, and what is still unproven. Written 2026-12-10.
 
 "Stand-in server" means a local `wiremock` server that answers like the platform, as the platform's docs and Postiz's provider describe it. No test talks to a real platform. Every row under "Implemented" is covered by a test against a stand-in server unless the row says otherwise; the test file is `crates/posta-core/tests/<platform>.rs`.
 
-"Needs a real account" lists what only a run against the real platform can settle. The setup guides in `docs/guides/` also carry `<!-- unverified label -->` markers where a button or menu name comes from the docs, not from the real screen (X 7, LinkedIn 4, Facebook 5, Instagram 3, TikTok 10).
+"Needs a real account" lists what only a run against the real platform can settle. The setup guides in `docs/guides/` also carry `<!-- unverified label -->` markers where a button or menu name comes from the docs, not from the real screen (X 7, LinkedIn 4, Facebook 5, Instagram 3, Threads 6, TikTok 10).
 
 ## Sign-in addresses
 
@@ -15,6 +15,7 @@ What Posta's core does for each of the five priority platforms, what the tests p
 | LinkedIn | `https://posta.undivided.app/oauth/` | Posta's sign-in page (`docs/bounce/`), which forwards to the loopback port named in `state` |
 | Facebook | `https://posta.undivided.app/oauth/` | Same page |
 | Instagram | `https://posta.undivided.app/oauth/` | Same page |
+| Threads | `https://posta.undivided.app/oauth/` | Same page |
 
 The sign-in page address is a setting (`Posta::set_sign_in_page_url`, or `POSTA_OAUTH_BOUNCE_URL`); the built-in value is the temporary domain above. The page itself is tested only by running its script against sample addresses; it is not deployed by this repository.
 
@@ -53,6 +54,15 @@ The sign-in page address is a setting (`Posta::set_sign_in_page_url`, or `POSTA_
 | Covered by stand-in tests | All of the above (`tests/instagram.rs`). |
 | Not verifiable from official docs | The use case name in the app wizard (guide step 3). Whether posts from an unreviewed app are public (PLATFORM-RULES.md). Whether Meta keeps or changes the trailing slash of the redirect address. |
 | Needs a real account | That Instagram fetches from the bucket's presigned or public URLs; that the sign-in page forward completes; comment posting with `instagram_business_manage_comments` on an unreviewed app. |
+
+## Threads
+
+| | |
+|---|---|
+| Implemented | Browser sign-in through Posta's sign-in page (Threads app ID and secret, comma scopes `threads_basic`, `threads_content_publish`, `threads_manage_replies`, no PKCE), code exchange, then long-lived token; refreshed with `th_refresh_token` in its last week, refused without a request once past 60 days. Text posts (no bucket needed), one photo (JPEG, PNG) or video (MP4, MOV) with alt text, carousels of 2 to 20 items, "Made with AI" label; photos and videos from the storage bucket by URL, decided per post. Every post is a container polled until `FINISHED`, then `threads_publish`; carousel items first, then the parent. Restart while polling resumes; a container found `PUBLISHED` is not published again (the latest post is looked up instead). Thread replies as Threads replies (`reply_to_id` = previous post), text or media, published the same way. 500 characters with emoji counted as their UTF-8 bytes; at most 5 links. Postiz's error texts plus Meta's link-limit code. |
+| Covered by stand-in tests | All of the above (`tests/threads.rs`, 26 tests). |
+| Not verifiable from official docs | `fields=permalink` on a published post (taken from Postiz). Which characters Threads counts as emoji (`threads_length`). Whether the Graph API accepts the token as a Bearer header (Posta sends it as a parameter, as Meta's examples do). Whether the Deauthorize and Data Deletion callback fields must be filled in, and the tester invitation labels (guide). Whether posts from an unreviewed app are public. |
+| Needs a real account | That `threads.com/oauth/authorize` and `graph.threads.com` (Meta's current pages; Postiz uses the `threads.net` hosts) answer as documented; that Threads accepts `https://posta.undivided.app/oauth/` and the sign-in page forward completes; that Threads fetches from the bucket's presigned or public URLs; reply posting with `threads_manage_replies` on an unreviewed app; the console labels in the guide. |
 
 ## TikTok
 

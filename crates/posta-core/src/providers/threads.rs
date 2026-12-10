@@ -1,0 +1,896 @@
+//! `threads`: Meta's Threads API, posting to the Threads profile that signs
+//! in.
+//!
+//! Ported from Postiz `threads.provider.ts`
+//! (`libraries/nestjs-libraries/src/integrations/social/`): sign-in,
+//! refresh, containers, carousels, replies and `handleErrors`. Analytics and
+//! the "auto plug" feature are not ported.
+//!
+//! Hosts, paths and parameters were checked against Meta's Threads pages on
+//! 2026-12-10 (`threads/get-started/get-access-tokens-and-permissions`,
+//! `get-started/long-lived-tokens`, `threads/posts`, `reference/publishing`,
+//! `reference/user`, `retrieve-and-manage-replies/create-replies`,
+//! `troubleshooting`). They use `threads.com` and `graph.threads.com` with
+//! `v1.0`; Postiz still uses `www.threads.net` and `graph.threads.net`.
+//! Meta's examples send `access_token` as a query parameter (GET) or as a
+//! form field (POST); that is what Posta does, not a Bearer header, which the
+//! Threads pages do not document.
+//!
+//! | Step | Request |
+//! |---|---|
+//! | Sign-in page | `GET https://threads.com/oauth/authorize?...&scope=a,b,c` |
+//! | Code exchange | `POST https://graph.threads.com/oauth/access_token` (multipart form) |
+//! | Long-lived token | `GET https://graph.threads.com/access_token?grant_type=th_exchange_token` |
+//! | Account | `GET /v1.0/me?fields=id,username,name,threads_profile_picture_url` |
+//! | Refresh | `GET https://graph.threads.com/refresh_access_token?grant_type=th_refresh_token` |
+//! | Container | `POST /v1.0/{user-id}/threads` (form) |
+//! | Container status | `GET /v1.0/{container-id}?fields=status,error_message` |
+//! | Publish | `POST /v1.0/{user-id}/threads_publish` `creation_id` |
+//! | Permalink | `GET /v1.0/{media-id}?fields=id,permalink` |
+//! | Latest post / reply | `GET /v1.0/{user-id}/threads` or `/replies` `?fields=id,permalink&limit=1` |
+//!
+//! Publishing is asynchronous, for text too (Postiz `postPending`):
+//! `publish_with` / `comment_with` create the container (or the carousel's
+//! children) and return `Pending`; `check_status` polls; `finalize` creates
+//! the carousel parent (then polls again) or calls `threads_publish`. A
+//! container is invisible until it is published, so creating one again
+//! after a crash is harmless; a container found `PUBLISHED` completes the
+//! post instead of publishing it again.
+//!
+//! Thread replies are Threads replies: each one is a container with
+//! `reply_to_id` set to the previous post of the thread (Postiz `comment`,
+//! `lastCommentId || postId`), published the same asynchronous way.
+//!
+//! Always registered. Threads is used with HTTPS redirects only
+//! (docs/PLATFORM-RULES.md), so sign-in goes through Posta's sign-in page
+//! ([`RedirectStyle::sign_in_page`]).
+
+use std::collections::HashSet;
+use std::sync::Arc;
+
+use async_trait::async_trait;
+use chrono::{DateTime, Utc};
+use serde_json::{Value, json};
+
+use super::http::{Classified, Effect, HttpClient, platform_message};
+use super::{
+    AccountDetails, Connected, Editor, MediaFile, OutgoingPost, PendingCheck, Provider,
+    ProviderContext, ProviderEnv, ProviderError, PublishResult, Release, ReplyTo, Secrets,
+    ValidationContext,
+};
+use crate::oauth::{self, AppCredentials, OAuthSpec, Pkce, RedirectStyle, TokenSet};
+use crate::types::{FieldKind, FieldSpec, ProviderInfo, SettingField, SettingKind};
+
+pub const ID: &str = "threads";
+/// The Graph version in Meta's Threads examples (and Postiz).
+pub const GRAPH_VERSION: &str = "v1.0";
+/// "Text posts are limited to 500 characters" (Meta `threads/posts`;
+/// Postiz `maxLength`).
+pub const MAX_TEXT: usize = 500;
+/// "Carousels are limited to 20 images, videos, or a mix of the two."
+pub const MAX_ITEMS: usize = 20;
+/// `alt_text`: "up to 1,000 characters" (`reference/publishing`).
+pub const MAX_ALT: usize = 1000;
+/// "The number of links is restricted to 5 or fewer" (`threads/posts`).
+pub const MAX_LINKS: usize = 5;
+/// Requested at sign-in; the same as docs/guides/threads.md step 6.
+/// `threads_basic` is required for every call, `threads_content_publish`
+/// for publishing, and `threads_manage_replies` "for creating replies with
+/// the `reply_to_id` parameter" (`create-replies`), which thread replies
+/// use. Postiz also asks for `threads_manage_insights` (analytics, not
+/// ported).
+pub const SCOPES: [&str; 3] = [
+    "threads_basic",
+    "threads_content_publish",
+    "threads_manage_replies",
+];
+/// The stored `expiresAt` is this long before the real expiry, so the core's
+/// refresh-before-expiry runs during the last week. Meta refreshes only
+/// tokens "at least 24 hours old", which a week before day 60 always are.
+pub const REFRESH_AHEAD_SECONDS: i64 = 7 * 24 * 3600;
+/// Long-lived tokens last 60 days (used when Threads gives no `expires_in`).
+pub const DEFAULT_LIFETIME_SECONDS: i64 = 60 * 24 * 3600;
+/// Posts sent to Threads at once (Postiz `maxConcurrentJob = 20`).
+pub const MAX_CONCURRENT: usize = 20;
+
+/// Secret keys besides the standard OAuth ones.
+const USER_ID: &str = "userId";
+const USERNAME: &str = "username";
+/// The real expiry of the long-lived token (Unix seconds).
+const TOKEN_EXPIRES_AT: &str = "tokenExpiresAt";
+
+pub struct Threads {
+    http: HttpClient,
+    /// `https://threads.com` (sign-in page).
+    auth_base: String,
+    /// `https://graph.threads.com` (tokens and the API).
+    graph_base: String,
+    redirect: RedirectStyle,
+}
+
+/// Always registered (see the module docs).
+pub fn register(env: &ProviderEnv) -> Option<Arc<dyn Provider>> {
+    Some(Arc::new(Threads::new(env.http.clone())))
+}
+
+impl Threads {
+    /// The real hosts, signing in through Posta's sign-in page (the core
+    /// fills in its address).
+    pub fn new(http: HttpClient) -> Self {
+        Self {
+            http,
+            auth_base: "https://threads.com".into(),
+            graph_base: "https://graph.threads.com".into(),
+            redirect: RedirectStyle::sign_in_page(),
+        }
+    }
+
+    /// Sends every request to `base` instead (tests).
+    pub fn with_base(mut self, base: &str) -> Self {
+        let b = base.trim_end_matches('/').to_string();
+        self.auth_base = b.clone();
+        self.graph_base = b;
+        self
+    }
+
+    pub fn with_redirect(mut self, r: RedirectStyle) -> Self {
+        self.redirect = r;
+        self
+    }
+
+    fn spec(&self) -> OAuthSpec {
+        let mut spec = OAuthSpec::new(
+            &format!("{}/oauth/authorize", self.auth_base),
+            &format!("{}/oauth/access_token", self.graph_base),
+            &SCOPES,
+            Pkce::None,
+            self.redirect.clone(),
+        );
+        // Postiz generateAuthUrl (threads.provider.ts:142) and Meta: "a
+        // comma-separated list".
+        spec.scope_separator = ",".into();
+        spec
+    }
+
+    fn graph(&self, path: &str) -> String {
+        format!("{}/{GRAPH_VERSION}/{path}", self.graph_base)
+    }
+
+    async fn get(&self, token: &str, path: &str, query: &[(&str, &str)]) -> Result<Value, ProviderError> {
+        let url = self.graph(path);
+        let mut q: Vec<(&str, &str)> = query.to_vec();
+        q.push(("access_token", token));
+        self.http
+            .send_json(Effect::Safe, classify, |c| c.get(&url).query(&q))
+            .await
+    }
+
+    /// A form POST with `access_token` as the last field (Meta's `curl -d`
+    /// examples).
+    async fn post_form(
+        &self,
+        effect: Effect,
+        token: &str,
+        path: &str,
+        fields: &[(String, String)],
+    ) -> Result<Value, ProviderError> {
+        let url = self.graph(path);
+        let body = form_body(fields, token);
+        self.http
+            .send_json(effect, classify, |c| {
+                c.post(&url)
+                    .header("Content-Type", "application/x-www-form-urlencoded")
+                    .body(body.clone())
+            })
+            .await
+    }
+
+    /// Creates one container and returns its id. A container is invisible
+    /// until published, so this is safe to repeat (`Effect::Safe`).
+    async fn create_container(
+        &self,
+        token: &str,
+        user: &str,
+        fields: Vec<(String, String)>,
+    ) -> Result<String, ProviderError> {
+        let v = self
+            .post_form(Effect::Safe, token, &format!("{user}/threads"), &fields)
+            .await?;
+        id_of(&v["id"]).ok_or_else(|| {
+            ProviderError::BadBody(format!(
+                "Threads did not return a media container ({})",
+                platform_message(&v.to_string())
+            ))
+        })
+    }
+
+    /// Postiz `createSingleMediaContent` (threads.provider.ts:267-302).
+    async fn media_container(
+        &self,
+        ctx: &ProviderContext,
+        token: &str,
+        user: &str,
+        m: &MediaFile,
+        opts: MediaOpts<'_>,
+    ) -> Result<String, ProviderError> {
+        let url = ctx.public_url(m).await?;
+        let video = is_video(m);
+        let mut f = vec![
+            kv("media_type", if video { "VIDEO" } else { "IMAGE" }),
+            kv(if video { "video_url" } else { "image_url" }, &url),
+        ];
+        if opts.carousel_item {
+            f.push(kv("is_carousel_item", "true"));
+        } else {
+            f.push(kv("text", opts.text));
+            if let Some(r) = opts.reply_to {
+                f.push(kv("reply_to_id", r));
+            }
+            // "Setting it on a carousel item errors" (reference/publishing).
+            if opts.made_with_ai {
+                f.push(kv("is_made_with_ai", "true"));
+            }
+        }
+        // Documented on reference/publishing; Postiz does not send it.
+        if let Some(alt) = m.alt.as_deref().filter(|a| !a.trim().is_empty()) {
+            f.push(kv("alt_text", alt));
+        }
+        self.create_container(token, user, f).await
+    }
+
+    /// Creates the containers of one post or reply (Postiz `postPending`,
+    /// threads.provider.ts:475-555, and `createThreadContent`).
+    async fn start(
+        &self,
+        ctx: &ProviderContext,
+        secrets: &Secrets,
+        post: &OutgoingPost,
+        reply_to: Option<&str>,
+    ) -> Result<PublishResult, ProviderError> {
+        let token = oauth::access_token(secrets)?.to_string();
+        let user = user_id(secrets)?;
+        let made_with_ai = flag(&post.settings["made_with_ai"]);
+        let mut pending = json!({});
+        if let Some(r) = reply_to {
+            pending["replyTo"] = json!(r);
+        }
+        if post.media.len() > 1 {
+            let mut children = Vec::new();
+            for m in &post.media {
+                let opts = MediaOpts {
+                    carousel_item: true,
+                    ..Default::default()
+                };
+                children.push(json!(self.media_container(ctx, &token, &user, m, opts).await?));
+            }
+            pending["step"] = json!("children");
+            pending["childIds"] = json!(children);
+            pending["text"] = json!(post.content);
+            if made_with_ai {
+                pending["madeWithAi"] = json!(true);
+            }
+            return Ok(PublishResult::Pending(pending));
+        }
+        let container = match post.media.first() {
+            Some(m) => {
+                let opts = MediaOpts {
+                    carousel_item: false,
+                    text: &post.content,
+                    reply_to,
+                    made_with_ai,
+                };
+                self.media_container(ctx, &token, &user, m, opts).await?
+            }
+            // Postiz createTextContent (threads.provider.ts:352-385).
+            None => {
+                let mut f = vec![kv("media_type", "TEXT"), kv("text", &post.content)];
+                if let Some(r) = reply_to {
+                    f.push(kv("reply_to_id", r));
+                }
+                if made_with_ai {
+                    f.push(kv("is_made_with_ai", "true"));
+                }
+                self.create_container(&token, &user, f).await?
+            }
+        };
+        pending["step"] = json!("container");
+        pending["containerId"] = json!(container);
+        Ok(PublishResult::Pending(pending))
+    }
+
+    /// One read-only container status check (Postiz `checkContainerStatus`,
+    /// threads.provider.ts:196-222; status values from Meta's
+    /// troubleshooting page).
+    async fn container_status(&self, token: &str, id: &str) -> Result<String, ProviderError> {
+        let v = self.get(token, id, &[("fields", "status,error_message")]).await?;
+        let status = v["status"].as_str().unwrap_or_default().to_string();
+        match status.as_str() {
+            "ERROR" => Err(ProviderError::BadBody(container_error(
+                v["error_message"].as_str().unwrap_or_default(),
+            ))),
+            "EXPIRED" => Err(ProviderError::BadBody(
+                "Threads' copy of the post expired before it was published (containers last 24 hours). Schedule the post again".into(),
+            )),
+            "FINISHED" | "PUBLISHED" => Ok(status),
+            _ => Ok("IN_PROGRESS".into()),
+        }
+    }
+
+    /// The permalink of a live post; never fails (Postiz `threadPermalink`,
+    /// threads.provider.ts:458-473). `permalink` is not listed on the
+    /// reference pages checked; it comes from Postiz.
+    async fn permalink(&self, token: &str, media_id: &str, secrets: &Secrets) -> String {
+        match self.get(token, media_id, &[("fields", "id,permalink")]).await {
+            Ok(v) => v["permalink"]
+                .as_str()
+                .filter(|s| !s.is_empty())
+                .map(String::from)
+                .unwrap_or_else(|| profile_url(secrets)),
+            Err(_) => profile_url(secrets),
+        }
+    }
+
+    /// A container found already published (a `threads_publish` that went
+    /// through, then the app died before recording it). Postiz completes
+    /// with the container id and the profile address; Posta looks up the
+    /// profile's latest post (or reply) so the next reply of the thread
+    /// answers the real post, and falls back to Postiz's answer.
+    async fn published_release(
+        &self,
+        token: &str,
+        secrets: &Secrets,
+        container: &str,
+        reply: bool,
+    ) -> Release {
+        let user = secrets.get(USER_ID).and_then(Value::as_str).unwrap_or_default();
+        let edge = if reply { "replies" } else { "threads" };
+        let latest = self
+            .get(
+                token,
+                &format!("{user}/{edge}"),
+                &[("fields", "id,permalink"), ("limit", "1")],
+            )
+            .await
+            .ok()
+            .and_then(|v| v["data"].get(0).cloned());
+        match latest.as_ref().and_then(|d| id_of(&d["id"])) {
+            Some(id) => Release {
+                id,
+                url: latest
+                    .as_ref()
+                    .and_then(|d| d["permalink"].as_str())
+                    .map(String::from)
+                    .unwrap_or_else(|| profile_url(secrets)),
+                meta: Value::Null,
+            },
+            None => Release {
+                id: container.into(),
+                url: profile_url(secrets),
+                meta: Value::Null,
+            },
+        }
+    }
+}
+
+/// Options of one media container.
+#[derive(Default)]
+struct MediaOpts<'a> {
+    carousel_item: bool,
+    text: &'a str,
+    reply_to: Option<&'a str>,
+    made_with_ai: bool,
+}
+
+#[async_trait]
+impl Provider for Threads {
+    fn info(&self) -> ProviderInfo {
+        ProviderInfo {
+            id: ID.into(),
+            name: "Threads".into(),
+            // docs/guides/threads.md, "Copy these into Posta".
+            fields: vec![
+                FieldSpec::new("client_id", "Client ID", FieldKind::Text, Some("Threads app ID")),
+                FieldSpec::new(
+                    "client_secret",
+                    "Client secret",
+                    FieldKind::Password,
+                    Some("Threads app secret"),
+                ),
+            ],
+            max_length: MAX_TEXT,
+            supports_threads: true,
+            supports_media: true,
+            ..Default::default()
+        }
+    }
+
+    fn max_concurrent(&self) -> usize {
+        MAX_CONCURRENT
+    }
+
+    fn editor(&self) -> Editor {
+        // Postiz `editor = 'normal'`.
+        Editor::Normal
+    }
+
+    /// Meta: "Emojis count as their UTF-8 byte length toward the limit"; any
+    /// other character counts once. Which characters Meta treats as emoji
+    /// is not documented: see [`threads_length`].
+    fn text_length(&self, text: &str) -> usize {
+        threads_length(text)
+    }
+
+    fn oauth(&self) -> Option<OAuthSpec> {
+        Some(self.spec())
+    }
+
+    /// Text posts need no bucket; photos and videos are fetched by Threads
+    /// from a public address.
+    fn needs_media_host(&self) -> bool {
+        false
+    }
+
+    fn needs_media_host_for(&self, _ctx: &ValidationContext, post: &OutgoingPost) -> bool {
+        !post.media.is_empty()
+    }
+
+    fn settings_fields(&self) -> Vec<SettingField> {
+        // Postiz ThreadsDto.made_with_ai.
+        vec![
+            SettingField::new("made_with_ai", "Made with AI", SettingKind::Checkbox)
+                .hint("Threads shows the \"AI info\" label")
+                .default_value(json!(false)),
+        ]
+    }
+
+    fn validate(&self, post: &OutgoingPost, _is_reply: bool) -> Result<(), String> {
+        // Length (MAX_TEXT, counted by `text_length`) is checked by the core.
+        if post.media.is_empty() && post.content.trim().is_empty() {
+            return Err("a Threads post without photos or videos needs text".into());
+        }
+        if post.media.len() > MAX_ITEMS {
+            return Err(format!(
+                "Threads takes at most {MAX_ITEMS} photos or videos in one post (this one has {})",
+                post.media.len()
+            ));
+        }
+        for m in &post.media {
+            if !is_image(m) && !is_video(m) {
+                return Err(format!(
+                    "Threads takes JPEG and PNG photos and MP4 or MOV videos, not {}",
+                    m.mime
+                ));
+            }
+            if m.alt.as_deref().is_some_and(|a| a.chars().count() > MAX_ALT) {
+                return Err(format!("alt text can be at most {MAX_ALT} characters"));
+            }
+        }
+        let links = count_links(&post.content);
+        if links > MAX_LINKS {
+            return Err(format!(
+                "Threads allows at most {MAX_LINKS} links in one post (this one has {links})"
+            ));
+        }
+        Ok(())
+    }
+
+    async fn exchange_code(
+        &self,
+        _ctx: &ProviderContext,
+        _spec: &OAuthSpec,
+        app: &AppCredentials,
+        code: &str,
+        _code_verifier: Option<&str>,
+        redirect_uri: &str,
+    ) -> Result<TokenSet, ProviderError> {
+        let id = app.client_id().to_string();
+        let secret = app.client_secret().unwrap_or_default().to_string();
+        let code = code.to_string();
+        let redirect = redirect_uri.to_string();
+        // Short-lived token: Meta documents `POST /oauth/access_token` with
+        // `curl -F` fields (a multipart form). Postiz sends the same fields
+        // in a GET query (threads.provider.ts:153-168).
+        let url = format!("{}/oauth/access_token", self.graph_base);
+        let short: Value = self
+            .http
+            .send_json(Effect::Safe, classify_sign_in, |c| {
+                let form = reqwest::multipart::Form::new()
+                    .text("client_id", id.clone())
+                    .text("client_secret", secret.clone())
+                    .text("grant_type", "authorization_code")
+                    .text("redirect_uri", redirect.clone())
+                    .text("code", code.clone());
+                c.post(&url).multipart(form)
+            })
+            .await?;
+        let short_token = short["access_token"].as_str().ok_or_else(|| {
+            ProviderError::BadBody(format!(
+                "Threads did not return a sign-in token ({})",
+                platform_message(&short.to_string())
+            ))
+        })?;
+        // Long-lived token (Meta long-lived-tokens; Postiz
+        // threads.provider.ts:170-177).
+        let url = format!("{}/access_token", self.graph_base);
+        let long: Value = self
+            .http
+            .send_json(Effect::Safe, classify_sign_in, |c| {
+                c.get(&url).query(&[
+                    ("grant_type", "th_exchange_token"),
+                    ("client_secret", secret.as_str()),
+                    ("access_token", short_token),
+                ])
+            })
+            .await?;
+        TokenSet::from_json(long)
+    }
+
+    async fn oauth_connect(
+        &self,
+        ctx: &ProviderContext,
+        _app: &AppCredentials,
+        tokens: TokenSet,
+    ) -> Result<Connected, ProviderError> {
+        // Postiz fetchUserInfo (threads.provider.ts:252-265) plus `name`
+        // (reference/user).
+        let me = self
+            .get(
+                &tokens.access_token,
+                "me",
+                &[("fields", "id,username,name,threads_profile_picture_url")],
+            )
+            .await?;
+        let id = id_of(&me["id"]).ok_or_else(|| {
+            ProviderError::BadBody("Threads did not say which account signed in".into())
+        })?;
+        let username = me["username"].as_str().unwrap_or_default().to_string();
+        let mut secrets = Secrets::new();
+        write_token(&mut secrets, &tokens, ctx.now());
+        secrets.insert(USER_ID.into(), json!(id));
+        secrets.insert(USERNAME.into(), json!(username));
+        Ok(Connected {
+            account: AccountDetails {
+                external_id: id,
+                name: me["name"]
+                    .as_str()
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or(&username)
+                    .to_string(),
+                username: Some(username.clone()).filter(|s| !s.is_empty()),
+                avatar_url: me["threads_profile_picture_url"]
+                    .as_str()
+                    .filter(|s| !s.is_empty())
+                    .map(String::from),
+            },
+            secrets,
+        })
+    }
+
+    async fn refresh_with(
+        &self,
+        ctx: &ProviderContext,
+        secrets: &Secrets,
+    ) -> Result<Secrets, ProviderError> {
+        let token = oauth::access_token(secrets)?.to_string();
+        // Meta: the token must "not have expired" to be refreshed.
+        if let Some(at) = secrets.get(TOKEN_EXPIRES_AT).and_then(Value::as_i64)
+            && at <= ctx.now().timestamp()
+        {
+            return Err(ProviderError::Disconnected(
+                "the Threads sign-in expired after 60 days without a refresh. Sign in again from Posta"
+                    .into(),
+            ));
+        }
+        // Meta long-lived-tokens; Postiz threads.provider.ts:106-126.
+        let url = format!("{}/refresh_access_token", self.graph_base);
+        let v: Value = self
+            .http
+            .send_json(Effect::Safe, classify_refresh, |c| {
+                c.get(&url)
+                    .query(&[("grant_type", "th_refresh_token"), ("access_token", token.as_str())])
+            })
+            .await?;
+        let tokens = TokenSet::from_json(v)?;
+        let mut out = secrets.clone();
+        write_token(&mut out, &tokens, ctx.now());
+        Ok(out)
+    }
+
+    async fn publish_with(
+        &self,
+        ctx: &ProviderContext,
+        secrets: &Secrets,
+        post: &OutgoingPost,
+    ) -> Result<PublishResult, ProviderError> {
+        if let Err(m) = self.validate(post, false) {
+            return Err(ProviderError::BadBody(m));
+        }
+        self.start(ctx, secrets, post, None).await
+    }
+
+    async fn comment_with(
+        &self,
+        ctx: &ProviderContext,
+        secrets: &Secrets,
+        post: &OutgoingPost,
+        reply_to: &ReplyTo,
+    ) -> Result<PublishResult, ProviderError> {
+        if let Err(m) = self.validate(post, true) {
+            return Err(ProviderError::BadBody(m));
+        }
+        // Postiz comment (threads.provider.ts:731-773): a reply to the
+        // previous post of the thread.
+        self.start(ctx, secrets, post, Some(&reply_to.parent.id)).await
+    }
+
+    async fn check_status(
+        &self,
+        _ctx: &ProviderContext,
+        secrets: &Secrets,
+        pending: &Value,
+    ) -> Result<PendingCheck, ProviderError> {
+        // Postiz checkPostStatus (threads.provider.ts:557-601).
+        let token = oauth::access_token(secrets)?.to_string();
+        if pending["step"] == "children" {
+            for c in strings(&pending["childIds"]) {
+                if self.container_status(&token, &c).await? == "IN_PROGRESS" {
+                    return Ok(PendingCheck::Pending(pending.clone()));
+                }
+            }
+            return Ok(PendingCheck::Ready(pending.clone()));
+        }
+        let container = container_id(pending)?;
+        match self.container_status(&token, &container).await?.as_str() {
+            "IN_PROGRESS" => Ok(PendingCheck::Pending(pending.clone())),
+            // A finalize that published but died before reporting: the post
+            // is live, never publish it again.
+            "PUBLISHED" => Ok(PendingCheck::Completed(
+                self.published_release(&token, secrets, &container, pending["replyTo"].is_string())
+                    .await,
+            )),
+            _ => Ok(PendingCheck::Ready(pending.clone())),
+        }
+    }
+
+    async fn finalize(
+        &self,
+        _ctx: &ProviderContext,
+        secrets: &Secrets,
+        pending: &Value,
+    ) -> Result<PendingCheck, ProviderError> {
+        // Postiz finalizePost (threads.provider.ts:603-655).
+        let token = oauth::access_token(secrets)?.to_string();
+        let user = user_id(secrets)?;
+        if pending["step"] == "children" {
+            let mut f = vec![
+                kv("media_type", "CAROUSEL"),
+                kv("children", &strings(&pending["childIds"]).join(",")),
+                kv("text", pending["text"].as_str().unwrap_or_default()),
+            ];
+            if let Some(r) = pending["replyTo"].as_str() {
+                f.push(kv("reply_to_id", r));
+            }
+            if pending["madeWithAi"] == true {
+                f.push(kv("is_made_with_ai", "true"));
+            }
+            let id = self.create_container(&token, &user, f).await?;
+            let mut next = json!({ "step": "container", "containerId": id });
+            if let Some(r) = pending["replyTo"].as_str() {
+                next["replyTo"] = json!(r);
+            }
+            return Ok(PendingCheck::Pending(next));
+        }
+        let container = container_id(pending)?;
+        let v = self
+            .post_form(
+                Effect::Publish,
+                &token,
+                &format!("{user}/threads_publish"),
+                &[kv("creation_id", &container)],
+            )
+            .await?;
+        let id = id_of(&v["id"]).ok_or_else(|| {
+            ProviderError::Unknown("Threads accepted the post but returned no id".into())
+        })?;
+        Ok(PendingCheck::Completed(Release {
+            url: self.permalink(&token, &id, secrets).await,
+            id,
+            meta: Value::Null,
+        }))
+    }
+}
+
+// ------------------------------------------------------------------ helpers
+
+/// `application/x-www-form-urlencoded` fields, then `access_token`.
+fn form_body(fields: &[(String, String)], token: &str) -> String {
+    let mut ser = form_urlencoded::Serializer::new(String::new());
+    for (k, v) in fields {
+        ser.append_pair(k, v);
+    }
+    ser.append_pair("access_token", token);
+    ser.finish()
+}
+
+fn kv(k: &str, v: &str) -> (String, String) {
+    (k.to_string(), v.to_string())
+}
+
+fn is_image(m: &MediaFile) -> bool {
+    // "JPEG and PNG image types are the officially supported formats."
+    matches!(m.mime.as_str(), "image/jpeg" | "image/png")
+}
+
+fn is_video(m: &MediaFile) -> bool {
+    // "MOV or MP4 (MPEG-4 Part 14)".
+    matches!(m.mime.as_str(), "video/mp4" | "video/quicktime")
+}
+
+/// Postiz `assetBoolean`: `true` or `"true"`.
+fn flag(v: &Value) -> bool {
+    matches!(v, Value::Bool(true)) || v.as_str() == Some("true")
+}
+
+/// An id that Meta may send as a string or a number.
+fn id_of(v: &Value) -> Option<String> {
+    v.as_str()
+        .filter(|s| !s.is_empty())
+        .map(String::from)
+        .or_else(|| v.as_u64().map(|n| n.to_string()))
+}
+
+fn strings(v: &Value) -> Vec<String> {
+    v.as_array()
+        .map(|a| a.iter().filter_map(id_of).collect())
+        .unwrap_or_default()
+}
+
+fn container_id(pending: &Value) -> Result<String, ProviderError> {
+    pending["containerId"]
+        .as_str()
+        .map(String::from)
+        .ok_or_else(|| ProviderError::BadBody("the post has no Threads container".into()))
+}
+
+fn user_id(s: &Secrets) -> Result<String, ProviderError> {
+    s.get(USER_ID)
+        .and_then(Value::as_str)
+        .map(String::from)
+        .ok_or_else(|| ProviderError::Disconnected("the stored Threads sign-in has no account".into()))
+}
+
+fn profile_url(s: &Secrets) -> String {
+    format!(
+        "https://www.threads.com/@{}",
+        s.get(USERNAME).and_then(Value::as_str).unwrap_or_default()
+    )
+}
+
+/// Stores the long-lived token: `expiresAt` (when the core refreshes) a week
+/// before the real expiry, `tokenExpiresAt` the real one.
+fn write_token(s: &mut Secrets, t: &TokenSet, now: DateTime<Utc>) {
+    let life = t.expires_in.unwrap_or(DEFAULT_LIFETIME_SECONDS);
+    let real = now.timestamp() + life;
+    s.insert(oauth::ACCESS_TOKEN.into(), json!(t.access_token));
+    s.insert(TOKEN_EXPIRES_AT.into(), json!(real));
+    s.insert(
+        oauth::EXPIRES_AT.into(),
+        json!(real - REFRESH_AHEAD_SECONDS.min(life / 2)),
+    );
+}
+
+/// The length Threads counts: one per character, and an emoji's UTF-8 byte
+/// length for emoji (Meta, `threads/posts`). Meta does not say which
+/// characters it treats as emoji. Here: characters outside the Basic
+/// Multilingual Plane (most emoji, 4 bytes), the symbol and dingbat blocks
+/// U+2300-U+23FF, U+2600-U+27BF and U+2B00-U+2BFF, and the emoji joiners
+/// U+200D, U+20E3 and U+FE0F (3 bytes each). Not verified against Threads.
+pub fn threads_length(text: &str) -> usize {
+    text.chars()
+        .map(|c| {
+            let n = c as u32;
+            let emoji = n >= 0x1_0000
+                || (0x2300..=0x23FF).contains(&n)
+                || (0x2600..=0x27BF).contains(&n)
+                || (0x2B00..=0x2BFF).contains(&n)
+                || matches!(n, 0x200D | 0x20E3 | 0xFE0F);
+            if emoji { c.len_utf8() } else { 1 }
+        })
+        .sum()
+}
+
+/// Distinct `http://` / `https://` addresses in the text. Meta counts
+/// "unique URLs in `text`"; links written without a scheme are not counted
+/// here.
+fn count_links(text: &str) -> usize {
+    text.split(|c: char| c.is_whitespace())
+        .filter_map(|w| {
+            let i = w.find("http://").or_else(|| w.find("https://"))?;
+            Some(
+                w[i..]
+                    .trim_end_matches(['.', ',', ')', '!', '?', ';', ':', '"', '\''])
+                    .to_string(),
+            )
+        })
+        .collect::<HashSet<_>>()
+        .len()
+}
+
+/// The sentence for a container in `ERROR` (Postiz threads.provider.ts:206-
+/// 214; the `error_message` values are listed on Meta's troubleshooting
+/// page).
+fn container_error(code: &str) -> String {
+    match code {
+        "FAILED_DOWNLOADING_VIDEO" => "Threads could not download the video from the storage bucket. Check that the bucket address is public, then try again".into(),
+        "FAILED_PROCESSING_AUDIO" => "Threads could not process the video's sound. Export the video again with AAC audio and try again".into(),
+        "FAILED_PROCESSING_VIDEO" => "Threads could not process the video. Check its format (MP4 or MOV, H.264 or HEVC) and try again".into(),
+        "INVALID_ASPEC_RATIO" | "INVALID_ASPECT_RATIO" => "Threads does not accept the video's aspect ratio".into(),
+        "INVALID_BIT_RATE" => "Threads does not accept the video's bit rate. Export a smaller version and try again".into(),
+        "INVALID_DURATION" => "Threads takes videos of at most 5 minutes".into(),
+        "INVALID_FRAME_RATE" => "Threads does not accept the video's frame rate".into(),
+        "INVALID_AUDIO_CHANNELS" | "INVALID_AUDIO_CHANNEL_LAYOUT" => "Threads does not accept the video's audio channels (use mono or stereo)".into(),
+        "" | "UNKNOWN" => "Threads could not process the media, please check the media format and try again".into(),
+        other => format!("Threads could not process the media ({other})"),
+    }
+}
+
+/// Code exchange errors (an expired or reused code, a wrong secret).
+fn classify_sign_in(body: &str, status: u16) -> Option<Classified> {
+    (400..500).contains(&status).then(|| {
+        Classified::BadBody(format!("Threads refused the sign-in: {}", platform_message(body)))
+    })
+}
+
+/// `th_refresh_token` errors: the token is expired or revoked, so only a new
+/// sign-in helps.
+fn classify_refresh(body: &str, status: u16) -> Option<Classified> {
+    (400..500).contains(&status).then(|| {
+        Classified::Disconnect(format!(
+            "Threads refused to renew the sign-in ({}). Sign in again from Posta",
+            platform_message(body)
+        ))
+    })
+}
+
+/// Postiz `handleErrors` (threads.provider.ts:49-104), in the same order,
+/// mapped onto Posta's classes, plus Meta's documented link-limit code
+/// (`THREADS_API__LINK_LIMIT_EXCEEDED`, `threads/posts`). Anything else in
+/// 4xx (except 401 and 429) is `BadBody` with Meta's message.
+pub fn classify(body: &str, status: u16) -> Option<Classified> {
+    let has = |s: &str| body.contains(s);
+    let bad = |s: &str| Some(Classified::BadBody(s.into()));
+    if has("Error validating access token") {
+        return Some(Classified::RefreshToken("Threads access token expired".into()));
+    }
+    if has("2207051") {
+        return bad("Error from Meta: We restrict certain activity to protect our community");
+    }
+    if has("4279013") {
+        return bad("User restricted");
+    }
+    if has("4279047") {
+        return bad("Threads rejected the link in this post as an invalid link attachment, please check the link and try again");
+    }
+    if has("The media could not be fetched from this URI") {
+        // Postiz: "...make sure it's being uploaded to Postiz first".
+        return bad("Threads could not fetch the media from the storage bucket. Check that the bucket address is public, then try again");
+    }
+    if has("4279009") {
+        return Some(Classified::Retry(
+            "Threads could not find the media container yet, please try again in a few seconds".into(),
+        ));
+    }
+    if has("text must be at most 500 characters") {
+        return bad("Post text exceeds 500 characters limit");
+    }
+    if has("THREADS_API__LINK_LIMIT_EXCEEDED") {
+        return bad("Threads allows at most 5 links in one post");
+    }
+    if (400..500).contains(&status) && status != 401 && status != 429 {
+        return Some(Classified::BadBody(format!(
+            "Threads refused the request: {}",
+            platform_message(body)
+        )));
+    }
+    None
+}

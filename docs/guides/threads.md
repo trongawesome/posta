@@ -1,0 +1,82 @@
+# Connect Threads to Posta
+
+## What you'll be able to do
+
+- Publish text posts, photos, videos and carousels (up to 20 items) to your Threads profile from Posta.
+- Publish threads: each reply in a Posta thread is posted as a reply to the one before.
+- Write up to 500 characters per post. Threads counts an emoji as several characters (its size in bytes), so a post full of emoji holds fewer.
+- Post up to 250 times in 24 hours, plus up to 1,000 replies. Those are Threads' limits for posts made through its API.
+- Post text without a storage bucket.
+
+## What you won't
+
+- Post photos or videos without a storage bucket (online file storage Threads can fetch from). Threads only takes media from a public web address. Set up a bucket first: see [storage-bucket.md](storage-bucket.md).
+- Count on the public seeing your posts. Your app stays unreviewed (Meta's test state). Meta says an unapproved app can "only post on behalf of Threads testers on your app"; it does not say whether those posts are public.
+- Post when your computer is off. Threads has no way to hold a post until later, so Posta sends it at the scheduled time from your computer.
+- Put more than 5 links in one post, or add polls, topic tags, link previews or location tags.
+
+If you would rather skip this setup, "Connect with Posta" will connect Threads in one click, with no bucket needed. It is coming later and will be part of the paid service.
+
+## Before you start
+
+You will create a developer app: a registration that lets Posta post for you. It lives in your own Meta developer account.
+
+- A Threads profile, and the Threads app or threads.com signed in to it.
+- A Facebook account, to sign in to Meta for Developers.
+- A storage bucket connected in Posta, if you will post photos or videos. See [storage-bucket.md](storage-bucket.md).
+- Posta open on the Threads setup screen, so you can copy the values it shows you.
+
+## Values Posta shows you
+
+| Placeholder | What it is |
+|---|---|
+| `{{redirect_uri}}` | The return address: where Threads sends you back to Posta after you sign in. It is Posta's sign-in page, `https://posta.undivided.app/oauth/`, unless you changed it in Posta. |
+
+## Steps
+
+1. Go to [developers.facebook.com/apps/creation](https://developers.facebook.com/apps/creation/) and sign in with Facebook.
+2. Enter an app name, for example `Posta for <your name>`, and your contact email. Click **Next**. <!-- unverified label -->
+3. Select the use case **Access the Threads API**. Click **Next**.
+4. When asked about a business portfolio, choose **I don't want to connect a business portfolio yet.** Click **Next**. <!-- unverified label: copied from the Instagram app wizard -->
+5. On the requirements screen, click **Next**, then check the overview and click **Go to dashboard**. <!-- unverified label -->
+6. In the left menu, click **Use cases**, then open **Access the Threads API**. Click **Add** next to `threads_content_publish` and `threads_manage_replies`. `threads_basic` is already there and can't be removed. Posta uses `threads_manage_replies` to post the replies of a thread.
+7. In the left menu of the use case, click **Settings**.
+8. In **Client OAuth Settings**, add `{{redirect_uri}}` as a valid OAuth redirect URI, exactly as Posta shows it, with the slash at the end. Unless you changed it in Posta, it is `https://posta.undivided.app/oauth/`. If Meta also asks for a **Deauthorize callback URL** and a **Data Deletion Requests URL**, enter the same address in both. Click **Save**. <!-- unverified label: whether the two callback fields are required -->
+9. On the same page, copy the **Threads app ID** and the **Threads app secret**. Do not use the App ID from App settings: it is a different number.
+10. On the same page, click **Add or Remove Threads Test Users**. The page changes to **App roles** > **Roles**. Click **Add People**, choose **Threads Tester**, enter your Threads username and send the invitation. <!-- unverified label: Meta's pages say both "Threads Tester" and "Threads Testers" -->
+11. In the Threads app or on threads.com, open your account settings, then **Website permissions**, and accept the invitation from your app. <!-- unverified label: the name of the invitations tab -->
+12. In Posta, paste both values and click the button to sign in. Your browser opens Threads. Approve access.
+
+## Copy these into Posta
+
+| On Meta's screen (Access the Threads API > Settings) | Posta field |
+|---|---|
+| Threads app ID | Client ID |
+| Threads app secret | Client secret |
+
+## If something goes wrong
+
+| Problem | Fix |
+|---|---|
+| Threads says the redirect address is invalid | The address in Client OAuth Settings differs from Posta's. Meta may have added or removed the slash at the end. Make it match `{{redirect_uri}}` exactly. |
+| "The user has not accepted the invite to test the app" | Accept the invitation in Threads (step 11), then sign in again from Posta. |
+| "Matching code was not found or was already used" | The sign-in code was used or expired (it lasts 1 hour, once). Start the sign-in again from Posta. |
+| Sign-in fails and you used the App ID from App settings | That is the Facebook App ID. Use the Threads app ID and Threads app secret from the use case's Settings. |
+| The first post works but the replies of a thread fail | `threads_manage_replies` is missing. Go back to step 6, add it, then sign in again from Posta and approve every permission. |
+| Posta cannot post a photo or video | Check your storage bucket in Posta. Photos must be JPEG or PNG, videos MP4 or MOV, at most 5 minutes. |
+| Posta says to sign in again after about two months | Threads sign-ins last 60 days unless Posta renews them. Sign in again from Posta. |
+| "access_denied" | You cancelled the Threads screen. Start again and approve. |
+
+## Sources
+
+- https://developers.facebook.com/docs/development/create-an-app
+- https://developers.facebook.com/documentation/development/create-an-app/threads-use-case
+- https://developers.facebook.com/documentation/threads/get-started/create-an-app
+- https://developers.facebook.com/docs/threads/get-started (accepting a tester invitation in Website permissions)
+- https://developers.facebook.com/docs/threads/get-started/get-access-tokens-and-permissions
+- https://developers.facebook.com/documentation/threads/get-started/long-lived-tokens
+- https://developers.facebook.com/docs/threads/posts (500 characters, 20 carousel items, 5 links, 250 posts in 24 hours)
+- https://developers.facebook.com/documentation/threads/retrieve-and-manage-replies/create-replies (`threads_manage_replies`, testers only for unapproved apps)
+- https://developers.facebook.com/documentation/threads/troubleshooting (1,000 replies in 24 hours)
+- https://developers.facebook.com/docs/threads/overview (JPEG and PNG; MP4 or MOV, 5 minutes)
+- docs/PLATFORM-RULES.md (checked 2026-12-10)
