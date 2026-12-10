@@ -124,6 +124,8 @@ pub fn run() {
             commands::disconnect_channel,
             commands::sign_in_page_url,
             commands::set_sign_in_page_url,
+            commands::channel_analytics,
+            commands::post_analytics,
         ])
         .build(tauri::generate_context!())
         .expect("error while building Posta");

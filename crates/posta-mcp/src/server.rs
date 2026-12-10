@@ -383,6 +383,30 @@ pub struct SettingOptionsArgs {
     pub key: String,
 }
 
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ChannelAnalyticsArgs {
+    /// Channel id from list_channels.
+    pub channel_id: String,
+    /// The period in days, ending today. One of the platform's analyticsDays from
+    /// list_platforms (Facebook: 7, 30 or 90; Instagram and TikTok: 7 or 30). Default 7.
+    #[serde(default)]
+    pub days: Option<u32>,
+    /// Ask the platform again instead of using an answer from the last hour.
+    #[serde(default)]
+    pub refresh: bool,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct PostAnalyticsArgs {
+    /// Post id (from list_posts). Only published posts have statistics.
+    pub id: String,
+    /// Ask the platform again instead of using an answer from the last hour.
+    #[serde(default)]
+    pub refresh: bool,
+}
+
 // ---------- server ----------
 
 #[derive(Clone)]
@@ -715,14 +739,20 @@ impl PostaServer {
         let out: Vec<Value> = list
             .into_iter()
             .map(|p| {
-                json!({
+                let mut v = json!({
                     "platform": p.id,
                     "name": p.name,
                     "maxLength": p.max_length,
                     "supportsThreads": p.supports_threads,
                     "supportsMedia": p.supports_media,
                     "connectedChannels": look.channels.values().filter(|c| c.provider == p.id).count(),
-                })
+                });
+                // Statistics (get_channel_analytics): the ranges offered.
+                if let Some(a) = &p.analytics {
+                    v["analyticsDays"] = json!(a.days);
+                    v["postAnalytics"] = json!(a.posts);
+                }
+                v
             })
             .collect();
         json_result(&json!({
@@ -1321,6 +1351,54 @@ impl PostaServer {
             out["scheduler"] = self.scheduler_note().await;
         }
         json_result(&out)
+    }
+
+    /// A channel's statistics over the last days (views, reach, engagement, followers...),
+    /// read live from the platform: named metrics, each with daily points or one value, its
+    /// total for the period and, where the platform gives it (Facebook), the previous period.
+    /// status says what the answer means: ok, notAvailable (the platform has no statistics in
+    /// Posta yet), needsPermission (the channel was connected without the statistics
+    /// permission; permission says which sign-in choice to turn on when reconnecting),
+    /// needsReconnect, or tryLater (rate limit). reason explains it in a sentence to pass on.
+    #[tool(annotations(
+        title = "Get channel statistics",
+        read_only_hint = true,
+        open_world_hint = true
+    ))]
+    async fn get_channel_analytics(
+        &self,
+        Parameters(args): Parameters<ChannelAnalyticsArgs>,
+    ) -> ToolResult {
+        let look = core!(self.lookup().await);
+        if look.channels.is_empty() {
+            return tool_error(NO_CHANNELS);
+        }
+        if look.info(&args.channel_id).is_none() {
+            return tool_error(look.unknown_channel(&args.channel_id));
+        }
+        let a = core!(
+            self.posta
+                .channel_analytics(&args.channel_id, args.days.unwrap_or(7), args.refresh)
+                .await
+        );
+        json_result(&a)
+    }
+
+    /// One published post's statistics (views, reach, likes, comments, shares, clicks...),
+    /// read live from the platform. Same status and reason as get_channel_analytics; posts
+    /// that are not published, thread replies and platforms without post statistics answer
+    /// notAvailable with the reason.
+    #[tool(annotations(
+        title = "Get post statistics",
+        read_only_hint = true,
+        open_world_hint = true
+    ))]
+    async fn get_post_analytics(
+        &self,
+        Parameters(args): Parameters<PostAnalyticsArgs>,
+    ) -> ToolResult {
+        let a = core!(self.posta.post_analytics(&args.id, args.refresh).await);
+        json_result(&a)
     }
 }
 

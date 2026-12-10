@@ -95,6 +95,7 @@ export type Route =
   | { name: "calendar" }
   | { name: "media" }
   | { name: "channels" }
+  | { name: "analytics"; channel?: string; post?: string }
   | { name: "channel-setup"; provider: string; reconnect?: string }
   | { name: "settings"; tab: SettingsTab };
 
@@ -106,6 +107,8 @@ export function parseHash(hash: string): Route {
   switch (parts[0]) {
     case "media":
       return { name: "media" };
+    case "analytics":
+      return { name: "analytics", channel: parts[1], post: parts[2] === "post" ? parts[3] : undefined };
     case "channels":
       if (parts[1] === "add" && parts[2]) return { name: "channel-setup", provider: parts[2], reconnect: parts[3] };
       return { name: "channels" };
@@ -126,6 +129,8 @@ export function routeHref(r: Route): string {
       return "#/media";
     case "channels":
       return "#/channels";
+    case "analytics":
+      return `#/analytics${r.channel ? `/${r.channel}` : ""}${r.channel && r.post ? `/post/${r.post}` : ""}`;
     case "channel-setup":
       return `#/channels/add/${r.provider}${r.reconnect ? `/${r.reconnect}` : ""}`;
     case "settings":

@@ -84,6 +84,8 @@ export interface ProviderInfo {
   connectionMethod?: ConnectionMethod;
   /** Sign-in falls back to the app keys saved for this provider (instagram-facebook: facebook). */
   sharesAppWith?: string;
+  /** Statistics this platform offers (absent: none yet). */
+  analytics?: AnalyticsSupport;
 }
 
 /** One way to connect a platform. The setup screen offers the methods of a group, lowest rank first. */
@@ -330,4 +332,80 @@ export interface ThreadEdit {
   /** Media library ids. */
   media: string[];
   delayMinutes: number;
+}
+
+// ---------------------------------------------------------------- analytics
+
+/** What a provider offers (Postiz analyticsDays, analyticsPreviousPeriod, postAnalytics). */
+export interface AnalyticsSupport {
+  /** The ranges offered, in days. */
+  days: number[];
+  /** The previous period can be compared. */
+  previousPeriod: boolean;
+  /** Per-post statistics. */
+  posts: boolean;
+  /** The permissions reading statistics needs. */
+  permissions: string[];
+  /** The sign-in choice (optionalScopes key) that asks for them. */
+  option: string | null;
+}
+
+export type Aggregation = "sum" | "average" | "latest";
+
+export interface AnalyticsPoint {
+  /** YYYY-MM-DD */
+  date: string;
+  value: number;
+}
+
+export interface AnalyticsBreakdown {
+  label: string;
+  values: { label: string; value: number }[];
+}
+
+export interface AnalyticsMetric {
+  label: string;
+  data: AnalyticsPoint[];
+  aggregation: Aggregation;
+  /** The value is a percentage. */
+  percent: boolean;
+  breakdowns?: AnalyticsBreakdown[];
+  /** The value for the whole period. */
+  total: number | null;
+  /** The same metric over the period before, where the platform gives it. */
+  previous?: { total: number; from: string; to: string };
+}
+
+export type AnalyticsStatus = "ok" | "notAvailable" | "needsPermission" | "needsReconnect" | "tryLater";
+
+export interface PermissionHint {
+  /** The optionalScopes key to turn on when reconnecting. */
+  option: string;
+  label: string;
+  permissions: string[];
+}
+
+export interface ChannelAnalytics {
+  channelId: string;
+  provider: string;
+  days: number;
+  status: AnalyticsStatus;
+  reason: string | null;
+  permission: PermissionHint | null;
+  metrics: AnalyticsMetric[];
+  from: string;
+  to: string;
+  fetchedAt: string | null;
+  comparesPrevious: boolean;
+}
+
+export interface PostAnalytics {
+  postId: string;
+  channelId: string;
+  provider: string;
+  status: AnalyticsStatus;
+  reason: string | null;
+  permission: PermissionHint | null;
+  metrics: AnalyticsMetric[];
+  fetchedAt: string | null;
 }

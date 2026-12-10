@@ -139,6 +139,12 @@ pub struct ProviderInfo {
     /// (0.4).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shares_app_with: Option<String>,
+    /// Statistics this platform offers (`Provider::analytics`): the ranges
+    /// in days, whether the previous period is compared, per-post
+    /// statistics, and the permissions and sign-in choice they need.
+    /// Absent: none. Addition (0.5).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub analytics: Option<crate::analytics::AnalyticsSupport>,
 }
 
 /// One way to connect a platform that can be connected in more than one way.

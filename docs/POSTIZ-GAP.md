@@ -64,8 +64,8 @@ Version 1 scope, decided 2026-12-10: everything that works locally or with a key
 
 | Feature | Status | Size | Notes |
 |---|---|---|---|
-| Channel analytics page | Building | Large | First for Facebook, Instagram and TikTok; often needs an extra permission |
-| Per-post statistics | Building | Medium | |
+| Channel analytics page | Building | Large | Built for Facebook Pages, Instagram (both sign-in methods) and TikTok, tested against stand-in servers only. Each needs a statistics permission, an optional sign-in choice "Also read statistics (Analytics)", off by default. Not yet run against a real account |
+| Per-post statistics | Building | Medium | Same four platforms, opened from the Analytics screen's list of published posts (not yet from the calendar or composer). Not yet run against a real account |
 | Analytics for X, LinkedIn, Threads, Bluesky, Mastodon | Queued | Medium | After the mention picker lands, which edits the same files |
 
 ## Automation and integrations
@@ -77,7 +77,7 @@ Version 1 scope, decided 2026-12-10: everything that works locally or with a key
 | Auto-post from RSS | Queued | Medium | |
 | Outgoing webhooks on publish | Queued | Small | |
 | Local HTTP API | Queued | Medium | Loopback only |
-| More MCP tools (analytics, upload from URL, connect channel) | Queued | Small | |
+| More MCP tools (analytics, upload from URL, connect channel) | Queued | Small | Analytics part built: `get_channel_analytics`, `get_post_analytics` (read only) |
 | Upload media from a URL | Queued | Small | |
 | Media search by file name | Queued | Small | |
 

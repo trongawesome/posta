@@ -6,6 +6,7 @@
 //! `docs/PROVIDER-GUIDE.md`.
 
 pub mod http;
+pub mod insights;
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -744,6 +745,50 @@ pub trait Provider: Send + Sync {
         None
     }
 
+    // ---------------------------------------------------------- analytics
+
+    /// The statistics this platform offers (Postiz `analyticsDays`,
+    /// `analyticsPreviousPeriod`, `postAnalytics`). Default: `None`, which
+    /// the core reports as "not available".
+    fn analytics(&self) -> Option<crate::analytics::AnalyticsSupport> {
+        None
+    }
+
+    /// The permissions in `needed` this channel is known to lack, from what
+    /// it recorded at sign-in. Default: the `grantedScopes` list; nothing
+    /// recorded means nothing known to be lacking.
+    fn analytics_missing(&self, channel: &Secrets, needed: &[String]) -> Vec<String> {
+        crate::analytics::lacking_granted(channel, needed)
+    }
+
+    /// A channel's metrics over `days` days, ending `offset` days before
+    /// today (Postiz `analytics(id, token, date, offset)`; `offset = days`
+    /// loads the previous period). Named series as the platform reports
+    /// them; the core adds the period totals.
+    async fn channel_analytics(
+        &self,
+        _ctx: &ProviderContext,
+        _secrets: &Secrets,
+        _days: u32,
+        _offset: u32,
+    ) -> Result<Vec<crate::analytics::AnalyticsMetric>, crate::analytics::AnalyticsError> {
+        Err(crate::analytics::AnalyticsError::NotAvailable(
+            "Posta can't read statistics from this platform yet".into(),
+        ))
+    }
+
+    /// The metrics of one published post (Postiz `postAnalytics`).
+    async fn post_analytics(
+        &self,
+        _ctx: &ProviderContext,
+        _secrets: &Secrets,
+        _release: &Release,
+    ) -> Result<Vec<crate::analytics::AnalyticsMetric>, crate::analytics::AnalyticsError> {
+        Err(crate::analytics::AnalyticsError::NotAvailable(
+            "Posta can't read post statistics from this platform yet".into(),
+        ))
+    }
+
     // -------------------------------------------------------------- tools
 
     /// Dynamic data the composer can ask for (Postiz integration functions,
@@ -823,6 +868,7 @@ pub fn describe(p: &dyn Provider) -> ProviderInfo {
     info.counted_as = p.length_rule();
     info.connection_method = p.connection_method();
     info.shares_app_with = p.shares_app_with().map(String::from);
+    info.analytics = p.analytics();
     if let Some(spec) = p.oauth() {
         info.auth_kind = crate::types::AuthKind::Oauth;
         info.oauth = Some(spec.public_info());

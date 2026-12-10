@@ -14,9 +14,10 @@ use posta_core::{
 };
 use posta_desktop_lib::changes;
 use posta_desktop_lib::commands::{
-    ops, AddChannelArgs, BeginConnectArgs, BucketArgs, ChooseAccountsArgs, FinishWithUrlArgs,
-    IdArgs, ImportMediaArgs, ListPostsArgs, ProviderArgs, RunToolArgs, SessionArgs,
-    SetChannelDisabledArgs, SetLateWindowArgs, TestBucketArgs, UpdatePostArgs,
+    ops, AddChannelArgs, BeginConnectArgs, BucketArgs, ChannelAnalyticsArgs, ChooseAccountsArgs,
+    FinishWithUrlArgs, IdArgs, ImportMediaArgs, ListPostsArgs, PostAnalyticsArgs, ProviderArgs,
+    RunToolArgs, SessionArgs, SetChannelDisabledArgs, SetLateWindowArgs, TestBucketArgs,
+    UpdatePostArgs,
 };
 use serde_json::{json, Value};
 use wiremock::matchers::{method, path, path_regex};
@@ -1065,4 +1066,69 @@ async fn saved_threads_family_sign_in_page_and_disconnect() {
         .unwrap();
     assert!(!r.revoke_supported);
     assert!(ops::channels(&posta).await.unwrap().is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn analytics_commands_answer_not_available_for_the_mock() {
+    let dir = tempfile::tempdir().unwrap();
+    let posta = open(dir.path());
+    let fields = json!({ "name": "Stats" }).as_object().unwrap().clone();
+    let ch = ops::add_channel(
+        &posta,
+        AddChannelArgs {
+            provider: "mock".into(),
+            fields,
+        },
+    )
+    .await
+    .unwrap();
+    let a = ops::channel_analytics(
+        &posta,
+        ChannelAnalyticsArgs {
+            channel_id: ch.id.clone(),
+            days: 7,
+            refresh: false,
+        },
+    )
+    .await
+    .unwrap();
+    let v = serde_json::to_value(&a).unwrap();
+    assert_eq!(v["status"], json!("notAvailable"));
+    assert_eq!(v["channelId"], json!(ch.id));
+    assert!(v["reason"].as_str().unwrap().contains("statistics"));
+
+    let post = posta
+        .create_post(NewPost {
+            channel_ids: vec![ch.id.clone()],
+            content: "Hi".into(),
+            ..Default::default()
+        })
+        .await
+        .unwrap()
+        .remove(0);
+    let p = ops::post_analytics(
+        &posta,
+        PostAnalyticsArgs {
+            post_id: post.id,
+            refresh: true,
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        serde_json::to_value(&p).unwrap()["status"],
+        json!("notAvailable")
+    );
+
+    let err = ops::channel_analytics(
+        &posta,
+        ChannelAnalyticsArgs {
+            channel_id: "nope".into(),
+            days: 7,
+            refresh: false,
+        },
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(err.code, "not_found");
 }

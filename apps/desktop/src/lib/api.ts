@@ -11,6 +11,7 @@ import type {
   Attempt,
   BucketConfig,
   Channel,
+  ChannelAnalytics,
   ChannelProblem,
   ChannelRemoval,
   ConnectOutcome,
@@ -18,6 +19,7 @@ import type {
   Media,
   NewPost,
   Post,
+  PostAnalytics,
   PostPatch,
   PostStatus,
   ProviderInfo,
@@ -285,6 +287,12 @@ export const saveThread = (rootId: string, items: ThreadEdit[]): Promise<Post[]>
 export const signInPageUrl = (): Promise<string | null> => call("sign_in_page_url");
 /** Saves an https:// address, turns the page off with "", or goes back to the built-in address with null. Resolves with the address now in effect. */
 export const setSignInPageUrl = (url: string | null): Promise<string | null> => call("set_sign_in_page_url", { url });
+
+/** A channel's statistics over the last `days` days, read live from the platform (kept for an hour unless `refresh`). */
+export const channelAnalytics = (channelId: string, days: number, refresh = false): Promise<ChannelAnalytics> =>
+  call("channel_analytics", { channelId, days, refresh });
+/** A published post's statistics. */
+export const postAnalytics = (postId: string, refresh = false): Promise<PostAnalytics> => call("post_analytics", { postId, refresh });
 
 // ---------------------------------------------------------------- events
 

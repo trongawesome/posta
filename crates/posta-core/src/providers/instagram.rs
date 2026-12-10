@@ -47,6 +47,8 @@ use chrono::{DateTime, Utc};
 use serde_json::{Map, Value, json};
 
 use super::http::{Classified, Effect, HttpClient, platform_message};
+use super::insights;
+use crate::analytics::{AnalyticsError, AnalyticsMetric, AnalyticsSupport};
 use super::{
     AccountDetails, Connected, Editor, GRANTED_SCOPES, MediaFile, OutgoingPost, PendingCheck,
     Provider, ProviderContext, ProviderEnv, ProviderError, PublishResult, Release, ReplyTo,
@@ -79,6 +81,16 @@ pub const COMMENTS_OPTION: &str = "comments";
 /// `comments` choice, like Facebook's comment permissions: a permission the
 /// app lacks can stop the whole sign-in, and plain posting does not need it.
 pub const COMMENT_PERMISSION: &str = "instagram_business_manage_comments";
+/// The sign-in choice that adds [`INSIGHTS_PERMISSION`] (statistics).
+pub const ANALYTICS_OPTION: &str = "analytics";
+/// Account and media insights with Instagram Login. Postiz always asks for
+/// it (instagram.standalone.provider.ts:44-49); here only with the
+/// `analytics` choice.
+pub const INSIGHTS_PERMISSION: &str = "instagram_business_manage_insights";
+/// Postiz `analyticsDays` (instagram.standalone.provider.ts:317-319). No
+/// previous period: `follower_count` covers only the last 30 days
+/// (instagram.provider.ts:1318-1319).
+pub const ANALYTICS_DAYS: &[u32] = &[7, 30];
 /// The stored `expiresAt` is this long before the real expiry, so the core's
 /// refresh-before-expiry (5 minutes) runs during the last week instead.
 pub const REFRESH_AHEAD_SECONDS: i64 = 7 * 24 * 3600;
@@ -159,7 +171,29 @@ impl Instagram {
             hint: "Thread replies become comments under your post, such as a first comment. Add instagram_business_manage_comments to your app first.".into(),
             scopes: vec![COMMENT_PERMISSION.into()],
         });
+        spec.optional_scopes.push(ScopeOption {
+            key: ANALYTICS_OPTION.into(),
+            label: "Also read statistics (Analytics)".into(),
+            hint: "Posta reads the account's reach, views and interactions, and each post's statistics. Add instagram_business_manage_insights to your app first.".into(),
+            scopes: vec![INSIGHTS_PERMISSION.into()],
+        });
         spec
+    }
+
+    /// The insights calls for one channel (graph.instagram.com, Bearer).
+    fn insights<'a>(&'a self, secrets: &Secrets) -> Result<insights::IgInsights<'a>, ProviderError> {
+        Ok(insights::IgInsights {
+            http: &self.http,
+            base: format!("{}/{GRAPH_VERSION}", self.graph_base),
+            token: oauth::access_token(secrets)?.to_string(),
+            token_in: TokenIn::Bearer,
+            classify,
+            ig_user: secrets
+                .get(USER_ID)
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string(),
+        })
     }
 
     /// The publishing calls for one channel: graph.instagram.com, the token
@@ -799,6 +833,39 @@ impl Provider for Instagram {
             },
             secrets,
         })
+    }
+
+    fn analytics(&self) -> Option<AnalyticsSupport> {
+        Some(AnalyticsSupport {
+            days: ANALYTICS_DAYS.to_vec(),
+            previous_period: false,
+            posts: true,
+            permissions: vec![INSIGHTS_PERMISSION.into()],
+            option: Some(ANALYTICS_OPTION.into()),
+        })
+    }
+
+    /// Postiz `analytics` with `graph.instagram.com`
+    /// (instagram.standalone.provider.ts:321-329).
+    async fn channel_analytics(
+        &self,
+        ctx: &ProviderContext,
+        secrets: &Secrets,
+        days: u32,
+        offset: u32,
+    ) -> Result<Vec<AnalyticsMetric>, AnalyticsError> {
+        self.insights(secrets)?.account(ctx.now(), days, offset).await
+    }
+
+    /// Postiz `postAnalytics` with `graph.instagram.com`
+    /// (instagram.standalone.provider.ts:331-347).
+    async fn post_analytics(
+        &self,
+        ctx: &ProviderContext,
+        secrets: &Secrets,
+        release: &Release,
+    ) -> Result<Vec<AnalyticsMetric>, AnalyticsError> {
+        self.insights(secrets)?.media(ctx.now(), &release.id).await
     }
 
     async fn refresh_with(

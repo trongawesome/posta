@@ -129,3 +129,30 @@ All additive; existing calls and JSON keep their shape.
 - `ProviderInfo.sharesAppWith: string | absent`: the provider whose saved app credentials sign-in falls back to when none are saved for this one (`instagram-facebook` -> `facebook`).
 - `AppCredentialStatus.sharedFrom: string | absent`: when nothing is saved for the provider but its `sharesAppWith` provider has credentials saved, that provider's name; `fields` then holds their non-secret values and `configured` stays false. `begin_connect` uses them for fields left empty.
 - `Provider::connection_method()` and `Provider::shares_app_with()` (default `None`). Existing providers compile unchanged.
+
+## Additions 0.5
+
+All additive; existing calls and JSON keep their shape. Nothing new in the database.
+
+Types (`posta_core::analytics`, camelCase JSON):
+
+- `AnalyticsPoint {date, total}`, `Aggregation` (`sum` | `average` | `latest`), `AnalyticsBreakdown {label, parts: [{label, total, percent?}]}`, `PreviousPeriod {total, from, to}`.
+- `AnalyticsMetric {label, data: [AnalyticsPoint], aggregation, percent, breakdowns, total, previous?}`: `total` is the period's sum, average or latest value, as Postiz `withPeriodTotals`; `previous` only when the platform gives the period before.
+- `AnalyticsStatus`: `ok` | `notAvailable` | `needsPermission` | `needsReconnect` | `tryLater`. `PermissionHint {option, label, permissions}` names the sign-in choice and the permissions to add.
+- `ChannelAnalytics {channelId, provider, days, status, reason?, permission?, metrics, from, to, fetchedAt, comparesPrevious}` and `PostAnalytics {postId, channelId, provider, status, reason?, permission?, metrics, fetchedAt}`.
+- `AnalyticsSupport {days, previousPeriod, posts, permissions, option}`; `ProviderInfo.analytics: AnalyticsSupport | absent`.
+
+Core (`Posta`):
+
+- `channel_analytics(channel_id, days, refresh) -> ChannelAnalytics` and `post_analytics(post_id, refresh) -> PostAnalytics`. Only a channel or post that does not exist, or a `days` the platform does not offer, is an error (`invalid`); everything else is a status with a `reason`. Answers are kept in memory for an hour unless `refresh`. A post that is not published, a thread reply, or a post with no platform id answers `notAvailable`.
+- `forget_analytics(channel_id)`: drops the kept answers; called when a channel is reconnected.
+- `Provider::analytics()` (default `None`), `Provider::analytics_missing(secrets, needed)` (default: the permissions missing from `grantedScopes`), `Provider::channel_analytics(ctx, secrets, days, offset)` and `Provider::post_analytics(ctx, secrets, release)` (default: not available). Existing providers compile unchanged.
+- `HttpClient::send_once`: one request, no retries (statistics answer "try later" instead of waiting).
+
+Tauri commands added: `channel_analytics {channelId, days, refresh?}`, `post_analytics {postId, refresh?}`.
+
+MCP: `get_channel_analytics {channelId, days?: 7, refresh?}` and `get_post_analytics {id, refresh?}`, both read only. `list_platforms` shows `analyticsDays` and `postAnalytics` where a platform has statistics.
+
+CLI: `posta analytics channel <id> [--days 7] [--refresh]` and `posta analytics post <id> [--refresh]`, with `--json` as elsewhere.
+
+Sign-in choice `analytics` ("Also read statistics (Analytics)") on `facebook`, `instagram`, `instagram-facebook` and `tiktok`; guide steps for it carry `"option": "analytics"` in `docs/guides/steps.json`.

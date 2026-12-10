@@ -273,6 +273,27 @@ pub fn json_message(body: &str) -> Option<String> {
 }
 
 impl HttpClient {
+    /// One request with no retries, whatever the status (analytics: a person
+    /// is waiting, so a rate limit is reported at once instead of waited
+    /// out). A transport failure is `Retryable` (reads only).
+    pub async fn send_once<F>(&self, build: F) -> Result<HttpResponse, ProviderError>
+    where
+        F: FnOnce(&reqwest::Client) -> reqwest::RequestBuilder,
+    {
+        let resp = build(&self.client)
+            .send()
+            .await
+            .map_err(|e| transport_error(&e, Effect::Safe))?;
+        let status = resp.status().as_u16();
+        let headers = resp.headers().clone();
+        let body = resp.bytes().await.map(|b| b.to_vec()).unwrap_or_default();
+        Ok(HttpResponse {
+            status,
+            body,
+            headers,
+        })
+    }
+
     /// Waits using the injected sleeper (for provider polling loops).
     pub async fn pause(&self, d: Duration) {
         self.sleeper.sleep(d).await;

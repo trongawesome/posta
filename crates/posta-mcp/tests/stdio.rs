@@ -289,7 +289,9 @@ async fn every_tool_over_stdio() {
         [
             "create_post",
             "delete_post",
+            "get_channel_analytics",
             "get_post",
+            "get_post_analytics",
             "get_setting_options",
             "import_media",
             "list_channels",
@@ -313,6 +315,8 @@ async fn every_tool_over_stdio() {
         "list_media",
         "scheduler_status",
         "list_posts_needing_attention",
+        "get_channel_analytics",
+        "get_post_analytics",
     ] {
         assert_eq!(
             find(&tools, name)["annotations"]["readOnlyHint"],
