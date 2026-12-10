@@ -56,7 +56,7 @@ function redirectFor(provider: string): string {
       return "http://localhost:17321/callback";
     default:
       // LinkedIn and Instagram want https: a small bounce page hands the code back to the app.
-      return "https://oauth.posta.example/return";
+      return "https://posta.undivided.app/oauth/";
   }
 }
 

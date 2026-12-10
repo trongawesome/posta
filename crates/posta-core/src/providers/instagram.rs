@@ -34,9 +34,11 @@
 //! container unpublished, and a container found `PUBLISHED` completes the
 //! post instead of publishing it again.
 //!
-//! Registered only when `POSTA_OAUTH_BOUNCE_URL` names the HTTPS page that
-//! forwards Instagram's redirect to Posta's loopback listener: Instagram
-//! does not accept `http://127.0.0.1` redirects (docs/PLATFORM-RULES.md).
+//! Always registered. Instagram does not accept `http://127.0.0.1` redirects
+//! (docs/PLATFORM-RULES.md), so sign-in goes through Posta's HTTPS sign-in
+//! page (`docs/bounce/`), which forwards to the loopback listener. When that
+//! page is turned off, `ProviderInfo.oauth.signInPageMissing` says so and
+//! `begin_connect` returns `Error::SignInPageMissing`.
 
 use std::sync::Arc;
 
@@ -61,18 +63,23 @@ pub const MAX_CAPTION: i64 = 2200;
 pub const MAX_ITEMS: usize = 20;
 /// Alt text limit (Postiz `checkValidity`).
 pub const MAX_ALT: usize = 1000;
-/// Permissions requested; the same as docs/guides/instagram.md step 7.
-pub const SCOPES: [&str; 2] = [
+/// Permissions requested and checked after sign-in; the same as
+/// docs/guides/instagram.md step 7. `instagram_business_manage_comments`
+/// posts the first comment (`POST /{media-id}/comments`; the IG Media
+/// comments reference lists it for Instagram Login).
+pub const SCOPES: [&str; 3] = [
     "instagram_business_basic",
     "instagram_business_content_publish",
+    "instagram_business_manage_comments",
 ];
 /// The stored `expiresAt` is this long before the real expiry, so the core's
 /// refresh-before-expiry (5 minutes) runs during the last week instead.
 pub const REFRESH_AHEAD_SECONDS: i64 = 7 * 24 * 3600;
 /// Long-lived tokens last 60 days (used when Instagram gives no `expires_in`).
 pub const DEFAULT_LIFETIME_SECONDS: i64 = 60 * 24 * 3600;
-/// The environment variable naming the HTTPS bounce page.
-pub const BOUNCE_ENV: &str = "POSTA_OAUTH_BOUNCE_URL";
+/// The environment variable naming Posta's sign-in page (kept for
+/// callers; the core reads it, see [`crate::oauth::BOUNCE_URL_ENV`]).
+pub const BOUNCE_ENV: &str = crate::oauth::BOUNCE_URL_ENV;
 
 /// Secret keys besides the standard OAuth ones.
 const USER_ID: &str = "userId";
@@ -91,18 +98,14 @@ pub struct Instagram {
     redirect: RedirectStyle,
 }
 
-/// Registered only when a bounce page is configured (see the module docs).
+/// Always registered (see the module docs).
 pub fn register(env: &ProviderEnv) -> Option<Arc<dyn Provider>> {
-    let url = std::env::var(BOUNCE_ENV).ok()?;
-    let url = url.trim();
-    if !url.starts_with("https://") {
-        return None;
-    }
-    Some(Arc::new(Instagram::new(env.http.clone(), url)))
+    Some(Arc::new(Instagram::new(env.http.clone(), "")))
 }
 
 impl Instagram {
-    /// The real hosts, with Instagram's redirect going to `bounce_url`.
+    /// The real hosts, with Instagram's redirect going to `bounce_url`
+    /// (empty: Posta's sign-in page as configured in the core).
     pub fn new(http: HttpClient, bounce_url: &str) -> Self {
         Self {
             http,
@@ -361,7 +364,7 @@ impl Provider for Instagram {
     }
 
     fn validate(&self, post: &OutgoingPost, is_reply: bool) -> Result<(), String> {
-        let len = posta_text::count_length("instagram", &post.content);
+        // Caption and comment length (MAX_CAPTION) is checked by the core.
         if is_reply {
             if !post.media.is_empty() {
                 return Err(
@@ -372,11 +375,6 @@ impl Provider for Instagram {
             if post.content.trim().is_empty() {
                 return Err("the comment is empty".into());
             }
-            if len > MAX_CAPTION {
-                return Err(format!(
-                    "comments can be at most {MAX_CAPTION} characters (this one has {len})"
-                ));
-            }
             return Ok(());
         }
         if post.media.is_empty() {
@@ -386,11 +384,6 @@ impl Provider for Instagram {
             return Err(format!(
                 "Instagram takes at most {MAX_ITEMS} photos or videos in one post (this one has {})",
                 post.media.len()
-            ));
-        }
-        if len > MAX_CAPTION {
-            return Err(format!(
-                "captions can be at most {MAX_CAPTION} characters (this one has {len})"
             ));
         }
         for m in &post.media {

@@ -32,6 +32,10 @@ use crate::types::{
 macro_rules! providers {
     ($($m:ident),* $(,)?) => {
         $(pub mod $m;)*
+        /// The provider modules in the `providers!` list, in order. A
+        /// module's provider id is its name with `_` written as `-`.
+        pub const BUILTIN_MODULES: &[&str] = &[$(stringify!($m)),*];
+
         fn builtin(env: &ProviderEnv) -> Vec<Arc<dyn Provider>> {
             let mut v: Vec<Arc<dyn Provider>> = Vec::new();
             $( if let Some(p) = $m::register(env) { v.push(p); } )*
@@ -139,6 +143,94 @@ pub struct OutgoingPost {
     pub content: String,
     pub media: Vec<MediaFile>,
     pub settings: Value,
+}
+
+/// What a provider's checks see besides the post (`validate_with`,
+/// `max_length_for`, `needs_media_host_for`).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct ValidationContext {
+    /// The post is a thread reply (a comment on platforms that thread with
+    /// comments).
+    pub is_reply: bool,
+    /// The channel's stored data without credentials (see
+    /// [`public_channel_data`]), such as X's `verified`. Empty when the
+    /// check runs without a channel.
+    pub channel: Secrets,
+    /// A storage bucket (media host) is set up.
+    pub has_media_host: bool,
+    /// The settings of the thread's first post (for the first post, its own
+    /// settings). Replies are stored without settings of their own, so a
+    /// per-post choice such as X's "Verified account" is read from here.
+    pub root_settings: Value,
+}
+
+impl ValidationContext {
+    /// A setting of the thread's first post (`Null` if absent).
+    pub fn root_setting(&self, key: &str) -> &Value {
+        self.root_settings.get(key).unwrap_or(&Value::Null)
+    }
+
+    /// A stored channel value (`Null` if absent).
+    pub fn channel_value(&self, key: &str) -> &Value {
+        self.channel.get(key).unwrap_or(&Value::Null)
+    }
+}
+
+/// The channel's stored data a check may see: everything except tokens,
+/// passwords, secrets and the app credentials.
+pub fn public_channel_data(secrets: &Secrets) -> Secrets {
+    secrets
+        .iter()
+        .filter(|(k, _)| {
+            let k = k.to_ascii_lowercase();
+            !(k == "app"
+                || k.contains("token")
+                || k.contains("secret")
+                || k.contains("password")
+                || k.contains("verifier"))
+        })
+        .map(|(k, v)| (k.clone(), v.clone()))
+        .collect()
+}
+
+/// The one length check, for every provider: the text as the platform
+/// counts it (`text_length`) against `max_length_for` (0: no limit).
+pub fn check_length(
+    p: &dyn Provider,
+    ctx: &ValidationContext,
+    post: &OutgoingPost,
+) -> Result<(), String> {
+    let max = p.max_length_for(ctx, post);
+    if max == 0 {
+        return Ok(());
+    }
+    let n = p.text_length(&post.content);
+    if n <= max {
+        return Ok(());
+    }
+    let name = p.info().name;
+    let what = if ctx.is_reply {
+        "thread replies"
+    } else {
+        "posts"
+    };
+    let mut msg = format!("{name} {what} can be at most {max} characters (this one has {n})");
+    if let Some(h) = p.length_hint(ctx, post, n) {
+        msg.push_str(". ");
+        msg.push_str(&h);
+    }
+    Err(msg)
+}
+
+/// Every provider check on one post, in order: length, then the
+/// provider's own rules.
+pub fn check_post(
+    p: &dyn Provider,
+    ctx: &ValidationContext,
+    post: &OutgoingPost,
+) -> Result<(), String> {
+    check_length(p, ctx, post)?;
+    p.validate_with(ctx, post)
 }
 
 /// A post already on the platform.
@@ -351,6 +443,36 @@ pub trait Provider: Send + Sync {
         Ok(())
     }
 
+    /// `validate` with the channel's stored data, whether a bucket is set up,
+    /// and the thread's first-post settings. The core calls this one (after
+    /// the length check, which it does itself with `max_length_for`); the
+    /// default calls `validate`.
+    fn validate_with(&self, ctx: &ValidationContext, post: &OutgoingPost) -> Result<(), String> {
+        self.validate(post, ctx.is_reply)
+    }
+
+    /// The length of `text` as the platform counts it. Default: UTF-16 code
+    /// units, or X's weighted count for `x` (`posta_text::count_length`).
+    fn text_length(&self, text: &str) -> usize {
+        crate::text::count_length(&self.info().id, text).max(0) as usize
+    }
+
+    /// The most `text_length` this post may have; 0 for no limit. Default:
+    /// `info().max_length`. The core enforces it for every provider.
+    fn max_length_for(&self, _ctx: &ValidationContext, _post: &OutgoingPost) -> usize {
+        self.info().max_length
+    }
+
+    /// An extra sentence for the too-long message (X: how to allow 4,000).
+    fn length_hint(
+        &self,
+        _ctx: &ValidationContext,
+        _post: &OutgoingPost,
+        _length: usize,
+    ) -> Option<String> {
+        None
+    }
+
     /// Per-post settings the composer shows. Required fields, select options
     /// and lengths are checked by the core before `validate`.
     fn settings_fields(&self) -> Vec<SettingField> {
@@ -368,6 +490,13 @@ pub trait Provider: Send + Sync {
     /// user to connect a bucket before scheduling.
     fn needs_media_host(&self) -> bool {
         false
+    }
+
+    /// Whether this post needs a storage bucket, decided per post: the core
+    /// refuses to schedule it while none is set up. Default: the post has
+    /// media and `needs_media_host()` (or `info().needs_media_host`).
+    fn needs_media_host_for(&self, _ctx: &ValidationContext, post: &OutgoingPost) -> bool {
+        !post.media.is_empty() && (self.needs_media_host() || self.info().needs_media_host)
     }
 
     // ------------------------------------------------------- fields sign-in

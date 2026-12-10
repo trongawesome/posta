@@ -7,14 +7,22 @@ The guides were written from each platform's official documentation on 2026-12-1
 | Platform | Guide | Time it takes | Cost | What works | What does not |
 |---|---|---|---|---|---|
 | X | [x.md](x.md) | Varies | Pay per use: $0.015 per post, $0.200 per post with a link, bought as prepaid credits | Posting to your own account | Free posting; posting while your computer is off |
-| LinkedIn | [linkedin.md](linkedin.md) | Varies | No fee in LinkedIn's docs | Posting to your personal profile, up to 150 posts a day | Company pages; posting while your computer is off |
-| Facebook | [facebook.md](facebook.md) | Varies | No fee in Meta's docs | Posting to a Page you manage; Facebook holds scheduled posts, so your computer can be off | Public visibility before Meta reviews your app: posts may be visible only to you |
-| Instagram | [instagram.md](instagram.md) | Varies | No fee in Meta's docs; needs a storage bucket | Posting to a professional account, up to 100 posts in 24 hours | Images without a storage bucket; public visibility from an unreviewed app is not documented; posting while your computer is off |
-| TikTok | [tiktok.md](tiktok.md) | Varies | No fee in TikTok's docs | Private video posts, on an account set to private | Public posts, photo slideshows, library music, editing or deleting; posting while your computer is off |
-| Storage bucket (Cloudflare R2) | [storage-bucket.md](storage-bucket.md) | Varies | Free tier: 10 GB-month storage, 1 million Class A and 10 million Class B operations a month; usage above is billed | Images for Instagram | Needs an R2 subscription in your Cloudflare account |
+| LinkedIn | [linkedin.md](linkedin.md) | Varies | No fee in LinkedIn's docs | Posting to your personal profile (text, links, up to 20 images or one video, comments), up to 150 posts a day | Company pages; posting while your computer is off |
+| Facebook | [facebook.md](facebook.md) | Varies | No fee in Meta's docs | Posting to a Page you manage, with comments; Facebook holds scheduled posts, so your computer can be off | Public visibility before Meta reviews your app: posts may be visible only to you |
+| Instagram | [instagram.md](instagram.md) | Varies | No fee in Meta's docs; needs a storage bucket | Posting to a professional account (carousels up to 20 items, comments), up to 100 posts in 24 hours | Images without a storage bucket; public visibility from an unreviewed app is not documented; posting while your computer is off |
+| TikTok | [tiktok.md](tiktok.md) | Varies | No fee in TikTok's docs | Private video and photo posts on an account set to private, or drafts sent to your TikTok inbox | Public posts; photos without a storage bucket on a verified address; library music, editing or deleting; posting while your computer is off |
+| Storage bucket (Cloudflare R2) | [storage-bucket.md](storage-bucket.md) | Varies | Free tier: 10 GB-month storage, 1 million Class A and 10 million Class B operations a month; usage above is billed | Images for Instagram; photos for TikTok | Needs an R2 subscription in your Cloudflare account |
 
 "Connect with Posta" will connect these platforms in one click, without a developer app. It is coming later and will be part of the paid service.
 
 ## For the app
 
 `steps.json` holds the same steps in a form the setup screen can show. Text in double braces, such as `{{redirect_uri}}`, is filled in by Posta.
+
+Redirect addresses Posta shows, by platform:
+
+| Platform | Address to register |
+|---|---|
+| X | `http://127.0.0.1:8723/callback` |
+| TikTok | `http://127.0.0.1:*/callback/` (any port) |
+| LinkedIn, Facebook, Instagram | Posta's sign-in page, `https://posta.undivided.app/oauth/` unless changed in Posta (see [../bounce/README.md](../bounce/README.md)) |

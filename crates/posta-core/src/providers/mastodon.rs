@@ -235,13 +235,12 @@ impl Provider for Mastodon {
         10
     }
 
+    /// Mastodon counts characters (the core checks the limit).
+    fn text_length(&self, text: &str) -> usize {
+        text.chars().count()
+    }
+
     fn validate(&self, post: &OutgoingPost, _is_reply: bool) -> Result<(), String> {
-        let n = post.content.chars().count();
-        if n > MAX_LENGTH {
-            return Err(format!(
-                "Mastodon posts can be at most {MAX_LENGTH} characters (this one has {n})"
-            ));
-        }
         if post.media.len() > MAX_MEDIA {
             return Err(format!(
                 "Mastodon allows at most {MAX_MEDIA} attachments per post"

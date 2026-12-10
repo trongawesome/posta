@@ -30,7 +30,7 @@ use tokio::io::{AsyncReadExt, AsyncSeekExt};
 use super::http::{Classified, Effect, HttpClient};
 use super::{
     AccountDetails, Connected, MediaFile, OutgoingPost, PendingCheck, Provider, ProviderContext,
-    ProviderEnv, ProviderError, PublishResult, Release, Secrets,
+    ProviderEnv, ProviderError, PublishResult, Release, Secrets, ValidationContext,
 };
 use crate::oauth::{self, AppCredentials, OAuthSpec, Pkce, RedirectStyle, TokenSet};
 use crate::types::{FieldKind, FieldSpec, ProviderInfo, SettingField, SettingKind, ToolSpec};
@@ -626,8 +626,15 @@ impl Provider for TikTok {
 
     /// Videos are uploaded as files, so a bucket is not needed for every
     /// TikTok post; photo posts ask for one when they are sent.
+    /// Videos are uploaded, so the provider as a whole needs no bucket.
     fn needs_media_host(&self) -> bool {
         false
+    }
+
+    /// Photo posts do: TikTok downloads each photo from a verified domain
+    /// (`PULL_FROM_URL`), so scheduling one without a bucket is refused.
+    fn needs_media_host_for(&self, _ctx: &ValidationContext, post: &OutgoingPost) -> bool {
+        post.media.iter().any(|m| !is_video(m))
     }
 
     fn settings_fields(&self) -> Vec<SettingField> {
@@ -731,12 +738,7 @@ impl Provider for TikTok {
                 }
             }
         }
-        let n = utf16(&post.content);
-        if n > MAX_LENGTH {
-            return Err(format!(
-                "the caption can be at most {MAX_LENGTH} characters (this one has {n})"
-            ));
-        }
+        // Caption length (MAX_LENGTH, UTF-16) is checked by the core.
         let s = &post.settings;
         if let Some(t) = text(s, "title")
             && utf16(t) > 90

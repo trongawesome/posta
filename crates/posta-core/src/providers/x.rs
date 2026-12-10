@@ -38,7 +38,7 @@ use super::http::{Classified, Effect, HttpClient};
 use super::{
     AccountDetails, Connected, Editor, MediaFile, MentionFormat, OutgoingPost, PendingCheck,
     Provider, ProviderContext, ProviderEnv, ProviderError, PublishResult, Release, ReplyTo,
-    Secrets,
+    Secrets, ValidationContext,
 };
 use crate::oauth::{self, AppCredentials, OAuthSpec, Pkce, RedirectStyle, TokenSet};
 use crate::types::{FieldKind, FieldSpec, ProviderInfo, SettingField, SettingKind};
@@ -358,6 +358,14 @@ fn username(s: &Secrets) -> String {
 }
 
 /// Postiz `assetBoolean` (social.abstract.ts:318-323).
+/// X Premium: the post's "Verified account" setting, the first post's (for
+/// a reply), or the account's `verified` flag saved at sign-in.
+fn premium(ctx: &ValidationContext, post: &OutgoingPost) -> bool {
+    flag(&post.settings["verified"])
+        || flag(ctx.root_setting("verified"))
+        || flag(ctx.channel_value("verified"))
+}
+
 fn flag(v: &Value) -> bool {
     match v {
         Value::Bool(b) => *b,
@@ -549,25 +557,32 @@ impl Provider for X {
         ]
     }
 
-    fn validate(&self, post: &OutgoingPost, _is_reply: bool) -> Result<(), String> {
-        let premium = flag(&post.settings["verified"]);
-        let limit = if premium {
-            MAX_WEIGHTED_PREMIUM
+    /// 280 weighted characters, 4,000 with X Premium (x.provider.ts:94-106).
+    /// Premium is the post's "Verified account" setting, the thread's first
+    /// post's (replies have no settings of their own), or the account's
+    /// `verified` flag saved at sign-in.
+    fn max_length_for(&self, ctx: &ValidationContext, post: &OutgoingPost) -> usize {
+        if premium(ctx, post) {
+            MAX_WEIGHTED_PREMIUM as usize
         } else {
-            MAX_WEIGHTED
-        };
-        let n = crate::text::weighted_length(&post.content);
-        if n > limit {
-            let mut msg = format!(
-                "X posts can be at most {limit} characters, counted the way X counts them (this one has {n})"
-            );
-            if !premium && n <= MAX_WEIGHTED_PREMIUM {
-                msg.push_str(
-                    ". If your account has X Premium, turn on \"Verified account\" to allow up to 4,000",
-                );
-            }
-            return Err(msg);
+            MAX_WEIGHTED as usize
         }
+    }
+
+    fn length_hint(
+        &self,
+        ctx: &ValidationContext,
+        post: &OutgoingPost,
+        length: usize,
+    ) -> Option<String> {
+        (!premium(ctx, post) && length <= MAX_WEIGHTED_PREMIUM as usize).then(|| {
+            "X counts links as 23 and some characters as 2. If your account has X Premium, \
+             turn on \"Verified account\" to allow up to 4,000"
+                .into()
+        })
+    }
+
+    fn validate(&self, post: &OutgoingPost, _is_reply: bool) -> Result<(), String> {
         if post.content.trim().is_empty() && post.media.is_empty() {
             return Err("add some text or media: X does not accept an empty post".into());
         }

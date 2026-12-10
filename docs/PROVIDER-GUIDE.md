@@ -47,7 +47,7 @@ Then add the module name to the one list in `crates/posta-core/src/providers/mod
 providers! { bluesky, mastodon, mock, mock_oauth, example, }
 ```
 
-That macro declares the module and calls its `register`. The order of the list is the order platforms are shown in.
+That macro declares the module, calls its `register` and lists it in `providers::BUILTIN_MODULES`. The order of the list is the order platforms are shown in. The registry test (`tests/additions.rs`) reads `BUILTIN_MODULES`, so it needs no edit: it expects every module to register, with an id equal to the module name with `-` for `_`, and only `mock*` providers to be hidden unless `POSTA_ENABLE_MOCK=1`. Keep `register` unconditional: a platform that can't work yet should still be listed and say why (see the sign-in page below), not disappear.
 
 ## 2. How people connect an account
 
@@ -106,10 +106,12 @@ Pick the options from PLATFORM-RULES.md:
 | Choice | Options |
 |---|---|
 | `Pkce` | `None`; `S256` (RFC 7636, base64url); `HexSha256` (TikTok: hex SHA-256 of the verifier) |
-| `RedirectStyle` | `LoopbackFixed { host, port, path }`: the platform needs the exact address registered (X: `http://127.0.0.1:<port>/callback`). `LoopbackAny { host, path }`: any port is accepted (TikTok desktop apps). `Bounce { url, path }`: the platform requires HTTPS (LinkedIn, Facebook, Instagram, Threads): the platform redirects to a static HTTPS page that forwards the query to `http://127.0.0.1:<port><path>`, where the port is the last `.`-separated part of `state` |
+| `RedirectStyle` | `LoopbackFixed { host, port, path }`: the platform needs the exact address registered (X: `http://127.0.0.1:<port>/callback`). `LoopbackAny { host, path }`: any port is accepted (TikTok desktop apps). `RedirectStyle::sign_in_page()`: the platform requires HTTPS (LinkedIn, Facebook, Instagram, Threads). The platform redirects to Posta's sign-in page (`docs/bounce/`), which forwards the query to `http://127.0.0.1:<port>/callback`, where the port is the last `.`-separated part of `state`. Use this, not your own address: the core fills in the one configured address (see below). `Bounce { url, path }` with a non-empty `url` is for tests |
 | Other `OAuthSpec` fields (public) | `scope_separator` (default space), `client_id_param` (default `client_id`; TikTok uses `client_key`), `token_auth` (`Body` or `Basic`, how the client secret is sent), `extra_auth_params` |
 
 Defaults you can override when a platform is unusual: `authorize_url(spec, req)` (build the sign-in address yourself) and `exchange_code(ctx, spec, app, code, verifier, redirect_uri)`. The helpers in `crate::oauth` (`standard_authorize_url`, `exchange_code`, `refresh_tokens`, `refresh_secrets`, `TokenSet::from_json`) do the common form-encoded flow.
+
+Posta's sign-in page is one setting for every platform that uses it: the value saved with `Posta::set_sign_in_page_url`, else `POSTA_OAUTH_BOUNCE_URL`, else `oauth::DEFAULT_SIGN_IN_PAGE_URL` (`https://posta.undivided.app/oauth/`). `Posta::providers()` puts it in `oauth.redirectUri`, which is the exact address people register. If the value that applies is explicitly empty, `oauth.redirectUri` is empty, `oauth.signInPageMissing` holds a sentence for the UI, and `begin_connect` returns `Error::SignInPageMissing` (code `sign_in_page_missing`). `LoopbackAny` shows the address with the wildcard port the platform expects (`http://127.0.0.1:*/callback/` for TikTok).
 
 Stored token keys: `oauth::ACCESS_TOKEN` (`accessToken`), `oauth::REFRESH_TOKEN` (`refreshToken`), `oauth::EXPIRES_AT` (unix seconds), and `app` (the app credentials, so refresh works later). Read the token with `oauth::access_token(secrets)?`.
 
@@ -129,10 +131,15 @@ Only `info` is required. Everything else has a default that is right for a simpl
 | `mention_format()` | how mentions are written (`MentionFormat::Handle` gives `@handle`) | none |
 | `inline_images(settings)` | keep `<img>` in the text (articles) | false |
 | `validate(post, is_reply)` | platform rules checked before a post is scheduled; return `Err("sentence")` | accept |
+| `validate_with(ctx, post)` | the same, with a `ValidationContext`: the channel's stored data without credentials (`ctx.channel`), whether a bucket is set up (`ctx.has_media_host`), the thread's first-post settings (`ctx.root_settings`; replies have none of their own) and `ctx.is_reply`. The core calls this one | calls `validate` |
+| `text_length(text)` | how the platform counts characters | UTF-16 units; X's weighted count for `x` |
+| `max_length_for(ctx, post)` | the limit for this post (X: 4,000 with Premium); 0 for none | `info().max_length` |
+| `length_hint(ctx, post, length)` | an extra sentence for the too-long message | none |
 | `settings_fields()` | per-post settings the composer shows (privacy, title, board) | none |
 | `tools()` / `run_tool(ctx, secrets, name, args)` | dynamic lists for settings (boards, playlists); a setting points at one with `options_tool` | none |
 | `platform_scheduling()` | the platform can hold a post until its time (Facebook Pages `scheduled_publish_time`) | none |
 | `needs_media_host()` | the platform fetches media by URL, so a storage bucket is needed | false |
+| `needs_media_host_for(ctx, post)` | per post: this post needs a bucket (TikTok: photos yes, a video no) | post has media and `needs_media_host()` |
 | `connect(fields)` | fields sign-in | error "connects through the browser" |
 | `oauth()`, `authorize_url`, `exchange_code`, `oauth_connect` | browser sign-in | none |
 | `needs_account_selection`, `list_accounts`, `select_account` | account choice | false / none |
@@ -159,6 +166,8 @@ let v: Value = self.http.send_json(Effect::Publish, classify, |c| {
 
 - `Effect::Safe` for reads, sign-ins and uploads; `Effect::Publish` for the call that publishes. A timeout after a publish request was sent becomes `Unknown` (the post goes to "needs review" instead of being sent twice).
 - The builder closure is called again on each retry. Rebuild multipart bodies inside it.
+- `send` returns an `HttpResponse` with `status`, `body` and `headers`; `resp.header("x-restli-id")` reads one (LinkedIn's post id and upload `ETag`s come this way). Don't write a private copy of the retry loop to get at headers.
+- Unclassified errors use the platform's own message, read by `http::platform_message` from a top-level `message`, `error_description`, `error` (text) or `detail`, or Meta's nested `error.error_user_msg` / `error.message`, or `error_message`. You don't need a classifier fallback just to surface a nested message.
 - `classify(body, status) -> Option<Classified>` lets you map platform error texts, like Postiz's `handleErrors`: `Classified::RefreshToken(msg)` (token expired), `BadBody(msg)` (the post is wrong: fail with this message), `Retry(msg)` (try again later), `Disconnect(msg)` (access revoked: the channel needs reconnecting). Use `no_classifier` when the defaults are enough: 401 is `RefreshToken`, 429/rate-limit text and unclassified 500s are retried, anything else is `BadBody` with the platform's message.
 
 What each `ProviderError` does in the scheduler:
@@ -186,7 +195,7 @@ A post that was pending when the app quit is still `publishing` after a restart 
 ## 6. Media: bytes or a public URL
 
 - The platform takes an upload: read the file with `ctx.media_bytes(&m).await?` (or `tokio::fs::read(&m.path)`) and upload it. `m.mime`, `m.width`, `m.height`, `m.alt` are known.
-- The platform fetches media from a URL (Instagram, Threads, TikTok photos, Pinterest): return `true` from `needs_media_host()` and call `ctx.public_url(&m).await?`. Core uploads the file to the person's S3-compatible bucket (Cloudflare R2, AWS S3) with the right `Content-Type` and returns a public URL, or a presigned URL valid for 15 minutes that serves the file directly (no redirects). The file is deleted once the post is published or has failed. With no bucket configured, posts with media are refused when they are scheduled, with an error telling the person to connect a bucket.
+- The platform fetches media from a URL (Instagram, Threads, TikTok photos, Pinterest): return `true` from `needs_media_host()` (or decide per post in `needs_media_host_for`, as TikTok does for photos) and call `ctx.public_url(&m).await?`. Core uploads the file to the person's S3-compatible bucket (Cloudflare R2, AWS S3) with the right `Content-Type` and returns a public URL, or a presigned URL valid for 15 minutes that serves the file directly (no redirects). The file is deleted once the post is published or has failed. With no bucket configured, posts that need one are refused when they are scheduled, with an error telling the person to connect a bucket.
 
 ## 7. Settings, validation and scheduling on the platform
 
@@ -203,7 +212,7 @@ fn settings_fields(&self) -> Vec<SettingField> {
 }
 ```
 
-Core checks required fields, select choices and lengths before a post is scheduled (drafts are not checked) and the composer shows the form from this list. `validate` is for anything else (counts, combinations, X's weighted length via `crate::text::weighted_length`). It receives the converted text and the real settings.
+Core checks required fields, select choices and lengths before a post is scheduled (drafts are not checked) and the composer shows the form from this list. Core also checks the post's length, for every provider, in one place (`providers::check_length`): `text_length` against `max_length_for`, so don't repeat it in `validate`. It then refuses a post that `needs_media_host_for` says needs a bucket when none is set up (`Error::MediaHostRequired`). `validate` / `validate_with` is for anything else (counts, combinations). It receives the converted text and the real settings; thread replies are checked with `ctx.is_reply` and the first post's settings in `ctx.root_settings`.
 
 `platform_scheduling()` returns `PlatformScheduling { min_lead_minutes, max_lead_minutes }`. Posts far enough ahead are handed to the platform with `ctx.scheduled_for()` set (pass it as the platform's scheduled time) and shown as "sent from platform". Posts sooner than the minimum, thread posts, and posts whose hand-over time was missed while the computer was off are sent from this computer at their time.
 
@@ -241,14 +250,14 @@ Simulated time: `env.clock.advance(..)` then `posta.tick()`. Retries wait on a `
 
 ## 9. Checklist
 
-- [ ] One file `providers/<id>.rs` with `pub fn register(env: &ProviderEnv)`, and `<id>` added to the `providers!` list.
+- [ ] One file `providers/<id>.rs` with `pub fn register(env: &ProviderEnv)` that always registers, and `<id>` added to the `providers!` list (the registry test follows on its own).
 - [ ] `info()`: id, name, fields, `max_length`, threads, media.
-- [ ] Sign-in: `connect` or `oauth()` + `oauth_connect` (+ account selection if one sign-in has several accounts). Redirect style and PKCE match PLATFORM-RULES.md.
+- [ ] Sign-in: `connect` or `oauth()` + `oauth_connect` (+ account selection if one sign-in has several accounts). Redirect style and PKCE match PLATFORM-RULES.md; HTTPS-only platforms use `RedirectStyle::sign_in_page()`.
 - [ ] `refresh_with` if the platform's tokens expire.
 - [ ] `publish_with` / `comment_with` through `self.http` with `Effect::Publish`, and a `classify` function for the platform's error texts.
 - [ ] `editor()` and `mention_format()` copied from Postiz.
 - [ ] Media: bytes, or `needs_media_host()` + `ctx.public_url`.
-- [ ] `validate` and `settings_fields` for the platform's rules.
+- [ ] `max_length` in `info()` (and `text_length` / `max_length_for` if the platform counts differently), `validate` and `settings_fields` for the platform's other rules.
 - [ ] Pending publishing if the platform processes posts.
 - [ ] `platform_scheduling` only if the platform really holds posts (today: Facebook Pages).
 - [ ] Error messages are sentences a person can act on.

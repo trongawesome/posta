@@ -3,6 +3,8 @@
 ## What you'll be able to do
 
 - Publish posts to your own X account from Posta, at the time you choose.
+- Publish threads: each reply in a Posta thread is posted as a reply to the one before.
+- Posts up to 280 characters, counted the way X counts them (links count as 23). With X Premium, up to 4,000: turn on "Verified account (X Premium)" in the post's X settings. Posta also allows 4,000 when X reports your account as verified at sign-in. The first post's setting applies to the whole thread.
 
 ## What you won't
 
@@ -23,7 +25,7 @@ You will create a developer app: a registration that lets Posta post for you. It
 
 | Placeholder | What it is |
 |---|---|
-| `{{redirect_uri}}` | The return address: where X sends you back to Posta after you sign in. |
+| `{{redirect_uri}}` | The return address: where X sends you back to Posta after you sign in. It is `http://127.0.0.1:8723/callback`. |
 | `{{website_url}}` | A web address you can give X if it asks for one. |
 
 ## Steps
@@ -36,7 +38,7 @@ You will create a developer app: a registration that lets Posta post for you. It
 6. Open your app's settings and find the authentication settings. <!-- unverified label -->
 7. Turn on OAuth 2.0 (X's way of signing in other apps). <!-- unverified label -->
 8. For the type of app, choose **Native App**. This kind of app has no secret, which is what Posta needs.
-9. In the callback address list, paste `{{redirect_uri}}` exactly as Posta shows it. Do not add or remove a slash at the end. <!-- unverified label: docs say "callback URL" and "allowlist", not the field name -->
+9. In the callback address list, paste `{{redirect_uri}}` exactly as Posta shows it: `http://127.0.0.1:8723/callback`. Do not add or remove a slash at the end. <!-- unverified label: docs say "callback URL" and "allowlist", not the field name -->
 10. If X asks for a website address, paste `{{website_url}}`. <!-- unverified label -->
 11. Save the settings. <!-- unverified label -->
 12. Open **Keys and Tokens** and copy the **Client ID**.

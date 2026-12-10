@@ -254,13 +254,12 @@ impl Provider for MockOAuth {
         vec![ToolSpec::new("boards", "The account's boards, as {value, label}")]
     }
 
+    /// Counted like X; the core checks `max_length`.
+    fn text_length(&self, text: &str) -> usize {
+        crate::text::weighted_length(text).max(0) as usize
+    }
+
     fn validate(&self, post: &OutgoingPost, _is_reply: bool) -> Result<(), String> {
-        let n = crate::text::weighted_length(&post.content);
-        if n > MAX_WEIGHTED {
-            return Err(format!(
-                "posts can be at most {MAX_WEIGHTED} characters, counted like X (this one has {n})"
-            ));
-        }
         if post.content.trim().is_empty() && post.media.is_empty() {
             return Err("the post is empty".into());
         }

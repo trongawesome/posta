@@ -124,7 +124,9 @@ impl Fake {
             codes: HashSet::new(),
             token: String::new(),
             generation: 0,
-            permissions: "instagram_business_basic,instagram_business_content_publish".into(),
+            permissions:
+                "instagram_business_basic,instagram_business_content_publish,instagram_business_manage_comments"
+                    .into(),
             refresh_ok: true,
             in_progress: 1,
             checks: HashMap::new(),
@@ -571,7 +573,7 @@ async fn sign_in_exchanges_for_a_long_lived_token_and_reads_the_account() {
     assert_eq!(q["response_type"], "code");
     assert_eq!(
         q["scope"],
-        "instagram_business_basic,instagram_business_content_publish"
+        "instagram_business_basic,instagram_business_content_publish,instagram_business_manage_comments"
     );
     assert_eq!(q["enable_fb_login"], "0");
     assert!(port.parse::<u16>().unwrap() > 0);

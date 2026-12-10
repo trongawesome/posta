@@ -1300,3 +1300,86 @@ fn classifier_maps_postiz_texts() {
     );
     assert_eq!(x::classify("{}", 400), None);
 }
+
+#[tokio::test]
+async fn premium_length_applies_to_thread_replies() {
+    let e = XEnv::new().await;
+    let ch = e.connect().await;
+    let reply = |text: String| ThreadItem {
+        content: text,
+        ..Default::default()
+    };
+    let long = "a".repeat(1000);
+    // Replies have no settings of their own: the first post's "Verified
+    // account" applies to the whole thread.
+    let mut premium = e.new_post(&ch.id, "first", json!({"verified": true}), vec![]);
+    premium.thread = vec![reply(long.clone())];
+    assert!(e.posta.validate_post(&premium).await.is_ok());
+    let mut plain = e.new_post(&ch.id, "first", json!({}), vec![]);
+    plain.thread = vec![reply(long.clone())];
+    let err = e.posta.validate_post(&plain).await.unwrap_err().to_string();
+    assert!(
+        err.starts_with("X: X thread replies can be at most 280 characters (this one has 1000)"),
+        "{err}"
+    );
+    assert!(err.contains("Verified account"), "{err}");
+    let mut too_long = premium.clone();
+    too_long.thread = vec![reply("a".repeat(4001))];
+    let err = e
+        .posta
+        .validate_post(&too_long)
+        .await
+        .unwrap_err()
+        .to_string();
+    assert!(err.contains("at most 4000"), "{err}");
+
+    // Editing a reply later is checked with the first post's settings too.
+    premium.thread = vec![reply("short".into())];
+    let posts = e.posta.create_post(premium).await.unwrap();
+    let reply_id = posts[1].id.clone();
+    let edit = |c: &str| PostPatch {
+        content: Some(c.into()),
+        ..Default::default()
+    };
+    assert!(e.posta.update_post(&reply_id, edit(&long)).await.is_ok());
+    let posts = e.posta.create_post(plain_thread(&e, &ch.id)).await.unwrap();
+    let err = e
+        .posta
+        .update_post(&posts[1].id, edit(&long))
+        .await
+        .unwrap_err()
+        .to_string();
+    assert!(err.contains("at most 280"), "{err}");
+}
+
+fn plain_thread(e: &XEnv, ch: &str) -> NewPost {
+    let mut p = e.new_post(ch, "first", json!({}), vec![]);
+    p.thread = vec![ThreadItem {
+        content: "short".into(),
+        ..Default::default()
+    }];
+    p
+}
+
+#[tokio::test]
+async fn a_verified_account_saved_at_sign_in_allows_4000() {
+    use posta_core::providers::{OutgoingPost, ValidationContext, check_post, public_channel_data};
+    let e = XEnv::new().await;
+    let p = provider(&e.fake, e.port);
+    let post = OutgoingPost {
+        post_id: "p".into(),
+        content: "a".repeat(1000),
+        media: vec![],
+        settings: json!({}),
+    };
+    let mut ctx = ValidationContext::default();
+    assert!(check_post(&p, &ctx, &post).is_err());
+    let mut stored = serde_json::Map::new();
+    stored.insert("verified".into(), json!(true));
+    stored.insert("access_token".into(), json!("secret-token"));
+    stored.insert("refresh_token".into(), json!("r"));
+    stored.insert("app".into(), json!({"client_id": "c"}));
+    ctx.channel = public_channel_data(&stored);
+    assert_eq!(ctx.channel.len(), 1, "credentials are not passed to checks");
+    assert!(check_post(&p, &ctx, &post).is_ok());
+}

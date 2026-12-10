@@ -176,32 +176,39 @@ async fn errors_read_as_sentences_and_have_codes() {
 
 #[test]
 fn registry_lists_builtins_and_mocks_on_request() {
+    // Derived from the `providers!` list, so adding a provider needs no edit
+    // here: every module registers (none depends on the environment), its id
+    // is the module name with `-` for `_`, and the test providers (`mock*`)
+    // appear only when asked for.
     let http = HttpClient::default();
     let ids = |mock| {
-        ProviderRegistry::with_env(&ProviderEnv {
+        let mut v = ProviderRegistry::with_env(&ProviderEnv {
             http: http.clone(),
             mock_enabled: mock,
         })
         .all()
         .map(|p| p.info().id)
-        .collect::<Vec<_>>()
+        .collect::<Vec<_>>();
+        v.sort();
+        v
     };
-    assert_eq!(
-        ids(false),
-        ["bluesky", "facebook", "mastodon", "tiktok", "x"]
-    );
-    assert_eq!(
-        ids(true),
-        [
-            "bluesky",
-            "facebook",
-            "mastodon",
-            "mock",
-            "mock-oauth",
-            "tiktok",
-            "x"
-        ]
-    );
+    let mut expected: Vec<String> = posta_core::providers::BUILTIN_MODULES
+        .iter()
+        .map(|m| m.replace('_', "-"))
+        .collect();
+    expected.sort();
+    assert_eq!(ids(true), expected);
+    let real: Vec<String> = expected
+        .iter()
+        .filter(|id| !id.starts_with("mock"))
+        .cloned()
+        .collect();
+    assert_eq!(ids(false), real);
+    assert!(!real.is_empty());
+    // The five priority platforms are always listed, whatever is configured.
+    for id in ["x", "linkedin", "facebook", "instagram", "tiktok"] {
+        assert!(real.iter().any(|r| r == id), "{id} missing from {real:?}");
+    }
 }
 
 #[tokio::test]

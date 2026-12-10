@@ -55,9 +55,20 @@ pub enum Effect {
 pub struct HttpResponse {
     pub status: u16,
     pub body: Vec<u8>,
+    /// The response headers (for platforms that answer in a header, such as
+    /// LinkedIn's `x-restli-id` and the `ETag` of an uploaded part).
+    pub headers: reqwest::header::HeaderMap,
 }
 
 impl HttpResponse {
+    /// A header's value as text, if present and readable. Names are
+    /// case-insensitive.
+    pub fn header(&self, name: &str) -> Option<String> {
+        self.headers
+            .get(name)
+            .and_then(|v| v.to_str().ok())
+            .map(String::from)
+    }
     pub fn text(&self) -> String {
         String::from_utf8_lossy(&self.body).into_owned()
     }
@@ -130,6 +141,7 @@ impl HttpClient {
                 .await
                 .map_err(|e| transport_error(&e, effect))?;
             let status = resp.status().as_u16();
+            let headers = resp.headers().clone();
             let body = match resp.bytes().await {
                 Ok(b) => b.to_vec(),
                 Err(e) if (200..300).contains(&status) => {
@@ -145,7 +157,11 @@ impl HttpClient {
                 Err(_) => Vec::new(),
             };
             if (200..300).contains(&status) {
-                return Ok(HttpResponse { status, body });
+                return Ok(HttpResponse {
+                    status,
+                    body,
+                    headers,
+                });
             }
 
             let text = String::from_utf8_lossy(&body).into_owned();
@@ -217,20 +233,43 @@ fn transport_error(e: &reqwest::Error, effect: Effect) -> ProviderError {
     ProviderError::Unknown(format!("the connection failed while sending the post: {e}"))
 }
 
-/// Pulls a readable message out of a platform error body.
+/// Pulls a readable message out of a platform error body: a top-level
+/// `message`, `error_description`, `error` (text) or `detail`, or the nested
+/// form Meta uses, `{"error": {"error_user_msg" | "message": ...}}`, or
+/// `error_message`.
 pub fn platform_message(body: &str) -> String {
-    if let Ok(v) = serde_json::from_str::<Value>(body) {
-        for key in ["message", "error_description", "error", "detail"] {
-            if let Some(s) = v.get(key).and_then(Value::as_str) {
-                return s.to_string();
-            }
-        }
+    if let Some(m) = json_message(body) {
+        return m;
     }
     let mut s: String = body.chars().take(300).collect();
     if s.is_empty() {
         s = "no details".into();
     }
     s
+}
+
+/// The message of a JSON error body, if it has one (see
+/// [`platform_message`]).
+pub fn json_message(body: &str) -> Option<String> {
+    let v = serde_json::from_str::<Value>(body).ok()?;
+    let text = |p: &str| {
+        v.pointer(p)
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(String::from)
+    };
+    [
+        "/message",
+        "/error_description",
+        "/error",
+        "/detail",
+        "/error/error_user_msg",
+        "/error/message",
+        "/error_message",
+    ]
+    .iter()
+    .find_map(|p| text(p))
 }
 
 impl HttpClient {

@@ -635,8 +635,11 @@ async fn description_declares_oauth_settings_and_tools() {
     assert_eq!(v["oauth"]["anyPort"], json!(true));
     assert_eq!(
         v["oauth"]["redirectUri"],
-        json!("http://127.0.0.1/callback/")
+        json!("http://127.0.0.1:*/callback/"),
+        "TikTok Login Kit for Desktop: register the wildcard port"
     );
+    assert_eq!(v["oauth"]["usesSignInPage"], json!(false));
+    assert!(v["oauth"].get("signInPageMissing").is_none());
     assert_eq!(
         v["oauth"]["scopes"],
         json!(["user.info.basic", "video.publish", "video.upload"])
@@ -935,8 +938,27 @@ async fn photos_without_a_bucket_fail_with_the_verified_domain_rule() {
     let t = T::new().await;
     let ch = t.connect().await;
     let jpg = t.media(image_file(t.dir.path(), "c.jpg", 20, 20)).await;
+    let video = t.media(mp4(t.dir.path(), "v.mp4", 3000)).await;
     t.posta.set_media_host(None);
+    // Decided per post at scheduling time: photos need a bucket, a video
+    // does not.
+    let err = t
+        .posta
+        .create_post(t.new_post(&ch.id, "x", vec![jpg.clone()], private()))
+        .await
+        .unwrap_err();
+    assert!(matches!(err, Error::MediaHostRequired(_)), "{err:?}");
+    assert!(
+        t.posta
+            .validate_post(&t.new_post(&ch.id, "x", vec![video], private()))
+            .await
+            .is_ok()
+    );
+    // The bucket goes away after scheduling: refused at send time with the
+    // verified-domain rule, nothing sent.
+    t.posta.set_media_host(Some(t.host.clone()));
     let p = t.post_now(&ch.id, "x", vec![jpg], private()).await;
+    t.posta.set_media_host(None);
     t.posta.tick().await.unwrap();
     let got = t.post(&p.id).await;
     assert_eq!(got.status, PostStatus::Failed);

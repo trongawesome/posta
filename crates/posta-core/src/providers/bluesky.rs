@@ -320,13 +320,12 @@ impl Provider for Bluesky {
         6
     }
 
+    /// Bluesky counts graphemes (the core checks the limit).
+    fn text_length(&self, text: &str) -> usize {
+        text.graphemes(true).count()
+    }
+
     fn validate(&self, post: &OutgoingPost, _is_reply: bool) -> Result<(), String> {
-        let n = post.content.graphemes(true).count();
-        if n > MAX_GRAPHEMES {
-            return Err(format!(
-                "Bluesky posts can be at most {MAX_GRAPHEMES} characters (this one has {n})"
-            ));
-        }
         if post.media.len() > MAX_IMAGES {
             return Err(format!(
                 "Bluesky allows at most {MAX_IMAGES} images per post"

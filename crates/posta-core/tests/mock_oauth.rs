@@ -748,7 +748,7 @@ async fn provider_description_has_the_additions() {
     assert_eq!(v["oauth"]["anyPort"], json!(true));
     assert_eq!(
         v["oauth"]["redirectUri"],
-        json!("http://127.0.0.1/callback")
+        json!("http://127.0.0.1:*/callback")
     );
     assert_eq!(v["settingsFields"][0]["key"], json!("visibility"));
     assert_eq!(v["settingsFields"][0]["required"], json!(true));

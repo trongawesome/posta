@@ -183,6 +183,7 @@ impl Fb {
             "pages_show_list",
             "pages_manage_posts",
             "pages_read_engagement",
+            "pages_manage_engagement",
         ])
         .await;
         match self.sign_in().await.0.unwrap() {
@@ -376,6 +377,7 @@ async fn sign_in_exchanges_for_a_long_lived_token_and_stores_the_page_token() {
         "pages_show_list",
         "pages_manage_posts",
         "pages_read_engagement",
+        "pages_manage_engagement",
     ])
     .await;
     let (out, auth) = fb.sign_in().await;
@@ -400,7 +402,7 @@ async fn sign_in_exchanges_for_a_long_lived_token_and_stores_the_page_token() {
     assert_eq!(auth["redirect_uri"], BOUNCE);
     assert_eq!(
         auth["scope"],
-        "pages_show_list,pages_manage_posts,pages_read_engagement"
+        "pages_show_list,pages_manage_posts,pages_read_engagement,pages_manage_engagement"
     );
     assert_eq!(auth["auth_type"], "rerequest");
     assert_eq!(auth["response_type"], "code");
@@ -520,6 +522,7 @@ async fn page_without_a_token_cannot_be_chosen() {
         "pages_show_list",
         "pages_manage_posts",
         "pages_read_engagement",
+        "pages_manage_engagement",
     ])
     .await;
     let sid = match fb.sign_in().await.0.unwrap() {
@@ -1000,7 +1003,8 @@ async fn unclassified_refusal_keeps_facebooks_message() {
     assert_eq!(got.status, PostStatus::Failed);
     assert_eq!(
         got.error.as_deref(),
-        Some("Facebook refused the request: Invalid parameter")
+        Some("HTTP 400: Invalid parameter"),
+        "the shared helper reads Facebook's nested error.message"
     );
     assert_eq!(fb.requests("POST", "/v27.0/p1/feed").await.len(), 1);
 }
@@ -1137,13 +1141,15 @@ fn error_texts_map_like_postiz() {
     );
     // Postiz: a 401 is bad-body, not a refresh.
     assert_eq!(kind(facebook::classify("{}", 401)), "bad");
-    // Unclassified: 4xx keeps Facebook's message, 429/5xx left to the
-    // shared rules (retried).
+    // Unclassified: left to the shared rules (4xx keeps Facebook's nested
+    // message through `platform_message`; 429/5xx are retried).
     assert_eq!(
-        facebook::classify(&body(100, 0, "Bad thing"), 400),
-        Some(Classified::BadBody(
-            "Facebook refused the request: Bad thing".into()
-        ))
+        kind(facebook::classify(&body(100, 0, "Bad thing"), 400)),
+        "none"
+    );
+    assert_eq!(
+        posta_core::providers::http::platform_message(&body(100, 0, "Bad thing")),
+        "Bad thing"
     );
     assert_eq!(kind(facebook::classify(&body(4, 0, "limit"), 429)), "none");
     assert_eq!(kind(facebook::classify(&body(2, 0, "down"), 500)), "none");
@@ -1226,7 +1232,8 @@ async fn description_declares_browser_sign_in_and_platform_scheduling() {
         json!([
             "pages_show_list",
             "pages_manage_posts",
-            "pages_read_engagement"
+            "pages_read_engagement",
+            "pages_manage_engagement"
         ])
     );
     assert_eq!(v["fields"][0]["key"], json!("client_id"));

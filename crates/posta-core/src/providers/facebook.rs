@@ -3,7 +3,7 @@
 //! src/integrations/social/facebook.provider.ts).
 //!
 //! Sign-in: Facebook Login with the person's own app id and secret, through
-//! an HTTPS bounce page (Facebook refuses `http://` redirects once an app is
+//! Posta's HTTPS sign-in page (`docs/bounce/`) (Facebook refuses `http://` redirects once an app is
 //! Live, docs/PLATFORM-RULES.md). The code is exchanged for a short-lived user
 //! token, which is exchanged for a long-lived one, as Postiz does. The person
 //! then picks a Page; the channel keeps that Page's access token.
@@ -62,18 +62,19 @@ pub const MAX_LENGTH: usize = 63206;
 pub const TOKEN_DAYS: i64 = 59;
 /// page/photos reference: "Files can not exceed 10MB."
 pub const MAX_PHOTO_BYTES: u64 = 10 * 1024 * 1024;
-/// Only what publishing to a Page needs. `pages_show_list` lists the Pages
-/// (`/me/accounts`); the photos reference and the Video API publishing guide
-/// list it with the other two.
+/// What publishing to a Page and commenting on it need, all checked after
+/// sign-in. `pages_show_list` lists the Pages (`/me/accounts`; Pages API
+/// "Get Started" lists it with the others). `pages_manage_posts` and
+/// `pages_read_engagement` publish. `pages_manage_engagement` posts thread
+/// replies, which are comments on the Page post (Graph API
+/// `/{object-id}/comments` reference, "Publishing": "The
+/// `pages_manage_engagement` permission").
 pub const SCOPES: &[&str] = &[
     "pages_show_list",
     "pages_manage_posts",
     "pages_read_engagement",
+    "pages_manage_engagement",
 ];
-/// The bounce page Facebook redirects to when `POSTA_OAUTH_BOUNCE_URL` is not
-/// set. Placeholder: Posta has no hosted bounce page yet (same placeholder as
-/// apps/desktop/src/lib/mock.ts).
-pub const DEFAULT_BOUNCE_URL: &str = "https://oauth.posta.example/return";
 const PHOTO_TYPES: &[&str] = &[
     "image/jpeg",
     "image/png",
@@ -109,17 +110,16 @@ pub struct Facebook {
     bounce_url: String,
 }
 
+/// Always registered. Sign-in goes through Posta's sign-in page, whose
+/// address the core fills in (`ProviderInfo.oauth.signInPageMissing` and
+/// `Error::SignInPageMissing` when it is turned off).
 pub fn register(env: &ProviderEnv) -> Option<Arc<dyn Provider>> {
-    let bounce =
-        std::env::var("POSTA_OAUTH_BOUNCE_URL").unwrap_or_else(|_| DEFAULT_BOUNCE_URL.into());
-    Some(Arc::new(Facebook::new(
-        env.http.clone(),
-        Hosts::default(),
-        &bounce,
-    )))
+    Some(Arc::new(Facebook::new(env.http.clone(), Hosts::default(), "")))
 }
 
 impl Facebook {
+    /// `bounce_url` is the HTTPS page Facebook redirects to; empty means
+    /// Posta's sign-in page as configured in the core.
     pub fn new(http: HttpClient, hosts: Hosts, bounce_url: &str) -> Self {
         let trim = |s: &str| s.trim_end_matches('/').to_string();
         Self {
@@ -506,14 +506,8 @@ pub fn classify(body: &str, status: u16) -> Option<Classified> {
     if status == 401 {
         return bad("Facebook refused the request with an unknown error. Try again later");
     }
-    if (400..500).contains(&status) && status != 429 {
-        let msg = serde_json::from_str::<Value>(body)
-            .ok()
-            .and_then(|v| v["error"]["message"].as_str().map(String::from));
-        if let Some(m) = msg {
-            return Some(Classified::BadBody(format!("Facebook refused the request: {m}")));
-        }
-    }
+    // Anything else follows the shared rules; `http::platform_message` reads
+    // Facebook's nested `{"error": {"message"}}`.
     None
 }
 
@@ -646,13 +640,12 @@ impl Provider for Facebook {
         ]
     }
 
+    /// Characters (Postiz `maxLength`); the core checks the limit.
+    fn text_length(&self, text: &str) -> usize {
+        text.chars().count()
+    }
+
     fn validate(&self, post: &OutgoingPost, is_reply: bool) -> Result<(), String> {
-        let n = post.content.chars().count();
-        if n > MAX_LENGTH {
-            return Err(format!(
-                "Facebook posts can be at most {MAX_LENGTH} characters (this one has {n})"
-            ));
-        }
         if post.content.trim().is_empty() && post.media.is_empty() {
             return Err("the post is empty".into());
         }

@@ -26,14 +26,13 @@
 //! returned one, is used.
 
 use std::sync::Arc;
-use std::time::Duration;
 
 use async_trait::async_trait;
 use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
 use regex::Regex;
 use serde_json::{Value, json};
 
-use super::http::{Classified, Effect, HttpClient, platform_message};
+use super::http::{Classified, Effect, HttpClient};
 use super::{
     AccountDetails, Connected, Editor, MediaFile, MentionFormat, OutgoingPost, PendingCheck,
     Provider, ProviderContext, ProviderEnv, ProviderError, PublishResult, Release, ReplyTo,
@@ -63,14 +62,7 @@ const MAX_STATUS_STALLS: u64 = 10;
 /// products. Postiz also asks for `r_basicprofile` and the organization
 /// scopes (linkedin.provider.ts:70), which self-serve apps don't get.
 pub const SCOPES: &[&str] = &["openid", "profile", "w_member_social"];
-/// The HTTPS page LinkedIn redirects to; it forwards the query to the
-/// loopback listener (port = last `.` part of `state`). Posta has no hosted
-/// bounce page yet; `register` needs `POSTA_LINKEDIN_REDIRECT_URL`. This
-/// placeholder is only the default of `Linkedin::new`.
-pub const DEFAULT_REDIRECT_URL: &str = "https://oauth.posta.example/return";
 const SECRET_PERSON: &str = "personId";
-const RETRY_WAIT: Duration = Duration::from_secs(5);
-const MAX_RETRIES: u32 = 3;
 
 /// `encodeURIComponent`: everything but `A-Z a-z 0-9 - _ . ! ~ * ' ( )`.
 const URI_COMPONENT: &AsciiSet = &NON_ALPHANUMERIC
@@ -86,48 +78,28 @@ const URI_COMPONENT: &AsciiSet = &NON_ALPHANUMERIC
 
 pub struct Linkedin {
     http: HttpClient,
-    /// Only for the two responses whose headers matter (`x-restli-id` of a
-    /// new post, `ETag` of a video part): `HttpClient` returns status and
-    /// body only. Errors are handled exactly like `HttpClient::send`.
-    raw: reqwest::Client,
     api: String,
     oauth_base: String,
     redirect: RedirectStyle,
 }
 
-/// Registered only when `POSTA_LINKEDIN_REDIRECT_URL` names the HTTPS bounce
-/// page: LinkedIn's standard flow accepts HTTPS redirects only and Posta has
-/// no hosted bounce page yet, so without one the sign-in cannot complete.
+/// Always registered. LinkedIn's standard flow accepts HTTPS redirects only,
+/// so sign-in goes through Posta's sign-in page; when that page is turned
+/// off, `ProviderInfo.oauth.signInPageMissing` says so and `begin_connect`
+/// returns `Error::SignInPageMissing`.
 pub fn register(env: &ProviderEnv) -> Option<Arc<dyn Provider>> {
-    let url = std::env::var("POSTA_LINKEDIN_REDIRECT_URL")
-        .ok()
-        .filter(|s| !s.trim().is_empty())?;
-    Some(Arc::new(Linkedin::new(env.http.clone()).with_redirect(
-        RedirectStyle::Bounce {
-            url,
-            path: "/callback".into(),
-        },
-    )))
+    Some(Arc::new(Linkedin::new(env.http.clone())))
 }
 
 impl Linkedin {
-    /// The real LinkedIn endpoints.
+    /// The real LinkedIn endpoints, signing in through Posta's sign-in page
+    /// (the core fills in its address; see [`RedirectStyle::sign_in_page`]).
     pub fn new(http: HttpClient) -> Self {
-        let raw = reqwest::Client::builder()
-            .user_agent(concat!("Posta/", env!("CARGO_PKG_VERSION")))
-            .connect_timeout(Duration::from_secs(30))
-            .timeout(Duration::from_secs(300))
-            .build()
-            .expect("http client");
         Self {
             http,
-            raw,
             api: "https://api.linkedin.com".into(),
             oauth_base: "https://www.linkedin.com".into(),
-            redirect: RedirectStyle::Bounce {
-                url: DEFAULT_REDIRECT_URL.into(),
-                path: "/callback".into(),
-            },
+            redirect: RedirectStyle::sign_in_page(),
         }
     }
 
@@ -176,78 +148,6 @@ impl Linkedin {
                     .body(body.to_string())
             })
             .await
-    }
-
-    /// `HttpClient::send` with the response headers. Same rules: 2xx is
-    /// success; 429, an unclassified 500, rate-limit text or `Retry` wait and
-    /// retry (3 retries); then the classifier, 401 -> `RefreshToken`, else
-    /// `BadBody`. Transport failures follow `Effect`.
-    async fn send_raw<F>(
-        &self,
-        effect: Effect,
-        build: F,
-    ) -> Result<(reqwest::header::HeaderMap, Vec<u8>), ProviderError>
-    where
-        F: Fn(&reqwest::Client) -> reqwest::RequestBuilder,
-    {
-        let mut retries = 0u32;
-        let mut last_message = String::from("Unknown Error");
-        loop {
-            let resp = build(&self.raw)
-                .send()
-                .await
-                .map_err(|e| transport_error(&e, effect))?;
-            let status = resp.status().as_u16();
-            let headers = resp.headers().clone();
-            let body = match resp.bytes().await {
-                Ok(b) => b.to_vec(),
-                Err(e) if (200..300).contains(&status) => {
-                    return Err(match effect {
-                        Effect::Safe => {
-                            ProviderError::Retryable(format!("could not read the response: {e}"))
-                        }
-                        Effect::Publish => ProviderError::Unknown(format!(
-                            "LinkedIn accepted the request but the response could not be read: {e}"
-                        )),
-                    });
-                }
-                Err(_) => Vec::new(),
-            };
-            if (200..300).contains(&status) {
-                return Ok((headers, body));
-            }
-            let text = String::from_utf8_lossy(&body).into_owned();
-            if retries >= MAX_RETRIES {
-                return Err(ProviderError::BadBody(format!(
-                    "{last_message} (HTTP {status}: {})",
-                    platform_message(&text)
-                )));
-            }
-            let classified = classify(if text.is_empty() { "{}" } else { &text }, status);
-            let rate_limited = status == 429
-                || (status == 500 && classified.is_none())
-                || text.contains("rate_limit_exceeded")
-                || text.contains("Rate limit");
-            if rate_limited || matches!(classified, Some(Classified::Retry(_))) {
-                last_message = match &classified {
-                    Some(Classified::Retry(m)) => m.clone(),
-                    _ => format!("Rate limited or server error (HTTP {status})"),
-                };
-                self.http.pause(RETRY_WAIT).await;
-                retries += 1;
-                continue;
-            }
-            return Err(match classified {
-                Some(Classified::Disconnect(m)) => ProviderError::Disconnected(m),
-                Some(Classified::RefreshToken(_)) => ProviderError::RefreshToken,
-                None if status == 401 => ProviderError::RefreshToken,
-                Some(Classified::BadBody(m)) => ProviderError::BadBody(m),
-                _ => ProviderError::BadBody(format!(
-                    "LinkedIn refused the request (HTTP {status}: {})",
-                    platform_message(&text)
-                )),
-            });
-        }
     }
 
     // ------------------------------------------------------------ media
@@ -333,16 +233,16 @@ impl Linkedin {
                 )));
             }
             let chunk = bytes[first..=last].to_vec();
-            let (headers, _) = self
-                .send_raw(Effect::Safe, |c| {
+            let resp = self
+                .http
+                .send(Effect::Safe, classify, |c| {
                     self.rest(c.put(&url), token)
                         .header("Content-Type", "application/octet-stream")
                         .body(chunk.clone())
                 })
                 .await?;
-            let etag = headers
-                .get("etag")
-                .and_then(|h| h.to_str().ok())
+            let etag = resp
+                .header("etag")
                 .map(|s| s.trim_matches('"').to_string())
                 .ok_or_else(|| missing("the id of an uploaded video part (ETag)"))?;
             etags.push(etag);
@@ -380,16 +280,16 @@ impl Linkedin {
     ) -> Result<Release, ProviderError> {
         let body = post_payload(person, text, media);
         let url = format!("{}/rest/posts", self.api);
-        let (headers, _) = self
-            .send_raw(Effect::Publish, |c| {
+        let resp = self
+            .http
+            .send(Effect::Publish, classify, |c| {
                 self.rest(c.post(&url), token)
                     .header("Content-Type", "application/json")
                     .body(body.to_string())
             })
             .await?;
-        let id = headers
-            .get("x-restli-id")
-            .and_then(|h| h.to_str().ok())
+        let id = resp
+            .header("x-restli-id")
             .filter(|s| !s.is_empty())
             .ok_or_else(|| {
                 ProviderError::Unknown(
@@ -397,8 +297,8 @@ impl Linkedin {
                 )
             })?;
         Ok(Release {
-            id: id.into(),
             url: format!("https://www.linkedin.com/feed/update/{id}"),
+            id,
             meta: Value::Null,
         })
     }
@@ -427,16 +327,6 @@ pub fn classify(body: &str, _status: u16) -> Option<Classified> {
         ));
     }
     None
-}
-
-fn transport_error(e: &reqwest::Error, effect: Effect) -> ProviderError {
-    if e.is_builder() {
-        return ProviderError::BadBody(format!("invalid request: {e}"));
-    }
-    if e.is_connect() || effect == Effect::Safe {
-        return ProviderError::Retryable(format!("could not reach LinkedIn: {e}"));
-    }
-    ProviderError::Unknown(format!("the connection failed while sending the post: {e}"))
 }
 
 fn missing(what: &str) -> ProviderError {
@@ -595,12 +485,6 @@ impl Provider for Linkedin {
     fn validate(&self, post: &OutgoingPost, is_reply: bool) -> Result<(), String> {
         if is_reply && !post.media.is_empty() {
             return Err("Comments can only contain text.".into());
-        }
-        let n = posta_text::count_length(ID, &post.content);
-        if n > MAX_LENGTH {
-            return Err(format!(
-                "LinkedIn posts can be at most {MAX_LENGTH} characters (this one has {n})"
-            ));
         }
         let videos = post.media.iter().filter(|m| is_video(m)).count();
         if videos > 0 && post.media.len() > 1 {

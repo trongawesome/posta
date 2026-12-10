@@ -2,6 +2,8 @@
   "x": {
     "limits": [
       "You can: Publish posts to your own X account from Posta, at the time you choose.",
+      "You can: Publish threads: each reply in a Posta thread is posted as a reply to the one before.",
+      "You can: Posts up to 280 characters, counted the way X counts them (links count as 23). With X Premium, up to 4,000: turn on \"Verified account (X Premium)\" in the post's X settings. Posta also allows 4,000 when X reports your account as verified at sign-in. The first post's setting applies to the whole thread.",
       "You can't: Post for free. X charges for every post. Its pricing page lists $0.015 for each post and $0.200 for each post that contains a link. You buy credits (prepaid API balance) in advance.",
       "You can't: Post when your computer is off. X has no way to hold a post until later, so Posta sends it at the scheduled time from your computer.",
       "If you would rather skip this setup, \"Connect with Posta\" will connect X in one click. It is coming later and will be part of the paid service."
@@ -55,7 +57,7 @@
       },
       {
         "title": "In the callback address list, paste {{redirect_uri}} exactly as Posta shows it.",
-        "body": "Do not add or remove a slash at the end.",
+        "body": "It is http://127.0.0.1:8723/callback. Do not add or remove a slash at the end.",
         "link": null
       },
       {
@@ -121,7 +123,8 @@
   },
   "linkedin": {
     "limits": [
-      "You can: Publish posts to your personal LinkedIn profile from Posta: text, links and images.",
+      "You can: Publish posts to your personal LinkedIn profile from Posta: text and links, with up to 20 images or one video.",
+      "You can: Add comments under your post: each reply in a Posta thread becomes a text comment on the post.",
       "You can: Post up to 150 times a day. That is LinkedIn's daily limit per member for its posting service.",
       "You can't: Post to a company page. Company pages need a LinkedIn product that only approved, registered businesses can get.",
       "You can't: Post when your computer is off. LinkedIn has no way to hold a post until later, so Posta sends it at the scheduled time from your computer.",
@@ -195,8 +198,8 @@
         "link": null
       },
       {
-        "title": "Under the redirect addresses, add {{redirect_uri}} exactly as Posta shows it.",
-        "body": "",
+        "title": "Under the redirect addresses, add {{redirect_uri}} exactly as Posta shows it, with the slash at the end.",
+        "body": "Unless you changed it in Posta, it is https://posta.undivided.app/oauth/",
         "link": null
       },
       {
@@ -257,6 +260,7 @@
   "facebook": {
     "limits": [
       "You can: Publish posts with text, photos and videos to a Facebook Page you manage.",
+      "You can: Add comments under your post: each reply in a Posta thread becomes a comment from the Page, with text and at most one photo.",
       "You can: Let Facebook hold a scheduled post, from 10 minutes to 30 days ahead, so it goes out even when your computer is off.",
       "You can't: Reach the public straight away. Your app stays in development mode (Meta's unreviewed test state). Meta says that anything created in development mode \"can only be seen by role users\": people with a role on your app. Your posts may be visible only to you until Meta reviews your app. Review needs Meta's App Review and Business Verification.",
       "You can't: Post to a personal Facebook profile. Meta only allows posting to Pages.",
@@ -305,6 +309,11 @@
         "link": null
       },
       {
+        "title": "Click Add next to pages_show_list.",
+        "body": "Posta uses it to list your Pages when you sign in.",
+        "link": null
+      },
+      {
         "title": "Click Add next to pages_manage_posts.",
         "body": "",
         "link": null
@@ -315,13 +324,18 @@
         "link": null
       },
       {
+        "title": "Click Add next to pages_manage_engagement.",
+        "body": "Posta uses it to post thread replies as comments on your post.",
+        "link": null
+      },
+      {
         "title": "In the left menu, click Facebook Login for Business, then Settings.",
         "body": "",
         "link": null
       },
       {
-        "title": "Under Client OAuth settings, paste {{redirect_uri}} into Valid OAuth redirect URIs.",
-        "body": "",
+        "title": "Under Client OAuth settings, paste {{redirect_uri}} into Valid OAuth redirect URIs, exactly as Posta shows it, with the slash at the end.",
+        "body": "Unless you changed it in Posta, it is https://posta.undivided.app/oauth/",
         "link": null
       },
       {
@@ -373,7 +387,7 @@
       },
       {
         "problem": "Posta says a permission is missing",
-        "fix": "Go back to step 8 and check that pages_manage_posts and pages_read_engagement are added, then sign in again."
+        "fix": "Go back to steps 8 to 11 and check that pages_show_list, pages_manage_posts, pages_read_engagement and pages_manage_engagement are added, then sign in again and approve every permission."
       },
       {
         "problem": "Friends cannot see your posts",
@@ -388,6 +402,7 @@
   "instagram": {
     "limits": [
       "You can: Publish photos, videos and carousels (up to 20 items) to your Instagram professional account from Posta.",
+      "You can: Add text comments under your post, such as a first comment: each reply in a Posta thread becomes a comment.",
       "You can: Post up to 100 times in 24 hours. That is Instagram's limit for posts made through its API.",
       "You can't: Post images without a storage bucket (online file storage Instagram can fetch from). Instagram only takes images from a public web address, and only JPEG. Set up a bucket first: see storage-bucket.md.",
       "You can't: Count on the public seeing your posts. Your app stays in development mode (Meta's unreviewed test state). Meta does not say whether posts from an unreviewed app are public. Meta also says Instagram \"requires successful completion of the App Review process before your app can access live data.\"",
@@ -435,8 +450,8 @@
         "link": null
       },
       {
-        "title": "Open the Instagram use case and click Add next to instagram_business_basic and instagram_business_content_publish.",
-        "body": "",
+        "title": "Open the Instagram use case and click Add next to instagram_business_basic, instagram_business_content_publish and instagram_business_manage_comments.",
+        "body": "Posta uses the last one to post comments under your post.",
         "link": null
       },
       {
@@ -450,13 +465,13 @@
         "link": null
       },
       {
-        "title": "In 3.",
-        "body": "Set up Instagram business login, click Set up.",
+        "title": "In 3. Set up Instagram business login, click Set up.",
+        "body": "",
         "link": null
       },
       {
-        "title": "In Redirect URL, paste {{redirect_uri}} exactly as Posta shows it.",
-        "body": "Click Save.",
+        "title": "In Redirect URL, paste {{redirect_uri}} exactly as Posta shows it, with the slash at the end.",
+        "body": "Unless you changed it in Posta, it is https://posta.undivided.app/oauth/ Click Save.",
         "link": null
       },
       {
@@ -465,8 +480,8 @@
         "link": null
       },
       {
-        "title": "Check that OAuth Redirect URIs contains {{redirect_uri}} with no extra slash at the end.",
-        "body": "Meta may add one. Remove it if it does not match Posta's address, then click Save.",
+        "title": "Check that OAuth Redirect URIs contains {{redirect_uri}} exactly as Posta shows it.",
+        "body": "Meta may change the address, for example by adding or removing a slash at the end. If it differs, correct it, then click Save.",
         "link": null
       },
       {
@@ -495,7 +510,7 @@
     "troubleshooting": [
       {
         "problem": "Instagram says the redirect address is invalid",
-        "fix": "The address in Business login settings differs from Posta's. Meta may have added a slash at the end. Make it match {{redirect_uri}} exactly."
+        "fix": "The address in Business login settings differs from Posta's. Meta may have changed the slash at the end. Make it match {{redirect_uri}} exactly."
       },
       {
         "problem": "\"Matching code was not found or was already used\"",
@@ -504,6 +519,10 @@
       {
         "problem": "Sign-in fails and you used the App ID from App settings",
         "fix": "That is the Facebook App ID. Use the Instagram App ID and Instagram app secret from Business login settings."
+      },
+      {
+        "problem": "Posta says a permission is missing",
+        "fix": "Go back to step 7 and check that all three permissions are added, then sign in again and approve every permission."
       },
       {
         "problem": "Posta cannot post an image",
@@ -521,10 +540,11 @@
   },
   "tiktok": {
     "limits": [
-      "You can: Upload videos from Posta to your TikTok account as private posts that only you can see.",
+      "You can: Upload a video, or a photo post of up to 35 photos, from Posta to your TikTok account as a private post that only you can see.",
+      "You can: Send a post to your TikTok inbox as a draft instead (\"Send to my TikTok inbox as a draft\" in the post's TikTok settings), then finish and publish it in the TikTok app.",
       "You can: Make a post public later by hand, in the TikTok app.",
       "You can't: Publish public posts. An app TikTok has not audited can only post as \"only me\". Your whole account must also be set to private when Posta posts. To make a post public afterwards, switch your account to public, then set each post's privacy to \"Everyone\".",
-      "You can't: Post photo slideshows. TikTok only takes photos from a website you have proven you own.",
+      "You can't: Post photos without a storage bucket on a verified address. TikTok downloads each photo from a web address you have proven you own, so photo posts need a storage bucket in Posta (see storage-bucket.md) whose address you verify with TikTok (step 14). Posta refuses to schedule a photo post until a bucket is connected. Videos need neither.",
       "You can't: Add music from TikTok's library, or edit or delete a post after it is up.",
       "You can't: Post when your computer is off. TikTok has no way to hold a post until later, so Posta sends it at the scheduled time from your computer.",
       "You can't: Post many times a day. TikTok limits each account to a number of posts a day, typically around 15.",
@@ -588,7 +608,7 @@
       },
       {
         "title": "In Login Kit, add the redirect address {{redirect_uri}} exactly as Posta shows it.",
-        "body": "",
+        "body": "It is http://127.0.0.1:*/callback/ with the * as the port and the slash at the end.",
         "link": null
       },
       {
@@ -598,12 +618,17 @@
       },
       {
         "title": "In Content Posting API, turn on Direct Post.",
-        "body": "",
+        "body": "Drafts sent to your inbox do not need it.",
+        "link": null
+      },
+      {
+        "title": "Only if you will post photos: in Content Posting API, verify the domain or URL prefix of your storage bucket's public address.",
+        "body": "Follow the verification steps TikTok's page shows.",
         "link": null
       },
       {
         "title": "In the scopes section, check that user.info.basic, video.publish and video.upload are listed.",
-        "body": "Add any that are missing.",
+        "body": "Add any that are missing. video.upload is used for inbox drafts.",
         "link": null
       },
       {
@@ -655,7 +680,7 @@
       },
       {
         "problem": "\"scope_not_authorized\"",
-        "fix": "Your sign-in does not include posting. Check video.publish in step 14, then sign in again from Posta."
+        "fix": "Your sign-in does not include posting. Check video.publish in step 15, then sign in again from Posta."
       },
       {
         "problem": "\"access_token_invalid\"",
@@ -666,12 +691,16 @@
         "fix": "You reached TikTok's daily post limit for your account. Try again tomorrow."
       },
       {
+        "problem": "Posta says photo posts need a storage bucket, or TikTok says the URL or domain is not verified",
+        "fix": "Connect a storage bucket in Posta, then verify its address with TikTok (step 14)."
+      },
+      {
         "problem": "\"reached_active_user_cap\"",
         "fix": "Too many accounts posted through your app today. Try again tomorrow."
       },
       {
         "problem": "You cannot sign in with a TikTok account",
-        "fix": "A sandbox app is for the accounts listed under Target users (up to 10). Add the account in step 15."
+        "fix": "A sandbox app is for the accounts listed under Target users (up to 10). Add the account in step 16."
       }
     ]
   },

@@ -3,6 +3,7 @@
 ## What you'll be able to do
 
 - Publish photos, videos and carousels (up to 20 items) to your Instagram professional account from Posta.
+- Add text comments under your post, such as a first comment: each reply in a Posta thread becomes a comment.
 - Post up to 100 times in 24 hours. That is Instagram's limit for posts made through its API.
 
 ## What you won't
@@ -28,7 +29,7 @@ You will create a developer app: a registration that lets Posta post for you. It
 
 | Placeholder | What it is |
 |---|---|
-| `{{redirect_uri}}` | The return address: where Instagram sends you back to Posta after you sign in. |
+| `{{redirect_uri}}` | The return address: where Instagram sends you back to Posta after you sign in. It is Posta's sign-in page, `https://posta.undivided.app/oauth/`, unless you changed it in Posta. |
 
 ## Steps
 
@@ -38,13 +39,13 @@ You will create a developer app: a registration that lets Posta post for you. It
 4. When asked about a business portfolio, choose **I don't want to connect a business portfolio yet.** Click **Next**.
 5. On the requirements screen, click **Next**.
 6. Check the overview and click **Go to dashboard**.
-7. Open the Instagram use case and click **Add** next to `instagram_business_basic` and `instagram_business_content_publish`. <!-- unverified label: they may already be added -->
+7. Open the Instagram use case and click **Add** next to `instagram_business_basic`, `instagram_business_content_publish` and `instagram_business_manage_comments`. Posta uses the last one to post comments under your post. <!-- unverified label: they may already be added -->
 8. In the left menu, open **Instagram**, then **API setup with Instagram login**.
 9. In the section for generating access tokens, add your Instagram account and sign in to it when asked. <!-- unverified label -->
 10. In **3. Set up Instagram business login**, click **Set up**.
-11. In **Redirect URL**, paste `{{redirect_uri}}` exactly as Posta shows it. Click **Save**.
+11. In **Redirect URL**, paste `{{redirect_uri}}` exactly as Posta shows it, with the slash at the end. Unless you changed it in Posta, it is `https://posta.undivided.app/oauth/`. Click **Save**.
 12. Click **Business login settings**.
-13. Check that **OAuth Redirect URIs** contains `{{redirect_uri}}` with no extra slash at the end. Meta may add one. Remove it if it does not match Posta's address, then click **Save**.
+13. Check that **OAuth Redirect URIs** contains `{{redirect_uri}}` exactly as Posta shows it. Meta may change the address, for example by adding or removing a slash at the end. If it differs, correct it, then click **Save**.
 14. On the same screen, copy the **Instagram App ID** and the **Instagram app secret**. Do not use the App ID from App settings: it is a different number.
 15. In Posta, paste both values and click the button to sign in. Your browser opens Instagram. Approve access.
 
@@ -59,9 +60,10 @@ You will create a developer app: a registration that lets Posta post for you. It
 
 | Problem | Fix |
 |---|---|
-| Instagram says the redirect address is invalid | The address in Business login settings differs from Posta's. Meta may have added a slash at the end. Make it match `{{redirect_uri}}` exactly. |
+| Instagram says the redirect address is invalid | The address in Business login settings differs from Posta's. Meta may have changed the slash at the end. Make it match `{{redirect_uri}}` exactly. |
 | "Matching code was not found or was already used" | The sign-in code was used or expired (it lasts 1 hour, once). Start the sign-in again from Posta. |
 | Sign-in fails and you used the App ID from App settings | That is the Facebook App ID. Use the Instagram App ID and Instagram app secret from Business login settings. |
+| Posta says a permission is missing | Go back to step 7 and check that all three permissions are added, then sign in again and approve every permission. |
 | Posta cannot post an image | Check your storage bucket in Posta. The image must be JPEG and reachable at a public address. |
 | Posta says to sign in again after about two months | Instagram sign-ins last 60 days unless Posta refreshes them. Sign in again from Posta. |
 | "access_denied" | You cancelled the Instagram screen. Start again and approve. |
@@ -75,4 +77,5 @@ You will create a developer app: a registration that lets Posta post for you. It
 - https://developers.facebook.com/documentation/instagram-platform/instagram-api-with-instagram-login/business-login
 - https://developers.facebook.com/docs/instagram-platform/instagram-api-with-instagram-login
 - https://developers.facebook.com/docs/instagram-platform/content-publishing
+- https://developers.facebook.com/docs/instagram-platform/instagram-graph-api/reference/ig-media/comments (commenting with Instagram Login needs `instagram_business_manage_comments`)
 - docs/PLATFORM-RULES.md (checked 2026-12-10)

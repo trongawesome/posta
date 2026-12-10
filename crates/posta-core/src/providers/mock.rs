@@ -200,11 +200,9 @@ impl Provider for MockProvider {
         self.max_concurrent
     }
 
-    fn validate(&self, post: &OutgoingPost, _is_reply: bool) -> Result<(), String> {
-        if post.content.chars().count() > 500 {
-            return Err("Mock posts can be at most 500 characters".into());
-        }
-        Ok(())
+    /// Characters; the core checks `max_length` (500).
+    fn text_length(&self, text: &str) -> usize {
+        text.chars().count()
     }
 
     async fn connect(&self, fields: &Fields) -> Result<Connected, ProviderError> {

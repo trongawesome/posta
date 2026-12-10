@@ -1,0 +1,64 @@
+# Platform status
+
+What Posta's core does for each of the five priority platforms, what the tests prove, and what is still unproven. Written 2026-12-10.
+
+"Stand-in server" means a local `wiremock` server that answers like the platform, as the platform's docs and Postiz's provider describe it. No test talks to a real platform. Every row under "Implemented" is covered by a test against a stand-in server unless the row says otherwise; the test file is `crates/posta-core/tests/<platform>.rs`.
+
+"Needs a real account" lists what only a run against the real platform can settle. The setup guides in `docs/guides/` also carry `<!-- unverified label -->` markers where a button or menu name comes from the docs, not from the real screen (X 7, LinkedIn 4, Facebook 5, Instagram 3, TikTok 10).
+
+## Sign-in addresses
+
+| Platform | Redirect address Posta shows (to register) | How it reaches Posta |
+|---|---|---|
+| X | `http://127.0.0.1:8723/callback` | Fixed loopback port |
+| TikTok | `http://127.0.0.1:*/callback/` | Loopback, any port (Login Kit for Desktop wildcard) |
+| LinkedIn | `https://posta.undivided.app/oauth/` | Posta's sign-in page (`docs/bounce/`), which forwards to the loopback port named in `state` |
+| Facebook | `https://posta.undivided.app/oauth/` | Same page |
+| Instagram | `https://posta.undivided.app/oauth/` | Same page |
+
+The sign-in page address is a setting (`Posta::set_sign_in_page_url`, or `POSTA_OAUTH_BOUNCE_URL`); the built-in value is the temporary domain above. The page itself is tested only by running its script against sample addresses; it is not deployed by this repository.
+
+## X
+
+| | |
+|---|---|
+| Implemented | Browser sign-in with PKCE as a public client (no secret), fixed loopback port. Text posts, reply settings, community, disclosures. Threads (each reply answers the previous post). Up to 4 pictures, or one video uploaded in chunks with processing polled. Weighted length (links 23, CJK 2): 280, or 4,000 with the post's "Verified account" setting, the first post's setting for replies, or the account's `verified` flag saved at sign-in. Postiz's error texts, rate-limit retries, token refresh with rotation, a create that may have reached X is never repeated. |
+| Covered by stand-in tests | All of the above (`tests/x.rs`, 28 tests). |
+| Not verifiable from official docs | Whether `verified` from `/2/users/me` always means the account may post 4,000 characters (Posta follows Postiz). Whether a free API tier still exists for new apps (PLATFORM-RULES.md). |
+| Needs a real account | The real console screens and labels in the guide; pricing per post; that X accepts `http://127.0.0.1:8723/callback` as registered; long-post behaviour on a Premium account. |
+
+## LinkedIn
+
+| | |
+|---|---|
+| Implemented | Browser sign-in through Posta's sign-in page (standard flow, client secret, no PKCE), scope check, member id from `/v2/userinfo`. Text posts with mentions, links, up to 20 images (one or multi-image), WebP converted to JPEG, one video uploaded in the parts LinkedIn lists (ETags read from response headers) and posted when available. Thread replies as text comments on the first post. Post id from the `x-restli-id` header. Postiz's retry texts, refresh when LinkedIn gave a refresh token, reconnect otherwise. |
+| Covered by stand-in tests | All of the above (`tests/linkedin.rs`), plus the shared sign-in page path (`tests/sign_in_page.rs`). |
+| Not verifiable from official docs | The Developer Portal button and tab names marked in the guide. |
+| Needs a real account | That LinkedIn accepts `https://posta.undivided.app/oauth/` and the page's forward to `127.0.0.1` completes in a real browser; `LinkedIn-Version: 202611` still being served; video processing times; the 150-posts-a-day limit. |
+
+## Facebook Pages
+
+| | |
+|---|---|
+| Implemented | Browser sign-in through Posta's sign-in page, short-lived then long-lived token, permission check (`pages_show_list`, `pages_manage_posts`, `pages_read_engagement`, `pages_manage_engagement`), Page choice, Page token stored. Text and link posts, photos uploaded unpublished then attached, video through the resumable upload. Thread replies as comments (text and at most one photo). Platform-side scheduling 10 minutes to 30 days ahead. Postiz's error texts; unclassified errors show Facebook's own nested message through the shared HTTP helper. |
+| Covered by stand-in tests | All of the above (`tests/facebook.rs`). |
+| Not verifiable from official docs | `published=false` with `scheduled_publish_time` on the resumable video flow (documented on `page/videos`, not shown in the Video API publishing guide; comment in `facebook.rs`). Whether the "Manage everything on your Page" use case offers `pages_manage_engagement` and `pages_show_list` under those names. |
+| Needs a real account | Who can see posts from an app in development mode; that comments as the Page work with the requested permissions; the app dashboard labels in the guide. |
+
+## Instagram (Instagram Login)
+
+| | |
+|---|---|
+| Implemented | Browser sign-in through Posta's sign-in page, permission check (`instagram_business_basic`, `instagram_business_content_publish`, `instagram_business_manage_comments`), long-lived token refreshed in its last week. Single image (PNG, GIF, WebP converted to JPEG), Reels, carousels up to 20 items, image and video Stories, all from the storage bucket by URL. Containers polled, then published; restart while polling resumes; a container already published is not published again. Thread replies as text comments (a first comment). A post with media is refused at scheduling time when no bucket is set up. |
+| Covered by stand-in tests | All of the above (`tests/instagram.rs`). |
+| Not verifiable from official docs | The use case name in the app wizard (guide step 3). Whether posts from an unreviewed app are public (PLATFORM-RULES.md). Whether Meta keeps or changes the trailing slash of the redirect address. |
+| Needs a real account | That Instagram fetches from the bucket's presigned or public URLs; that the sign-in page forward completes; comment posting with `instagram_business_manage_comments` on an unreviewed app. |
+
+## TikTok
+
+| | |
+|---|---|
+| Implemented | Browser sign-in (client key, hex SHA-256 PKCE, comma scopes) on any loopback port. Direct Post of a video (single or chunked upload, polled) and of photo posts up to 35 photos (PNG sent as JPEG, short side at most 1,080 px) pulled from the storage bucket. Inbox drafts ("Send to my TikTok inbox as a draft") for video and photos. Creator info tools for the posting screen, privacy required for Direct Post, disclosure rules. A photo post is refused at scheduling time when no bucket is set up; videos need none. |
+| Covered by stand-in tests | All of the above (`tests/tiktok.rs`). |
+| Not verifiable from official docs | Whether the private-only rule for unaudited apps applies to inbox drafts (PLATFORM-RULES.md). The sandbox form fields and labels marked in the guide. |
+| Needs a real account | Domain or URL-prefix verification of the bucket address and TikTok pulling photos from it; the daily post cap; that `http://127.0.0.1:*/callback/` is accepted as registered. |

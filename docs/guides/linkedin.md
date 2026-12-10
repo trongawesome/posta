@@ -2,7 +2,8 @@
 
 ## What you'll be able to do
 
-- Publish posts to your personal LinkedIn profile from Posta: text, links and images.
+- Publish posts to your personal LinkedIn profile from Posta: text and links, with up to 20 images or one video.
+- Add comments under your post: each reply in a Posta thread becomes a text comment on the post.
 - Post up to 150 times a day. That is LinkedIn's daily limit per member for its posting service.
 
 ## What you won't
@@ -24,7 +25,7 @@ You will create a developer app: a registration that lets Posta post for you. It
 
 | Placeholder | What it is |
 |---|---|
-| `{{redirect_uri}}` | The return address: where LinkedIn sends you back to Posta after you sign in. |
+| `{{redirect_uri}}` | The return address: where LinkedIn sends you back to Posta after you sign in. It is Posta's sign-in page, `https://posta.undivided.app/oauth/`, unless you changed it in Posta. |
 | `{{privacy_policy_url}}` | A privacy policy address for the app form. |
 | `{{app_logo}}` | A logo image you can upload to the app form. |
 
@@ -42,7 +43,7 @@ You will create a developer app: a registration that lets Posta post for you. It
 10. Find **Share on LinkedIn** and add it. <!-- unverified label: docs say "add the product", not the button name -->
 11. Find **Sign in with LinkedIn using OpenID Connect** and add it. Posta uses it to know which profile you are. <!-- unverified label: button name -->
 12. Open the **Auth** tab.
-13. Under the redirect addresses, add `{{redirect_uri}}` exactly as Posta shows it. <!-- unverified label: docs call the list "Redirect URLs" -->
+13. Under the redirect addresses, add `{{redirect_uri}}` exactly as Posta shows it, with the slash at the end. Unless you changed it in Posta, it is `https://posta.undivided.app/oauth/`. <!-- unverified label: docs call the list "Redirect URLs" -->
 14. Save. <!-- unverified label -->
 15. On the same **Auth** tab, copy the **Client ID** and the **Client Secret**.
 16. In Posta, paste both values and click the button to sign in. Your browser opens LinkedIn. Click **Allow**.

@@ -60,7 +60,77 @@ pub enum RedirectStyle {
     /// the loopback listener (for platforms that refuse `http://` redirects).
     /// The local port is the last `.`-separated part of `state`; the page
     /// must redirect to `http://127.0.0.1:<port><path>?<same query>`.
+    ///
+    /// An empty `url` means Posta's sign-in page: the one address set with
+    /// `Posta::set_sign_in_page_url` or `POSTA_OAUTH_BOUNCE_URL`, else
+    /// [`DEFAULT_SIGN_IN_PAGE_URL`] (see [`RedirectStyle::sign_in_page`]).
+    /// The core fills it in; when it is explicitly empty, connecting fails
+    /// with `Error::SignInPageMissing`.
     Bounce { url: String, path: String },
+}
+
+/// The environment variable naming Posta's sign-in page (the HTTPS page that
+/// forwards a platform's redirect to the loopback listener). A value saved
+/// with `Posta::set_sign_in_page_url` takes precedence. Set but empty: no
+/// sign-in page (platforms that need one can't connect).
+pub const BOUNCE_URL_ENV: &str = "POSTA_OAUTH_BOUNCE_URL";
+/// Posta's hosted sign-in page (`docs/bounce/index.html`), used when neither
+/// the saved setting nor `POSTA_OAUTH_BOUNCE_URL` says otherwise. This is the
+/// exact redirect address to register with LinkedIn, Facebook and Instagram.
+/// The domain is temporary: change it here, or override it with the setting.
+pub const DEFAULT_SIGN_IN_PAGE_URL: &str = "https://posta.undivided.app/oauth/";
+/// The loopback path Posta's sign-in page forwards to (`docs/bounce/`).
+pub const SIGN_IN_PAGE_PATH: &str = "/callback";
+/// Ports the sign-in page accepts in `state` (the listener binds an
+/// ephemeral port, never a privileged one).
+pub const SIGN_IN_PAGE_PORTS: std::ops::RangeInclusive<u16> = 1024..=65535;
+
+impl RedirectStyle {
+    /// Posta's shared HTTPS sign-in page, with the address filled in by the
+    /// core from the configured setting (one mechanism for every platform
+    /// that refuses `http://` redirects).
+    pub fn sign_in_page() -> Self {
+        RedirectStyle::Bounce {
+            url: String::new(),
+            path: SIGN_IN_PAGE_PATH.into(),
+        }
+    }
+
+    /// `true` for [`RedirectStyle::sign_in_page`] (a bounce with no address
+    /// of its own yet).
+    pub fn uses_sign_in_page(&self) -> bool {
+        matches!(self, RedirectStyle::Bounce { url, .. } if url.trim().is_empty())
+    }
+}
+
+/// Checks an address for Posta's sign-in page and returns it trimmed.
+/// Platforms require HTTPS; `http://localhost` and `http://127.0.0.1` are
+/// accepted for development.
+pub fn check_sign_in_page_url(url: &str) -> Result<String, String> {
+    let u = url.trim();
+    let parsed = reqwest::Url::parse(u)
+        .map_err(|_| format!("`{u}` is not a web address (it should start with https://)"))?;
+    let local = matches!(parsed.host_str(), Some("localhost" | "127.0.0.1"));
+    let ok_scheme = parsed.scheme() == "https" || (parsed.scheme() == "http" && local);
+    if !ok_scheme || parsed.host_str().is_none_or(str::is_empty) {
+        return Err(format!(
+            "the sign-in page must be an https:// address (got `{u}`)"
+        ));
+    }
+    if parsed.query().is_some() || parsed.fragment().is_some() {
+        return Err("the sign-in page address can't contain `?` or `#`".into());
+    }
+    Ok(u.to_string())
+}
+
+/// Which sign-in page address applies: the saved one, else the environment
+/// variable, else [`DEFAULT_SIGN_IN_PAGE_URL`]. The first of the two that is
+/// present decides; present but blank means "no sign-in page" (`None`).
+pub fn resolve_sign_in_page(saved: Option<&str>, env: Option<&str>) -> Option<String> {
+    match saved.or(env) {
+        Some(v) => Some(v.trim()).filter(|s| !s.is_empty()).map(String::from),
+        None => Some(DEFAULT_SIGN_IN_PAGE_URL.to_string()),
+    }
 }
 
 /// How the client authenticates at the token endpoint.
@@ -119,18 +189,25 @@ impl OAuthSpec {
         }
     }
 
+    /// What the user needs to register. For any-port loopback the address
+    /// carries the wildcard port the platform asks for
+    /// (`http://127.0.0.1:*/callback/`, TikTok Login Kit for Desktop). For
+    /// Posta's sign-in page the address is empty here; `Posta::providers`
+    /// fills in the configured one.
     pub fn public_info(&self) -> OAuthInfo {
         let (redirect_uri, any_port) = match &self.redirect {
             RedirectStyle::LoopbackFixed { host, port, path } => {
                 (format!("http://{host}:{port}{path}"), false)
             }
-            RedirectStyle::LoopbackAny { host, path } => (format!("http://{host}{path}"), true),
-            RedirectStyle::Bounce { url, .. } => (url.clone(), false),
+            RedirectStyle::LoopbackAny { host, path } => (format!("http://{host}:*{path}"), true),
+            RedirectStyle::Bounce { url, .. } => (url.trim().to_string(), false),
         };
         OAuthInfo {
             redirect_uri,
             any_port,
             scopes: self.scopes.clone(),
+            uses_sign_in_page: self.redirect.uses_sign_in_page(),
+            sign_in_page_missing: None,
         }
     }
 }

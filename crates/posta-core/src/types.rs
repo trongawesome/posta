@@ -126,11 +126,23 @@ pub struct ProviderInfo {
 #[serde(rename_all = "camelCase")]
 pub struct OAuthInfo {
     /// The redirect (callback) URL to register in the platform's developer
-    /// portal. For "any port" loopback it shows the address without a port.
+    /// portal, exactly as the platform expects it. For "any port" loopback
+    /// it carries the wildcard port (`http://127.0.0.1:*/callback/`). For a
+    /// platform that signs in through Posta's sign-in page it is that page's
+    /// address, or empty when it is turned off (see `sign_in_page_missing`).
     pub redirect_uri: String,
     /// `true` when any port on the loopback address is accepted.
     pub any_port: bool,
     pub scopes: Vec<String>,
+    /// The platform refuses `http://` redirects, so sign-in goes through
+    /// Posta's HTTPS sign-in page (`docs/bounce/`).
+    #[serde(default)]
+    pub uses_sign_in_page: bool,
+    /// Set when the platform needs Posta's sign-in page and no address for it
+    /// is configured: connecting is not possible yet. The text says so in
+    /// plain words; the UI shows it instead of a Connect button.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sign_in_page_missing: Option<String>,
 }
 
 /// Lead times a platform accepts for a post it holds (Facebook: 10 minutes to

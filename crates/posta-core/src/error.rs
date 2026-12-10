@@ -34,12 +34,18 @@ pub enum Error {
     /// wrong state). Addition.
     #[error("{}", sentence(.0))]
     Connect(String),
+    /// The platform signs in through Posta's sign-in page (it refuses
+    /// `http://` redirects) and that page is turned off (an explicitly empty
+    /// address). The
+    /// message names the platform. Addition.
+    #[error("Sign-in for {0} needs Posta's sign-in page, which is not set up yet.")]
+    SignInPageMissing(String),
 }
 
 impl Error {
     /// Stable kind of the error: `not_found`, `invalid`, `provider`,
     /// `database`, `file`, `keychain`, `data`, `media_host_required`,
-    /// `connect`. Provider errors report the provider kind instead
+    /// `connect`, `sign_in_page_missing`. Provider errors report the provider kind instead
     /// (`provider_refresh_token`, `provider_bad_body`, ...).
     pub fn code(&self) -> &'static str {
         match self {
@@ -52,6 +58,7 @@ impl Error {
             Error::Json(_) => "data",
             Error::MediaHostRequired(_) => "media_host_required",
             Error::Connect(_) => "connect",
+            Error::SignInPageMissing(_) => "sign_in_page_missing",
         }
     }
 }

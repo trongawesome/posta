@@ -41,6 +41,8 @@ use db::{CHANNEL_COLS, MEDIA_COLS, POST_COLS, ts};
 
 /// Setting key for the catch-up window.
 pub const LATE_WINDOW_KEY: &str = "late_window_minutes";
+/// Setting key for the address of Posta's sign-in page (`docs/bounce/`).
+pub const SIGN_IN_PAGE_KEY: &str = "oauth_sign_in_page_url";
 pub const DEFAULT_LATE_WINDOW_MINUTES: i64 = 10;
 
 /// The platform app-data dir (`.../posta`), or `POSTA_DATA_DIR` if set.
@@ -91,6 +93,8 @@ pub(crate) struct Inner {
     /// `None`: not loaded from the secret store yet.
     pub(crate) media_host: Mutex<Option<Option<Arc<dyn MediaHost>>>>,
     pub(crate) change_seq: AtomicU64,
+    /// `POSTA_OAUTH_BOUNCE_URL`, read once at open.
+    pub(crate) sign_in_page_env: Option<String>,
 }
 
 /// Secret-store key of the media bucket settings.
@@ -134,6 +138,7 @@ impl Posta {
                 refresh_locks: Mutex::new(HashMap::new()),
                 media_host: Mutex::new(None),
                 change_seq: AtomicU64::new(0),
+                sign_in_page_env: std::env::var(oauth::BOUNCE_URL_ENV).ok(),
             }),
         })
     }
@@ -168,11 +173,28 @@ impl Posta {
 
     /// Every available provider, with the addition fields of
     /// [`ProviderInfo`] filled from the provider's methods.
+    ///
+    /// For platforms that sign in through Posta's sign-in page,
+    /// `oauth.redirectUri` is the configured address, or empty with
+    /// `oauth.signInPageMissing` set when there is none.
     pub async fn providers(&self) -> Vec<ProviderInfo> {
+        let page = self.sign_in_page_url().await.ok().flatten();
         self.inner
             .registry
             .all()
-            .map(|p| providers::describe(p.as_ref()))
+            .map(|p| {
+                let mut info = providers::describe(p.as_ref());
+                if let Some(o) = info.oauth.as_mut().filter(|o| o.uses_sign_in_page) {
+                    match &page {
+                        Some(url) => o.redirect_uri = url.clone(),
+                        None => {
+                            o.sign_in_page_missing =
+                                Some(Error::SignInPageMissing(info.name.clone()).to_string())
+                        }
+                    }
+                }
+                info
+            })
             .collect()
     }
 
@@ -575,29 +597,13 @@ impl Posta {
                 )));
             }
             if status != PostStatus::Draft {
-                if has_media
-                    && (info.needs_media_host || p.needs_media_host())
-                    && self.media_host().is_none()
-                {
-                    return Err(Error::MediaHostRequired(format!(
-                        "{} fetches media from a web address. Connect a storage bucket in Settings first",
-                        info.name
-                    )));
-                }
                 check_settings(&p.settings_fields(), &settings)
                     .map_err(|m| Error::Invalid(format!("{}: {m}", info.name)))?;
-                let check = |content: &str, media: &[MediaRef], reply: bool, settings: &Value| {
-                    let mut out = scheduler::outgoing_preview(
-                        &text::for_provider(p.as_ref(), content, settings, !reply),
-                        media,
-                    );
-                    out.settings = settings.clone();
-                    p.validate(&out, reply)
-                        .map_err(|m| Error::Invalid(format!("{}: {m}", info.name)))
-                };
-                check(&content, &root_media, false, &settings)?;
+                let base = self.validation_ctx(cid, &settings)?;
+                self.check_one(p.as_ref(), &base, &content, &root_media, &settings, false)?;
+                let empty = Value::Object(Default::default());
                 for (t, m) in new.thread.iter().zip(&thread_media) {
-                    check(&t.content, m, true, &Value::Object(Default::default()))?;
+                    self.check_one(p.as_ref(), &base, &t.content, m, &empty, true)?;
                 }
             }
             let (send_from, handoff_at) =
@@ -673,13 +679,13 @@ impl Posta {
                 check_settings(&p.settings_fields(), &settings)
                     .map_err(|m| Error::Invalid(format!("{}: {m}", info.name)))?;
             }
-            let mut out = scheduler::outgoing_preview(
-                &text::for_provider(p.as_ref(), &content, &settings, !reply),
-                &media_refs,
-            );
-            out.settings = settings;
-            p.validate(&out, reply)
-                .map_err(|m| Error::Invalid(format!("{}: {m}", info.name)))?;
+            let root_settings = if reply {
+                self.root_settings_of(&post)?
+            } else {
+                settings.clone()
+            };
+            let base = self.validation_ctx(&post.channel_id, &root_settings)?;
+            self.check_one(p.as_ref(), &base, &content, &media_refs, &settings, reply)?;
         }
         let has_thread = self.db(|c| Ok(!scheduler::descendants(c, id)?.is_empty()))?;
         let (send_from, handoff_at) =
@@ -735,6 +741,60 @@ impl Posta {
         self.changed();
         self.inner.notify.notify_one();
         self.get_post(id).await
+    }
+
+    /// What `validate_with` sees for a post on `channel_id` whose thread
+    /// starts with `root_settings` (`is_reply` is set per post).
+    fn validation_ctx(
+        &self,
+        channel_id: &str,
+        root_settings: &Value,
+    ) -> Result<providers::ValidationContext> {
+        let stored = self.inner.secrets.get(channel_id)?.unwrap_or_default();
+        Ok(providers::ValidationContext {
+            is_reply: false,
+            channel: providers::public_channel_data(&stored),
+            has_media_host: self.media_host().is_some(),
+            root_settings: root_settings.clone(),
+        })
+    }
+
+    /// The settings of the first post of `post`'s thread.
+    fn root_settings_of(&self, post: &Post) -> Result<Value> {
+        let mut cur = post.clone();
+        while let Some(parent) = cur.parent_id.clone() {
+            cur = self.db(|c| {
+                db::get_post(c, &parent)?.ok_or_else(|| Error::NotFound(format!("post {parent}")))
+            })?;
+        }
+        Ok(cur.settings)
+    }
+
+    /// One post through every check: a bucket if this post needs one, the
+    /// length, then the provider's rules.
+    fn check_one(
+        &self,
+        p: &dyn Provider,
+        base: &providers::ValidationContext,
+        content: &str,
+        media: &[MediaRef],
+        settings: &Value,
+        reply: bool,
+    ) -> Result<()> {
+        let name = p.info().name;
+        let mut out =
+            scheduler::outgoing_preview(&text::for_provider(p, content, settings, !reply), media);
+        out.settings = settings.clone();
+        let ctx = providers::ValidationContext {
+            is_reply: reply,
+            ..base.clone()
+        };
+        if !ctx.has_media_host && p.needs_media_host_for(&ctx, &out) {
+            return Err(Error::MediaHostRequired(format!(
+                "{name} fetches media from a web address. Connect a storage bucket in Settings first"
+            )));
+        }
+        providers::check_post(p, &ctx, &out).map_err(|m| Error::Invalid(format!("{name}: {m}")))
     }
 
     pub(crate) fn is_handed_off(&self, id: &str) -> Result<bool> {
@@ -801,6 +861,36 @@ impl Posta {
         self.db(|c| db::set_setting(c, LATE_WINDOW_KEY, &minutes.to_string()))?;
         self.changed();
         Ok(())
+    }
+
+    /// The address of Posta's sign-in page: the saved one, else
+    /// `POSTA_OAUTH_BOUNCE_URL`, else `oauth::DEFAULT_SIGN_IN_PAGE_URL`.
+    /// `None` when the one that applies is explicitly empty; LinkedIn,
+    /// Facebook and Instagram can't connect then.
+    pub async fn sign_in_page_url(&self) -> Result<Option<String>> {
+        let saved = self.db(|c| db::get_setting(c, SIGN_IN_PAGE_KEY))?;
+        Ok(oauth::resolve_sign_in_page(
+            saved.as_deref(),
+            self.inner.sign_in_page_env.as_deref(),
+        ))
+    }
+
+    /// Saves the address of Posta's sign-in page (an `https://` address,
+    /// checked). `Some("")` saves "no sign-in page" (connecting to the
+    /// platforms that need one then fails with `Error::SignInPageMissing`);
+    /// `None` forgets the saved value, so `POSTA_OAUTH_BOUNCE_URL` or the
+    /// built-in address applies again. Returns the address now in effect.
+    pub async fn set_sign_in_page_url(&self, url: Option<&str>) -> Result<Option<String>> {
+        match url.map(str::trim) {
+            Some("") => self.db(|c| db::set_setting(c, SIGN_IN_PAGE_KEY, ""))?,
+            Some(u) => {
+                let u = oauth::check_sign_in_page_url(u).map_err(Error::Invalid)?;
+                self.db(|c| db::set_setting(c, SIGN_IN_PAGE_KEY, &u))?;
+            }
+            None => self.db(|c| db::delete_setting(c, SIGN_IN_PAGE_KEY))?,
+        }
+        self.changed();
+        self.sign_in_page_url().await
     }
 
     // ------------------------------------------------------------- media host

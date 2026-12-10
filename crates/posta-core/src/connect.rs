@@ -83,12 +83,21 @@ impl Posta {
     pub async fn begin_connect(&self, provider: &str, app_fields: Fields) -> Result<ConnectStart> {
         let p = self.provider(provider)?;
         let info = p.info();
-        let spec = p.oauth().ok_or_else(|| {
+        let mut spec = p.oauth().ok_or_else(|| {
             Error::Invalid(format!(
                 "{} connects with fields, not through the browser",
                 info.name
             ))
         })?;
+        if spec.redirect.uses_sign_in_page() {
+            let page = self
+                .sign_in_page_url()
+                .await?
+                .ok_or_else(|| Error::SignInPageMissing(info.name.clone()))?;
+            if let RedirectStyle::Bounce { url, .. } = &mut spec.redirect {
+                *url = page;
+            }
+        }
         let mut fields = self
             .inner
             .secrets
