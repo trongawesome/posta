@@ -90,6 +90,13 @@ pub fn platform_rules(info: &ProviderInfo, bucket_ready: bool) -> Value {
         v["settingsNote"] =
             json!("Pass settings per channel in perChannel.<channelId>.settings as {key: value}.");
     }
+    if info.mention_search {
+        v["mentions"] = json!(
+            "To mention an account, find it with search_mentions and put the span it returns in this channel's text (perChannel.<channelId>.content)."
+        );
+    } else if let Some(h) = &info.mention_hint {
+        v["mentions"] = json!(h);
+    }
     v
 }
 
@@ -115,6 +122,15 @@ pub fn channel_view(c: &Channel) -> Value {
     if let Some(u) = &c.username {
         v["username"] = json!(u);
     }
+    if c.custom_name.is_some() {
+        v["platformName"] = json!(c.platform_name);
+    }
+    v["timeSlots"] = json!(
+        c.time_slots
+            .iter()
+            .map(|m| posta_core::channel_org::format_slot(*m))
+            .collect::<Vec<_>>()
+    );
     match channel_state(c) {
         "disabled" => {
             v["note"] =
@@ -216,6 +232,18 @@ pub fn post_view(p: &Post, channels: &HashMap<String, Channel>, full: bool) -> V
     }
     if let Some(e) = &p.error {
         v.insert("error".into(), json!(e));
+    }
+    if !p.tags.is_empty() {
+        v.insert("tags".into(), json!(p.tags));
+    }
+    if let Some(s) = &p.series_id {
+        v.insert("recurringPostId".into(), json!(s));
+    }
+    if let Some(src) = &p.source_post_id {
+        v.insert("copiedFrom".into(), json!(src));
+        if let Some(k) = &p.source_kind {
+            v.insert("copyKind".into(), json!(k));
+        }
     }
     Value::Object(v)
 }

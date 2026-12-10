@@ -1,0 +1,272 @@
+- generic [ref=e3]:
+  - navigation "Main" [ref=e4]:
+    - generic [ref=e5]: Posta
+    - generic [ref=e7]:
+      - link "Calendar" [ref=e8] [cursor=pointer]:
+        - /url: "#/calendar"
+      - link "Media" [ref=e12] [cursor=pointer]:
+        - /url: "#/media"
+      - link "Analytics" [ref=e18] [cursor=pointer]:
+        - /url: "#/analytics"
+    - generic [ref=e23]:
+      - link "Channels" [ref=e24] [cursor=pointer]:
+        - /url: "#/channels"
+      - link "Add a channel" [ref=e25] [cursor=pointer]:
+        - /url: "#/channels"
+    - generic [ref=e27]:
+      - button "x Maya Lindqvist" [ref=e44]:
+        - generic [ref=e46]:
+          - generic [aria-hidden] [ref=e47]: ML
+          - img "x" [ref=e49]
+        - generic [ref=e52]: Maya Lindqvist
+      - button "linkedin Maya Lindqvist" [ref=e53]:
+        - generic [ref=e55]:
+          - generic [aria-hidden] [ref=e56]: ML
+          - img "linkedin" [ref=e58]
+        - generic [ref=e63]: Maya Lindqvist
+      - button "facebook Lindqvist Studio" [ref=e64]:
+        - generic [ref=e66]:
+          - generic [aria-hidden] [ref=e67]: LS
+          - img "facebook" [ref=e69]
+        - generic [ref=e72]: Lindqvist Studio
+      - button "instagram Lindqvist Studio Needs reconnecting" [ref=e73]:
+        - generic [ref=e75]:
+          - generic [aria-hidden] [ref=e76]: LS
+          - img "instagram" [ref=e78]
+        - generic [ref=e83]: Lindqvist Studio
+        - img "Needs reconnecting" [ref=e84]
+      - button "bluesky Maya" [ref=e86]:
+        - generic [ref=e88]:
+          - generic [aria-hidden] [ref=e89]: M
+          - img "bluesky" [ref=e91]
+        - generic [ref=e93]: Maya
+      - button "tiktok Lindqvist Studio Off" [ref=e94]:
+        - generic [ref=e96]:
+          - generic [aria-hidden] [ref=e97]: LS
+          - img "tiktok" [ref=e99]
+        - generic [ref=e101]: Lindqvist Studio
+        - generic [ref=e102]: "Off"
+    - link "Settings" [ref=e29] [cursor=pointer]:
+      - /url: "#/settings/general"
+    - generic [ref=e103]:
+      - paragraph [ref=e104]: Scheduler running
+      - paragraph [ref=e105]: Next post today at 17:30
+  - main [ref=e38]:
+    - generic [ref=e106]:
+      - navigation "Channels" [ref=e107]:
+        - list [ref=e108]:
+          - listitem [ref=e109]:
+            - button "facebook Lindqvist Studio Facebook Page" [ref=e110]:
+              - generic [ref=e111]:
+                - generic [aria-hidden] [ref=e112]: LS
+                - img "facebook" [ref=e114]
+              - generic [ref=e117]:
+                - generic [ref=e118]: Lindqvist Studio
+                - generic [ref=e119]: Facebook Page
+          - listitem [ref=e120]:
+            - button "instagram Lindqvist Studio Instagram" [ref=e121]:
+              - generic [ref=e122]:
+                - generic [aria-hidden] [ref=e123]: LS
+                - img "instagram" [ref=e125]
+              - generic [ref=e130]:
+                - generic [ref=e131]: Lindqvist Studio
+                - generic [ref=e132]: Instagram
+          - listitem [ref=e133]:
+            - button "tiktok Lindqvist Studio TikTok" [ref=e134]:
+              - generic [ref=e135]:
+                - generic [aria-hidden] [ref=e136]: LS
+                - img "tiktok" [ref=e138]
+              - generic [ref=e140]:
+                - generic [ref=e141]: Lindqvist Studio
+                - generic [ref=e142]: TikTok
+        - generic [ref=e143]:
+          - paragraph [ref=e144]: No statistics in Posta yet
+          - list [ref=e145]:
+            - listitem [ref=e146]:
+              - button "x Maya Lindqvist X" [ref=e147]:
+                - generic [ref=e148]:
+                  - generic [aria-hidden] [ref=e149]: ML
+                  - img "x" [ref=e151]
+                - generic [ref=e154]:
+                  - generic [ref=e155]: Maya Lindqvist
+                  - generic [ref=e156]: X
+            - listitem [ref=e157]:
+              - button "linkedin Maya Lindqvist LinkedIn" [ref=e158]:
+                - generic [ref=e159]:
+                  - generic [aria-hidden] [ref=e160]: ML
+                  - img "linkedin" [ref=e162]
+                - generic [ref=e167]:
+                  - generic [ref=e168]: Maya Lindqvist
+                  - generic [ref=e169]: LinkedIn
+            - listitem [ref=e170]:
+              - button "bluesky Maya Bluesky" [ref=e171]:
+                - generic [ref=e172]:
+                  - generic [aria-hidden] [ref=e173]: M
+                  - img "bluesky" [ref=e175]
+                - generic [ref=e177]:
+                  - generic [ref=e178]: Maya
+                  - generic [ref=e179]: Bluesky
+      - generic [ref=e615]:
+        - generic [ref=e616]:
+          - generic [ref=e617]:
+            - heading "Lindqvist Studio" [level=1] [ref=e618]
+            - paragraph [ref=e619]: Facebook Page · 3 Dec – 10 Dec 2026
+          - radiogroup "Period" [ref=e620]:
+            - radio "7 days" [checked] [ref=e621]
+            - radio "30 days" [ref=e622]
+            - radio "90 days" [ref=e623]
+          - button "Read again from the platform" [ref=e624]
+        - generic [ref=e630]:
+          - generic [ref=e636]:
+            - button "Page Impressions 538 Down 3.1% vs. 555" [pressed] [ref=e637]:
+              - paragraph [ref=e639]: Page Impressions
+              - paragraph [ref=e641]: "538"
+              - paragraph [ref=e645]:
+                - generic [ref=e649]: Down
+                - text: 3.1% vs. 555
+            - button "Media views 9,132 Up 13% vs. 8,112" [ref=e650]:
+              - paragraph [ref=e652]: Media views
+              - paragraph [ref=e654]: 9,132
+              - paragraph [ref=e658]:
+                - generic [ref=e662]: Up
+                - text: 13% vs. 8,112
+            - button "Posts Engagement 607 Up 0.3% vs. 605" [ref=e663]:
+              - paragraph [ref=e665]: Posts Engagement
+              - paragraph [ref=e667]: "607"
+              - paragraph [ref=e671]:
+                - generic [ref=e675]: Up
+                - text: 0.3% vs. 605
+            - button "Page followers 55 Up 20% vs. 46" [ref=e676]:
+              - paragraph [ref=e678]: Page followers
+              - paragraph [ref=e680]: "55"
+              - paragraph [ref=e684]:
+                - generic [ref=e688]: Up
+                - text: 20% vs. 46
+          - generic [ref=e689]:
+            - generic [ref=e690]:
+              - heading "Page Impressions" [level=2] [ref=e691]
+              - paragraph [ref=e692]: Average 538 · previous 7 days 555
+            - figure [ref=e693]:
+              - img "Page Impressions, 3 Dec to 9 Dec" [ref=e694]:
+                - generic [ref=e695]: "0"
+                - generic [ref=e697]: "500"
+                - generic [ref=e699]: 1,000
+                - generic [ref=e701]: 3 Dec
+                - generic [ref=e702]: 4 Dec
+                - generic [ref=e703]: 5 Dec
+                - generic [ref=e704]: 6 Dec
+                - generic [ref=e705]: 7 Dec
+                - generic [ref=e706]: 8 Dec
+                - generic [ref=e707]: 9 Dec
+          - paragraph [ref=e710]: Read from Facebook Page at 17:25. Posta keeps it for an hour; use the refresh button to read it again.
+          - generic [ref=e711]:
+            - heading "Published posts" [level=2] [ref=e712]
+            - list [ref=e713]:
+              - listitem [ref=e714]:
+                - 'button "10 Dec, 16:44 Kiln opening tonight: the celadon batch. Statistics" [ref=e715]':
+                  - generic [ref=e716]: 10 Dec, 16:44
+                  - generic [ref=e717]: "Kiln opening tonight: the celadon batch."
+                  - generic [ref=e718]: Statistics
+              - listitem [ref=e719]:
+                - button "10 Dec, 11:00 Gift cards are back for the holidays, available in the shop and online. Statistics" [ref=e720]:
+                  - generic [ref=e721]: 10 Dec, 11:00
+                  - generic [ref=e722]: Gift cards are back for the holidays, available in the shop and online.
+                  - generic [ref=e723]: Statistics
+              - listitem [ref=e724]:
+                - button "8 Dec, 10:00 We’re open late on Thursday for the winter market. Come say hello and see the new ceramics line. Statistics" [ref=e725]:
+                  - generic [ref=e726]: 8 Dec, 10:00
+                  - generic [ref=e727]: We’re open late on Thursday for the winter market. Come say hello and see the new ceramics line.
+                  - generic [ref=e728]: Statistics
+            - paragraph [ref=e729]: Statistics come from Facebook Page for posts Posta published to Lindqvist Studio.
+        - dialog "Post statistics" [active] [ref=e731]:
+          - generic [ref=e732]:
+            - heading "Post statistics" [level=2] [ref=e733]
+            - button "Read again from the platform" [ref=e735]
+            - button "Close" [ref=e741]
+          - generic [ref=e745]:
+            - generic [ref=e746]:
+              - generic [ref=e747]:
+                - generic [aria-hidden] [ref=e748]: LS
+                - img "facebook" [ref=e750]
+              - generic [ref=e753]:
+                - paragraph [ref=e754]: "Kiln opening tonight: the celadon batch."
+                - paragraph [ref=e755]:
+                  - text: Lindqvist Studio · published 10 Dec 2026 at 16:44 ·
+                  - link "Open on Facebook Page" [ref=e756] [cursor=pointer]:
+                    - /url: https://www.facebook.com/example
+            - generic [ref=e761]:
+              - generic [ref=e762]:
+                - generic [ref=e763]:
+                  - paragraph [ref=e765]: Impressions
+                  - paragraph [ref=e767]: "922"
+                  - paragraph [ref=e768]: Since published
+                - generic [ref=e769]:
+                  - paragraph [ref=e771]: Reactions
+                  - paragraph [ref=e773]: "81"
+                  - paragraph [ref=e774]: Since published
+                - generic [ref=e775]:
+                  - paragraph [ref=e777]: Clicks
+                  - paragraph [ref=e779]: "75"
+                  - paragraph [ref=e780]: Since published
+                - generic [ref=e781]:
+                  - paragraph [ref=e783]: Clicks by Type
+                  - paragraph [ref=e785]: "75"
+                  - paragraph [ref=e786]: Since published
+              - generic [ref=e787]:
+                - generic [ref=e788]:
+                  - paragraph [ref=e789]: Reactions by reaction
+                  - list [ref=e790]:
+                    - listitem [ref=e791]:
+                      - generic [ref=e792]: Like
+                      - generic [ref=e795]:
+                        - text: "72"
+                        - generic [ref=e796]: 89%
+                    - listitem [ref=e797]:
+                      - generic [ref=e798]: Love
+                      - generic [ref=e801]:
+                        - text: "5"
+                        - generic [ref=e802]: 6%
+                    - listitem [ref=e803]:
+                      - generic [ref=e804]: Haha
+                      - generic [ref=e807]:
+                        - text: "4"
+                        - generic [ref=e808]: 5%
+                    - listitem [ref=e809]:
+                      - generic [ref=e810]: Wow
+                      - generic [ref=e812]:
+                        - text: "0"
+                        - generic [ref=e813]: 0%
+                    - listitem [ref=e814]:
+                      - generic [ref=e815]: Sad
+                      - generic [ref=e817]:
+                        - text: "0"
+                        - generic [ref=e818]: 0%
+                    - listitem [ref=e819]:
+                      - generic [ref=e820]: Angry
+                      - generic [ref=e822]:
+                        - text: "0"
+                        - generic [ref=e823]: 0%
+                - generic [ref=e824]:
+                  - paragraph [ref=e825]: Clicks by Type
+                  - list [ref=e826]:
+                    - listitem [ref=e827]:
+                      - generic [ref=e828]: Link clicks
+                      - generic [ref=e831]:
+                        - text: "22"
+                        - generic [ref=e832]: 29%
+                    - listitem [ref=e833]:
+                      - generic [ref=e834]: Photo views
+                      - generic [ref=e837]:
+                        - text: "53"
+                        - generic [ref=e838]: 71%
+                    - listitem [ref=e839]:
+                      - generic [ref=e840]: Video plays
+                      - generic [ref=e842]:
+                        - text: "0"
+                        - generic [ref=e843]: 0%
+                    - listitem [ref=e844]:
+                      - generic [ref=e845]: Other clicks
+                      - generic [ref=e847]:
+                        - text: "0"
+                        - generic [ref=e848]: 0%
+              - paragraph [ref=e849]: Read from Facebook Page at 17:25. Posta keeps it for an hour.

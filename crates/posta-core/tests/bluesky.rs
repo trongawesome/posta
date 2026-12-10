@@ -316,3 +316,209 @@ async fn validation_counts_graphemes() {
     let err = p.create_post(mk("a".repeat(301))).await.unwrap_err();
     assert!(err.to_string().contains("300"), "{err}");
 }
+
+// ------------------------------------------------------------ mentions
+
+fn actor(i: usize) -> Value {
+    if i.is_multiple_of(3) {
+        // No display name: the handle stands in.
+        json!({ "did": format!("did:plc:a{i}"), "handle": format!("alice{i}.bsky.social") })
+    } else {
+        json!({
+            "did": format!("did:plc:a{i}"), "handle": format!("alice{i}.bsky.social"),
+            "displayName": format!("Alice {i}"), "avatar": format!("https://cdn/a{i}.jpg")
+        })
+    }
+}
+
+async fn requests(s: &MockServer, p: &str) -> Vec<Request> {
+    s.received_requests()
+        .await
+        .unwrap()
+        .into_iter()
+        .filter(|r| r.url.path() == p)
+        .collect()
+}
+
+#[tokio::test]
+async fn mention_search_uses_search_actors_and_one_session() {
+    let s = server().await;
+    Mock::given(method("GET"))
+        .and(path("/xrpc/app.bsky.actor.searchActors"))
+        .and(header("authorization", "Bearer jwt"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            // Bluesky may send more than asked; Posta keeps ten.
+            "actors": (0..15).map(actor).collect::<Vec<_>>()
+        })))
+        .mount(&s)
+        .await;
+    let dir = tempfile::tempdir().unwrap();
+    let p = posta(dir.path(), RecordingSleeper::new());
+    let ch = p.add_channel("bluesky", fields(&s.uri())).await.unwrap();
+    let logins = || async {
+        requests(&s, "/xrpc/com.atproto.server.createSession")
+            .await
+            .len()
+    };
+    assert_eq!(logins().await, 1);
+
+    let r = p.search_mentions(&ch.id, "@ali").await.unwrap();
+    assert_eq!(r.message, None);
+    assert_eq!(r.items.len(), MAX_MENTION_RESULTS);
+    assert_eq!(
+        r.items[0],
+        MentionCandidate {
+            id: "alice0.bsky.social".into(),
+            label: "alice0.bsky.social".into(),
+            handle: Some("@alice0.bsky.social".into()),
+            avatar_url: None,
+        }
+    );
+    assert_eq!(r.items[1].label, "Alice 1");
+    assert_eq!(r.items[1].avatar_url.as_deref(), Some("https://cdn/a1.jpg"));
+    let q = requests(&s, "/xrpc/app.bsky.actor.searchActors").await;
+    let pairs: Vec<(String, String)> = q[0].url.query_pairs().into_owned().collect();
+    assert_eq!(
+        pairs,
+        vec![("q".into(), "ali".into()), ("limit".into(), "10".into())]
+    );
+
+    p.search_mentions(&ch.id, "alic").await.unwrap();
+    assert_eq!(logins().await, 2, "searches share one sign-in");
+    assert_eq!(
+        requests(&s, "/xrpc/app.bsky.actor.searchActors")
+            .await
+            .len(),
+        2
+    );
+}
+
+#[tokio::test]
+async fn mention_search_empty_expired_and_rate_limited() {
+    let s = server().await;
+    // First answer: the kept session expired. Then nothing found. Then a rate limit.
+    Mock::given(path("/xrpc/app.bsky.actor.searchActors"))
+        .respond_with(
+            ResponseTemplate::new(400)
+                .set_body_json(json!({"error": "ExpiredToken", "message": "Token has expired"})),
+        )
+        .up_to_n_times(1)
+        .mount(&s)
+        .await;
+    Mock::given(path("/xrpc/app.bsky.actor.searchActors"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"actors": []})))
+        .up_to_n_times(1)
+        .mount(&s)
+        .await;
+    Mock::given(path("/xrpc/app.bsky.actor.searchActors"))
+        .respond_with(
+            ResponseTemplate::new(429).set_body_json(
+                json!({"error": "RateLimitExceeded", "message": "Rate Limit Exceeded"}),
+            ),
+        )
+        .mount(&s)
+        .await;
+    let dir = tempfile::tempdir().unwrap();
+    let p = posta(dir.path(), RecordingSleeper::new());
+    let ch = p.add_channel("bluesky", fields(&s.uri())).await.unwrap();
+
+    let r = p.search_mentions(&ch.id, "nobody").await.unwrap();
+    assert_eq!(r, MentionSearch::default());
+    // connect + first search + the new sign-in after ExpiredToken.
+    assert_eq!(
+        requests(&s, "/xrpc/com.atproto.server.createSession")
+            .await
+            .len(),
+        3
+    );
+
+    let r = p.search_mentions(&ch.id, "nobody").await.unwrap();
+    assert!(r.items.is_empty());
+    assert_eq!(
+        r.message.as_deref(),
+        Some("Bluesky is limiting searches right now. Wait a minute, then type again.")
+    );
+    assert_eq!(
+        requests(&s, "/xrpc/app.bsky.actor.searchActors")
+            .await
+            .len(),
+        3,
+        "no retry"
+    );
+}
+
+#[tokio::test]
+async fn mention_search_wrong_password_is_a_sentence() {
+    let s = server().await;
+    let dir = tempfile::tempdir().unwrap();
+    let p = posta(dir.path(), RecordingSleeper::new());
+    let ch = p.add_channel("bluesky", fields(&s.uri())).await.unwrap();
+    s.reset().await;
+    Mock::given(path("/xrpc/com.atproto.server.createSession"))
+        .respond_with(ResponseTemplate::new(401).set_body_json(json!({
+            "error": "AuthenticationRequired", "message": "Invalid identifier or password"
+        })))
+        .mount(&s)
+        .await;
+    let r = p.search_mentions(&ch.id, "alice").await.unwrap();
+    assert_eq!(
+        r.message.as_deref(),
+        Some("Bluesky rejected the identifier or app password; reconnect the channel.")
+    );
+    assert!(p.get_channel(&ch.id).await.unwrap().needs_reconnect);
+}
+
+#[tokio::test]
+async fn handles_in_posts_become_mention_facets() {
+    let s = server().await;
+    Mock::given(method("POST"))
+        .and(path("/xrpc/com.atproto.repo.createRecord"))
+        .respond_with(Records(AtomicUsize::new(0)))
+        .mount(&s)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/xrpc/com.atproto.identity.resolveHandle"))
+        .and(wiremock::matchers::query_param(
+            "handle",
+            "alice.bsky.social",
+        ))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"did": "did:plc:alice"})))
+        .mount(&s)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/xrpc/com.atproto.identity.resolveHandle"))
+        .respond_with(ResponseTemplate::new(400).set_body_json(json!({
+            "error": "InvalidRequest", "message": "Unable to resolve handle"
+        })))
+        .mount(&s)
+        .await;
+    let dir = tempfile::tempdir().unwrap();
+    let p = posta(dir.path(), RecordingSleeper::new());
+    let ch = p.add_channel("bluesky", fields(&s.uri())).await.unwrap();
+    // As the composer stores a picked mention.
+    let html = r#"<p>Hé <span data-mention-id="alice.bsky.social" data-mention-label="Alice" data-mention-platform="bluesky">@Alice</span> and @ghost.bsky.social</p>"#;
+    let post = p
+        .create_post(NewPost {
+            channel_ids: vec![ch.id],
+            content: html.into(),
+            mode: PostMode::Now,
+            ..Default::default()
+        })
+        .await
+        .unwrap()
+        .remove(0);
+    p.tick().await.unwrap();
+    let got = p.get_post(&post.id).await.unwrap();
+    assert_eq!(got.status, PostStatus::Published, "{:?}", got.error);
+    let recs = bodies(&s, "/xrpc/com.atproto.repo.createRecord").await;
+    let text = "Hé @alice.bsky.social and @ghost.bsky.social";
+    assert_eq!(recs[0]["record"]["text"], text);
+    assert_eq!(
+        recs[0]["record"]["facets"],
+        json!([{
+            "index": { "byteStart": 4, "byteEnd": 22 },
+            "features": [{ "$type": "app.bsky.richtext.facet#mention", "did": "did:plc:alice" }],
+        }])
+    );
+    assert_eq!(&text[4..22], "@alice.bsky.social");
+}

@@ -1,0 +1,21 @@
+- generic [ref=e3]:
+  - navigation "Main" [ref=e4]:
+    - generic [ref=e5]: Posta
+    - generic [ref=e7]:
+      - link "Calendar" [ref=e8] [cursor=pointer]:
+        - /url: "#/calendar"
+      - link "Media" [ref=e12] [cursor=pointer]:
+        - /url: "#/media"
+      - link "Analytics" [ref=e18] [cursor=pointer]:
+        - /url: "#/analytics"
+    - generic [ref=e23]:
+      - link "Channels" [ref=e24] [cursor=pointer]:
+        - /url: "#/channels"
+      - link "Add a channel" [ref=e25] [cursor=pointer]:
+        - /url: "#/channels"
+    - link "Settings" [ref=e29] [cursor=pointer]:
+      - /url: "#/settings/general"
+    - paragraph [ref=e37]: Scheduler status unavailable
+  - main [ref=e38]:
+    - status [ref=e40]:
+      - generic [ref=e43]: Loading…

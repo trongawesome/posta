@@ -26,22 +26,40 @@ import type {
   ChannelRemoval,
   ConnectOutcome,
   ConnectStart,
+  CopyPost,
+  Customer,
   LateAction,
   Media,
   MediaRef,
+  MentionCandidate,
+  MentionSearch,
   NewPost,
   Post,
   PostAnalytics,
   PostFamily,
   PostPatch,
   PostProblem,
+  PostSet,
+  PostSetInput,
   PostStatus,
   ProviderInfo,
+  Repeat,
   SchedulerStatus,
   SendFrom,
+  Series,
+  SeriesChange,
+  SeriesCreated,
+  SeriesPatch,
   SettingField,
+  Signature,
+  SignatureInput,
+  Tag,
+  TagInput,
+  Template,
+  TemplateInput,
   ThreadEdit,
 } from "./types";
+import { nextSlot, repeatProblem, upcomingSlots } from "./repeat";
 
 const uuid = () => crypto.randomUUID();
 const iso = (d: Date) => d.toISOString();
@@ -161,6 +179,22 @@ const app = (idLabel: string, secretLabel?: string): ProviderInfo["fields"] => [
   ...(secretLabel ? [{ key: "client_secret", label: secretLabel, kind: "password" as const, hint: null, defaultValue: null, required: true }] : []),
 ];
 
+/** Accounts the mock "finds" when mentioning. */
+const MOCK_MENTIONS: Record<string, MentionCandidate[]> = {
+  x: [
+    { id: "ada_dev", label: "Ada Okafor", handle: "@ada_dev" },
+    { id: "posta_app", label: "Posta", handle: "@posta_app" },
+    { id: "lindqvist", label: "Lindqvist Studio", handle: "@lindqvist" },
+  ],
+  bluesky: [
+    { id: "alice.bsky.social", label: "Alice Moreau", handle: "@alice.bsky.social" },
+    { id: "alicia.dev", label: "Alicia Chen", handle: "@alicia.dev" },
+    { id: "ali.bsky.social", label: "Ali Haddad", handle: "@ali.bsky.social" },
+    { id: "bob.bsky.social", label: "Bob Tanaka", handle: "@bob.bsky.social" },
+    { id: "posta.bsky.social", label: "Posta", handle: "@posta.bsky.social" },
+  ],
+};
+
 const providers: ProviderInfo[] = [
   base({
     id: "bluesky",
@@ -168,6 +202,8 @@ const providers: ProviderInfo[] = [
     authKind: "fields",
     countedAs: "graphemes (what a reader sees as one character)",
     maxLength: 300,
+    mentionSearch: true,
+    mentionFormat: "handle",
     supportsThreads: true,
     supportsMedia: true,
     fields: [
@@ -180,6 +216,7 @@ const providers: ProviderInfo[] = [
     id: "mastodon",
     name: "Mastodon",
     authKind: "fields",
+    mentionHint: "Posta can't search Mastodon accounts. Type @user@server; it goes out as you wrote it.",
     countedAs: "Unicode characters (code points)",
     maxLength: 500,
     supportsThreads: true,
@@ -199,6 +236,9 @@ const providers: ProviderInfo[] = [
     authKind: "oauth",
     countedAs: "X weighted count: every link counts as 23, most emoji and CJK characters count as 2",
     maxLength: 280,
+    mentionSearch: true,
+    mentionFormat: "handle",
+    mentionHint: "X finds an account by its exact username, like @posta_app. Accounts found before are offered as you type.",
     supportsThreads: true,
     supportsMedia: true,
     fields: app("Client ID"),
@@ -214,6 +254,9 @@ const providers: ProviderInfo[] = [
     name: "LinkedIn",
     authKind: "oauth",
     maxLength: 3000,
+    mentionFormat: "linkedin",
+    mentionHint:
+      "Posta can't search LinkedIn. Only company pages can be mentioned, and finding them needs a LinkedIn permission Posta's sign-in doesn't have; people can't be looked up by apps. A typed @name goes out as plain text.",
     supportsThreads: false,
     supportsMedia: true,
     fields: app("Client ID", "Client secret"),
@@ -279,6 +322,7 @@ const providers: ProviderInfo[] = [
     id: "threads",
     name: "Threads",
     authKind: "oauth",
+    mentionHint: "Posta can't search Threads accounts. Type the @username; it goes out as you wrote it.",
     countedAs: "characters, with an emoji counting as its size in bytes",
     maxLength: 500,
     supportsThreads: true,
@@ -384,15 +428,36 @@ const toRef = (m: Media): MediaRef => ({ id: m.id, path: m.path, mime: m.mime, a
 
 const emptyStart = typeof window !== "undefined" && new URLSearchParams(window.location.search).has("empty");
 
+/** Postiz's default posting times (the core's DEFAULT_TIME_SLOTS): minutes after local midnight. */
+export const DEFAULT_TIME_SLOTS = [120, 400, 700];
+
+/** A channel as the core returns it, with the organization fields filled from the platform's values. */
+function newChannel(c: Pick<Channel, "id" | "provider" | "name" | "username" | "avatarUrl" | "disabled" | "needsReconnect" | "createdAt"> & Partial<Channel>): Channel {
+  return { platformName: c.name, customName: null, platformAvatarUrl: c.avatarUrl ?? null, customPicture: false, customerId: null, timeSlots: [...DEFAULT_TIME_SLOTS], ...c };
+}
+
+interface MockCustomer {
+  id: string;
+  name: string;
+  createdAt: string;
+}
+let customers: MockCustomer[] = emptyStart
+  ? []
+  : [
+      { id: uuid(), name: "Lindqvist Studio", createdAt: iso(subDays(now, 21)) },
+      { id: uuid(), name: "Maya personal", createdAt: iso(subDays(now, 21)) },
+    ];
+const [studioGroup, personalGroup] = customers.map((c) => c.id);
+
 let channels: Channel[] = emptyStart
   ? []
   : [
-      { id: uuid(), provider: "x", name: "Maya Lindqvist", username: "maya_builds", avatarUrl: null, disabled: false, needsReconnect: false, createdAt: iso(subDays(now, 40)) },
-      { id: uuid(), provider: "linkedin", name: "Maya Lindqvist", username: "maya-lindqvist", avatarUrl: null, disabled: false, needsReconnect: false, createdAt: iso(subDays(now, 40)) },
-      { id: uuid(), provider: "facebook", name: "Lindqvist Studio", username: null, avatarUrl: null, disabled: false, needsReconnect: false, createdAt: iso(subDays(now, 21)) },
-      { id: uuid(), provider: "instagram", name: "Lindqvist Studio", username: "lindqvist.studio", avatarUrl: null, disabled: false, needsReconnect: true, createdAt: iso(subDays(now, 21)) },
-      { id: uuid(), provider: "bluesky", name: "Maya", username: "maya.bsky.social", avatarUrl: null, disabled: false, needsReconnect: false, createdAt: iso(subDays(now, 12)) },
-      { id: uuid(), provider: "tiktok", name: "Lindqvist Studio", username: "lindqvist.studio", avatarUrl: null, disabled: true, needsReconnect: false, createdAt: iso(subDays(now, 5)) },
+      newChannel({ id: uuid(), provider: "x", name: "Maya Lindqvist", username: "maya_builds", avatarUrl: null, disabled: false, needsReconnect: false, createdAt: iso(subDays(now, 40)), customerId: personalGroup, timeSlots: [540, 750, 1020] }),
+      newChannel({ id: uuid(), provider: "linkedin", name: "Maya Lindqvist", username: "maya-lindqvist", avatarUrl: null, disabled: false, needsReconnect: false, createdAt: iso(subDays(now, 40)), customerId: personalGroup, timeSlots: [480, 750] }),
+      newChannel({ id: uuid(), provider: "facebook", name: "Lindqvist Studio", username: null, avatarUrl: null, disabled: false, needsReconnect: false, createdAt: iso(subDays(now, 21)), customerId: studioGroup, timeSlots: [600, 1080] }),
+      newChannel({ id: uuid(), provider: "instagram", name: "Lindqvist Studio", username: "lindqvist.studio", avatarUrl: null, disabled: false, needsReconnect: true, createdAt: iso(subDays(now, 21)), customerId: studioGroup, timeSlots: [600, 1140] }),
+      newChannel({ id: uuid(), provider: "bluesky", name: "Maya", username: "maya.bsky.social", avatarUrl: null, disabled: false, needsReconnect: false, createdAt: iso(subDays(now, 12)) }),
+      newChannel({ id: uuid(), provider: "tiktok", name: "Lindqvist Studio", username: "lindqvist.studio", avatarUrl: null, disabled: true, needsReconnect: false, createdAt: iso(subDays(now, 5)), customerId: studioGroup }),
     ];
 
 const infoOf = (provider: string) => providers.find((p) => p.id === provider);
@@ -425,6 +490,7 @@ function seedPost(channelIdx: number, content: string, when: Date, status: PostS
     createdAt: iso(subDays(when, 2)),
     updatedAt: iso(subDays(when, 1)),
     delayMinutes: 0,
+    tags: [],
     ...extra,
   };
 }
@@ -565,10 +631,164 @@ export function onMockChange(cb: () => void): () => void {
 
 const changed = () => listeners.forEach((cb) => cb());
 
+// ---------------------------------------------------------------- series and library (additions 0.5)
+
+let seriesList: Series[] = [];
+/** First posts of occurrences edited on their own. */
+const detached = new Set<string>();
+let tagList: Omit<Tag, "posts">[] = [];
+let templates: Template[] = [];
+let signatures: Signature[] = [];
+let sets: PostSet[] = [];
+
+const TAG_COLORS = ["#2563eb", "#16a34a", "#d97706", "#db2777", "#7c3aed", "#0891b2"];
+
+function rootOf(id: string): string {
+  let p = requirePost(id);
+  while (p.parentId) p = requirePost(p.parentId);
+  return p.id;
+}
+
+function findTag(name: string) {
+  return tagList.find((t) => t.name.toLowerCase() === name.trim().toLowerCase());
+}
+
+/** Tag names, made to exist, deduplicated (case ignored), in their saved spelling. */
+function ensureTags(names: string[]): string[] {
+  const out: string[] = [];
+  for (const raw of names) {
+    const name = raw.trim();
+    if (!name) continue;
+    let t = findTag(name);
+    if (!t) {
+      t = { id: uuid(), name, color: TAG_COLORS[tagList.length % TAG_COLORS.length] };
+      tagList = [...tagList, t];
+    }
+    if (!out.includes(t.name)) out.push(t.name);
+  }
+  return out;
+}
+
+function setGroupTags(groupId: string, names: string[]) {
+  const tags = ensureTags(names);
+  for (const p of posts) if (p.groupId === groupId) p.tags = [...tags];
+}
+
+const unsent = (p: Post) => p.status !== "published" && p.status !== "publishing";
+
+/** Creates one occurrence of `s` at `at`; returns its posts. */
+function makeOccurrence(s: Series, at: Date): Post[] {
+  const made = createPosts({ ...s.post, mode: "schedule", publishAt: iso(at) }, "scheduled", iso(at));
+  const groupId = made[0]?.groupId;
+  for (const p of made) p.seriesId = s.id;
+  if (groupId) setGroupTags(groupId, s.tags);
+  s.lastAt = iso(at);
+  s.upcoming = upcomingSlots(s.repeat, new Date(s.startsAt), at).map(iso);
+  return made;
+}
+
+/** Creates occurrences whose time has come (missed ones become late posts, at most 10). */
+function materializeSeries(): boolean {
+  let any = false;
+  const now = new Date();
+  for (const s of seriesList) {
+    if (s.stoppedAt || new Date(s.lastAt) > now) continue;
+    const due: Date[] = [];
+    let t = new Date(s.lastAt);
+    for (;;) {
+      const n = nextSlot(s.repeat, new Date(s.startsAt), t);
+      if (!n) break;
+      due.push(n);
+      if (n > now) break;
+      t = n;
+      if (due.length > 400) break;
+    }
+    const future = due.filter((d) => d > now);
+    const missed = due.filter((d) => d <= now).slice(-10);
+    for (const d of [...missed, ...future]) makeOccurrence(s, d);
+    any = any || due.length > 0;
+  }
+  return any;
+}
+
+/** Writes the posts of `args` (already checked). Shared by create_post, series and copies. */
+function createPosts(args: NewPost, status: PostStatus, publishAt: string | null): Post[] {
+  const thread = args.thread ?? [];
+  const rootMedia = refsFor(args.media);
+  const threadMedia = thread.map((t) => refsFor(t.media));
+  const groupId = uuid();
+  const stamp = iso(new Date());
+  const created: Post[] = [];
+  for (const channelId of args.channelIds) {
+    const ch = requireChannel(channelId);
+    const override = args.perChannel?.[channelId];
+    const root: Post = {
+      id: uuid(),
+      groupId,
+      channelId,
+      parentId: null,
+      content: override?.content ?? args.content,
+      media: rootMedia,
+      settings: override?.settings ?? {},
+      status,
+      publishAt,
+      publishedAt: null,
+      releaseUrl: null,
+      error: null,
+      sendFrom: status === "scheduled" && args.mode !== "now" ? planSendFrom(ch.provider, publishAt, thread.length > 0) : "this_computer",
+      createdAt: stamp,
+      updatedAt: stamp,
+      delayMinutes: 0,
+      tags: [],
+    };
+    created.push(root);
+    let parent = root;
+    let at = publishAt ? new Date(publishAt).getTime() : null;
+    thread.forEach((item, i) => {
+      at = at === null ? null : at + (item.delayMinutes ?? 0) * 60_000;
+      const child: Post = { ...root, id: uuid(), parentId: parent.id, content: item.content, media: threadMedia[i], settings: {}, publishAt: at === null ? null : iso(new Date(at)), sendFrom: "this_computer", delayMinutes: item.delayMinutes ?? 0 };
+      created.push(child);
+      parent = child;
+    });
+  }
+  posts = [...posts, ...created];
+  return created;
+}
+
+function requireSeries(id: string): Series {
+  const s = seriesList.find((x) => x.id === id);
+  if (!s) throw new PostaError("not_found", `Could not find recurring post ${id}. It may have been deleted.`);
+  return s;
+}
+
+/** The upcoming occurrences of a series, sorted into what a series change may touch. */
+function upcomingOf(s: Series) {
+  const roots = posts.filter((p) => p.seriesId === s.id && !p.parentId && unsent(p));
+  return {
+    free: roots.filter((p) => !detached.has(p.id) && p.sendFrom !== "platform"),
+    onPlatform: roots.filter((p) => p.sendFrom === "platform"),
+    keptEdited: roots.filter((p) => detached.has(p.id) && p.sendFrom !== "platform"),
+  };
+}
+
+function removeOccurrences(roots: Post[]) {
+  const gone = new Set(roots.flatMap((r) => [r.id, ...descendants(r.id)]));
+  posts = posts.filter((p) => !gone.has(p.id));
+}
+
+function nameOk(name: string, what: string) {
+  if (!name.trim()) throw new PostaError("invalid", `Give the ${what} a name`);
+}
+
+const stampNew = () => {
+  const t = iso(new Date());
+  return { createdAt: t, updatedAt: t };
+};
+
 /** Plays the scheduler: sends due posts that are not too late. */
 function schedulerTick() {
   const now = Date.now();
-  let any = false;
+  let any = materializeSeries();
   for (const p of posts) {
     const t = dueAt(p);
     if (p.status !== "scheduled" || t === null || t > now || !parentPublished(p)) continue;
@@ -628,12 +848,13 @@ function endedSession(): PostaError {
 
 /** Adds a channel, or updates the one of the same account (that is how a channel is reconnected). */
 function connect(provider: string, name: string, username: string | null): Channel {
-  const existing = channels.find((c) => c.provider === provider && c.name === name && c.username === username);
+  // A local name or picture stays: only the platform's are refreshed.
+  const existing = channels.find((c) => c.provider === provider && c.platformName === name && c.username === username);
   if (existing) {
     existing.needsReconnect = false;
     return existing;
   }
-  const ch: Channel = { id: uuid(), provider, name, username, avatarUrl: null, disabled: false, needsReconnect: false, createdAt: iso(new Date()) };
+  const ch = newChannel({ id: uuid(), provider, name, username, avatarUrl: null, disabled: false, needsReconnect: false, createdAt: iso(new Date()) });
   channels = [...channels, ch];
   return ch;
 }
@@ -720,7 +941,7 @@ function checkPost(args: NewPost, scheduled: boolean) {
     const problem = checkSettings(info.settingsFields, (override?.settings ?? {}) as Record<string, unknown>);
     if (problem) throw new PostaError("invalid", `${info.name}: ${problem}`);
     for (const text of [content, ...thread.map((t) => t.content)]) {
-      const n = countStored(text);
+      const n = countStored(text, { platform: ch.provider, format: info.mentionFormat });
       if (n > info.maxLength) throw new PostaError("invalid", `${info.name}: posts can be at most ${info.maxLength} characters (this one has ${n})`);
     }
   }
@@ -869,13 +1090,13 @@ export const mock = {
       username = args.fields.identifier;
       name = username.split(".")[0];
     }
-    const existing = channels.find((c) => c.provider === p.id && c.name === name && c.username === username);
+    const existing = channels.find((c) => c.provider === p.id && c.platformName === name && c.username === username);
     if (existing) {
       // Connecting the same account again is how a channel is reconnected.
       existing.needsReconnect = false;
       return structuredClone(existing);
     }
-    const ch: Channel = { id: uuid(), provider: p.id, name, username, avatarUrl: null, disabled: false, needsReconnect: false, createdAt: iso(new Date()) };
+    const ch = newChannel({ id: uuid(), provider: p.id, name, username, avatarUrl: null, disabled: false, needsReconnect: false, createdAt: iso(new Date()) });
     channels = [...channels, ch];
     return structuredClone(ch);
   },
@@ -945,6 +1166,7 @@ export const mock = {
         createdAt: stamp,
         updatedAt: stamp,
         delayMinutes: 0,
+        tags: [],
       };
       created.push(root);
       let parent = root;
@@ -1003,6 +1225,8 @@ export const mock = {
       next.sendFrom = planSendFrom(requireChannel(p.channelId).provider, publishAt, descendants(p.id).length > 0);
     }
     if (patch.publishAt) lateOk.delete(p.id);
+    // Editing one occurrence of a recurring post keeps it out of series edits.
+    if (p.seriesId) detached.add(rootOf(p.id));
     posts = posts.map((x) => (x.id === p.id ? next : x));
     // Replies keep their wait after the post before them.
     if (patch.publishAt && p.publishAt && !p.parentId) {
@@ -1037,14 +1261,15 @@ export const mock = {
     return structuredClone(requirePost(args.id));
   },
 
-  async list_posts(args: { from?: string | null; to?: string | null; status?: PostStatus | null }): Promise<Post[]> {
+  async list_posts(args: { from?: string | null; to?: string | null; status?: PostStatus | null; tag?: string | null }): Promise<Post[]> {
     await delay();
     const from = args.from ? new Date(args.from).getTime() : -Infinity;
     const to = args.to ? new Date(args.to).getTime() : Infinity;
+    const tag = args.tag?.trim().toLowerCase();
     return structuredClone(
       posts.filter((p) => {
         const t = new Date(p.publishAt ?? p.createdAt).getTime();
-        return t >= from && t <= to && (!args.status || p.status === args.status);
+        return t >= from && t <= to && (!args.status || p.status === args.status) && (!tag || (p.tags ?? []).some((x) => x.toLowerCase() === tag));
       }),
     );
   },
@@ -1269,6 +1494,23 @@ export const mock = {
     return out;
   },
 
+  /** Sample accounts in the shape of the core's search_mentions (X: exact username; Bluesky: searchActors). */
+  async search_mentions(args: { channelId: string; query: string }): Promise<MentionSearch> {
+    await delay(250);
+    const ch = channels.find((c) => c.id === args.channelId);
+    if (!ch) throw new PostaError("not_found", `Could not find channel ${args.channelId}. It may have been deleted.`);
+    const info = infoOf(ch.provider)!;
+    if (!info.mentionSearch) throw new PostaError("invalid", info.mentionHint ?? `Posta can't search ${info.name} accounts to mention`);
+    const q = args.query.trim().replace(/^@/, "").toLowerCase();
+    if ([...q].length < 2) return { items: [] };
+    // Typing "ratelimit" shows how a platform's refusal reads in the list.
+    if (q === "ratelimit") return { items: [], message: `${info.name} is limiting searches right now. Wait a minute, then type again.` };
+    if (ch.needsReconnect) throw new PostaError("provider_disconnected", `The ${info.name} sign-in for this channel has expired. Reconnect it in Channels to search again.`);
+    const people = MOCK_MENTIONS[ch.provider] ?? [];
+    const items = ch.provider === "x" ? people.filter((p) => p.id.toLowerCase() === q) : people.filter((p) => p.label.toLowerCase().includes(q) || p.id.toLowerCase().includes(q));
+    return { items: items.slice(0, 10) };
+  },
+
   async run_provider_tool(args: { channelId: string; tool: string; input?: unknown }): Promise<unknown> {
     await delay(300);
     const ch = channels.find((c) => c.id === args.channelId);
@@ -1303,6 +1545,7 @@ export const mock = {
     if (sent) throw new PostaError("invalid", `This thread can't be changed because part of it is already ${sent.status}`);
     const known = new Set(replies.map((r) => r.id));
     for (const it of args.items) if (it.id && !known.has(it.id)) throw new PostaError("invalid", `Reply ${it.id} is not part of this thread`);
+    if (root.seriesId) detached.add(root.id);
     const info = infoOf(requireChannel(root.channelId).provider);
     if (args.items.length && !info?.supportsThreads) throw new PostaError("invalid", `${info?.name ?? "This platform"} does not support threads`);
     if (root.status === "scheduled" && info)
@@ -1453,4 +1696,395 @@ export const mock = {
       // Not persisted; fine for the preview.
     }
   },
+
+  // ---------------------------------------------------------------- series (additions 0.5)
+
+  async create_series(args: { post: NewPost; repeat: Repeat; tags?: string[] }): Promise<SeriesCreated> {
+    await delay(300);
+    const problem = repeatProblem(args.repeat);
+    if (problem) throw new PostaError("invalid", problem);
+    if (args.post.mode !== "schedule" || !args.post.publishAt) throw new PostaError("invalid", "A repeating post needs its first time: schedule it with publishAt");
+    if (new Date(args.post.publishAt).getTime() < Date.now() - lateWindowMinutes * 60_000) throw new PostaError("invalid", "PublishAt is in the past");
+    if (!args.post.channelIds.length) throw new PostaError("invalid", "Pick at least one channel");
+    checkPost(args.post, true);
+    const repeat = args.repeat.kind === "weekly" ? { kind: "weekly" as const, weekdays: [...new Set(args.repeat.weekdays)].sort() } : args.repeat;
+    const s: Series = {
+      id: uuid(),
+      repeat,
+      post: structuredClone(args.post),
+      tags: ensureTags(args.tags ?? []),
+      startsAt: args.post.publishAt,
+      lastAt: args.post.publishAt,
+      upcoming: [],
+      stoppedAt: null,
+      ...stampNew(),
+    };
+    seriesList = [...seriesList, s];
+    const made = makeOccurrence(s, new Date(args.post.publishAt));
+    setTimeout(schedulerTick, 1_500);
+    return structuredClone({ series: s, posts: made });
+  },
+
+  async get_series(args: { id: string }): Promise<Series> {
+    await delay();
+    return structuredClone(requireSeries(args.id));
+  },
+
+  async list_series(): Promise<Series[]> {
+    await delay();
+    return structuredClone(seriesList);
+  },
+
+  async update_series(args: { id: string; patch: SeriesPatch }): Promise<SeriesChange> {
+    await delay(300);
+    const s = requireSeries(args.id);
+    if (s.stoppedAt) throw new PostaError("invalid", "This recurring post is stopped");
+    const { patch } = args;
+    if (patch.repeat) {
+      const problem = repeatProblem(patch.repeat);
+      if (problem) throw new PostaError("invalid", problem);
+    }
+    if (patch.post) checkPost({ ...patch.post, mode: "schedule" }, true);
+    const { free, onPlatform, keptEdited } = upcomingOf(s);
+    const nextAt = patch.post?.publishAt ?? free[0]?.publishAt ?? null;
+    if (patch.post) s.post = { ...structuredClone(patch.post), mode: "schedule", publishAt: s.post.publishAt };
+    if (patch.repeat) s.repeat = patch.repeat;
+    if (patch.tags) s.tags = ensureTags(patch.tags);
+    if (patch.post?.publishAt) s.startsAt = patch.post.publishAt;
+    s.updatedAt = iso(new Date());
+    removeOccurrences(free);
+    if (free.length || patch.post?.publishAt) {
+      const at = nextAt ? new Date(nextAt) : nextSlot(s.repeat, new Date(s.startsAt), new Date());
+      if (at) makeOccurrence(s, at);
+    } else {
+      s.upcoming = upcomingSlots(s.repeat, new Date(s.startsAt), new Date(s.lastAt)).map(iso);
+    }
+    changed();
+    return structuredClone({ series: s, replaced: free.length, onPlatform, keptEdited });
+  },
+
+  async stop_series(args: { id: string }): Promise<SeriesChange> {
+    await delay(300);
+    const s = requireSeries(args.id);
+    const { free, onPlatform, keptEdited } = upcomingOf(s);
+    // Like the core: posts edited on their own and posts the platform holds stay.
+    removeOccurrences(free);
+    s.stoppedAt = s.stoppedAt ?? iso(new Date());
+    s.upcoming = [];
+    s.updatedAt = iso(new Date());
+    changed();
+    return structuredClone({ series: s, replaced: free.length, onPlatform, keptEdited });
+  },
+
+  // ---------------------------------------------------------------- copies and tags (additions 0.5)
+
+  async copy_post(args: { id: string; copy?: CopyPost }): Promise<Post[]> {
+    await delay(300);
+    const opts = args.copy ?? {};
+    const kind = opts.kind ?? "duplicate";
+    const src = requirePost(rootOf(args.id));
+    if (kind === "republish" && !["published", "failed", "needs_review"].includes(src.status))
+      throw new PostaError("invalid", "Only a sent, failed or needs-review post can be published again; duplicate it instead");
+    const roots = opts.allChannels ? posts.filter((p) => p.groupId === src.groupId && !p.parentId) : [src];
+    const first = roots[0];
+    const thread = descendants(first.id).map(requirePost);
+    const mode = opts.mode ?? "draft";
+    const newPost: NewPost = {
+      channelIds: roots.map((r) => r.channelId),
+      content: first.content,
+      perChannel: Object.fromEntries(roots.map((r) => [r.channelId, { content: r.content, settings: r.settings }])),
+      thread: thread.map((t) => ({ content: t.content, media: t.media.map((m) => m.id), delayMinutes: t.delayMinutes ?? 0 })),
+      media: first.media.map((m) => m.id),
+      publishAt: opts.publishAt ?? null,
+      mode,
+    };
+    if (mode === "schedule" && !opts.publishAt) throw new PostaError("invalid", "A scheduled post needs publishAt");
+    if (mode !== "draft") checkPost(newPost, true);
+    const status: PostStatus = mode === "draft" ? "draft" : "scheduled";
+    const at = mode === "now" ? iso(new Date()) : (opts.publishAt ?? null);
+    const made = createPosts(newPost, status, at);
+    for (const p of made) Object.assign(p, { sourcePostId: src.id, sourceKind: kind });
+    if (made[0]) setGroupTags(made[0].groupId, src.tags ?? []);
+    setTimeout(schedulerTick, 1_500);
+    return structuredClone(made);
+  },
+
+  async set_post_tags(args: { id: string; tags: string[] }): Promise<Post> {
+    await delay(150);
+    const p = requirePost(args.id);
+    setGroupTags(p.groupId, args.tags);
+    changed();
+    return structuredClone(requirePost(p.id));
+  },
+
+  async list_tags(): Promise<Tag[]> {
+    await delay();
+    const count = (name: string) => new Set(posts.filter((p) => (p.tags ?? []).includes(name)).map((p) => p.groupId)).size;
+    return structuredClone(tagList.map((t) => ({ ...t, posts: count(t.name) })).sort((a, b) => a.name.localeCompare(b.name)));
+  },
+
+  async save_tag(args: { tag: TagInput }): Promise<Tag> {
+    await delay(150);
+    const name = args.tag.name.trim();
+    nameOk(name, "tag");
+    const clash = findTag(name);
+    if (clash && clash.id !== args.tag.id) throw new PostaError("invalid", `There is already a tag called ${clash.name}`);
+    let t = args.tag.id ? tagList.find((x) => x.id === args.tag.id) : undefined;
+    if (args.tag.id && !t) throw new PostaError("not_found", `Could not find tag ${args.tag.id}. It may have been deleted.`);
+    if (t) {
+      const old = t.name;
+      t.name = name;
+      t.color = args.tag.color ?? t.color;
+      for (const p of posts) p.tags = (p.tags ?? []).map((x) => (x === old ? name : x));
+      for (const s of seriesList) s.tags = s.tags.map((x) => (x === old ? name : x));
+    } else {
+      t = { id: uuid(), name, color: args.tag.color ?? TAG_COLORS[tagList.length % TAG_COLORS.length] };
+      tagList = [...tagList, t];
+    }
+    changed();
+    return (await mock.list_tags()).find((x) => x.id === t!.id)!;
+  },
+
+  async delete_tag(args: { id: string }): Promise<void> {
+    await delay();
+    const t = tagList.find((x) => x.id === args.id);
+    if (!t) throw new PostaError("not_found", `Could not find tag ${args.id}. It may have been deleted.`);
+    tagList = tagList.filter((x) => x.id !== args.id);
+    for (const p of posts) p.tags = (p.tags ?? []).filter((x) => x !== t.name);
+    for (const s of seriesList) s.tags = s.tags.filter((x) => x !== t.name);
+    changed();
+  },
+
+  // ---------------------------------------------------------------- library (additions 0.5)
+
+  async list_templates(): Promise<Template[]> {
+    await delay();
+    return structuredClone([...templates].sort((a, b) => a.name.localeCompare(b.name)));
+  },
+
+  async save_template(args: { template: TemplateInput }): Promise<Template> {
+    await delay(150);
+    nameOk(args.template.name, "template");
+    const { id, name, content } = args.template;
+    const old = id ? templates.find((x) => x.id === id) : undefined;
+    if (id && !old) throw new PostaError("not_found", `Could not find template ${id}. It may have been deleted.`);
+    const t: Template = old ? { ...old, name: name.trim(), content, updatedAt: iso(new Date()) } : { id: uuid(), name: name.trim(), content, ...stampNew() };
+    templates = [...templates.filter((x) => x.id !== t.id), t];
+    return structuredClone(t);
+  },
+
+  async delete_template(args: { id: string }): Promise<void> {
+    await delay();
+    templates = templates.filter((x) => x.id !== args.id);
+  },
+
+  async list_signatures(): Promise<Signature[]> {
+    await delay();
+    return structuredClone([...signatures].sort((a, b) => a.name.localeCompare(b.name)));
+  },
+
+  async save_signature(args: { signature: SignatureInput }): Promise<Signature> {
+    await delay(150);
+    const input = args.signature;
+    nameOk(input.name, "signature");
+    if (input.channelId) requireChannel(input.channelId);
+    const old = input.id ? signatures.find((x) => x.id === input.id) : undefined;
+    if (input.id && !old) throw new PostaError("not_found", `Could not find signature ${input.id}. It may have been deleted.`);
+    const sig: Signature = {
+      ...(old ?? { id: uuid(), ...stampNew() }),
+      name: input.name.trim(),
+      content: input.content,
+      channelId: input.channelId ?? null,
+      autoAdd: !!input.autoAdd,
+      updatedAt: iso(new Date()),
+    };
+    // Like Postiz: one auto-added signature per scope.
+    if (sig.autoAdd) for (const x of signatures) if ((x.channelId ?? null) === sig.channelId && x.id !== sig.id) x.autoAdd = false;
+    signatures = [...signatures.filter((x) => x.id !== sig.id), sig];
+    return structuredClone(sig);
+  },
+
+  async delete_signature(args: { id: string }): Promise<void> {
+    await delay();
+    signatures = signatures.filter((x) => x.id !== args.id);
+  },
+
+  async list_sets(): Promise<PostSet[]> {
+    await delay();
+    return structuredClone([...sets].sort((a, b) => a.name.localeCompare(b.name)));
+  },
+
+  async save_set(args: { set: PostSetInput }): Promise<PostSet> {
+    await delay(150);
+    const input = args.set;
+    nameOk(input.name, "set");
+    const old = input.id ? sets.find((x) => x.id === input.id) : undefined;
+    if (input.id && !old) throw new PostaError("not_found", `Could not find set ${input.id}. It may have been deleted.`);
+    const set: PostSet = { ...(old ?? { id: uuid(), ...stampNew() }), name: input.name.trim(), post: structuredClone(input.post), updatedAt: iso(new Date()) };
+    sets = [...sets.filter((x) => x.id !== set.id), set];
+    return structuredClone(set);
+  },
+
+  async delete_set(args: { id: string }): Promise<void> {
+    await delay();
+    sets = sets.filter((x) => x.id !== args.id);
+  },
+
+  // -------------------------------------------------------------- channel organization (0.5)
+
+  /** The core's set_channel_name: a local name, or null/blank for the platform's. */
+  async set_channel_name(args: { id: string; name: string | null }): Promise<Channel> {
+    await delay();
+    const ch = requireChannel(args.id);
+    const n = args.name?.split(/\s+/).filter(Boolean).join(" ") ?? "";
+    if (n.length > 100) throw new PostaError("invalid", "The channel name can be at most 100 characters");
+    ch.customName = n || null;
+    ch.name = ch.customName ?? ch.platformName;
+    changed();
+    return structuredClone(ch);
+  },
+
+  /** The core's set_channel_picture. In the browser `path` is a data: URL of the picked file; null resets. */
+  async set_channel_picture(args: { id: string; path: string | null }): Promise<Channel> {
+    await delay();
+    const ch = requireChannel(args.id);
+    if (args.path !== null && !/^data:image\//.test(args.path)) throw new PostaError("invalid", "This isn't a picture Posta can read (JPEG, PNG, GIF or WebP)");
+    ch.customPicture = args.path !== null;
+    ch.avatarUrl = args.path ?? ch.platformAvatarUrl ?? null;
+    changed();
+    return structuredClone(ch);
+  },
+
+  /** The core's set_time_slots: minutes after local midnight; null goes back to the defaults. */
+  async set_time_slots(args: { id: string; slots: number[] | null }): Promise<Channel> {
+    await delay();
+    const ch = requireChannel(args.id);
+    if (args.slots?.some((m) => !Number.isInteger(m) || m < 0 || m >= 1440)) throw new PostaError("invalid", "A time slot is minutes after midnight, below 1440");
+    const slots = args.slots === null ? [...DEFAULT_TIME_SLOTS] : [...new Set(args.slots)].sort((a, b) => a - b);
+    if (slots.length > 96) throw new PostaError("invalid", "A channel can have at most 96 time slots");
+    ch.timeSlots = slots;
+    changed();
+    return structuredClone(ch);
+  },
+
+  /** The core's next_free_slot: the first slot of the channels, after now, that none of their posts is at. */
+  async next_free_slot(args: { channelIds: string[] }): Promise<string> {
+    await delay(80);
+    const chosen = args.channelIds.length ? args.channelIds.map(requireChannel) : channels.filter((c) => !c.disabled);
+    let slots = [...new Set(chosen.flatMap((c) => c.timeSlots))].sort((a, b) => a - b);
+    if (!slots.length) slots = [...DEFAULT_TIME_SLOTS];
+    const ids = new Set(chosen.map((c) => c.id));
+    const taken = new Set(posts.filter((p) => !p.parentId && p.publishAt && ids.has(p.channelId)).map((p) => Math.floor(new Date(p.publishAt!).getTime() / 60_000)));
+    const nowMs = Date.now();
+    const today = new Date();
+    for (let day = 0; day <= 366; day++) {
+      // Local dates: a skipped wall time moves forward by the gap, a repeated one is the first (as in the core).
+      const moments = [...new Set(slots.map((m) => new Date(today.getFullYear(), today.getMonth(), today.getDate() + day, Math.floor(m / 60), m % 60).getTime()))].sort((a, b) => a - b);
+      const free = moments.find((t) => t > nowMs && !taken.has(Math.floor(t / 60_000)));
+      if (free !== undefined) return new Date(free).toISOString();
+    }
+    throw new PostaError("invalid", "Every time slot of the next year is taken");
+  },
+
+  async customers(): Promise<Customer[]> {
+    await delay(60);
+    return customers
+      .map((c) => ({ ...c, channelCount: channels.filter((ch) => ch.customerId === c.id).length }))
+      .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }));
+  },
+
+  /** Creates a group, or returns the one with this name (case ignored). */
+  async create_customer(args: { name: string }): Promise<Customer> {
+    await delay();
+    const name = cleanGroupName(args.name);
+    let c = customers.find((x) => x.name.toLowerCase() === name.toLowerCase());
+    if (!c) {
+      c = { id: uuid(), name, createdAt: iso(new Date()) };
+      customers = [...customers, c];
+      changed();
+    }
+    return { ...c, channelCount: channels.filter((ch) => ch.customerId === c.id).length };
+  },
+
+  async rename_customer(args: { id: string; name: string }): Promise<Customer> {
+    await delay();
+    const c = requireCustomer(args.id);
+    const name = cleanGroupName(args.name);
+    if (customers.some((x) => x.id !== c.id && x.name.toLowerCase() === name.toLowerCase())) throw new PostaError("invalid", `There is already a group named ${name}`);
+    c.name = name;
+    changed();
+    return { ...c, channelCount: channels.filter((ch) => ch.customerId === c.id).length };
+  },
+
+  /** Deletes a group; its channels stay, without a group. */
+  async delete_customer(args: { id: string }): Promise<void> {
+    await delay();
+    requireCustomer(args.id);
+    customers = customers.filter((c) => c.id !== args.id);
+    for (const ch of channels) if (ch.customerId === args.id) ch.customerId = null;
+    changed();
+  },
+
+  async set_channel_customer(args: { id: string; customerId: string | null }): Promise<Channel> {
+    await delay();
+    const ch = requireChannel(args.id);
+    if (args.customerId) requireCustomer(args.customerId);
+    ch.customerId = args.customerId;
+    changed();
+    return structuredClone(ch);
+  },
 };
+
+// Seed the library and one recurring post so the screens have something to show.
+(function seedLibrary() {
+  if (emptyStart) return;
+  tagList = [
+    { id: uuid(), name: "Launch", color: "#2563eb" },
+    { id: uuid(), name: "Studio", color: "#16a34a" },
+    { id: uuid(), name: "Events", color: "#d97706" },
+  ];
+  const byText = (start: string) => posts.find((p) => p.content.startsWith(start));
+  const tagGroup = (start: string, names: string[]) => {
+    const p = byText(start);
+    if (p) setGroupTags(p.groupId, names);
+  };
+  tagGroup("Shipping the new export flow", ["Launch"]);
+  tagGroup("Behind the scenes", ["Studio"]);
+  tagGroup("We’re open late", ["Events"]);
+  tagGroup("Closed Saturday", ["Events"]);
+  tagGroup("New glaze tests", ["Studio"]);
+  const stamp = stampNew();
+  templates = [{ id: uuid(), name: "Event announcement", content: "Join us on [day] at [time] for [event]. [Where] — everyone welcome.", ...stamp }];
+  signatures = [{ id: uuid(), name: "Studio sign-off", content: "— The studio team", channelId: null, autoAdd: false, ...stamp }];
+  const first = channels[0];
+  if (first) {
+    const at = setMinutes(setHours(addDays(new Date(), 1), 8), 0);
+    const s: Series = {
+      id: uuid(),
+      repeat: { kind: "weekly", weekdays: [0, 3] },
+      post: { channelIds: [first.id], content: "Studio hours this week: Monday to Thursday 10–6, Friday 10–4.", mode: "schedule", publishAt: iso(at) },
+      tags: ["Studio"],
+      startsAt: iso(at),
+      lastAt: iso(at),
+      upcoming: [],
+      stoppedAt: null,
+      ...stamp,
+    };
+    seriesList = [s];
+    makeOccurrence(s, at);
+    sets = [{ id: uuid(), name: "Shop update", post: { channelIds: channels.slice(0, 3).map((c) => c.id), content: "New in the shop: ", tags: ["Launch"] }, ...stamp }];
+  }
+})();
+
+function requireCustomer(id: string): MockCustomer {
+  const c = customers.find((x) => x.id === id);
+  if (!c) throw new PostaError("not_found", `Could not find group ${id}. It may have been deleted.`);
+  return c;
+}
+
+function cleanGroupName(name: string): string {
+  const n = name.split(/\s+/).filter(Boolean).join(" ");
+  if (!n) throw new PostaError("invalid", "The group name can't be empty");
+  if (n.length > 100) throw new PostaError("invalid", "The group name can be at most 100 characters");
+  return n;
+}

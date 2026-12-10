@@ -10,7 +10,7 @@ use crate::error::Result;
 use crate::types::{Channel, Media, MediaRef, Post, PostStatus, SendFrom};
 
 /// Each entry moves the schema up one version. Never edit a shipped entry.
-const MIGRATIONS: &[&str] = &[
+pub(crate) const MIGRATIONS: &[&str] = &[
     r#"
 CREATE TABLE channels (
     id              TEXT PRIMARY KEY,
@@ -111,7 +111,117 @@ ALTER TABLE posts ADD COLUMN pending_waited_ms INTEGER NOT NULL DEFAULT 0;
 UPDATE posts SET pending_waited_ms = (pending_checks + 1) * 20000
  WHERE pending_data IS NOT NULL;
 "#,
+    r#"
+-- Accounts found by mention searches, per platform (provider id), offered
+-- again for later searches whose text they contain (Postiz's `mentions`
+-- table, integration.repository.ts getMentions / insertMentions).
+-- Self-contained: touches no other table, so it can move to any position.
+CREATE TABLE IF NOT EXISTS mention_cache (
+    platform   TEXT NOT NULL,
+    id         TEXT NOT NULL,
+    label      TEXT NOT NULL,
+    handle     TEXT,
+    avatar_url TEXT,
+    found_at   TEXT NOT NULL,
+    PRIMARY KEY (platform, id)
+);
+"#,
+    r#"
+-- Recurring posts. A series keeps the post to repeat (`template`, a NewPost
+-- as JSON), the rule (`rule`, a Repeat as JSON) and its first time
+-- (`anchor`). Occurrences are real posts, created one at a time:
+-- `last_at` is the time of the newest occurrence created, and only ever
+-- moves forward (compare-and-set), so a restart, a second process or a
+-- clock change never creates one twice.
+CREATE TABLE series (
+    id         TEXT PRIMARY KEY,
+    rule       TEXT NOT NULL,
+    template   TEXT NOT NULL,
+    tags       TEXT NOT NULL DEFAULT '[]',
+    anchor     TEXT NOT NULL,
+    last_at    TEXT NOT NULL,
+    stopped_at TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+ALTER TABLE posts ADD COLUMN series_id TEXT;
+ALTER TABLE posts ADD COLUMN occurrence_at TEXT;
+-- 1 once this occurrence was edited on its own: series edits leave it be.
+ALTER TABLE posts ADD COLUMN series_detached INTEGER NOT NULL DEFAULT 0;
+-- Republish / duplicate: the post this one was copied from.
+ALTER TABLE posts ADD COLUMN source_post_id TEXT;
+ALTER TABLE posts ADD COLUMN source_kind TEXT;
+CREATE INDEX posts_series ON posts(series_id);
+CREATE UNIQUE INDEX posts_one_occurrence
+    ON posts(series_id, channel_id, occurrence_at)
+    WHERE series_id IS NOT NULL AND parent_id IS NULL;
+
+-- Saved bodies to start a post from.
+CREATE TABLE templates (
+    id         TEXT PRIMARY KEY,
+    name       TEXT NOT NULL,
+    content    TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+-- Signatures: global (channel_id NULL) or for one channel. At most one
+-- auto-added signature per scope.
+CREATE TABLE signatures (
+    id         TEXT PRIMARY KEY,
+    name       TEXT NOT NULL,
+    content    TEXT NOT NULL,
+    channel_id TEXT REFERENCES channels(id) ON DELETE CASCADE,
+    auto_add   INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+-- Sets: a saved channel selection with content and settings (JSON).
+CREATE TABLE sets (
+    id         TEXT PRIMARY KEY,
+    name       TEXT NOT NULL,
+    content    TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+-- Tags, attached to a post group (the same post on every channel).
+CREATE TABLE tags (
+    id         TEXT PRIMARY KEY,
+    name       TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    color      TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+CREATE TABLE post_tags (
+    group_id TEXT NOT NULL,
+    tag_id   TEXT NOT NULL REFERENCES tags(id) ON DELETE CASCADE,
+    PRIMARY KEY (group_id, tag_id)
+);
+CREATE INDEX post_tags_tag ON post_tags(tag_id);
+"#,
+    CHANNEL_ORGANIZATION,
 ];
+
+/// Migration 6: channel organization (`channel_org.rs`). Self-contained:
+/// it only adds a table and nullable columns to `channels`, so it can be
+/// renumbered when merged with other migrations.
+pub(crate) const CHANNEL_ORGANIZATION: &str = r#"
+-- Customer groups (Postiz "customers"): named groups of channels.
+CREATE TABLE customers (
+    id         TEXT PRIMARY KEY,
+    name       TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    created_at TEXT NOT NULL
+);
+-- A local name and picture, kept apart from the platform's own (`name`,
+-- `avatar_url`), which reconnecting refreshes. NULL: use the platform's.
+ALTER TABLE channels ADD COLUMN custom_name TEXT;
+ALTER TABLE channels ADD COLUMN custom_picture TEXT;
+-- Preferred posting times: JSON array of minutes after local midnight.
+-- NULL: the defaults (`channel_org::DEFAULT_TIME_SLOTS`).
+ALTER TABLE channels ADD COLUMN time_slots TEXT;
+ALTER TABLE channels ADD COLUMN customer_id TEXT REFERENCES customers(id) ON DELETE SET NULL;
+"#;
 
 pub fn open(path: &Path) -> Result<Connection> {
     let conn = Connection::open(path)?;
@@ -154,8 +264,11 @@ fn opt_ts(s: Option<String>) -> rusqlite::Result<Option<DateTime<Utc>>> {
     s.as_deref().map(parse_ts).transpose()
 }
 
-pub const CHANNEL_COLS: &str =
-    "id, provider, name, username, avatar_url, disabled, needs_reconnect, created_at";
+/// `name` and `avatar_url` are what to show: the local ones when set, else
+/// the platform's (see `channel_org.rs`).
+pub const CHANNEL_COLS: &str = "id, provider, COALESCE(custom_name, name), username, \
+     COALESCE(custom_picture, avatar_url), disabled, needs_reconnect, created_at, \
+     name, custom_name, avatar_url, custom_picture IS NOT NULL, customer_id, time_slots";
 
 pub fn channel_row(r: &Row) -> rusqlite::Result<Channel> {
     Ok(Channel {
@@ -167,6 +280,14 @@ pub fn channel_row(r: &Row) -> rusqlite::Result<Channel> {
         disabled: r.get(5)?,
         needs_reconnect: r.get(6)?,
         created_at: parse_ts(&r.get::<_, String>(7)?)?,
+        platform_name: r.get(8)?,
+        custom_name: r.get(9)?,
+        platform_avatar_url: r.get(10)?,
+        custom_picture: r.get(11)?,
+        customer_id: r.get(12)?,
+        time_slots: crate::channel_org::parse_time_slots(
+            r.get::<_, Option<String>>(13)?.as_deref(),
+        ),
     })
 }
 
@@ -186,7 +307,10 @@ pub fn media_row(r: &Row) -> rusqlite::Result<Media> {
 }
 
 pub const POST_COLS: &str = "id, group_id, channel_id, parent_id, content, media, settings, status, \
-     publish_at, published_at, release_url, error, send_from, created_at, updated_at, delay_minutes";
+     publish_at, published_at, release_url, error, send_from, created_at, updated_at, delay_minutes, \
+     series_id, source_post_id, source_kind, \
+     (SELECT json_group_array(t.name) FROM post_tags pt JOIN tags t ON t.id = pt.tag_id \
+       WHERE pt.group_id = posts.group_id)";
 
 pub fn post_row(r: &Row) -> rusqlite::Result<Post> {
     let media: String = r.get(5)?;
@@ -210,6 +334,17 @@ pub fn post_row(r: &Row) -> rusqlite::Result<Post> {
         created_at: parse_ts(&r.get::<_, String>(13)?)?,
         updated_at: parse_ts(&r.get::<_, String>(14)?)?,
         delay_minutes: r.get::<_, i64>(15)?.max(0) as u32,
+        series_id: r.get(16)?,
+        source_post_id: r.get(17)?,
+        source_kind: r.get(18)?,
+        tags: {
+            let mut t = r
+                .get::<_, Option<String>>(19)?
+                .and_then(|s| serde_json::from_str::<Vec<String>>(&s).ok())
+                .unwrap_or_default();
+            t.sort_by_key(|s| s.to_lowercase());
+            t
+        },
     })
 }
 
@@ -266,6 +401,46 @@ mod tests {
     }
 
     #[test]
+    fn library_and_series_tables_join_an_existing_database() {
+        let c = Connection::open_in_memory().unwrap();
+        for (i, sql) in MIGRATIONS.iter().take(3).enumerate() {
+            c.execute_batch(sql).unwrap();
+            c.pragma_update(None, "user_version", (i + 1) as i64)
+                .unwrap();
+        }
+        c.execute_batch(
+            "INSERT INTO channels (id, provider, external_id, name, created_at) \
+               VALUES ('c', 'p', 'e', 'n', '2026-01-01T00:00:00Z'); \
+             INSERT INTO posts (id, group_id, channel_id, content, status, created_at, updated_at) \
+               VALUES ('a', 'g', 'c', 'x', 'published', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z');",
+        )
+        .unwrap();
+        migrate(&c).unwrap();
+        assert_eq!(schema_version(&c).unwrap(), MIGRATIONS.len() as i64);
+        let p = get_post(&c, "a").unwrap().unwrap();
+        assert_eq!(p.series_id, None);
+        assert_eq!(p.source_post_id, None);
+        assert!(p.tags.is_empty());
+        c.execute_batch(
+            "INSERT INTO tags (id, name, color, created_at) VALUES ('t1', 'Launch', '#f00', 'x'), ('t2', 'blog', '#0f0', 'x'); \
+             INSERT INTO post_tags (group_id, tag_id) VALUES ('g', 't1'), ('g', 't2'); \
+             INSERT INTO templates (id, name, content, created_at, updated_at) VALUES ('tp', 'n', 'c', 'x', 'x'); \
+             INSERT INTO signatures (id, name, content, channel_id, auto_add, created_at, updated_at) VALUES ('s', 'n', 'c', 'c', 1, 'x', 'x'); \
+             INSERT INTO sets (id, name, content, created_at, updated_at) VALUES ('st', 'n', '{}', 'x', 'x');",
+        )
+        .unwrap();
+        assert_eq!(
+            get_post(&c, "a").unwrap().unwrap().tags,
+            vec!["blog", "Launch"]
+        );
+        // Tag names are unique whatever their case.
+        assert!(
+            c.execute_batch("INSERT INTO tags (id, name, color, created_at) VALUES ('t3', 'LAUNCH', '#f00', 'x')")
+                .is_err()
+        );
+    }
+
+    #[test]
     fn posts_pending_before_the_ramp_keep_their_budget() {
         let c = Connection::open_in_memory().unwrap();
         for (i, sql) in MIGRATIONS.iter().take(2).enumerate() {
@@ -294,5 +469,35 @@ mod tests {
         // Four checks 20 s apart, the fifth already scheduled.
         assert_eq!(waited("a"), 100_000);
         assert_eq!(waited("b"), 0);
+    }
+
+    /// The mention cache migration builds on a database at version 3 and
+    /// does not depend on what any other later migration adds.
+    #[test]
+    fn mention_cache_migrates_from_version_three() {
+        let c = Connection::open_in_memory().unwrap();
+        for (i, sql) in MIGRATIONS.iter().take(3).enumerate() {
+            c.execute_batch(sql).unwrap();
+            c.pragma_update(None, "user_version", (i + 1) as i64)
+                .unwrap();
+        }
+        migrate(&c).unwrap();
+        assert_eq!(schema_version(&c).unwrap(), MIGRATIONS.len() as i64);
+        c.execute(
+            "INSERT INTO mention_cache (platform, id, label, found_at) \
+             VALUES ('x', '1', 'Ada', 't')",
+            [],
+        )
+        .unwrap();
+        let mention_sql = MIGRATIONS
+            .iter()
+            .find(|s| s.contains("mention_cache"))
+            .unwrap();
+        // Running it again (as when renumbered at a merge) changes nothing.
+        c.execute_batch(mention_sql).unwrap();
+        let n: i64 = c
+            .query_row("SELECT COUNT(*) FROM mention_cache", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(n, 1);
     }
 }

@@ -3,10 +3,13 @@ import { Check, Copy } from "lucide-react";
 import * as api from "../lib/api";
 import { routeHref, useStore, type SettingsTab as Tab } from "../lib/store";
 import type { StorageSettings } from "../lib/types";
+import { Library, RecurringPosts } from "./LibrarySettings";
 import { Button, ErrorNote, IconButton, PageHeader, Spinner, TextField, Toggle, useToast } from "../components/ui";
 
 const TABS: { id: Tab; label: string }[] = [
   { id: "general", label: "General" },
+  { id: "recurring", label: "Recurring posts" },
+  { id: "library", label: "Library" },
   { id: "media-hosting", label: "Media hosting" },
   { id: "assistants", label: "Assistants" },
   { id: "about", label: "About" },
@@ -32,6 +35,8 @@ export function Settings({ tab }: { tab: Tab }) {
         <div className="scroll-quiet min-h-0 flex-1 overflow-y-auto">
           <div className="max-w-[640px] px-10 py-8">
             {tab === "general" && <General />}
+            {tab === "recurring" && <RecurringPosts />}
+            {tab === "library" && <Library />}
             {tab === "media-hosting" && <MediaHosting />}
             {tab === "assistants" && <Assistants />}
             {tab === "about" && <About />}

@@ -22,6 +22,7 @@
 //! | `POST /2/media/upload/{id}/finalize` | end a video upload |
 //! | `GET /2/media/upload?command=STATUS&media_id=` | video processing state |
 //! | `POST /2/tweets` (JSON) | publish a post or a reply |
+//! | `GET /2/users/by/username/{username}?user.fields=...` | mention search: the account with exactly this username (`tweet.read`, `users.read`) |
 //!
 //! Videos that X still processes after the upload make the post `Pending`:
 //! the scheduler polls `check_status` until every video is ready, then
@@ -38,7 +39,8 @@ use serde_json::{Map, Value, json};
 
 use super::http::{Classified, Effect, HttpClient};
 use super::{
-    AccountDetails, Connected, Editor, MediaFile, MentionFormat, OutgoingPost, PendingCheck,
+    AccountDetails, Connected, Editor, MediaFile, MentionCandidate, MentionFormat, OutgoingPost,
+    PendingCheck,
     Provider, ProviderContext, ProviderEnv, ProviderError, PublishResult, Release, ReplyTo,
     Secrets, ValidationContext,
 };
@@ -521,6 +523,11 @@ pub fn classify(body: &str, _status: u16) -> Option<Classified> {
     None
 }
 
+/// Whether `s` can be an X username: 1 to 15 letters, digits or `_`.
+fn is_username(s: &str) -> bool {
+    (1..=15).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+}
+
 #[async_trait]
 impl Provider for X {
     fn info(&self) -> ProviderInfo {
@@ -554,6 +561,55 @@ impl Provider for X {
 
     fn mention_format(&self) -> Option<MentionFormat> {
         Some(MentionFormat::Handle)
+    }
+
+    fn searches_mentions(&self) -> bool {
+        true
+    }
+
+    fn mention_hint(&self) -> Option<String> {
+        Some("X finds an account by its exact username, like @posta_app. Accounts found before are offered as you type.".into())
+    }
+
+    /// Postiz `mention` (x.provider.ts:1740-1769): the one account whose
+    /// username is exactly the query (`userByUsername`), or nothing. X
+    /// usernames are 1 to 15 letters, digits and `_`; anything else can't
+    /// be one, so X is not asked.
+    async fn search_mentions(
+        &self,
+        ctx: &ProviderContext,
+        secrets: &Secrets,
+        query: &str,
+    ) -> Result<Vec<MentionCandidate>, ProviderError> {
+        if !is_username(query) {
+            return Ok(Vec::new());
+        }
+        let token = oauth::access_token(secrets)?.to_string();
+        let url = format!("{}/2/users/by/username/{query}", self.api);
+        let r = ctx
+            .http()
+            .send_once(|c| {
+                c.get(&url)
+                    .bearer_auth(&token)
+                    .query(&[("user.fields", "username,name,profile_image_url")])
+            })
+            .await?;
+        let body = r.text();
+        if !(200..300).contains(&r.status) {
+            return Err(super::http::search_error("X", r.status, &body));
+        }
+        let v: Value = serde_json::from_str(&body).unwrap_or(Value::Null);
+        // An unknown username is a 200 with `errors` and no `data`.
+        let Some(username) = v["data"]["username"].as_str().filter(|u| !u.is_empty()) else {
+            return Ok(Vec::new());
+        };
+        let name = v["data"]["name"].as_str().unwrap_or(username);
+        Ok(vec![MentionCandidate {
+            id: username.into(),
+            label: name.into(),
+            handle: Some(format!("@{username}")),
+            avatar_url: v["data"]["profile_image_url"].as_str().map(String::from),
+        }])
     }
 
     fn settings_fields(&self) -> Vec<SettingField> {

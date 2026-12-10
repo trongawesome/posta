@@ -480,6 +480,16 @@ impl Provider for Linkedin {
         Some(MentionFormat::LinkedIn)
     }
 
+    /// No search. Postiz finds company pages by vanity name
+    /// (linkedin.provider.ts:1224, `GET /v2/organizations?q=vanityName`),
+    /// which needs `rw_organization_admin` from the vetted Community
+    /// Management API (Organization Lookup API docs, checked 2026-12-10);
+    /// this provider signs in with the self-serve scopes only. LinkedIn has
+    /// no people search for ordinary apps.
+    fn mention_hint(&self) -> Option<String> {
+        Some("Posta can't search LinkedIn. Only company pages can be mentioned, and finding them needs a LinkedIn permission Posta's sign-in doesn't have; people can't be looked up by apps. A typed @name goes out as plain text.".into())
+    }
+
     /// Postiz `checkValidity` (linkedin.provider.ts:88-112), without the
     /// carousel rule, plus the length and the documented image count.
     fn validate(&self, post: &OutgoingPost, is_reply: bool) -> Result<(), String> {

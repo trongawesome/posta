@@ -3,7 +3,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
 import * as api from "./api";
-import type { Channel, ProviderInfo, SchedulerStatus } from "./types";
+import type { Channel, Customer, ProviderInfo, SchedulerStatus } from "./types";
 
 interface Store {
   channels: Channel[] | null;
@@ -17,27 +17,59 @@ interface Store {
   postsChanged: () => void;
   provider: (id: string) => ProviderInfo | undefined;
   channel: (id: string) => Channel | undefined;
+  /** Customer groups of channels, by name. */
+  customers: Customer[] | null;
+  /** The group the sidebar, calendar and channel picker are narrowed to (Postiz "Select Customer"); null shows every channel. */
+  groupFilter: string | null;
+  setGroupFilter: (id: string | null) => void;
+  /** Whether a channel is in the group filter (always, with no filter). */
+  inGroup: (c: Channel) => boolean;
 }
 
 const Ctx = createContext<Store | null>(null);
 
+const GROUP_KEY = "posta.groupFilter";
+
 export function StoreProvider({ children }: { children: ReactNode }) {
   const [channels, setChannels] = useState<Channel[] | null>(null);
   const [providers, setProviders] = useState<ProviderInfo[] | null>(null);
+  const [customers, setCustomers] = useState<Customer[] | null>(null);
   const [status, setStatus] = useState<SchedulerStatus | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [postsVersion, setPostsVersion] = useState(0);
+  const [groupFilter, setGroupFilterState] = useState<string | null>(() => {
+    try {
+      return localStorage.getItem(GROUP_KEY);
+    } catch {
+      return null;
+    }
+  });
+  const setGroupFilter = useCallback((id: string | null) => {
+    setGroupFilterState(id);
+    try {
+      if (id) localStorage.setItem(GROUP_KEY, id);
+      else localStorage.removeItem(GROUP_KEY);
+    } catch {
+      // Not remembered; fine.
+    }
+  }, []);
 
   const reloadChannels = useCallback(async () => {
     try {
-      const [c, p] = await Promise.all([api.channels(), api.providers()]);
+      const [c, p, g] = await Promise.all([api.channels(), api.providers(), api.customers()]);
       setChannels(c);
       setProviders(p);
+      setCustomers(g);
       setLoadError(null);
     } catch (e) {
       setLoadError((e as Error).message);
     }
   }, []);
+
+  // Drop the filter when its group is gone.
+  useEffect(() => {
+    if (groupFilter && customers && !customers.some((g) => g.id === groupFilter)) setGroupFilter(null);
+  }, [customers, groupFilter, setGroupFilter]);
 
   const reloadStatus = useCallback(async () => {
     try {
@@ -79,6 +111,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     postsChanged,
     provider: (id) => providers?.find((p) => p.id === id),
     channel: (id) => channels?.find((c) => c.id === id),
+    customers,
+    groupFilter,
+    setGroupFilter,
+    inGroup: (c) => !groupFilter || c.customerId === groupFilter,
   };
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
@@ -96,11 +132,12 @@ export type Route =
   | { name: "media" }
   | { name: "channels" }
   | { name: "analytics"; channel?: string; post?: string }
-  | { name: "channel-setup"; provider: string; reconnect?: string }
+  /** `options`: sign-in choices to turn on at the start (`OAuthInfo.optionalScopes` keys). */
+  | { name: "channel-setup"; provider: string; reconnect?: string; options?: string[] }
   | { name: "settings"; tab: SettingsTab };
 
-export type SettingsTab = "general" | "media-hosting" | "assistants" | "about";
-const SETTINGS_TABS: SettingsTab[] = ["general", "media-hosting", "assistants", "about"];
+export type SettingsTab = "general" | "recurring" | "library" | "media-hosting" | "assistants" | "about";
+const SETTINGS_TABS: SettingsTab[] = ["general", "recurring", "library", "media-hosting", "assistants", "about"];
 
 export function parseHash(hash: string): Route {
   const parts = hash.replace(/^#\/?/, "").split("/").filter(Boolean);
@@ -110,7 +147,14 @@ export function parseHash(hash: string): Route {
     case "analytics":
       return { name: "analytics", channel: parts[1], post: parts[2] === "post" ? parts[3] : undefined };
     case "channels":
-      if (parts[1] === "add" && parts[2]) return { name: "channel-setup", provider: parts[2], reconnect: parts[3] };
+      if (parts[1] === "add" && parts[2]) {
+        // #/channels/add/<provider>[/<channel to reconnect>][/with/<choice,choice>]
+        const rest = parts.slice(3);
+        const w = rest.indexOf("with");
+        const options = w >= 0 && rest[w + 1] ? rest[w + 1].split(",").filter(Boolean) : undefined;
+        const reconnect = w === 0 ? undefined : rest[0];
+        return { name: "channel-setup", provider: parts[2], reconnect, options };
+      }
       return { name: "channels" };
     case "settings": {
       const tab = SETTINGS_TABS.find((t) => t === parts[1]) ?? "general";
@@ -132,7 +176,7 @@ export function routeHref(r: Route): string {
     case "analytics":
       return `#/analytics${r.channel ? `/${r.channel}` : ""}${r.channel && r.post ? `/post/${r.post}` : ""}`;
     case "channel-setup":
-      return `#/channels/add/${r.provider}${r.reconnect ? `/${r.reconnect}` : ""}`;
+      return `#/channels/add/${r.provider}${r.reconnect ? `/${r.reconnect}` : ""}${r.options?.length ? `/with/${r.options.join(",")}` : ""}`;
     case "settings":
       return `#/settings/${r.tab}`;
   }

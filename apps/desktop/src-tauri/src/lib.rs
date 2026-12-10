@@ -1,6 +1,7 @@
 //! Posta desktop app: a thin Tauri shell over `posta-core`.
 
 pub mod changes;
+pub mod channel_commands;
 pub mod commands;
 
 use std::sync::Mutex;
@@ -118,6 +119,7 @@ pub fn run() {
             commands::validate_post,
             commands::predict_send_from,
             commands::run_provider_tool,
+            commands::search_mentions,
             commands::validate_post_all,
             commands::save_thread,
             commands::post_family,
@@ -126,6 +128,34 @@ pub fn run() {
             commands::set_sign_in_page_url,
             commands::channel_analytics,
             commands::post_analytics,
+            commands::create_series,
+            commands::get_series,
+            commands::list_series,
+            commands::update_series,
+            commands::stop_series,
+            commands::copy_post,
+            commands::set_post_tags,
+            commands::list_tags,
+            commands::save_tag,
+            commands::delete_tag,
+            commands::list_templates,
+            commands::save_template,
+            commands::delete_template,
+            commands::list_signatures,
+            commands::save_signature,
+            commands::delete_signature,
+            commands::list_sets,
+            commands::save_set,
+            commands::delete_set,
+            channel_commands::set_channel_name,
+            channel_commands::set_channel_picture,
+            channel_commands::set_time_slots,
+            channel_commands::next_free_slot,
+            channel_commands::customers,
+            channel_commands::create_customer,
+            channel_commands::rename_customer,
+            channel_commands::delete_customer,
+            channel_commands::set_channel_customer,
         ])
         .build(tauri::generate_context!())
         .expect("error while building Posta");

@@ -63,7 +63,14 @@ function Shell() {
         main = <Analytics channelId={route.channel} postId={route.post} />;
         break;
       case "channel-setup":
-        main = <ChannelSetup key={`${route.provider}/${route.reconnect ?? ""}`} providerId={route.provider} reconnect={route.reconnect} />;
+        main = (
+          <ChannelSetup
+            key={`${route.provider}/${route.reconnect ?? ""}/${route.options?.join(",") ?? ""}`}
+            providerId={route.provider}
+            reconnect={route.reconnect}
+            options={route.options}
+          />
+        );
         break;
       case "settings":
         main = <Settings tab={route.tab} />;
@@ -75,7 +82,7 @@ function Shell() {
     <div className="flex h-full">
       <Sidebar route={route} channelFilter={channelFilter} onChannelFilter={setChannelFilter} />
       <main className="flex min-w-0 flex-1 flex-col">{main}</main>
-      {composer && <Composer request={composer} onClose={() => setComposer(null)} />}
+      {composer && <Composer key={composer.postId ?? composer.setId ?? "new"} request={composer} onClose={() => setComposer(null)} onOpen={setComposer} />}
     </div>
   );
 }

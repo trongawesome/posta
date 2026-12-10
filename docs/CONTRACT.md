@@ -130,7 +130,93 @@ All additive; existing calls and JSON keep their shape.
 - `AppCredentialStatus.sharedFrom: string | absent`: when nothing is saved for the provider but its `sharesAppWith` provider has credentials saved, that provider's name; `fields` then holds their non-secret values and `configured` stays false. `begin_connect` uses them for fields left empty.
 - `Provider::connection_method()` and `Provider::shares_app_with()` (default `None`). Existing providers compile unchanged.
 
-## Additions 0.5
+## Additions 0.5: series and library
+
+All additive; existing calls and JSON keep their shape. Database migration 4 adds the tables `series`, `templates`, `signatures`, `sets`, `tags`, `post_tags` and the post columns `series_id`, `occurrence_at`, `series_detached`, `source_post_id`, `source_kind` (with a unique index on series, channel and occurrence time). Existing databases upgrade in place.
+
+Types (camelCase JSON):
+
+- `Post` gains `seriesId?`, `sourcePostId?`, `sourceKind?` (`"republish"` | `"duplicate"`) and `tags: [name]` (tags belong to the post's group, so every channel of it). All default when absent.
+- `PostQuery.tag?`: only posts carrying that tag (name, case ignored).
+- `Repeat`: `{kind: "days", every: 1..365}` | `{kind: "weekly", weekdays: [0..6]}` (0 = Monday) | `{kind: "monthly"}` (same day each month; the last day for shorter months). Times keep the first occurrence's wall-clock time in the computer's time zone.
+- `Series {id, repeat, post: NewPost, tags, startsAt, lastAt, upcoming: [time] (next five), stoppedAt?, createdAt, updatedAt}`, `SeriesCreated {series, posts}`, `SeriesPatch {post?, repeat?, tags?}`, `SeriesChange {series, replaced, onPlatform: [Post], keptEdited: [Post]}`.
+- `Tag {id, name, color, posts}`, `TagInput {id?, name, color?}`; `Template {id, name, content, createdAt, updatedAt}`, `TemplateInput {id?, name, content}`; `Signature {id, name, content, channelId? (null = every channel), autoAdd, createdAt, updatedAt}`, `SignatureInput`; `PostSet {id, name, post: SetPost, ...}`, `SetPost {channelIds, content, perChannel, thread, media, tags}`, `PostSetInput {id?, name, post}`.
+- `CopyPost {kind: "republish" | "duplicate" (default), mode (default draft), publishAt?, allChannels}`.
+
+Core (`Posta`):
+
+- `create_series(new, repeat, tags) -> SeriesCreated`: `new` must be `schedule` with `publishAt` (the first time); it is checked like `create_post`. Each occurrence is a real post with `seriesId`, published once under the scheduler's usual rules. Only the next occurrence exists ahead of time; the scheduler creates the one after it when its time comes (`series.last_at` moves forward only by compare-and-set in the insert transaction, plus the unique index, so restarts, a second process or the clock going back never create one twice). Times missed while Posta was not running become ordinary late posts (at most `series::MAX_MISSED` = 10, the most recent): none is sent on its own. An occurrence that no longer passes the checks is created `failed` with the reason. Channels removed later drop out of the series; with none left it stops.
+- `get_series`, `list_series`.
+- `update_series(id, SeriesPatch) -> SeriesChange`: replaces the upcoming occurrences not edited on their own and not handed to the platform (`replaced`); those are listed in `keptEdited` and `onPlatform`. A `publishAt` in `post` moves the next occurrence. Editing one occurrence (`update_post`, `save_thread`) detaches it from later series edits; deleting one is final and the series goes on.
+- `stop_series(id) -> SeriesChange`: no more occurrences; unsent ones are deleted except `keptEdited` and `onPlatform`; sent ones stay.
+- `copy_post(id, CopyPost) -> Vec<Post>`: a new linked post (`sourcePostId`, `sourceKind`) with the text, per-channel settings, media, thread with its delays and tags. `republish` only for published, failed or needs-review posts; `duplicate` for any. A draft by default; never part of a series.
+- Tags: `list_tags`, `save_tag(TagInput)` (create, rename, recolour; names are unique ignoring case), `delete_tag`, `set_post_tags(post_id, names)` (the complete list; missing names are created).
+- Templates, signatures, sets: `list_*`, `save_*` (create or update by `id`), `delete_*`. Saving a signature with `autoAdd` turns it off on the other signature of the same scope (one channel, or every channel). A signature for a channel is deleted with the channel.
+- `series::{check_repeat, describe, next_slot, upcoming}`.
+
+Tauri commands added: `create_series {post, repeat, tags}`, `get_series {id}`, `list_series {}`, `update_series {id, patch}`, `stop_series {id}`, `copy_post {id, copy}`, `set_post_tags {id, tags}`, `list_tags {}`, `save_tag {tag}`, `delete_tag {id}`, `list_templates {}`, `save_template {template}`, `delete_template {id}`, `list_signatures {}`, `save_signature {signature}`, `delete_signature {id}`, `list_sets {}`, `save_set {set}`, `delete_set {id}`. `list_posts` takes an optional `tag`.
+
+UI: the composer has Templates, Signatures and Sets menus above the text, "Save as set", a tags field, a repeat choice next to the time (presets as Postiz's repeat menu, plus days of the week and monthly), Duplicate and Publish again on saved posts, and a note with "Stop repeating" on occurrences. New posts start with the auto-add signature. The calendar filters by tag and marks occurrences and tags on cards. Settings has "Recurring posts" (edit or stop) and "Library" (tags, templates, signatures, sets).
+
+MCP: `create_post` takes `repeat` and `tags`; `list_posts` takes `tag`; post views show `tags`, `recurringPostId`, `copiedFrom`. New tools: `list_recurring_posts`, `update_recurring_post`, `stop_recurring_post` (needs `confirm`), `copy_post`, `set_post_tags`, `list_library`.
+
+CLI: `posta post create --repeat daily|every:<days>|weekly|biweekly|monthly|weekly:mon,thu --tag <name>`, `posta post list --tag`, `posta post copy <id> [--republish] [--all-channels] [--at|--now]`, `posta post tag <id> --tag ...`, `posta series list | update <id> [--text] [--repeat] [--tag] | stop <id>`, `posta tags list | delete`, `posta templates list | add | delete`, `posta signatures list | add [--channel] [--auto-add] | delete`, `posta sets list | delete`.
+
+Differences from Postiz, on purpose: Postiz re-publishes the same post row on each repeat and shows virtual future copies in the calendar; here each occurrence is a real post and the series lists its next times. Postiz's "month" is 30 days; here it is the same calendar day. Weekly-on-chosen-days, per-channel signatures, the tag filter and templates are additions. Postiz's duplicate opens a prefilled composer and its republish reschedules the same row; here both make a new linked draft so the original stays in the history.
+
+## Additions 0.6: mentions
+
+All additive; existing calls and JSON keep their shape. Ported from Postiz's mention search (`integrations.controller.ts` `POST /integrations/mentions`, the providers' `mention` methods, `mention.component.tsx`).
+
+Types (camelCase JSON):
+
+- `ProviderInfo.mentionSearch: bool`: the composer can search accounts to mention on this platform.
+- `ProviderInfo.mentionHint: string | absent`: one plain sentence shown when the person types `@` (for example why a platform has no search).
+- `ProviderInfo.mentionFormat: "handle" | "linkedin" | "discord" | absent`: how a mention is written in the text sent (`@id`, `@[Name](urn:li:organization:id)`, Discord's format); absent means the mention's text (`@Name`).
+- `MentionCandidate {id, label, handle?, avatarUrl?}`: `id` is what the platform needs to write the mention (the handle on X and Bluesky) and goes into `data-mention-id`; `label` is the display name.
+- `MentionSearch {items: [MentionCandidate], message?}`: `message` is one plain sentence when the platform could not be asked (rate limit, expired sign-in, network); `items` then holds only accounts found before.
+
+Core (`Posta`):
+
+- `search_mentions(channel_id, query) -> MentionSearch`. The query is trimmed and one leading `@` dropped; under `MIN_MENTION_QUERY` (2) characters the answer is empty and the platform is not asked. Accounts found before on the same platform whose name or handle contains the query come first, then the live answer, without duplicate ids, at most `MAX_MENTION_RESULTS` (10). What the platform returns is kept in the `mention_cache` table for later searches. A 401 renews the sign-in once and retries; if renewal fails, the channel is marked `needsReconnect` and `message` says to reconnect it. Fails (`invalid`, with the platform's `mentionHint`) only for a platform without search, and for an unknown channel.
+- Mention spans in content may carry `data-mention-platform="<provider id>"`. On any other platform the span is sent as its text (`@Name`) before formatting (`text::foreign_mentions_as_text`), since an X handle means nothing on LinkedIn. Spans without the attribute (Postiz, older versions) are converted as before.
+- `Provider::searches_mentions()` (default false), `Provider::mention_hint()` (default `None`) and `Provider::search_mentions(ctx, secrets, query) -> Vec<MentionCandidate>` (default empty). Existing providers compile unchanged.
+- `HttpClient::send_once(build)`: one request, no retries, for lookups a person waits on; only a transport failure is an error. `http::search_error(platform, status, body)` maps a failed status: 429 or a rate-limit body is `Retryable` with a "wait a minute" sentence, 401 is `RefreshToken`, 403 and other 4xx are `BadBody` with the platform's message, 5xx is `Retryable`.
+- Migration: one self-contained entry creating `mention_cache (platform, id, label, handle, avatar_url, found_at)` with `CREATE TABLE IF NOT EXISTS`. It is the 4th entry in this branch; the runner is positional (`user_version` = array length), so it takes the next free position when merged after other migrations.
+
+Platforms: X searches by exact username (`GET /2/users/by/username/{username}`); Bluesky searches names and handles (`app.bsky.actor.searchActors`, limit 10) and now sends mention facets (handles resolved with `resolveHandle`). LinkedIn, Threads and Mastodon have a hint and no search. Others have neither.
+
+Tauri command added: `search_mentions {channelId, query} -> MentionSearch`.
+
+MCP: read-only tool `search_mentions {channelId, query}` returning accounts with `id`, `name`, `handle` and a ready `span` (with `data-mention-platform`) to put in that channel's `perChannel` content; `message` when the platform could not be asked. The per-platform rules in `list_channels` gain `mentions`: how to mention on a platform with search, or its hint otherwise.
+## Additions 0.7: organizing channels
+
+All additive; existing calls and JSON keep their shape. Ported from Postiz's channel menu (preferences, time slots, customers); `crates/posta-core/src/channel_org.rs` cites the Postiz files and says where Posta differs. Database migration: one self-contained step (`CHANNEL_ORGANIZATION` in `db.rs`), last in the list: table `customers`, and `channels.custom_name`, `custom_picture`, `time_slots`, `customer_id`.
+
+Types (camelCase JSON):
+
+- `Channel.name` and `Channel.avatarUrl` are now the values to show: the local name and picture when set, else the platform's. New fields: `platformName` (the name from the platform), `customName?`, `platformAvatarUrl?`, `customPicture: bool`, `customerId?`, `timeSlots: [u16]` (minutes after local midnight, sorted). All default when absent, so older JSON still reads.
+- `Customer {id, name, channelCount, createdAt}`: a customer group. Names are unique ignoring case.
+- `DEFAULT_TIME_SLOTS = [120, 400, 700]` (02:00, 06:40, 11:40, Postiz's defaults), used for a channel that has never set its slots.
+
+Core (`Posta`):
+
+- `set_channel_name(id, Option<&str>) -> Channel`: a name shown only in Posta (spaces collapsed, at most 100 characters). `None` or blank goes back to the platform's name. Reconnecting and token refreshes keep it.
+- `set_channel_picture(id, Option<&Path>) -> Channel`: reads a JPEG, PNG, GIF or WebP file, crops it square to 192 px and stores it as a PNG data URL. `None` goes back to the platform's picture. Not a picture: `invalid`.
+- `set_time_slots(id, Option<Vec<u16>>) -> Channel`: at most 96 times, each below 1440; repeats dropped. `Some(vec![])` means no slots; `None` the defaults.
+- `next_free_slot(&[channel_id]) -> DateTime<Utc>` (this computer's time zone) and `next_free_slot_in(&[channel_id], &Tz)`: the earliest slot of the union of the channels' slots, strictly after now, at which none of those channels has a post (root posts with a time, any status), searching up to a year ahead. Empty ids: every channel that is turned on. No slots at all: the defaults. Slots keep their wall time across daylight-saving changes (a time in the spring gap moves forward an hour; a repeated time uses the first one).
+- `channel_org::{slot_instant, first_free_slot, parse_slot, format_slot}`: the pure functions behind it.
+- `customers() -> Vec<Customer>` (by name), `get_customer(id)`, `create_customer(name) -> Customer` (returns the existing group of that name, like Postiz), `rename_customer(id, name)` (`invalid` if another group has the name), `delete_customer(id)` (its channels stay, without a group), `set_channel_customer(channel_id, Option<customer_id>) -> Channel`.
+
+Tauri commands added (in `channel_commands.rs`): `set_channel_name {id, name}`, `set_channel_picture {id, path}`, `set_time_slots {id, slots}`, `next_free_slot {channelIds}` (RFC 3339 string), `customers {}`, `create_customer {name}`, `rename_customer {id, name}`, `delete_customer {id}`, `set_channel_customer {id, customerId}`.
+
+MCP: `list_channels` entries gain `timeSlots` (`"HH:MM"`), `platformName` when renamed, and `group` (its name) when grouped. New tools: `find_free_slot {channelIds?}` (read-only; returns `publishAt`, `local`, `timezone`), `set_time_slots {channelId, times}` (`null` = defaults), `rename_channel {channelId, name}`, `set_channel_group {channelId, group}` (by name, made if new; `null` takes the channel out). None needs `confirm`: they change only Posta's own settings.
+
+CLI: `posta channels rename <id> <name> | --reset`, `posta channels picture <id> <file> | --reset`, `posta channels slots <id> [HH:MM ...] [--reset | --clear]`, `posta channels group <id> <name> | --none`, `posta channels next-slot [--channel <id> ...]`, `posta groups list | rename <id> <name> | delete <id>`.
+
+Desktop: a "…" menu on each channel (rename, reset name, change or reset picture, edit time slots, group); channels listed by group, with a Groups section to rename or delete groups; a group picker at the top of the sidebar that narrows the sidebar, calendar and the composer's channel picker (kept in `localStorage` as `posta.groupFilter`); free time slots in the calendar's week view with the channels' pictures (click one to compose there with those channels); "Next free slot" beside the composer's date. `ComposerRequest.channelIds` starts the composer with given channels.
+
+## Additions 0.8: analytics
 
 All additive; existing calls and JSON keep their shape. Nothing new in the database.
 
@@ -147,7 +233,7 @@ Core (`Posta`):
 - `channel_analytics(channel_id, days, refresh) -> ChannelAnalytics` and `post_analytics(post_id, refresh) -> PostAnalytics`. Only a channel or post that does not exist, or a `days` the platform does not offer, is an error (`invalid`); everything else is a status with a `reason`. Answers are kept in memory for an hour unless `refresh`. A post that is not published, a thread reply, or a post with no platform id answers `notAvailable`.
 - `forget_analytics(channel_id)`: drops the kept answers; called when a channel is reconnected.
 - `Provider::analytics()` (default `None`), `Provider::analytics_missing(secrets, needed)` (default: the permissions missing from `grantedScopes`), `Provider::channel_analytics(ctx, secrets, days, offset)` and `Provider::post_analytics(ctx, secrets, release)` (default: not available). Existing providers compile unchanged.
-- `HttpClient::send_once`: one request, no retries (statistics answer "try later" instead of waiting).
+- Statistics requests use `HttpClient::send_once` (0.6): one request, no retries, so a rate limit answers "try later" instead of waiting.
 
 Tauri commands added: `channel_analytics {channelId, days, refresh?}`, `post_analytics {postId, refresh?}`.
 
@@ -156,3 +242,5 @@ MCP: `get_channel_analytics {channelId, days?: 7, refresh?}` and `get_post_analy
 CLI: `posta analytics channel <id> [--days 7] [--refresh]` and `posta analytics post <id> [--refresh]`, with `--json` as elsewhere.
 
 Sign-in choice `analytics` ("Also read statistics (Analytics)") on `facebook`, `instagram`, `instagram-facebook` and `tiktok`; guide steps for it carry `"option": "analytics"` in `docs/guides/steps.json`.
+
+Desktop: the Analytics screen, and a Statistics entry on a published first post in the composer, open the post statistics dialog. The route `#/channels/add/<provider>/<channel id>/with/<choice,...>` opens the sign-in screen with those sign-in choices turned on (the Analytics screen's Reconnect button uses it with `analytics`). A dialog opened over another (`Modal`) now takes Escape and Tab only while it is on top.

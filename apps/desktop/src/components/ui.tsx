@@ -126,6 +126,9 @@ export const escapeLayer = {
   },
 };
 
+/** Open dialogs, oldest first. */
+const openModals: object[] = [];
+
 export function Modal({
   label,
   onClose,
@@ -144,10 +147,15 @@ export function Modal({
   useEffect(() => {
     const prev = document.activeElement as HTMLElement | null;
     const node = ref.current;
+    // A dialog opened over another (post statistics over the composer):
+    // only the top one answers Escape and keeps Tab inside.
+    const layer = {};
+    openModals.push(layer);
     // Focus the first field, or the dialog itself.
     const first = node?.querySelector<HTMLElement>("[data-autofocus]") ?? node;
     first?.focus();
     const onKey = (e: KeyboardEvent) => {
+      if (openModals[openModals.length - 1] !== layer) return;
       if (e.key === "Escape") {
         if (escapeLayer.count > 0 || e.defaultPrevented) return;
         e.stopPropagation();
@@ -172,6 +180,7 @@ export function Modal({
     document.addEventListener("keydown", onKey, true);
     return () => {
       document.removeEventListener("keydown", onKey, true);
+      openModals.splice(openModals.indexOf(layer), 1);
       prev?.focus?.();
     };
   }, []);

@@ -287,21 +287,32 @@ async fn every_tool_over_stdio() {
     assert_eq!(
         tool_names(&tools),
         [
+            "copy_post",
             "create_post",
             "delete_post",
+            "find_free_slot",
             "get_channel_analytics",
             "get_post",
             "get_post_analytics",
             "get_setting_options",
             "import_media",
             "list_channels",
+            "list_library",
             "list_media",
             "list_platforms",
             "list_posts",
             "list_posts_needing_attention",
+            "list_recurring_posts",
+            "rename_channel",
             "resolve_late_post",
             "scheduler_status",
+            "search_mentions",
+            "set_channel_group",
+            "set_post_tags",
+            "set_time_slots",
+            "stop_recurring_post",
             "update_post",
+            "update_recurring_post",
             "validate_post",
         ]
     );
@@ -309,6 +320,7 @@ async fn every_tool_over_stdio() {
         "list_channels",
         "list_platforms",
         "get_setting_options",
+        "search_mentions",
         "validate_post",
         "list_posts",
         "get_post",
@@ -317,6 +329,9 @@ async fn every_tool_over_stdio() {
         "list_posts_needing_attention",
         "get_channel_analytics",
         "get_post_analytics",
+        "list_recurring_posts",
+        "list_library",
+        "find_free_slot",
     ] {
         assert_eq!(
             find(&tools, name)["annotations"]["readOnlyHint"],
@@ -333,6 +348,9 @@ async fn every_tool_over_stdio() {
         "update_post",
         "import_media",
         "resolve_late_post",
+        "set_time_slots",
+        "rename_channel",
+        "set_channel_group",
     ] {
         let a = &find(&tools, name)["annotations"];
         assert_eq!(a["readOnlyHint"], false, "{name}");
@@ -411,6 +429,15 @@ async fn every_tool_over_stdio() {
         )
         .await;
     assert!(e.contains("list_channels") && e.contains(&alice), "{e}");
+
+    // ---- search_mentions: a platform without search says so
+    let e = c
+        .fail(
+            "search_mentions",
+            json!({ "channelId": alice, "query": "ada" }),
+        )
+        .await;
+    assert!(e.contains("can't search"), "{e}");
 
     // ---- validate_post: per-channel problems, counts, sendFrom
     let long = "a".repeat(501);
@@ -937,6 +964,101 @@ async fn no_channels_points_to_the_app() {
     c.stop().await;
 }
 
+/// Recurring posts, tags, copies and the library (additions 0.5).
+#[tokio::test(flavor = "multi_thread")]
+async fn recurring_posts_tags_copies_and_library_over_stdio() {
+    let dir = tempfile::tempdir().unwrap();
+    let seed = seed(dir.path()).await;
+    let mut c = Client::start(dir.path()).await;
+    let first = (Utc::now() + Span::days(2)).to_rfc3339();
+
+    let made = c
+        .call(
+            "create_post",
+            json!({
+                "channelIds": [seed.alice],
+                "content": "Weekly tip",
+                "publishAt": first,
+                "mode": "schedule",
+                "repeat": { "kind": "weekly", "weekdays": [0, 3] },
+                "tags": ["Tips"],
+            }),
+        )
+        .await;
+    assert_eq!(made["saved"], "recurring", "{made}");
+    let sid = made["recurringPost"]["id"].as_str().unwrap().to_string();
+    assert_eq!(made["posts"][0]["tags"][0], "Tips");
+    assert_eq!(made["posts"][0]["recurringPostId"], json!(sid));
+    let e = c
+        .fail(
+            "create_post",
+            json!({
+                "channelIds": [seed.alice],
+                "content": "x",
+                "mode": "draft",
+                "repeat": { "kind": "monthly" },
+            }),
+        )
+        .await;
+    assert!(e.contains("repeat needs mode"), "{e}");
+
+    let list = c.call("list_recurring_posts", json!({})).await;
+    assert_eq!(
+        list["recurringPosts"][0]["repeats"],
+        "every Monday, Thursday"
+    );
+    let tagged = c.call("list_posts", json!({ "tag": "tips" })).await;
+    assert_eq!(tagged["total"], 1, "{tagged}");
+
+    let changed = c
+        .call(
+            "update_recurring_post",
+            json!({ "id": sid, "content": "Weekly tip, edited", "repeat": { "kind": "days", "every": 1 } }),
+        )
+        .await;
+    assert_eq!(changed["replaced"], 1, "{changed}");
+    assert_eq!(changed["recurringPost"]["repeats"], "every day");
+
+    // Copy a published post as a draft to send again, and tag it.
+    let copy = c
+        .call(
+            "copy_post",
+            json!({ "id": seed.published, "republish": true }),
+        )
+        .await;
+    assert_eq!(copy["saved"], "draft");
+    let copy_id = copy["posts"][0]["id"].as_str().unwrap().to_string();
+    assert_eq!(copy["posts"][0]["copiedFrom"], json!(seed.published));
+    let e = c
+        .fail("copy_post", json!({ "id": copy_id, "republish": true }))
+        .await;
+    assert!(!e.is_empty());
+    let t = c
+        .call("set_post_tags", json!({ "id": copy_id, "tags": ["Again"] }))
+        .await;
+    assert_eq!(t["tags"], json!(["Again"]));
+
+    let lib = c.call("list_library", json!({})).await;
+    let names: Vec<&str> = lib["tags"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t["name"].as_str().unwrap())
+        .collect();
+    assert!(names.contains(&"Again") && names.contains(&"Tips"), "{lib}");
+
+    let e = c.fail("stop_recurring_post", json!({ "id": sid })).await;
+    assert!(e.contains("confirm: true"), "{e}");
+    let stopped = c
+        .call("stop_recurring_post", json!({ "id": sid, "confirm": true }))
+        .await;
+    assert!(
+        stopped["recurringPost"]["stoppedAt"].is_string(),
+        "{stopped}"
+    );
+    c.stop().await;
+}
+
 #[test]
 fn print_config_uses_absolute_path() {
     let out = std::process::Command::new(env!("CARGO_BIN_EXE_posta-mcp"))
@@ -950,4 +1072,78 @@ fn print_config_uses_absolute_path() {
     let v: Value = serde_json::from_str(&json).unwrap();
     let cmd = v["mcpServers"]["posta"]["command"].as_str().unwrap();
     assert!(std::path::Path::new(cmd).is_absolute(), "{cmd}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn channel_organization_tools() {
+    let dir = tempfile::tempdir().unwrap();
+    let seed = seed(dir.path()).await;
+    let alice = seed.alice.clone();
+    let mut c = Client::start(dir.path()).await;
+
+    let r = c
+        .call(
+            "rename_channel",
+            json!({ "channelId": alice, "name": "Brand feed" }),
+        )
+        .await;
+    assert_eq!(r["channel"]["name"], "Brand feed");
+    assert!(r["channel"]["platformName"].is_string(), "{r}");
+
+    let r = c
+        .call(
+            "set_time_slots",
+            json!({ "channelId": alice, "times": ["17:00", "09:30"] }),
+        )
+        .await;
+    assert_eq!(r["channel"]["timeSlots"], json!(["09:30", "17:00"]));
+    let err = c
+        .fail(
+            "set_time_slots",
+            json!({ "channelId": alice, "times": ["9am"] }),
+        )
+        .await;
+    assert!(err.contains("9am"), "{err}");
+
+    let r = c
+        .call(
+            "set_channel_group",
+            json!({ "channelId": alice, "group": "Acme" }),
+        )
+        .await;
+    assert_eq!(r["channel"]["group"], "Acme");
+    let list = c.call("list_channels", json!({})).await;
+    let me = list["channels"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|ch| ch["id"] == json!(alice))
+        .unwrap()
+        .clone();
+    assert_eq!(me["group"], "Acme");
+    assert_eq!(me["name"], "Brand feed");
+
+    // The slot is read in the server's time zone (TZ above).
+    let r = c
+        .call("find_free_slot", json!({ "channelIds": [alice] }))
+        .await;
+    let at = chrono::DateTime::parse_from_rfc3339(r["publishAt"].as_str().unwrap()).unwrap();
+    assert!(at > Utc::now(), "{r}");
+    let local = r["local"].as_str().unwrap();
+    assert!(local.contains("09:30") || local.contains("17:00"), "{r}");
+    c.fail("find_free_slot", json!({ "channelIds": ["nope"] }))
+        .await;
+
+    let r = c
+        .call(
+            "set_channel_group",
+            json!({ "channelId": alice, "group": null }),
+        )
+        .await;
+    assert!(r["channel"].get("group").is_none(), "{r}");
+    let r = c
+        .call("rename_channel", json!({ "channelId": alice, "name": "" }))
+        .await;
+    assert!(r["channel"].get("platformName").is_none(), "{r}");
+    c.stop().await;
 }

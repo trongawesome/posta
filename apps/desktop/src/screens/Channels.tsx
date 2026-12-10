@@ -8,11 +8,12 @@ import { PlatformMark, oauthSteps, platformMeta, setupSteps } from "../lib/platf
 import { guideFor, visibleSteps, type Guide } from "../lib/guides";
 import { CopyBox, GuideBefore, GuideLimits, GuideSteps, GuideTroubleshooting, StepList, type GuideValues } from "../components/Guide";
 import { Avatar, Button, EmptyState, ErrorNote, PageHeader, Spinner, TextField, useToast } from "../components/ui";
+import { ChannelMenu, GroupsSection, byGroup } from "../components/ChannelOrg";
 
 // ---------------------------------------------------------------- list
 
 export function Channels() {
-  const { channels, providers, loadError, reloadChannels } = useStore();
+  const { channels, customers, providers, loadError, reloadChannels } = useStore();
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -32,13 +33,22 @@ export function Channels() {
                 <EmptyState title="No channels yet" body="Pick a platform below to connect your first account." />
               </div>
             ) : (
-              <ul className="divide-y divide-line rounded-[8px] border border-line">
-                {channels.map((c) => (
-                  <ChannelRow key={c.id} channel={c} />
+              <div className="flex flex-col gap-5">
+                {byGroup(channels, customers).map((g) => (
+                  <div key={g.id ?? "none"}>
+                    {g.name && <h3 className="mb-1.5 text-[12px] font-medium text-muted">{g.name}</h3>}
+                    <ul className="divide-y divide-line rounded-[8px] border border-line" aria-label={g.name ?? undefined}>
+                      {g.channels.map((c) => (
+                        <ChannelRow key={c.id} channel={c} />
+                      ))}
+                    </ul>
+                  </div>
                 ))}
-              </ul>
+              </div>
             )}
           </section>
+
+          <GroupsSection />
 
           <section aria-labelledby="add-h">
             <h2 id="add-h" className="mb-1 font-medium">
@@ -105,10 +115,16 @@ function ChannelRow({ channel }: { channel: Channel }) {
         <Avatar channel={channel} size={32} />
       </span>
       <div className="min-w-0 flex-1">
-        <p className="truncate font-medium">{channel.name}</p>
+        <p className="truncate font-medium">
+          {channel.name}
+          {channel.customName && <span className="font-normal text-muted"> · {channel.platformName} on {platform}</span>}
+        </p>
         <p className="truncate text-muted">
           {info?.name ?? channel.provider}
           {channel.username && ` · ${channel.username}`} · Added {format(new Date(channel.createdAt), "d MMM yyyy")}
+        </p>
+        <p className="truncate text-[12px] text-faint">
+          {channel.timeSlots.length ? `Time slots ${channel.timeSlots.map(api.formatSlot).join(", ")}` : "No time slots"}
         </p>
         {error && <p className="text-st-failed">{error}</p>}
       </div>
@@ -145,6 +161,7 @@ function ChannelRow({ channel }: { channel: Channel }) {
             Keep
           </Button>
         )}
+        <ChannelMenu channel={channel} />
       </div>
       {confirm && (
         <div className="basis-full pl-11">
@@ -204,7 +221,8 @@ export function PlatformList({ providers }: { providers: ProviderInfo[] }) {
 
 // ---------------------------------------------------------------- guided setup
 
-export function ChannelSetup({ providerId, reconnect }: { providerId: string; reconnect?: string }) {
+/** `options`: sign-in choices to turn on at the start (from the Analytics screen's Reconnect button). */
+export function ChannelSetup({ providerId, reconnect, options }: { providerId: string; reconnect?: string; options?: string[] }) {
   const { provider, providers, channel } = useStore();
   const info = provider(providerId);
   const reconnecting = reconnect ? channel(reconnect) : undefined;
@@ -251,7 +269,7 @@ export function ChannelSetup({ providerId, reconnect }: { providerId: string; re
         {methods.length > 1 && !reconnecting && chosen && <MethodChoice name={info.name} methods={methods} chosen={chosen.id} onChoose={setMethodId} />}
         {chosen &&
           (chosen.authKind === "oauth" ? (
-            <OAuthSetup key={chosen.id} info={chosen} reconnecting={reconnecting} />
+            <OAuthSetup key={chosen.id} info={chosen} reconnecting={reconnecting} options={options} />
           ) : (
             <FieldsSetup key={chosen.id} info={chosen} reconnecting={reconnecting} />
           ))}
@@ -413,7 +431,7 @@ type Stage =
   | { name: "choose"; session: SignInSession; accounts: PickableAccount[] }
   | { name: "done"; channels: Channel[] };
 
-function OAuthSetup({ info, reconnecting }: { info: ProviderInfo; reconnecting?: Channel }) {
+function OAuthSetup({ info, reconnecting, options }: { info: ProviderInfo; reconnecting?: Channel; options?: string[] }) {
   const meta = platformMeta(info.id);
   const guide = guideFor(info.id);
   // Facebook, Instagram, TikTok: "Connect with Posta" first, own keys under Advanced.
@@ -450,19 +468,30 @@ function OAuthSetup({ info, reconnecting }: { info: ProviderInfo; reconnecting?:
           </button>
           {open && (
             <div id="own-keys" className="border-t border-line px-4 py-5">
-              <OwnKeys info={info} guide={guide} reconnecting={reconnecting} />
+              <OwnKeys info={info} guide={guide} reconnecting={reconnecting} initialOptions={options} />
             </div>
           )}
         </section>
       ) : (
-        <OwnKeys info={info} guide={guide} reconnecting={reconnecting} />
+        <OwnKeys info={info} guide={guide} reconnecting={reconnecting} initialOptions={options} />
       )}
     </div>
   );
 }
 
 /** The own-keys path: the guide on the left, the keys and sign-in on the right. */
-function OwnKeys({ info, guide, reconnecting }: { info: ProviderInfo; guide?: Guide; reconnecting?: Channel }) {
+function OwnKeys({
+  info,
+  guide,
+  reconnecting,
+  initialOptions,
+}: {
+  info: ProviderInfo;
+  guide?: Guide;
+  reconnecting?: Channel;
+  /** Choices to turn on at the start; unknown keys are ignored. */
+  initialOptions?: string[];
+}) {
   const { reloadChannels } = useStore();
   const toast = useToast();
   const meta = platformMeta(info.id);
@@ -474,9 +503,10 @@ function OwnKeys({ info, guide, reconnecting }: { info: ProviderInfo; guide?: Gu
   const [errorCode, setErrorCode] = useState<string | null>(null);
   const keyError = !!error && isKeyError(error, errorCode);
   // Sign-in choices that ask for more permissions (off by default: a
-  // permission the app lacks makes the platform refuse the whole sign-in).
-  const [options, setOptions] = useState<string[]>([]);
+  // permission the app lacks makes the platform refuse the whole sign-in),
+  // unless the screen was opened to add one (Analytics' Reconnect button).
   const scopeOptions = info.oauth?.optionalScopes ?? [];
+  const [options, setOptions] = useState<string[]>(() => (initialOptions ?? []).filter((k) => scopeOptions.some((o) => o.key === k)));
   const sessionRef = useRef<string | null>(null);
 
   // Keys saved from an earlier sign-in: pre-fill the non-secret ones; empty secrets reuse the saved ones.

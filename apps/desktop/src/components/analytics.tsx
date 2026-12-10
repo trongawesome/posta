@@ -238,7 +238,9 @@ export function StatusPanel({
   platform: string;
   onRetry: () => void;
 }) {
-  const reconnect = () => navigate({ name: "channel-setup", provider, reconnect: channelId });
+  // Opens the sign-in screen with the statistics choice already turned on.
+  const reconnect = () =>
+    navigate({ name: "channel-setup", provider, reconnect: channelId, options: permission ? [permission.option] : undefined });
   if (status === "notAvailable")
     return <EmptyState title={`No statistics from ${platform} yet`} body={reason ?? undefined} />;
   if (status === "tryLater")

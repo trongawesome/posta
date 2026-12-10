@@ -1,5 +1,6 @@
 // The statistics of one published post (Postiz `statistics.tsx`), opened from
-// the Analytics screen's list of published posts.
+// the Analytics screen's list of published posts and from a published post
+// in the composer.
 
 import { useCallback, useEffect, useState } from "react";
 import { format } from "date-fns";

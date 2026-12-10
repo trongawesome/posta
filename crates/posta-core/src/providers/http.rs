@@ -273,17 +273,22 @@ pub fn json_message(body: &str) -> Option<String> {
 }
 
 impl HttpClient {
-    /// One request with no retries, whatever the status (analytics: a person
-    /// is waiting, so a rate limit is reported at once instead of waited
-    /// out). A transport failure is `Retryable` (reads only).
+    /// One read request with no retry, whatever the status: for lookups a
+    /// person is waiting on (mention search, statistics), where Postiz's
+    /// 5-second rate-limit retries would only hold the answer open. Only a
+    /// transport failure is an error. Map the status with [`search_error`]
+    /// or the caller's own reading.
     pub async fn send_once<F>(&self, build: F) -> Result<HttpResponse, ProviderError>
     where
         F: FnOnce(&reqwest::Client) -> reqwest::RequestBuilder,
     {
-        let resp = build(&self.client)
-            .send()
-            .await
-            .map_err(|e| transport_error(&e, Effect::Safe))?;
+        let resp = build(&self.client).send().await.map_err(|e| {
+            if e.is_builder() {
+                ProviderError::BadBody(format!("invalid request: {e}"))
+            } else {
+                ProviderError::Retryable(format!("could not reach the platform: {e}"))
+            }
+        })?;
         let status = resp.status().as_u16();
         let headers = resp.headers().clone();
         let body = resp.bytes().await.map(|b| b.to_vec()).unwrap_or_default();
@@ -293,7 +298,36 @@ impl HttpClient {
             headers,
         })
     }
+}
 
+/// A failed search answer (`status` not 2xx) in plain words. `platform` is
+/// the platform's name. 401 is `RefreshToken` so the core can renew the
+/// sign-in once; a rate limit and server trouble are `Retryable`.
+pub fn search_error(platform: &str, status: u16, body: &str) -> ProviderError {
+    let rate_limited =
+        status == 429 || body.contains("rate_limit_exceeded") || body.contains("Rate limit");
+    if rate_limited {
+        return ProviderError::Retryable(format!(
+            "{platform} is limiting searches right now. Wait a minute, then type again"
+        ));
+    }
+    match status {
+        401 => ProviderError::RefreshToken,
+        403 => ProviderError::BadBody(format!(
+            "{platform} refused the search: {}",
+            platform_message(body)
+        )),
+        500..=599 => ProviderError::Retryable(format!(
+            "{platform} is having trouble right now (HTTP {status}). Try again in a moment"
+        )),
+        _ => ProviderError::BadBody(format!(
+            "{platform} could not search: {}",
+            platform_message(body)
+        )),
+    }
+}
+
+impl HttpClient {
     /// Waits using the injected sleeper (for provider polling loops).
     pub async fn pause(&self, d: Duration) {
         self.sleeper.sleep(d).await;

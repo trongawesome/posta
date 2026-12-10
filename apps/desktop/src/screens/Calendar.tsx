@@ -18,10 +18,11 @@ import {
   subMonths,
   subWeeks,
 } from "date-fns";
-import { Check, ChevronDown, ChevronLeft, ChevronRight, Plus } from "lucide-react";
+import { Check, ChevronDown, ChevronLeft, ChevronRight, Plus, Repeat2, Tag as TagIcon } from "lucide-react";
 import * as api from "../lib/api";
 import { useStore } from "../lib/store";
-import type { Post, PostStatus } from "../lib/types";
+import type { Channel, Post, PostStatus, Tag } from "../lib/types";
+import { SlotChip, type FreeSlot } from "../components/ChannelOrg";
 import { PlatformMark } from "../lib/platforms";
 import { Button, ErrorNote, IconButton, MediaThumb, STATUS_LABEL, Segmented, StatusDot, useToast } from "../components/ui";
 import { previewText } from "../lib/text";
@@ -33,13 +34,18 @@ const HOURS = Array.from({ length: 24 }, (_, i) => i);
 export interface ComposerRequest {
   postId?: string;
   at?: Date;
+  /** Start a new post from this saved set. */
+  setId?: string;
+  /** Channels to start with (a time slot's channels). */
+  channelIds?: string[];
 }
 
 export function Calendar({ channelFilter, onCompose }: { channelFilter: string | null; onCompose: (r: ComposerRequest) => void }) {
-  const { postsVersion, channel, status: schedStatus } = useStore();
+  const { postsVersion, channel, channels, inGroup, status: schedStatus } = useStore();
   const [view, setView] = useState<View>("week");
   const [cursor, setCursor] = useState(() => new Date());
   const [statusFilter, setStatusFilter] = useState<PostStatus | null>(null);
+  const [tagFilter, setTagFilter] = useState<string | null>(null);
   const [posts, setPosts] = useState<Post[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [reload, setReload] = useState(0);
@@ -57,21 +63,32 @@ export function Calendar({ channelFilter, onCompose }: { channelFilter: string |
     let live = true;
     setError(null);
     api
-      .listPosts(range.from, range.to, statusFilter)
+      .listPosts(range.from, range.to, statusFilter, tagFilter)
       .then((p) => live && setPosts(p))
       .catch((e: Error) => live && setError(e.message));
     return () => {
       live = false;
     };
-  }, [range, statusFilter, postsVersion, reload]);
+  }, [range, statusFilter, tagFilter, postsVersion, reload]);
 
   const visible = useMemo(
     () =>
       (posts ?? [])
         .filter((p) => !p.parentId && (!channelFilter || p.channelId === channelFilter))
+        .filter((p) => {
+          const c = channel(p.channelId);
+          return !c || inGroup(c);
+        })
         .sort((a, b) => (a.publishAt ?? a.createdAt).localeCompare(b.publishAt ?? b.createdAt)),
-    [posts, channelFilter],
+    [posts, channelFilter, channel, inGroup],
   );
+  // The shown channels' time slots that no post is at yet (Postiz's day view
+  // lists them with the channels' pictures; posting times on the local clock).
+  const freeSlots = useMemo(() => {
+    if (view !== "week" || statusFilter || !posts) return [];
+    const shown = (channels ?? []).filter((c) => !c.disabled && inGroup(c) && (!channelFilter || c.id === channelFilter));
+    return timeSlotsBetween(shown, posts, range.from, range.to, new Date());
+  }, [view, statusFilter, posts, channels, inGroup, channelFilter, range]);
   // Each thread's replies, so a card can show them with their own status.
   const replies = useMemo(() => repliesByRoot(posts ?? []), [posts]);
 
@@ -104,6 +121,7 @@ export function Calendar({ channelFilter, onCompose }: { channelFilter: string |
         </div>
         {filtered && <span className="truncate text-muted">Showing {filtered.name} only</span>}
         <div className="flex-1" />
+        <TagFilter value={tagFilter} onChange={setTagFilter} />
         <StatusFilter value={statusFilter} onChange={setStatusFilter} />
         <Segmented
           label="Calendar view"
@@ -128,7 +146,7 @@ export function Calendar({ channelFilter, onCompose }: { channelFilter: string |
       )}
 
       {view === "week" ? (
-        <WeekGrid from={range.from} posts={visible} replies={replies} loading={posts === null} onCompose={onCompose} />
+        <WeekGrid from={range.from} posts={visible} replies={replies} slots={freeSlots} loading={posts === null} onCompose={onCompose} />
       ) : (
         <MonthGrid from={range.from} to={range.to} month={cursor} posts={visible} replies={replies} onCompose={onCompose} />
       )}
@@ -179,6 +197,76 @@ function StatusFilter({ value, onChange }: { value: PostStatus | null; onChange:
               {o ? <StatusDot status={o} /> : <span className="w-[7px]" />}
               <span className="flex-1">{o ? STATUS_LABEL[o] : "All statuses"}</span>
               {value === o && <Check size={14} aria-hidden />}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- tag filter
+
+/** Shows only posts with one tag (additions 0.5). Hidden until a tag exists. */
+function TagFilter({ value, onChange }: { value: string | null; onChange: (v: string | null) => void }) {
+  const { postsVersion } = useStore();
+  const [tags, setTags] = useState<Tag[]>([]);
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    let live = true;
+    api
+      .listTags()
+      .then((t) => live && setTags(t))
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [postsVersion, open]);
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent) => !ref.current?.contains(e.target as Node) && setOpen(false);
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+  // A deleted or renamed tag: back to all posts.
+  useEffect(() => {
+    if (value && tags.length && !tags.some((t) => t.name === value)) onChange(null);
+  }, [tags, value, onChange]);
+
+  if (!tags.length && !value) return null;
+  const current = tags.find((t) => t.name === value);
+  return (
+    <div ref={ref} className="relative">
+      <Button size="sm" onClick={() => setOpen((o) => !o)} aria-haspopup="menu" aria-expanded={open} className="h-8">
+        {current ? <span className="h-2 w-2 rounded-full" style={{ background: current.color }} aria-hidden /> : <TagIcon size={13} className="text-muted" aria-hidden />}
+        {value ?? "All tags"}
+        <ChevronDown size={14} className="text-muted" aria-hidden />
+      </Button>
+      {open && (
+        <div role="menu" aria-label="Filter by tag" className="anim-pop absolute right-0 z-30 mt-1 max-h-80 w-52 overflow-y-auto rounded-[8px] border border-line bg-white p-1 shadow-[0_12px_32px_-8px_rgba(0,0,0,0.18)]">
+          {[null, ...tags].map((t) => (
+            <button
+              key={t?.id ?? "all"}
+              type="button"
+              role="menuitemradio"
+              aria-checked={value === (t?.name ?? null)}
+              autoFocus={value === (t?.name ?? null)}
+              onClick={() => {
+                onChange(t?.name ?? null);
+                setOpen(false);
+              }}
+              className="flex h-8 w-full items-center gap-2 rounded-[5px] px-2 text-left hover:bg-hover focus:bg-hover focus:outline-none"
+            >
+              {t ? <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: t.color }} aria-hidden /> : <span className="w-2" />}
+              <span className="min-w-0 flex-1 truncate">{t ? t.name : "All tags"}</span>
+              {t && <span className="text-[11px] text-faint tabular-nums">{t.posts}</span>}
+              {value === (t?.name ?? null) && <Check size={14} aria-hidden />}
             </button>
           ))}
         </div>
@@ -254,12 +342,14 @@ function WeekGrid({
   from,
   posts,
   replies,
+  slots,
   loading,
   onCompose,
 }: {
   from: Date;
   posts: Post[];
   replies: Map<string, Post[]>;
+  slots: FreeSlot[];
   loading: boolean;
   onCompose: (r: ComposerRequest) => void;
 }) {
@@ -282,6 +372,14 @@ function WeekGrid({
     }
     return m;
   }, [posts]);
+  const slotsByCell = useMemo(() => {
+    const m = new Map<string, FreeSlot[]>();
+    for (const s of slots) {
+      const key = `${format(s.at, "yyyy-MM-dd")}:${s.at.getHours()}`;
+      m.set(key, [...(m.get(key) ?? []), s]);
+    }
+    return m;
+  }, [slots]);
 
   const cols = "grid-cols-[56px_repeat(7,minmax(0,1fr))]";
 
@@ -309,6 +407,7 @@ function WeekGrid({
             {days.map((d) => {
               const slot = setHours(startOfDay(d), h);
               const cell = byCell.get(`${format(d, "yyyy-MM-dd")}:${h}`) ?? [];
+              const free = slotsByCell.get(`${format(d, "yyyy-MM-dd")}:${h}`) ?? [];
               const past = slot < nowHour;
               return (
                 <div
@@ -318,6 +417,9 @@ function WeekGrid({
                   {cell.map((p) => (
                     <PostCard key={p.id} post={p} replies={replies.get(p.id)} onOpen={() => onCompose({ postId: p.id })} />
                   ))}
+                  {free.map((s) => (
+                    <SlotChip key={s.at.toISOString()} slot={s} onCompose={(x) => onCompose({ at: x.at, channelIds: x.channels.map((c) => c.id) })} />
+                  ))}
                   {!past && (
                     <button
                       type="button"
@@ -325,10 +427,10 @@ function WeekGrid({
                       // 168 empty slots would swamp Tab order; keyboard users use "New post" or N.
                       tabIndex={-1}
                       aria-label={`New post on ${format(slot, "EEEE d MMMM 'at' HH:mm")}`}
-                      className={`flex min-h-[20px] flex-1 items-center justify-center gap-1 rounded-[5px] text-[12px] text-faint opacity-0 transition-opacity group-hover:opacity-100 hover:bg-hover hover:text-muted focus-visible:opacity-100 ${cell.length ? "" : "min-h-[42px]"}`}
+                      className={`flex min-h-[20px] flex-1 items-center justify-center gap-1 rounded-[5px] text-[12px] text-faint opacity-0 transition-opacity group-hover:opacity-100 hover:bg-hover hover:text-muted focus-visible:opacity-100 ${cell.length || free.length ? "" : "min-h-[42px]"}`}
                     >
                       <Plus size={12} aria-hidden />
-                      {cell.length ? "" : format(slot, "HH:mm")}
+                      {cell.length || free.length ? "" : format(slot, "HH:mm")}
                     </button>
                   )}
                 </div>
@@ -347,7 +449,9 @@ function PostCard({ post, replies = [], onOpen, compact }: { post: Post; replies
   const when = new Date(post.publishAt ?? post.createdAt);
   const thumb = post.media[0];
   const thread = replies.length ? `, with ${replies.length} ${replies.length === 1 ? "reply" : "replies"}: ${replies.map((r, i) => `reply ${i + 1} ${threadStatusLabel(r.status, true).toLowerCase()}`).join(", ")}` : "";
-  const label = `${STATUS_LABEL[post.status]} post${ch ? ` for ${ch.name}` : ""} at ${format(when, "HH:mm")}${thread}: ${previewText(post.content)}`;
+  const repeating = post.seriesId ? ", repeating" : "";
+  const tags = post.tags?.length ? `, tagged ${post.tags.join(", ")}` : "";
+  const label = `${STATUS_LABEL[post.status]} post${ch ? ` for ${ch.name}` : ""} at ${format(when, "HH:mm")}${repeating}${tags}${thread}: ${previewText(post.content)}`;
 
   if (compact) {
     return (
@@ -363,6 +467,7 @@ function PostCard({ post, replies = [], onOpen, compact }: { post: Post; replies
         <StatusDot status={post.status} />
         {ch && <PlatformMark provider={ch.provider} size={12} />}
         <span className="shrink-0 text-muted tabular-nums">{format(when, "HH:mm")}</span>
+        {post.seriesId && <Repeat2 size={11} className="shrink-0 text-muted" aria-hidden />}
         <span className="min-w-0 flex-1 truncate">{previewText(post.content)}</span>
         <ReplyDots replies={replies} />
       </button>
@@ -380,7 +485,9 @@ function PostCard({ post, replies = [], onOpen, compact }: { post: Post; replies
         <div className="flex items-center gap-1.5">
           {ch && <PlatformMark provider={ch.provider} size={13} />}
           <span className="text-[11px] text-muted tabular-nums">{format(when, "HH:mm")}</span>
+          {post.seriesId && <Repeat2 size={11} className="text-muted" aria-hidden />}
           <span className="flex-1" />
+          <TagDots names={post.tags ?? []} />
           <StatusDot status={post.status} />
         </div>
         <p className="mt-1 truncate text-[12px] leading-[1.35]">{previewText(post.content)}</p>
@@ -389,6 +496,49 @@ function PostCard({ post, replies = [], onOpen, compact }: { post: Post; replies
       {thumb && <MediaThumb media={thumb} className="h-[34px] w-[34px] shrink-0 rounded-[4px] object-cover" />}
     </button>
   );
+}
+
+/** One small dot per tag, in the tag's colour. */
+function TagDots({ names }: { names: string[] }) {
+  const { postsVersion } = useStore();
+  const colors = useTagColors(postsVersion);
+  if (!names.length) return null;
+  return (
+    <span className="mr-0.5 flex items-center gap-0.5" title={`Tags: ${names.join(", ")}`}>
+      {names.slice(0, 3).map((n) => (
+        <span key={n} className="h-[5px] w-2.5 rounded-[2px]" style={{ background: colors[n] ?? "#a1a1aa" }} aria-hidden />
+      ))}
+    </span>
+  );
+}
+
+let tagColorCache: { version: number; colors: Record<string, string> } | null = null;
+let tagColorLoad: Promise<void> | null = null;
+
+/** Tag name to colour, read once per change of the posts. */
+function useTagColors(version: number): Record<string, string> {
+  const [colors, setColors] = useState<Record<string, string>>(tagColorCache?.colors ?? {});
+  useEffect(() => {
+    if (tagColorCache?.version === version) {
+      setColors(tagColorCache.colors);
+      return;
+    }
+    let live = true;
+    tagColorLoad ??= api
+      .listTags()
+      .then((t) => {
+        tagColorCache = { version, colors: Object.fromEntries(t.map((x) => [x.name, x.color])) };
+      })
+      .catch(() => {})
+      .finally(() => {
+        tagColorLoad = null;
+      });
+    void tagColorLoad.then(() => live && tagColorCache && setColors(tagColorCache.colors));
+    return () => {
+      live = false;
+    };
+  }, [version]);
+  return colors;
 }
 
 // ---------------------------------------------------------------- month
@@ -455,4 +605,23 @@ function MonthGrid({
       </div>
     </div>
   );
+}
+
+/** Every channel's time slots from `from` to `to`, after `now`, that none of that channel's posts is at, grouped by time. */
+function timeSlotsBetween(channels: Channel[], posts: Post[], from: Date, to: Date, now: Date): FreeSlot[] {
+  const taken = new Set(posts.filter((p) => !p.parentId && p.publishAt).map((p) => `${p.channelId}@${Math.floor(new Date(p.publishAt!).getTime() / 60000)}`));
+  const at = new Map<number, FreeSlot>();
+  for (let day = startOfDay(from); day < to; day = addDays(day, 1)) {
+    for (const c of channels) {
+      for (const m of c.timeSlots) {
+        // new Date(y, m, d, h, min) keeps the wall time across daylight saving changes.
+        const t = new Date(day.getFullYear(), day.getMonth(), day.getDate(), Math.floor(m / 60), m % 60);
+        if (t <= now || taken.has(`${c.id}@${Math.floor(t.getTime() / 60000)}`)) continue;
+        const slot = at.get(t.getTime()) ?? { at: t, channels: [] };
+        slot.channels.push(c);
+        at.set(t.getTime(), slot);
+      }
+    }
+  }
+  return [...at.values()].sort((a, b) => a.at.getTime() - b.at.getTime());
 }

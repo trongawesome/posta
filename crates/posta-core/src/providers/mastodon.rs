@@ -230,6 +230,11 @@ impl Provider for Mastodon {
         }
     }
 
+    /// No search: Postiz's Mastodon provider has no `mention`.
+    fn mention_hint(&self) -> Option<String> {
+        Some("Posta can't search Mastodon accounts. Type @user@server; it goes out as you wrote it.".into())
+    }
+
     fn max_concurrent(&self) -> usize {
         // Postiz: Mastodon limits are per user, not per app.
         10

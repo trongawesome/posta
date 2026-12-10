@@ -12,8 +12,10 @@ use std::collections::HashMap;
 use chrono::{DateTime, Utc};
 use posta_core::{
     AppCredentialStatus, BucketConfig, Channel, ChannelAnalytics, ChannelCheck, ChannelRemoval,
-    ConnectOutcome, ConnectStart, Fields, LateAction, Media, NewPost, Post, PostAnalytics,
-    PostFamily, PostPatch, PostStatus, Posta, ProviderInfo, SchedulerStatus, SendFrom, ThreadEdit,
+    ConnectOutcome, ConnectStart, CopyPost, Fields, LateAction, Media, MentionSearch, NewPost,
+    Post, PostAnalytics, PostFamily, PostPatch, PostSet, PostSetInput, PostStatus, Posta,
+    ProviderInfo, Repeat, SchedulerStatus, SendFrom, Series, SeriesChange, SeriesCreated,
+    SeriesPatch, Signature, SignatureInput, Tag, TagInput, Template, TemplateInput, ThreadEdit,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -53,6 +55,9 @@ pub struct ListPostsArgs {
     pub to: Option<DateTime<Utc>>,
     #[serde(default)]
     pub status: Option<PostStatus>,
+    /// Only posts carrying this tag (name, case ignored).
+    #[serde(default)]
+    pub tag: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -139,6 +144,14 @@ pub struct RunToolArgs {
     pub input: Value,
 }
 
+/// `search_mentions`: accounts to mention on the channel's platform.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SearchMentionsArgs {
+    pub channel_id: String,
+    pub query: String,
+}
+
 /// `save_thread`: the first post of the thread and the whole new list of
 /// replies, in order (see `Posta::save_thread`).
 #[derive(Debug, Clone, Deserialize)]
@@ -175,6 +188,58 @@ pub struct PostAnalyticsArgs {
     pub post_id: String,
     #[serde(default)]
     pub refresh: bool,
+}
+
+/// `create_series`: the first occurrence (scheduled, with `publishAt`), how
+/// it repeats, and tags for every occurrence.
+#[derive(Debug, Clone, Deserialize)]
+pub struct CreateSeriesArgs {
+    pub post: NewPost,
+    pub repeat: Repeat,
+    #[serde(default)]
+    pub tags: Vec<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct UpdateSeriesArgs {
+    pub id: String,
+    pub patch: SeriesPatch,
+}
+
+/// `copy_post`: republish or duplicate a post (see `Posta::copy_post`).
+#[derive(Debug, Clone, Deserialize)]
+pub struct CopyPostArgs {
+    pub id: String,
+    #[serde(default)]
+    pub copy: CopyPost,
+}
+
+/// `set_post_tags`: the post's whole new tag list, by name.
+#[derive(Debug, Clone, Deserialize)]
+pub struct SetPostTagsArgs {
+    pub id: String,
+    #[serde(default)]
+    pub tags: Vec<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct SaveTagArgs {
+    pub tag: TagInput,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct SaveTemplateArgs {
+    pub template: TemplateInput,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct SaveSignatureArgs {
+    pub signature: SignatureInput,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct SaveSetArgs {
+    pub set: PostSetInput,
 }
 
 /// One row of a post's attempt log, as the UI shows it.
@@ -262,7 +327,17 @@ pub mod ops {
     }
 
     pub async fn list_posts(p: &Posta, a: ListPostsArgs) -> CmdResult<Vec<Post>> {
-        p.list_posts(a.from, a.to, a.status).await.map_err(message)
+        let posts = p
+            .list_posts(a.from, a.to, a.status)
+            .await
+            .map_err(message)?;
+        let Some(tag) = a.tag.as_deref().map(str::trim).filter(|t| !t.is_empty()) else {
+            return Ok(posts);
+        };
+        Ok(posts
+            .into_iter()
+            .filter(|post| post.tags.iter().any(|t| t.eq_ignore_ascii_case(tag)))
+            .collect())
     }
 
     pub async fn import_media(p: &Posta, a: ImportMediaArgs) -> CmdResult<Media> {
@@ -408,6 +483,13 @@ pub mod ops {
             .map_err(message)
     }
 
+    /// Accounts to mention (`Posta::search_mentions`).
+    pub async fn search_mentions(p: &Posta, a: SearchMentionsArgs) -> CmdResult<MentionSearch> {
+        p.search_mentions(&a.channel_id, &a.query)
+            .await
+            .map_err(message)
+    }
+
     /// Every problem per channel (`Posta::validate_post_all`).
     pub async fn validate_post_all(p: &Posta, a: NewPost) -> CmdResult<Vec<ChannelCheck>> {
         p.validate_post_all(&a).await.map_err(message)
@@ -458,6 +540,84 @@ pub mod ops {
         p.post_analytics(&a.post_id, a.refresh)
             .await
             .map_err(message)
+    }
+
+    pub async fn create_series(p: &Posta, a: CreateSeriesArgs) -> CmdResult<SeriesCreated> {
+        p.create_series(a.post, a.repeat, a.tags)
+            .await
+            .map_err(message)
+    }
+
+    pub async fn get_series(p: &Posta, a: IdArgs) -> CmdResult<Series> {
+        p.get_series(&a.id).await.map_err(message)
+    }
+
+    pub async fn list_series(p: &Posta) -> CmdResult<Vec<Series>> {
+        p.list_series().await.map_err(message)
+    }
+
+    pub async fn update_series(p: &Posta, a: UpdateSeriesArgs) -> CmdResult<SeriesChange> {
+        p.update_series(&a.id, a.patch).await.map_err(message)
+    }
+
+    pub async fn stop_series(p: &Posta, a: IdArgs) -> CmdResult<SeriesChange> {
+        p.stop_series(&a.id).await.map_err(message)
+    }
+
+    pub async fn copy_post(p: &Posta, a: CopyPostArgs) -> CmdResult<Vec<Post>> {
+        p.copy_post(&a.id, a.copy).await.map_err(message)
+    }
+
+    pub async fn set_post_tags(p: &Posta, a: SetPostTagsArgs) -> CmdResult<Post> {
+        p.set_post_tags(&a.id, a.tags).await.map_err(message)
+    }
+
+    pub async fn list_tags(p: &Posta) -> CmdResult<Vec<Tag>> {
+        p.list_tags().await.map_err(message)
+    }
+
+    pub async fn save_tag(p: &Posta, a: SaveTagArgs) -> CmdResult<Tag> {
+        p.save_tag(a.tag).await.map_err(message)
+    }
+
+    pub async fn delete_tag(p: &Posta, a: IdArgs) -> CmdResult<()> {
+        p.delete_tag(&a.id).await.map_err(message)
+    }
+
+    pub async fn list_templates(p: &Posta) -> CmdResult<Vec<Template>> {
+        p.list_templates().await.map_err(message)
+    }
+
+    pub async fn save_template(p: &Posta, a: SaveTemplateArgs) -> CmdResult<Template> {
+        p.save_template(a.template).await.map_err(message)
+    }
+
+    pub async fn delete_template(p: &Posta, a: IdArgs) -> CmdResult<()> {
+        p.delete_template(&a.id).await.map_err(message)
+    }
+
+    pub async fn list_signatures(p: &Posta) -> CmdResult<Vec<Signature>> {
+        p.list_signatures().await.map_err(message)
+    }
+
+    pub async fn save_signature(p: &Posta, a: SaveSignatureArgs) -> CmdResult<Signature> {
+        p.save_signature(a.signature).await.map_err(message)
+    }
+
+    pub async fn delete_signature(p: &Posta, a: IdArgs) -> CmdResult<()> {
+        p.delete_signature(&a.id).await.map_err(message)
+    }
+
+    pub async fn list_sets(p: &Posta) -> CmdResult<Vec<PostSet>> {
+        p.list_sets().await.map_err(message)
+    }
+
+    pub async fn save_set(p: &Posta, a: SaveSetArgs) -> CmdResult<PostSet> {
+        p.save_set(a.set).await.map_err(message)
+    }
+
+    pub async fn delete_set(p: &Posta, a: IdArgs) -> CmdResult<()> {
+        p.delete_set(&a.id).await.map_err(message)
     }
 }
 
@@ -662,6 +822,14 @@ pub async fn run_provider_tool(posta: State<'_, Posta>, args: RunToolArgs) -> Cm
 }
 
 #[tauri::command]
+pub async fn search_mentions(
+    posta: State<'_, Posta>,
+    args: SearchMentionsArgs,
+) -> CmdResult<MentionSearch> {
+    ops::search_mentions(&posta, args).await
+}
+
+#[tauri::command]
 pub async fn validate_post_all(
     posta: State<'_, Posta>,
     args: NewPost,
@@ -715,4 +883,113 @@ pub async fn post_analytics(
     args: PostAnalyticsArgs,
 ) -> CmdResult<PostAnalytics> {
     ops::post_analytics(&posta, args).await
+}
+
+#[tauri::command]
+pub async fn create_series(
+    posta: State<'_, Posta>,
+    args: CreateSeriesArgs,
+) -> CmdResult<SeriesCreated> {
+    ops::create_series(&posta, args).await
+}
+
+#[tauri::command]
+pub async fn get_series(posta: State<'_, Posta>, args: IdArgs) -> CmdResult<Series> {
+    ops::get_series(&posta, args).await
+}
+
+#[tauri::command]
+pub async fn list_series(posta: State<'_, Posta>, args: NoArgs) -> CmdResult<Vec<Series>> {
+    let _ = args;
+    ops::list_series(&posta).await
+}
+
+#[tauri::command]
+pub async fn update_series(
+    posta: State<'_, Posta>,
+    args: UpdateSeriesArgs,
+) -> CmdResult<SeriesChange> {
+    ops::update_series(&posta, args).await
+}
+
+#[tauri::command]
+pub async fn stop_series(posta: State<'_, Posta>, args: IdArgs) -> CmdResult<SeriesChange> {
+    ops::stop_series(&posta, args).await
+}
+
+#[tauri::command]
+pub async fn copy_post(posta: State<'_, Posta>, args: CopyPostArgs) -> CmdResult<Vec<Post>> {
+    ops::copy_post(&posta, args).await
+}
+
+#[tauri::command]
+pub async fn set_post_tags(posta: State<'_, Posta>, args: SetPostTagsArgs) -> CmdResult<Post> {
+    ops::set_post_tags(&posta, args).await
+}
+
+#[tauri::command]
+pub async fn list_tags(posta: State<'_, Posta>, args: NoArgs) -> CmdResult<Vec<Tag>> {
+    let _ = args;
+    ops::list_tags(&posta).await
+}
+
+#[tauri::command]
+pub async fn save_tag(posta: State<'_, Posta>, args: SaveTagArgs) -> CmdResult<Tag> {
+    ops::save_tag(&posta, args).await
+}
+
+#[tauri::command]
+pub async fn delete_tag(posta: State<'_, Posta>, args: IdArgs) -> CmdResult<()> {
+    ops::delete_tag(&posta, args).await
+}
+
+#[tauri::command]
+pub async fn list_templates(posta: State<'_, Posta>, args: NoArgs) -> CmdResult<Vec<Template>> {
+    let _ = args;
+    ops::list_templates(&posta).await
+}
+
+#[tauri::command]
+pub async fn save_template(posta: State<'_, Posta>, args: SaveTemplateArgs) -> CmdResult<Template> {
+    ops::save_template(&posta, args).await
+}
+
+#[tauri::command]
+pub async fn delete_template(posta: State<'_, Posta>, args: IdArgs) -> CmdResult<()> {
+    ops::delete_template(&posta, args).await
+}
+
+#[tauri::command]
+pub async fn list_signatures(posta: State<'_, Posta>, args: NoArgs) -> CmdResult<Vec<Signature>> {
+    let _ = args;
+    ops::list_signatures(&posta).await
+}
+
+#[tauri::command]
+pub async fn save_signature(
+    posta: State<'_, Posta>,
+    args: SaveSignatureArgs,
+) -> CmdResult<Signature> {
+    ops::save_signature(&posta, args).await
+}
+
+#[tauri::command]
+pub async fn delete_signature(posta: State<'_, Posta>, args: IdArgs) -> CmdResult<()> {
+    ops::delete_signature(&posta, args).await
+}
+
+#[tauri::command]
+pub async fn list_sets(posta: State<'_, Posta>, args: NoArgs) -> CmdResult<Vec<PostSet>> {
+    let _ = args;
+    ops::list_sets(&posta).await
+}
+
+#[tauri::command]
+pub async fn save_set(posta: State<'_, Posta>, args: SaveSetArgs) -> CmdResult<PostSet> {
+    ops::save_set(&posta, args).await
+}
+
+#[tauri::command]
+pub async fn delete_set(posta: State<'_, Posta>, args: IdArgs) -> CmdResult<()> {
+    ops::delete_set(&posta, args).await
 }

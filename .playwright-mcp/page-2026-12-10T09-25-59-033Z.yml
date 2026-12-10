@@ -1,0 +1,141 @@
+- generic [ref=f1e3]:
+  - navigation "Main" [ref=f1e4]:
+    - generic [ref=f1e5]: Posta
+    - generic [ref=f1e7]:
+      - link "Calendar" [ref=f1e8] [cursor=pointer]:
+        - /url: "#/calendar"
+      - link "Media" [ref=f1e12] [cursor=pointer]:
+        - /url: "#/media"
+      - link "Analytics" [ref=f1e18] [cursor=pointer]:
+        - /url: "#/analytics"
+    - generic [ref=f1e23]:
+      - link "Channels" [ref=f1e24] [cursor=pointer]:
+        - /url: "#/channels"
+      - link "Add a channel" [ref=f1e25] [cursor=pointer]:
+        - /url: "#/channels"
+    - generic [ref=f1e27]:
+      - button "x Maya Lindqvist" [ref=f1e44]:
+        - generic [ref=f1e46]:
+          - generic [aria-hidden] [ref=f1e47]: ML
+          - img "x" [ref=f1e49]
+        - generic [ref=f1e52]: Maya Lindqvist
+      - button "linkedin Maya Lindqvist" [ref=f1e53]:
+        - generic [ref=f1e55]:
+          - generic [aria-hidden] [ref=f1e56]: ML
+          - img "linkedin" [ref=f1e58]
+        - generic [ref=f1e63]: Maya Lindqvist
+      - button "facebook Lindqvist Studio" [ref=f1e64]:
+        - generic [ref=f1e66]:
+          - generic [aria-hidden] [ref=f1e67]: LS
+          - img "facebook" [ref=f1e69]
+        - generic [ref=f1e72]: Lindqvist Studio
+      - button "instagram Lindqvist Studio Needs reconnecting" [ref=f1e73]:
+        - generic [ref=f1e75]:
+          - generic [aria-hidden] [ref=f1e76]: LS
+          - img "instagram" [ref=f1e78]
+        - generic [ref=f1e83]: Lindqvist Studio
+        - img "Needs reconnecting" [ref=f1e84]
+      - button "bluesky Maya" [ref=f1e86]:
+        - generic [ref=f1e88]:
+          - generic [aria-hidden] [ref=f1e89]: M
+          - img "bluesky" [ref=f1e91]
+        - generic [ref=f1e93]: Maya
+      - button "tiktok Lindqvist Studio Off" [ref=f1e94]:
+        - generic [ref=f1e96]:
+          - generic [aria-hidden] [ref=f1e97]: LS
+          - img "tiktok" [ref=f1e99]
+        - generic [ref=f1e101]: Lindqvist Studio
+        - generic [ref=f1e102]: "Off"
+    - link "Settings" [ref=f1e29] [cursor=pointer]:
+      - /url: "#/settings/general"
+    - generic [ref=f1e103]:
+      - paragraph [ref=f1e104]: Scheduler running
+      - paragraph [ref=f1e105]: Next post today at 17:30
+  - main [ref=f1e38]:
+    - generic [ref=f1e106]:
+      - navigation "Channels" [ref=f1e107]:
+        - list [ref=f1e108]:
+          - listitem [ref=f1e109]:
+            - button "facebook Lindqvist Studio Facebook Page" [ref=f1e110]:
+              - generic [ref=f1e111]:
+                - generic [aria-hidden] [ref=f1e112]: LS
+                - img "facebook" [ref=f1e114]
+              - generic [ref=f1e117]:
+                - generic [ref=f1e118]: Lindqvist Studio
+                - generic [ref=f1e119]: Facebook Page
+          - listitem [ref=f1e120]:
+            - button "instagram Lindqvist Studio Instagram" [ref=f1e121]:
+              - generic [ref=f1e122]:
+                - generic [aria-hidden] [ref=f1e123]: LS
+                - img "instagram" [ref=f1e125]
+              - generic [ref=f1e130]:
+                - generic [ref=f1e131]: Lindqvist Studio
+                - generic [ref=f1e132]: Instagram
+          - listitem [ref=f1e133]:
+            - button "tiktok Lindqvist Studio TikTok" [ref=f1e134]:
+              - generic [ref=f1e135]:
+                - generic [aria-hidden] [ref=f1e136]: LS
+                - img "tiktok" [ref=f1e138]
+              - generic [ref=f1e140]:
+                - generic [ref=f1e141]: Lindqvist Studio
+                - generic [ref=f1e142]: TikTok
+        - generic [ref=f1e143]:
+          - paragraph [ref=f1e144]: No statistics in Posta yet
+          - list [ref=f1e145]:
+            - listitem [ref=f1e146]:
+              - button "x Maya Lindqvist X" [ref=f1e147]:
+                - generic [ref=f1e148]:
+                  - generic [aria-hidden] [ref=f1e149]: ML
+                  - img "x" [ref=f1e151]
+                - generic [ref=f1e154]:
+                  - generic [ref=f1e155]: Maya Lindqvist
+                  - generic [ref=f1e156]: X
+            - listitem [ref=f1e157]:
+              - button "linkedin Maya Lindqvist LinkedIn" [ref=f1e158]:
+                - generic [ref=f1e159]:
+                  - generic [aria-hidden] [ref=f1e160]: ML
+                  - img "linkedin" [ref=f1e162]
+                - generic [ref=f1e167]:
+                  - generic [ref=f1e168]: Maya Lindqvist
+                  - generic [ref=f1e169]: LinkedIn
+            - listitem [ref=f1e170]:
+              - button "bluesky Maya Bluesky" [ref=f1e171]:
+                - generic [ref=f1e172]:
+                  - generic [aria-hidden] [ref=f1e173]: M
+                  - img "bluesky" [ref=f1e175]
+                - generic [ref=f1e177]:
+                  - generic [ref=f1e178]: Maya
+                  - generic [ref=f1e179]: Bluesky
+      - generic [ref=f1e180]:
+        - generic [ref=f1e181]:
+          - generic [ref=f1e182]:
+            - heading "Lindqvist Studio" [level=1] [ref=f1e183]
+            - paragraph [ref=f1e184]: Facebook Page · 3 Dec – 10 Dec 2026
+          - radiogroup "Period" [ref=f1e185]:
+            - radio "7 days" [checked] [ref=f1e186]
+            - radio "30 days" [ref=f1e187]
+            - radio "90 days" [ref=f1e188]
+          - button "Read again from the platform" [ref=f1e189]
+        - generic [ref=f1e195]:
+          - generic [ref=f1e196]:
+            - paragraph [ref=f1e201]: No statistics for this period
+            - paragraph [ref=f1e202]: Facebook Page reported nothing for these 7 days. New Pages and accounts can take a day or two to show numbers. If you expected some, try reconnecting the channel.
+          - generic [ref=f1e203]:
+            - heading "Published posts" [level=2] [ref=f1e204]
+            - list [ref=f1e205]:
+              - listitem [ref=f1e206]:
+                - 'button "10 Dec, 16:45 Kiln opening tonight: the celadon batch. Statistics" [ref=f1e207]':
+                  - generic [ref=f1e208]: 10 Dec, 16:45
+                  - generic [ref=f1e209]: "Kiln opening tonight: the celadon batch."
+                  - generic [ref=f1e210]: Statistics
+              - listitem [ref=f1e211]:
+                - button "10 Dec, 11:00 Gift cards are back for the holidays, available in the shop and online. Statistics" [ref=f1e212]:
+                  - generic [ref=f1e213]: 10 Dec, 11:00
+                  - generic [ref=f1e214]: Gift cards are back for the holidays, available in the shop and online.
+                  - generic [ref=f1e215]: Statistics
+              - listitem [ref=f1e216]:
+                - button "8 Dec, 10:00 We’re open late on Thursday for the winter market. Come say hello and see the new ceramics line. Statistics" [ref=f1e217]:
+                  - generic [ref=f1e218]: 8 Dec, 10:00
+                  - generic [ref=f1e219]: We’re open late on Thursday for the winter market. Come say hello and see the new ceramics line.
+                  - generic [ref=f1e220]: Statistics
+            - paragraph [ref=f1e221]: Statistics come from Facebook Page for posts Posta published to Lindqvist Studio.

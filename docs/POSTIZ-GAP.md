@@ -10,12 +10,12 @@ Version 1 scope, decided 2026-12-10: everything that works locally or with a key
 
 | Feature | Status | Size | Notes |
 |---|---|---|---|
-| Mention picker with account search | Building | Medium | LinkedIn can only mention companies |
-| Recurring posts | Building | Medium | Postiz offers 1 to 7, 14 or 30 days |
-| Republish and duplicate | Building | Small | |
-| Templates and signatures | Building | Small | |
-| Sets (saved channels, settings and content) | Building | Small | |
-| Tags with colours | Building | Small | |
+| Mention picker with account search | Done | Medium | Search on X and Bluesky. Not run live. LinkedIn has none: even company search needs a permission that requires LinkedIn's review |
+| Recurring posts | Done | Medium | Postiz offers 1 to 7, 14 or 30 days |
+| Republish and duplicate | Done | Small | |
+| Templates and signatures | Done | Small | |
+| Sets (saved channels, settings and content) | Done | Small | |
+| Tags with colours | Done | Small | |
 | Alt text and video thumbnail per media item | Queued | Small | Core stores alt text; nothing lets the user set it |
 | Merge a thread into one post | Queued | Small | |
 | Update a published post's details | Queued | Small | Posta refuses to edit published posts |
@@ -56,17 +56,17 @@ Version 1 scope, decided 2026-12-10: everything that works locally or with a key
 
 | Feature | Status | Size |
 |---|---|---|
-| Time slots per channel and "next free slot" | Building | Small |
-| Rename a channel, custom picture | Building | Small |
-| Customer groups, with a calendar filter | Building | Small |
+| Time slots per channel and "next free slot" | Done. Postiz's defaults (02:00, 06:40, 11:40), kept as local times rather than UTC; next free slot across the chosen channels, never in the past, daylight-saving aware; free slots in the week view; composer, CLI and MCP | Small |
+| Rename a channel, custom picture | Done. Local name and picture, with "Reset name" and "Reset picture"; both survive reconnecting and token refreshes. Postiz has no custom picture | Small |
+| Customer groups, with a calendar filter | Done. Groups made by name as in Postiz; one picker narrows the sidebar, calendar and channel picker; groups can be renamed or deleted (deleting keeps the channels) | Small |
 
 ## Analytics
 
 | Feature | Status | Size | Notes |
 |---|---|---|---|
-| Channel analytics page | Building | Large | Built for Facebook Pages, Instagram (both sign-in methods) and TikTok, tested against stand-in servers only. Each needs a statistics permission, an optional sign-in choice "Also read statistics (Analytics)", off by default. Not yet run against a real account |
-| Per-post statistics | Building | Medium | Same four platforms, opened from the Analytics screen's list of published posts (not yet from the calendar or composer). Not yet run against a real account |
-| Analytics for X, LinkedIn, Threads, Bluesky, Mastodon | Queued | Medium | After the mention picker lands, which edits the same files |
+| Channel analytics page | Done | Large | Facebook Pages, Instagram (both sign-in methods) and TikTok. Each needs a statistics permission, an optional sign-in choice "Also read statistics (Analytics)", off by default. Tested against stand-in servers only: nothing has run against a real account yet |
+| Per-post statistics | Done | Medium | Same platforms, opened from the Analytics screen's list of published posts or from a published post in the composer. Tested against stand-in servers only: nothing has run against a real account yet |
+| Analytics for X, LinkedIn, Threads, Bluesky, Mastodon | Queued | Medium | The mention picker has landed, so these files are free |
 
 ## Automation and integrations
 
