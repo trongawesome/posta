@@ -615,3 +615,128 @@ A post is published at most once. Where Posta cannot tell whether a request went
 - **Token refresh across processes.** A refresh holds `<data>/locks/refresh-<channel>.lock` (waiting up to 60 s) as well as the in-process lock, then reads the stored sign-in again: tokens another process saved meanwhile are used instead of refreshing again. A refresh refused with `invalid_grant` reads the store once more and uses tokens someone else saved. [`tests/mock_oauth.rs` `two_processes_refresh_a_rotating_token_once`]
 - **Sign-in sessions.** Before listening for a browser sign-in, sessions whose time ran out stop listening and are dropped (before, they were pruned only after binding and kept 10 more minutes, holding a fixed port); every listener also stops by itself at its deadline. A token answer without an access token is quoted in errors with token-like fields (`*token*`, `*secret*`, `*password*`, `*jwt*`, `code`, keys) replaced by `[hidden]` (`oauth::scrub_tokens`). [`tests/x.rs` `an_abandoned_sign_in_does_not_hold_the_fixed_port`, `a_token_answer_without_an_access_token_never_quotes_tokens`]
 - **Recurring posts.** A series whose next time is more than one step ahead of the clock (the clock was ahead and has been put right) moves back to now and goes on from there. [`tests/series.rs` `a_clock_that_was_ahead_does_not_stall_the_series`]
+
+## Additions 0.19: Posta Relay (publish while the computer is off)
+
+A small Worker in the person's own Cloudflare account (free plan) that holds scheduled posts and publishes them at their time while no Posta is running. There is still no Posta server: the relay belongs to the person, Posta deploys and updates it through Cloudflare's API with a token the person pastes, and the Worker's code is in this repository (`crates/posta-core/relay/worker.ts`, built to `relay/worker.js` by `node crates/posta-core/relay/build.mjs` and embedded in every Posta build with `include_str!`; `relay::RELAY_VERSION` and `VERSION` in the Worker are the same number, checked by a test). Code: `crates/posta-core/src/relay/` (`plan.rs` the plan language, `client.rs` the signed desktop↔relay client, `cloudflare.rs` deploy/update/remove, `sync.rs` hand-over, take-back and results), the providers' `relay_plan` functions, and the Worker.
+
+### Cloudflare facts this relies on (read 2026-12-10)
+
+| Fact | Value (free plan) | Source |
+|---|---|---|
+| CPU time per HTTP request / per Cron Trigger | 10 ms | https://developers.cloudflare.com/workers/platform/limits/ |
+| CPU time of a Durable Object invocation | 30 s default per the DO limits page, not split by plan: **unverified for free** | https://developers.cloudflare.com/durable-objects/platform/limits/ |
+| Wall time of a Cron Trigger or DO alarm | 15 minutes | workers/platform/limits/, durable-objects/platform/limits/ |
+| Subrequests per invocation (fetch; R2, KV, D1 calls count) | 50 ("internal services" 1,000) | workers/platform/limits/ |
+| Whether each DO request or alarm gets its own 50 | not stated: **unverified**; the relay never sends more than 40 per invocation (below) | |
+| Requests | 100,000 per day | workers/platform/limits/ |
+| Request body size | 100 MB (zone plan) | workers/platform/limits/ |
+| Worker size | 64 MiB uncompressed, no compressed limit | workers/platform/limits/ |
+| Cron Triggers | 5 per account; `* * * * *` allowed; UTC; changes take up to 15 min to apply and may miss runs meanwhile; no delivery guarantee documented (treated as "may be late, missed or twice") | workers/configuration/cron-triggers/, workers/runtime-apis/handlers/scheduled/ |
+| Variables (secrets + text) per Worker | 64, 5 KB each | workers/platform/limits/ |
+| Memory | 128 MB per isolate | workers/platform/limits/ |
+| Durable Objects on free | SQLite storage backend only; 100,000 requests, 13,000 GB-s, 5 M rows read, 100,000 rows written per day; 5 GB in all; 100 classes; past a daily limit operations fail until 00:00 UTC | https://developers.cloudflare.com/durable-objects/platform/pricing/ , durable-objects/platform/limits/ |
+| One instance | "each Durable Object has one active instance at any particular time"; single-threaded | https://developers.cloudflare.com/durable-objects/reference/in-memory-state/ |
+| Gates | input gates block new events during synchronous execution; awaiting `fetch()` lets other events in; output gates hold outgoing messages until pending storage writes are confirmed | https://developers.cloudflare.com/durable-objects/best-practices/rules-of-durable-objects/ |
+| Atomic writes | "Any series of write operations with no intervening `await` will automatically be submitted atomically" | https://developers.cloudflare.com/durable-objects/api/sqlite-storage-api/ |
+| Alarms | one per object; at-least-once, retried with backoff up to 6 times when `alarm()` throws; "in rare cases, alarms may fire more than once" | https://developers.cloudflare.com/durable-objects/api/alarms/ |
+| KV | eventually consistent (60 s or more), no atomic operations; 1,000 writes per day | https://developers.cloudflare.com/kv/concepts/how-kv-works/ , kv/platform/limits/ |
+| D1 | 100,000 rows written per day, 50 queries per invocation | https://developers.cloudflare.com/d1/platform/limits/ |
+| Upload a module Worker | `PUT /accounts/{account}/workers/scripts/{name}`, multipart: part `metadata` (`main_module`, `compatibility_date`, `bindings`, `migrations` with `new_sqlite_classes`), module part `application/javascript+module`. **Marked deprecated** in the API reference (no REST replacement named there; the Versions/Deployments API is the successor) | https://developers.cloudflare.com/api/resources/workers/subresources/scripts/methods/update/ , https://developers.cloudflare.com/workers/configuration/multipart-upload-metadata/ |
+| Bindings | `{"type":"durable_object_namespace","name","class_name"}`, `{"type":"r2_bucket","name","bucket_name"}`, `{"type":"secret_text","name","text"}`, `{"type":"plain_text","name","text"}` | multipart-upload-metadata |
+| Cron schedules | `PUT /accounts/{a}/workers/scripts/{n}/schedules` body `[{"cron":"* * * * *"}]` | api/resources/workers/subresources/scripts/subresources/schedules |
+| workers.dev | `GET /accounts/{a}/workers/subdomain` (error 7003 when the account has none), `POST /accounts/{a}/workers/scripts/{n}/subdomain` `{"enabled":true,"previews_enabled":false}` (also marked deprecated); address `<script>.<subdomain>.workers.dev` | https://developers.cloudflare.com/workers/configuration/routing/workers-dev/ |
+| Delete | `DELETE /accounts/{a}/workers/scripts/{n}?force=true` deletes the script and the Durable Object namespaces it implements (their data) | scripts/methods/delete |
+| Tokens | user tokens: `GET /user/tokens/verify`; account-owned tokens (`cfat_`): `GET /accounts/{a}/tokens/verify`; accounts: `GET /accounts` | https://developers.cloudflare.com/fundamentals/api/get-started/account-owned-tokens/ |
+| Permissions | "Workers Scripts Edit" (API pages: "Workers Scripts Write") covers upload, secrets, schedules, workers.dev and delete; "Account Settings Read" to list accounts (whether `GET /accounts` needs it is **unverified**); no separate Durable Objects permission (inferred); whether binding an existing R2 bucket needs "Workers R2 Storage Read" is **unverified** | https://developers.cloudflare.com/fundamentals/api/reference/permissions/ |
+| Pre-filled token page | `https://dash.cloudflare.com/profile/api-tokens?permissionGroupKeys=<url-encoded JSON>&accountId=*&zoneId=all&name=<name>`, keys such as `{"key":"workers_scripts","type":"edit"}`; unknown keys are dropped silently | https://developers.cloudflare.com/fundamentals/api/how-to/account-owned-token-template |
+| Outbound fetch | no set time limit per subrequest (the relay sets its own 60 s with `AbortController`); an R2 object body is a `ReadableStream` usable as a request body | workers/platform/limits/, https://developers.cloudflare.com/workers/runtime-apis/request/ |
+| Crypto | `crypto.subtle` HMAC sign/verify, AES-GCM, `crypto.getRandomValues` | https://developers.cloudflare.com/workers/runtime-apis/web-crypto/ |
+
+Consequences: everything the relay does runs inside one Durable Object (`PostaRelay`, one object named `posta`), woken by a Cron Trigger every minute and by its own alarm at the next due time. Durable Objects, not KV (no atomic operations, eventual consistency: two runs could both see a plan as free) and not D1 (a conditional `UPDATE` is atomic, but nothing stops a run that lost its place from sending; the object's output gate holds a fetch until the write before it is confirmed, so a stale instance whose "sending" write fails can't send). A run sends at most 40 subrequests (`RUN_BUDGET`) and continues in the next invocation; a step is one subrequest (a polling step one per attempt). The 10 ms CPU limit applies to the Worker's own `fetch` and `scheduled` handlers, which only forward to the object; the work happens in the object, whose free-plan CPU limit is unverified (a run decrypts a few kilobytes and builds JSON).
+
+### What is relayed (0.19)
+
+Decided per post when it is scheduled (`relay_route`), again when it is handed over (compiling can still refuse), and shown in the composer.
+
+| Platform | Relayed | Not relayed (why; shown as "This one needs your computer on: …") |
+|---|---|---|
+| X | Text posts and threads of text posts | Pictures and video (uploads are not in the plan compiler yet; video needs chunked uploads beyond the subrequest budget) |
+| Bluesky | Text posts with links and hashtags, and threads of them | Mentions (`@handle` facets need a lookup at send time), pictures |
+| Mastodon | Threads of text posts | Single posts are not relayed: Mastodon holds them itself (`scheduled_at`, below). Media |
+| LinkedIn | Text posts, when the sign-in lasts past the post's time | Media, documents; posts after the sign-in runs out (LinkedIn gives refresh tokens only to approved apps) |
+| Threads | Text posts (one post, no replies), when the sign-in lasts past the post's time | Pictures, video, carousels (Threads fetches media from a web address); replies |
+| Facebook Pages | Not needed: Facebook holds the post (`sendFrom: platform`, as before) | Stories and AI-labelled posts stay on this computer, as before |
+| Instagram (both sign-ins) | None | Every post has media Instagram fetches from a web address, then a status wait and `media_publish`; not in the compiler yet |
+| TikTok | None | Video uploads are chunked (`FILE_UPLOAD`) or need a verified domain (`PULL_FROM_URL`); photo posts need the domain too |
+
+Mastodon platform-held scheduling: `Mastodon::platform_scheduling()` is `{minLeadMinutes: 6, maxLeadMinutes: 365 days}` (Mastodon refuses `scheduled_at` less than 5 minutes ahead). A single scheduled post is sent at hand-off with `scheduled_at` (media uploaded then); `POST /api/v1/statuses` answers a `ScheduledStatus`; the post stays `scheduled` with `sendFrom: platform` (release id = the scheduled status id, no address yet) and shows as published at its time, as Facebook's. Threads stay on this computer or go to the relay.
+
+### The plan language (`posta-plan`, version 1)
+
+The core compiles one scheduled post and its thread on one channel into a plan; the Worker interprets it and knows nothing about platforms. JSON:
+
+- `{v: 1, planId, channelId, publishAt, lateUntil, auth, segments: [Segment], secrets: {name: string}}`. `secrets` holds only the values the steps name. `lateUntil`: after it nothing is sent (`late`).
+- `auth`: `{kind: "static"}` or `{kind: "lease", refresh: Request, map: {accessToken, refreshToken, expiresIn}}` (JSON pointers into the token answer; a channel whose refresh token rotates, see "Sign-ins at the relay").
+- `Segment {postId, delayMinutes, steps: [Step], release: {id: Template, url: Template, meta: JsonTemplate}}`: one per post of the thread, in order. Segment `i > 0` starts `delayMinutes` after segment `i - 1` was published.
+- `Step {name, effect: "safe" | "publish" | "publish_dedup", request: Request, accept?: [status], extract?: {var: JSON pointer}, doneIf?: {status}, poll?: {until: {pointer, in: [value]}, failIf?: {pointer, in}, attempts (≤ 10), waitSeconds (≤ 30)}, classify?: [{status?, contains?, as: "retry" | "bad" | "unclear" | "disconnect" | "refresh"}]}`.
+- `Request {method, url: Template, headers: [[name, Template]], body: Body}`; `Body` = `{kind: "none"}` | `{kind: "json", value: JsonTemplate}` | `{kind: "form", fields: [[name, Template]]}` | `{kind: "media", index}` (an object of the R2 bucket bound to the relay, streamed) | `{kind: "multipart", parts: [{name, value: Template} | {name, media: index, filename}]}`. `media` items are `{key, mime}` in the plan (no compiler emits media in 0.19; the interpreter and its tests support it).
+- `Template`: text with `{{name}}` placeholders: `secret.<name>`, `auth.accessToken`, `step.<step>.<var>` (this segment), `seg.<i>.<step>.<var>` (an earlier segment), `release.<i>.id|url`, `postId`, `now` (RFC 3339 with milliseconds). In a JSON template a string that is exactly one placeholder is replaced by the value with its type; other strings are filled in as text. An unknown placeholder fails the segment before its request is sent.
+- Results per segment: `{postId, state: "published" | "failed" | "unknown" | "late" | "not_sent", release?, error?, at}`.
+
+Execution of a step (the rules of `providers/http.rs`): 2xx (or a listed `accept`) is success; `doneIf` ends the segment with that answer as the release (Bluesky's `getRecord` finding the record of an earlier attempt). For `publish` and `publish_dedup`: any 5xx, any thrown fetch (connection or timeout: the relay can't tell whether the body went out), an unparseable 2xx, and a `classify` match `unclear` are **unknown**: the plan stops, the segment is `unknown`, nothing is sent again. 429 or a rate-limit text: `publish` fails the segment ("nothing was published"); `publish_dedup` is tried again at the next run, three runs at most. 401 or `refresh`: with a lease, one refresh and the step again; otherwise failed (reconnect). Other 4xx: failed with the platform's message. For `safe`: 5xx, 429 and thrown fetches wait for the next run (three runs at most), other failures fail the segment. Polling: `until` matched is success, `failIf` matched fails, out of attempts is `unknown` when a creating step came before it in the segment, else failed.
+
+### Who holds a post
+
+A post (with its thread on that channel) is owned by exactly one executor: `posts.handed_off` is 0 for this computer, 1 for the platform, 2 for the relay; `posts.relay_state` says how far a hand-over is.
+
+```
+this computer (handed_off 0)
+  │ sync: compiled; compare-and-set handed_off 0→2, relay_state = handing (status scheduled, claim_owner IS NULL)
+  ▼
+handing ── hold answered "held" ──► held ── results ──► published / failed / needs_review (unknown) / this computer, late
+  │  unclear answer: stays handing; the next sync sends the same plan again (idempotent by planId)
+  └─ "refused": back to this computer, relay_note says why
+held ── edit, delete, move, remove relay: take ──► taking ── "returned" ──► this computer (handed_off 0)
+                                                     │ "started": stays held, the change is refused
+                                                     │ unreachable or unclear: stays taking (still the relay's), the change is refused
+                                                     └ "unknown_post": this computer if its time has not come, else needs_review
+```
+
+At the relay (one record per plan): `held` → `running` (one invocation) → `waiting` (between segments, or a step to try at the next run) → `done` | `failed` | `unknown` | `late`. `take` succeeds only for `held`, or `waiting` with nothing creating sent, and deletes the record and its secrets. Results stay until the desktop acknowledges them (`ack`).
+
+### Publish at most once, with two executors
+
+Worker tests: `crates/posta-core/relay/test/` (run by `pnpm test` in `apps/desktop`). Rust: `crates/posta-core/tests/relay.rs` (wiremock as Cloudflare, as the relay and as platforms) and `tests/relay_e2e.rs` (the real Worker code under Node with fake storage, against wiremock platforms; skipped with a note when `node` is missing).
+
+- **One owner.** The local scheduler only claims `handed_off = 0`; handing over is a compare-and-set from 0 under `status = 'scheduled' AND claim_owner IS NULL`, written before the hold request is sent. [`a_post_being_sent_here_is_never_handed_over`, `a_handed_post_is_never_sent_here_even_when_its_time_passes`]
+- **Unclear hand-over stays the relay's.** No answer, a 5xx or a bad reply signature on `hold` keeps `handing`; the next sync sends the same plan again and the relay keeps one copy. [`an_unclear_hold_is_sent_again_and_held_once`; Worker `hold is idempotent by planId`]
+- **Take-back is atomic at the relay.** `take` and a run both enter the plan in the object's in-memory set synchronously before any `await`, so a run and a take of the same plan can't interleave; a running plan, or one with a creating step sent, answers `started`. [Worker `take racing a run: exactly one wins`; Rust `an_edit_is_refused_when_the_relay_started_it`]
+- **Edits need the relay.** Editing, moving or deleting a held post takes it back first; when the relay can't be reached the change is refused. [`editing_a_relayed_post_takes_it_back_first`, `an_edit_is_refused_when_the_relay_is_unreachable`]
+- **Claim before the first creating step; progress after every step.** A run marks the plan `running` with its instance id and writes each step as `sending` before the request and `done` with its values after it. [Worker `progress is written before and after each step`]
+- **No re-send after an unclear answer.** 5xx, thrown fetch, unparseable 2xx or `unclear` on a creating step: `unknown`. [Worker `5xx on a creating step is unknown and never sent again`, `a thrown fetch on a creating step is unknown`]
+- **Crash between steps.** A `running` plan whose instance is gone (the object restarted) whose last step is `sending` and creating becomes `unknown`; a `sending` safe step is sent again; otherwise the run resumes after the last `done` step. [Worker `crash between steps resumes`, `crash during a creating step is unknown`]
+- **Cron twice or late.** Two runs at once: the in-memory set lets one run a plan. A run after `lateUntil` (the post's time plus the late window) sends nothing and reports `late`; the desktop puts the post in the late list. [Worker `double cron sends once`, `late cron sends nothing`]
+- **Replayed or forged requests.** Every desktop request carries `X-Posta-Time`, `X-Posta-Nonce`, `X-Posta-Signature` = hex HMAC-SHA256(auth key, `method\npath\nsha256hex(body)\ntime\nnonce`), checked with `crypto.subtle.verify`; more than 300 s off or a nonce already seen (kept 600 s) is refused with 401 and nothing done. Answers carry `X-Posta-Reply` = HMAC(`reply\nnonce\nsha256hex(body)`), checked by the desktop, which treats a bad one as no answer. [Worker `replayed request is refused`, `wrong signature is refused`; Rust `a_reply_with_a_wrong_signature_is_no_answer`]
+- **Reconciling.** At start and every minute while the scheduler runs, `relay_sync` pulls results (published with the platform's id and address, failed, unknown → `needs_review`, late → the late list), acknowledges them after saving, and asks again about `handing` and `taking` posts. A held post whose time passed shows "At your relay, not confirmed yet" until the relay answers; it is never sent here. The existing "needs review" flow and find-on-platform matching apply to unknowns. [`results_come_back_after_the_computer_was_off`, `an_unknown_result_needs_review`]
+
+### Sign-ins at the relay
+
+- A plan carries only the values its steps use: an access token, Bluesky's identifier and app password (the relay signs in with `createSession` itself, which does not end the app's sessions), and for a lease the refresh request's client values. Never the whole channel record.
+- Platforms whose access token outlives the post's time (LinkedIn, Threads, Mastodon): static; a post whose token runs out before its time plus a day is not relayed now (reason shown) and is handed over once the token was renewed here.
+- Rotating refresh tokens (X): the refresh token is used by exactly one side, the **lease** holder (`relay_leases`: `owner` `desktop` | `relay`, `gen`). Handing over an X plan gives the relay the lease: the desktop writes `owner = relay, gen + 1` before sending, and from then on never refreshes that channel itself. The relay refreshes when its access token expires within 5 minutes and keeps the new set encrypted; results carry it back and the desktop saves it (still `owner = relay`). When the desktop needs a refresh (`refreshed_secrets`), it first takes the lease back (`/v1/lease/take`, refused while a plan of the channel is running); if the relay can't be reached the refresh is refused (retried later). With no relayed plans left for the channel, sync takes the lease back. A plan that needs a refresh without the lease fails with nothing sent, and comes back here. TikTok also rotates, but is not relayed. [`the_refresh_token_is_used_by_one_side_only`; Worker `refresh under lease`, `lease take refused while running`]
+
+### What is stored in the Cloudflare account, and the threat model
+
+- Stored: the Worker `posta-relay` (code from this repository), its Durable Object data (held plans: post text, requests, and only the secrets named above, all encrypted with AES-256-GCM; X leases, encrypted; results until acknowledged; nonces for 10 minutes; the last run's time and today's counts), one Cron Trigger, two secrets (`POSTA_RELAY_AUTH_KEY` to check requests, `POSTA_RELAY_DATA_KEY` for encryption at rest; 32 random bytes each, made by Posta and also kept in the keychain), and `POSTA_RELAY_VERSION` as plain text.
+- The Cloudflare token is kept only in the keychain, used for verify, deploy, update, remove and status, never sent to the relay, never shown, never in MCP or CLI output.
+- The relay answers only `POST /v1/*` with a valid signature and a plain 404 otherwise: no listing, no CORS headers, nothing on `GET`. Platform answers are scrubbed of token-like fields before they are stored.
+- Threats considered: someone who learns the relay's address (401s); a replayed or altered request (time window, nonce, signature over the body); a lost reply (the unclear states above); the computer coming back while the relay runs a plan (take answers `started`); the cron twice or late; the object restarted mid-plan. Not protected: anyone with access to the Cloudflare account, or Cloudflare itself, can read the Worker's secrets and so the held posts and sign-ins (said in Settings and on the privacy page).
+
+### Interfaces
+
+- Core (`Posta`): `relay_status() -> RelayStatus`, `relay_setup_guide() -> RelayGuide`, `relay_connect(token, account_id?) -> RelayStatus` (verifies, finds the account and workers.dev name, deploys, runs the self-test), `relay_update()`, `relay_remove() -> RelayRemoval` (takes back every held post first; refuses while one has started), `relay_check() -> RelayCheck` (signed ping, then a no-op plan held, run and taken back), `relay_sync() -> SyncReport`, `set_relay_auto(bool)`, `relay_route(&NewPost) -> {channelId: Route}`.
+- `Post.sendFrom` gains `relay`; `Post.relayState` (`handing` | `held` | `taking`) and `Post.relayNote` are added (absent otherwise).
+- Migration `relay` (appended): `posts.relay_state`, `posts.relay_handed_at`, `posts.relay_plan_version`, `posts.relay_note`, table `relay_leases`.
+
+Not verified, because nothing was deployed: every call against the real Cloudflare API (shapes are from the documentation, checked only against stand-ins), the Worker under `workerd` (it is tested under Node with fake storage, fetch and R2), the object's free-plan CPU limit, whether binding R2 needs an R2 permission, and every platform request (stand-ins only, as for the rest of Posta).
