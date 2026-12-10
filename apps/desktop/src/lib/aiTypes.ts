@@ -1,7 +1,10 @@
 // Shapes of the AI commands (posta-core 0.10, crates/posta-core/src/ai.rs).
 // Kept apart from types.ts so the AI work stays in its own files.
 
-export type AiProvider = "anthropic" | "openai";
+export type AiProvider = "anthropic" | "openai" | "local" | "apple";
+
+/** The choices that run on this computer: no key, nothing sent anywhere. */
+export const onThisComputer = (p: AiProvider): boolean => p === "local" || p === "apple";
 
 export interface AiModelChoice {
   id: string;
@@ -88,6 +91,40 @@ export interface AiThread {
   maxLength: number;
   /** Posta split some of it itself so that every post fits and no words changed. */
   adjusted: boolean;
+}
+
+// ---------------------------------------------------------------- AI on this computer
+
+export type LocalApp = "ollama" | "lmstudio" | "jan" | "llamacpp" | "other";
+
+export interface LocalModelInfo {
+  id: string;
+  /** In memory now, when the app says (LM Studio). */
+  loaded: boolean | null;
+}
+
+/** A model app found on this computer (`detect_local_ai`). */
+export interface LocalServer {
+  app: LocalApp;
+  name: string;
+  baseUrl: string;
+  models: LocalModelInfo[];
+  /** It asks for an API key. */
+  needsKey: boolean;
+}
+
+export interface LocalDetection {
+  servers: LocalServer[];
+}
+
+export type AppleUnavailable = "notMac" | "notInBuild" | "osTooOld" | "deviceNotEligible" | "appleIntelligenceNotEnabled" | "modelNotReady" | "unknown";
+
+/** Whether Apple Intelligence can be used here (`apple_ai_status`). */
+export interface AppleStatus {
+  available: boolean;
+  reason: AppleUnavailable | null;
+  message: string | null;
+  contextSize: number | null;
 }
 
 export interface AiImageRequest {

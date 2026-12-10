@@ -1,17 +1,37 @@
-// Settings → AI: the person's own AI key, provider and model, with a Test
-// button (the storage-bucket form is the model for "enter a key, test it").
-// Keys go into the system keychain through the core and never come back.
+// Settings → AI: which AI writes for you. First what was found on this
+// computer (a model app such as Ollama or LM Studio, Apple Intelligence),
+// then services used with your own key (Anthropic, or any OpenAI-compatible
+// service), each with a Test button. Keys go into the system keychain
+// through the core and never come back. Looking on this computer happens
+// only while this screen is open or when Rescan is pressed.
 
-import { useEffect, useState, type ReactNode } from "react";
-import { Check, ExternalLink, ShieldCheck } from "lucide-react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { Check, Cpu, ExternalLink, KeyRound, RefreshCw, ShieldCheck } from "lucide-react";
 import * as api from "../lib/api";
-import { useStore } from "../lib/store";
-import type { AiProvider, AiSettings, AiSettingsInput } from "../lib/aiTypes";
-import { Button, ErrorNote, Segmented, Spinner, TextField, useToast } from "../components/ui";
-import { errorText, t, tr } from "../i18n";
+import { routeHref, useStore } from "../lib/store";
+import { onThisComputer, type AiProvider, type AiSettings, type AiSettingsInput, type AppleStatus, type AppleUnavailable, type LocalDetection, type LocalServer } from "../lib/aiTypes";
+import { Button, ErrorNote, Spinner, TextField, useToast } from "../components/ui";
+import { errorText, t, tr, type MessageKey } from "../i18n";
 
 const ANTHROPIC_KEYS = "https://console.anthropic.com/settings/keys";
 const ANTHROPIC_PRICING = "https://www.anthropic.com/pricing";
+const OLLAMA_DOWNLOAD = "https://ollama.com/download";
+const LMSTUDIO_DOWNLOAD = "https://lmstudio.ai";
+
+/** The model apps Posta looks for, by name. */
+// i18n-ignore: product names
+const LOCAL_APP_NAMES = ["Ollama", "LM Studio", "Jan", "llama.cpp"];
+
+/** Apple's reasons, as the core's coded messages. */
+const APPLE_REASON: Record<AppleUnavailable, MessageKey> = {
+  notMac: "coreMsg.ai_apple_not_mac",
+  notInBuild: "coreMsg.ai_apple_not_in_build",
+  osTooOld: "coreMsg.ai_apple_os_too_old",
+  deviceNotEligible: "coreMsg.ai_apple_not_eligible",
+  appleIntelligenceNotEnabled: "coreMsg.ai_apple_turned_off",
+  modelNotReady: "coreMsg.ai_apple_not_ready",
+  unknown: "coreMsg.ai_apple_unknown",
+};
 
 function Section({ title, description, children }: { title: string; description?: ReactNode; children: ReactNode }) {
   return (
@@ -35,20 +55,26 @@ function Outcome({ result }: { result: { ok: boolean; message: string } | null }
   );
 }
 
-/** The privacy promise, shown here and in the composer's AI panel. */
-export function AiPrivacyNote({ provider }: { provider: string }) {
+/** One sentence on where the text goes, for the chosen AI. */
+export function AiPrivacyNote({ text }: { text: string }) {
   return (
     <div className="flex items-start gap-2.5 rounded-[8px] border border-line bg-side px-3 py-2.5" role="note">
       <ShieldCheck size={14} className="mt-0.5 shrink-0" aria-hidden />
-      <p className="flex-1 text-ink-soft">
-        {t("ai.privacyNote", { provider })}
-      </p>
+      <p className="flex-1 text-ink-soft">{text}</p>
     </div>
   );
 }
 
+/** Where the text goes for these settings, in one sentence. */
+export function aiPrivacyText(s: Pick<AiSettings, "provider" | "baseUrl">): string {
+  if (s.provider === "apple") return t("ai.privacyApple");
+  if (s.provider === "local") return t("ai.privacyLocal");
+  return t("ai.privacyRemote", { host: aiProviderName(s) });
+}
+
 export function aiProviderName(s: Pick<AiSettings, "provider" | "baseUrl"> | null | undefined): string {
   if (!s || s.provider === "anthropic") return "Anthropic";
+  if (s.provider === "apple") return t("ai.appleName");
   try {
     return s.baseUrl ? new URL(s.baseUrl).host : t("ai.theAiService");
   } catch {
@@ -63,6 +89,9 @@ interface Form {
   openaiModel: string;
   baseUrl: string;
   apiKey: string;
+  /** The model app on this computer: its address and model. */
+  localBase: string;
+  localModel: string;
 }
 
 export function AiSettingsTab() {
@@ -81,16 +110,17 @@ export function AiSettingsTab() {
 
   return (
     <>
-      <Section
-        title={t("ai.writingTitle")}
-        description={t("ai.writingDescription")}
-      >
+      <Section title={t("ai.writingTitle")} description={t("ai.writingDescriptionChoices")}>
         {loadError ? <ErrorNote message={loadError} /> : !saved ? <Spinner /> : <TextForm saved={saved} onSaved={setSaved} />}
       </Section>
       {saved && (
         <Section
           title={t("ai.picturesTitle")}
-          description={t("ai.picturesDescription")}
+          description={
+            <>
+              {t("ai.picturesDescription")} {onThisComputer(saved.provider) ? t("ai.picturesTextOnly") : ""}
+            </>
+          }
         >
           <ImageForm saved={saved} onSaved={setSaved} />
         </Section>
@@ -99,35 +129,171 @@ export function AiSettingsTab() {
   );
 }
 
+/** What was found on this computer, looked up when the screen opens and on Rescan. */
+interface Scan {
+  busy: boolean;
+  local: LocalDetection | null;
+  apple: AppleStatus | null;
+}
+
+function useScan() {
+  const [scan, setScan] = useState<Scan>({ busy: true, local: null, apple: null });
+  const rescan = useCallback(async () => {
+    setScan((s) => ({ ...s, busy: true }));
+    const [local, apple] = await Promise.allSettled([api.detectLocalAi(), api.appleAiStatus()]);
+    setScan({
+      busy: false,
+      local: local.status === "fulfilled" ? local.value : { servers: [] },
+      apple: apple.status === "fulfilled" ? apple.value : null,
+    });
+  }, []);
+  useEffect(() => {
+    void rescan();
+  }, [rescan]);
+  return { scan, rescan };
+}
+
+/** A row in the list of choices: a radio with a title, a detail line and an optional note. */
+function ChoiceRow({
+  selected,
+  onSelect,
+  icon,
+  title,
+  detail,
+  note,
+  badge,
+}: {
+  selected: boolean;
+  onSelect: () => void;
+  icon: ReactNode;
+  title: string;
+  detail?: ReactNode;
+  note?: ReactNode;
+  badge?: string;
+}) {
+  return (
+    <button
+      type="button"
+      role="radio"
+      aria-checked={selected}
+      onClick={onSelect}
+      className={`flex w-full items-start gap-3 rounded-[8px] border px-3 py-2.5 text-start transition-colors ${selected ? "border-ink/40 bg-selected" : "border-line bg-surface hover:bg-hover"}`}
+    >
+      <span className="mt-0.5 grid h-7 w-7 shrink-0 place-items-center rounded-[6px] border border-line bg-side text-ink-soft" aria-hidden>
+        {icon}
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="flex items-center gap-2">
+          <span className="font-medium">{title}</span>
+          {badge && <span className="rounded-full border border-line px-1.5 text-[11px] text-muted">{badge}</span>}
+        </span>
+        {detail && <span className="block text-[12px] text-muted">{detail}</span>}
+        {note && <span className="block text-[12px] text-ink-soft">{note}</span>}
+      </span>
+      <span className="mt-1 grid h-4 w-4 shrink-0 place-items-center" aria-hidden>
+        {selected && <Check size={14} />}
+      </span>
+    </button>
+  );
+}
+
+const hostPort = (url: string) => {
+  try {
+    return new URL(url).host;
+  } catch {
+    return url;
+  }
+};
+
+function localDetail(s: LocalServer): string {
+  const where = hostPort(s.baseUrl);
+  if (s.needsKey) return t("ai.localDetailNeedsKey", { where });
+  return s.models.length ? t("ai.localDetail", { where, count: s.models.length }) : t("ai.localDetailNoModels", { where });
+}
+
 function TextForm({ saved, onSaved }: { saved: AiSettings; onSaved: (s: AiSettings) => void }) {
   const toast = useToast();
+  const { scan, rescan } = useScan();
   const initial = (s: AiSettings): Form => ({
     provider: s.provider,
     model: s.provider === "anthropic" ? s.model : "claude-sonnet-5-5",
     openaiModel: s.provider === "openai" ? s.model : "",
     baseUrl: s.provider === "openai" ? (s.baseUrl ?? "") : "",
     apiKey: "",
+    localBase: s.provider === "local" ? (s.baseUrl ?? "") : "",
+    localModel: s.provider === "local" ? s.model : "",
   });
   const [form, setForm] = useState<Form>(() => initial(saved));
   const [result, setResult] = useState<{ ok: boolean; message: string } | null>(null);
   const [busy, setBusy] = useState<"test" | "save" | "forget" | null>(null);
   const [confirmForget, setConfirmForget] = useState(false);
+  const touched = useRef(false);
 
   const set = <K extends keyof Form>(k: K) => (v: Form[K]) => {
+    touched.current = true;
     setForm((f) => ({ ...f, [k]: v }));
     setResult(null);
   };
-  const anthropic = form.provider === "anthropic";
+
+  const servers = scan.local?.servers ?? [];
+  const appleOk = !!scan.apple?.available;
+  // A suggestion when nothing is set up yet: preselected in the form, never saved by itself.
+  const suggestion: { provider: "local"; server: LocalServer } | { provider: "apple" } | null = saved.ready
+    ? null
+    : servers.find((s) => !s.needsKey && s.models.length)
+      ? { provider: "local", server: servers.find((s) => !s.needsKey && s.models.length)! }
+      : appleOk
+        ? { provider: "apple" }
+        : null;
+  useEffect(() => {
+    if (touched.current || !suggestion) return;
+    if (suggestion.provider === "local") {
+      const s = suggestion.server;
+      setForm((f) => ({ ...f, provider: "local", localBase: s.baseUrl, localModel: s.models[0]?.id ?? "" }));
+    } else setForm((f) => ({ ...f, provider: "apple" }));
+    // Only when the scan finishes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [scan.busy]);
+
+  const pickLocal = (s: LocalServer) => {
+    touched.current = true;
+    setForm((f) => ({
+      ...f,
+      provider: "local",
+      localBase: s.baseUrl,
+      localModel: s.models.some((m) => m.id === f.localModel) ? f.localModel : (s.models[0]?.id ?? ""),
+    }));
+    setResult(null);
+  };
+
+  const p = form.provider;
+  const anthropic = p === "anthropic";
   // The saved key belongs to the saved provider.
-  const keySaved = saved.hasKey && saved.provider === form.provider;
-  const input = (): AiSettingsInput => ({
-    provider: form.provider,
-    model: anthropic ? form.model : form.openaiModel.trim(),
-    // For Anthropic, keep a non-standard address only if one was saved (set with the CLI).
-    baseUrl: anthropic ? (saved.provider === "anthropic" ? saved.baseUrl : null) : form.baseUrl.trim(),
-    apiKey: form.apiKey.trim() || null,
-  });
-  const missing = anthropic ? !form.apiKey.trim() && !keySaved : !form.baseUrl.trim() || !form.openaiModel.trim();
+  const keySaved = saved.hasKey && saved.provider === p;
+  const server = servers.find((s) => s.baseUrl === form.localBase) ?? null;
+  // The saved model app, when it isn't running now.
+  const savedLocalMissing = saved.provider === "local" && !!saved.baseUrl && !servers.some((s) => s.baseUrl === saved.baseUrl);
+
+  const input = (): AiSettingsInput => {
+    if (p === "local") return { provider: "local", model: form.localModel.trim(), baseUrl: form.localBase.trim() };
+    if (p === "apple") return { provider: "apple" };
+    return {
+      provider: p,
+      model: anthropic ? form.model : form.openaiModel.trim(),
+      // For Anthropic, keep a non-standard address only if one was saved (set with the CLI).
+      baseUrl: anthropic ? (saved.provider === "anthropic" ? saved.baseUrl : null) : form.baseUrl.trim(),
+      apiKey: form.apiKey.trim() || null,
+    };
+  };
+  const missing =
+    p === "anthropic"
+      ? !form.apiKey.trim() && !keySaved
+      : p === "openai"
+        ? !form.baseUrl.trim() || !form.openaiModel.trim()
+        : p === "local"
+          ? !form.localBase || !form.localModel.trim() || !!server?.needsKey
+          : !appleOk;
+  const missingNote = p === "anthropic" ? t("ai.pasteKeyFirst") : p === "openai" ? t("ai.fillAddressAndModel") : p === "local" ? t("ai.pickModelFirst") : "";
 
   const run = async (what: "test" | "save") => {
     setBusy(what);
@@ -156,6 +322,7 @@ function TextForm({ saved, onSaved }: { saved: AiSettings; onSaved: (s: AiSettin
       await api.clearAiSettings();
       const s = await api.aiSettings();
       onSaved(s);
+      touched.current = false;
       setForm(initial(s));
       setResult(null);
       setConfirmForget(false);
@@ -167,129 +334,210 @@ function TextForm({ saved, onSaved }: { saved: AiSettings; onSaved: (s: AiSettin
     }
   };
 
+  const notFound = LOCAL_APP_NAMES.filter((n) => !servers.some((s) => s.name === n));
+  const appleReason = scan.apple && !scan.apple.available && scan.apple.reason && scan.apple.reason !== "notMac" ? t(APPLE_REASON[scan.apple.reason]) : null;
+  const link = (href: string, label: string) => (
+    <a href={href} target="_blank" rel="noreferrer" className="inline-flex items-center gap-0.5 text-ink underline underline-offset-2">
+      {label} <ExternalLink size={11} aria-hidden />
+    </a>
+  );
+
   return (
     <form
-      className="flex flex-col gap-4"
+      className="flex flex-col gap-5"
       onSubmit={(e) => {
         e.preventDefault();
         if (!missing) void run("save");
       }}
     >
-      <AiPrivacyNote provider={anthropic ? "Anthropic" : t("ai.theAiServiceSetUpHere")} />
-      <div className="flex flex-col gap-1.5">
-        <span className="text-[13px] font-medium">{t("ai.service")}</span>
-        <div>
-          <Segmented
-            label={t("ai.service")}
-            value={form.provider}
-            onChange={set("provider")}
-            options={[
-              { value: "anthropic", label: t("ai.serviceAnthropic") },
-              { value: "openai", label: t("ai.serviceOpenai") },
-            ]}
-          />
+      <div className="flex flex-col gap-2" role="radiogroup" aria-label={t("ai.foundTitle")}>
+        <div className="flex items-center justify-between gap-2">
+          <h3 className="text-[13px] font-medium">{t("ai.foundTitle")}</h3>
+          <Button size="sm" variant="ghost" onClick={() => void rescan()} busy={scan.busy}>
+            <RefreshCw size={12} aria-hidden />
+            {t("ai.rescan")}
+          </Button>
         </div>
+        {scan.busy && !scan.local ? (
+          <p className="text-[12px] text-muted" role="status">
+            {t("ai.scanning")}
+          </p>
+        ) : (
+          <>
+            {servers.map((s) => (
+              <ChoiceRow
+                key={s.baseUrl}
+                selected={p === "local" && form.localBase === s.baseUrl}
+                onSelect={() => pickLocal(s)}
+                icon={<Cpu size={14} />}
+                title={s.name}
+                detail={localDetail(s)}
+                badge={suggestion?.provider === "local" && suggestion.server.baseUrl === s.baseUrl ? t("ai.suggested") : undefined}
+              />
+            ))}
+            {savedLocalMissing && (
+              <ChoiceRow
+                selected={p === "local" && form.localBase === saved.baseUrl}
+                onSelect={() => set("provider")("local")}
+                icon={<Cpu size={14} />}
+                title={saved.model}
+                detail={t("ai.localNotRunning", { where: hostPort(saved.baseUrl!) })}
+              />
+            )}
+            {appleOk && (
+              <ChoiceRow
+                selected={p === "apple"}
+                onSelect={() => set("provider")("apple")}
+                icon={<Cpu size={14} />}
+                title={t("ai.appleName")}
+                detail={t("ai.appleDetail")}
+                badge={suggestion?.provider === "apple" ? t("ai.suggested") : undefined}
+              />
+            )}
+            {!servers.length && !appleOk && (
+              <p className="text-[13px] text-ink-soft">
+                {tr("ai.nothingFound", { ollama: link(OLLAMA_DOWNLOAD, "Ollama"), lmstudio: link(LMSTUDIO_DOWNLOAD, "LM Studio") /* i18n-ignore: product names */ })}
+              </p>
+            )}
+            {servers.length > 0 && notFound.length > 0 && <p className="text-[12px] text-muted">{t("ai.notFound", { names: notFound.join(", ") })}</p>}
+            {appleReason && <p className="text-[12px] text-muted">{t("ai.appleUnavailable", { reason: appleReason })}</p>}
+          </>
+        )}
       </div>
 
-      {anthropic ? (
-        <>
-          <TextField
-            label={t("ai.anthropicKey")}
-            kind="password"
-            value={form.apiKey}
-            onChange={set("apiKey")}
-            // i18n-ignore: sample value
-            placeholder={keySaved ? t("ai.keySavedPlaceholder") : "sk-ant-…"}
-            hint={
-              <>
-                {tr("ai.anthropicKeyHint", {
-                  console: (
-                    <a href={ANTHROPIC_KEYS} target="_blank" rel="noreferrer" className="inline-flex items-center gap-0.5 text-ink underline underline-offset-2">
-                      {t("ai.anthropicConsole")} <ExternalLink size={11} aria-hidden />
-                    </a>
-                  ),
-                  pricing: (
-                    <a href={ANTHROPIC_PRICING} target="_blank" rel="noreferrer" className="inline-flex items-center gap-0.5 text-ink underline underline-offset-2">
-                      {t("ai.pricingPage")} <ExternalLink size={11} aria-hidden />
-                    </a>
-                  ),
-                })}
-              </>
-            }
-          />
-          <div className="flex flex-col gap-1.5">
-            <label htmlFor="ai-model" className="text-[13px] font-medium">
-              {t("ai.model")}
-            </label>
-            <select
-              id="ai-model"
-              value={form.model}
-              onChange={(e) => set("model")(e.target.value)}
-              className="h-9 rounded-[8px] border border-line-strong bg-surface px-2.5 outline-none focus:border-ink"
-            >
-              {saved.models.map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.label}
-                </option>
-              ))}
-              {!saved.models.some((m) => m.id === form.model) && <option value={form.model}>{form.model}</option>}
-            </select>
-            <p className="text-[12px] text-muted">{t("ai.modelHint")}</p>
-          </div>
-        </>
-      ) : (
-        <>
-          <TextField
-            label={t("ai.address")}
-            value={form.baseUrl}
-            onChange={set("baseUrl")}
-            // i18n-ignore: sample value
-            placeholder="https://api.openai.com/v1"
-            hint={t("ai.addressHint")}
-          />
-          <TextField label={t("ai.modelName")} value={form.openaiModel} onChange={set("openaiModel")} placeholder="gpt-4o-mini, llama3.2…" hint={t("ai.modelNameHint")} /* i18n-ignore: sample value */ />
-          <TextField
-            label={t("ai.apiKeyOptional")}
-            kind="password"
-            value={form.apiKey}
-            onChange={set("apiKey")}
-            placeholder={keySaved ? t("ai.keySavedPlaceholder") : undefined}
-          />
-        </>
-      )}
-
-      <Outcome result={result} />
-      <div className="flex items-center gap-2 pt-1">
-        <Button onClick={() => void run("test")} busy={busy === "test"} disabled={missing}>
-          {t("ai.test")}
-        </Button>
-        <Button type="submit" variant="primary" busy={busy === "save"} disabled={missing}>
-          {t("common.save")}
-        </Button>
-        <p className="ms-1 text-[12px] text-muted">
-          {missing ? (anthropic ? t("ai.pasteKeyFirst") : t("ai.fillAddressAndModel")) : t("ai.testCost")}
-        </p>
+      <div className="flex flex-col gap-2" role="radiogroup" aria-label={t("ai.keyChoicesTitle")}>
+        <h3 className="text-[13px] font-medium">{t("ai.keyChoicesTitle")}</h3>
+        <ChoiceRow selected={anthropic} onSelect={() => set("provider")("anthropic")} icon={<KeyRound size={14} />} title={t("ai.serviceAnthropic")} detail={t("ai.anthropicDetail")} />
+        <ChoiceRow selected={p === "openai"} onSelect={() => set("provider")("openai")} icon={<KeyRound size={14} />} title={t("ai.serviceOther")} detail={t("ai.otherDetail")} />
       </div>
-      <p className="text-[12px] text-muted">{t("ai.keyStored")}</p>
-      {(saved.hasKey || saved.ready || saved.image.ready) && (
-        <div className="flex flex-col gap-2">
-          <div className="flex items-center gap-2">
-            <Button variant={confirmForget ? "danger" : "ghost"} busy={busy === "forget"} onClick={() => void forget()}>
-              {confirmForget ? t("ai.forgetConfirm") : t("ai.forget")}
-            </Button>
-            {confirmForget && (
-              <Button variant="ghost" onClick={() => setConfirmForget(false)}>
-                {t("ai.keepThem")}
+
+      <p className="text-[12px] text-muted">
+        {tr("ai.assistantsLine", {
+          link: (
+            <a href={routeHref({ name: "settings", tab: "assistants" })} className="text-ink underline underline-offset-2">
+              {t("settings.tab.assistants")}
+            </a>
+          ),
+        })}
+      </p>
+
+      <div className="flex flex-col gap-4 border-t border-line pt-5">
+        <AiPrivacyNote text={aiPrivacyText({ provider: p, baseUrl: p === "openai" ? form.baseUrl : null })} />
+
+        {p === "local" &&
+          (server?.needsKey ? (
+            <p className="text-[13px]">{t("coreMsg.ai_local_needs_key", { app: server.name })}</p>
+          ) : (
+            <div className="flex flex-col gap-1.5">
+              <label htmlFor="ai-local-model" className="text-[13px] font-medium">
+                {t("ai.model")}
+              </label>
+              {server && server.models.length ? (
+                <select
+                  id="ai-local-model"
+                  value={form.localModel}
+                  onChange={(e) => set("localModel")(e.target.value)}
+                  className="h-9 rounded-[8px] border border-line-strong bg-surface px-2.5 outline-none focus:border-ink"
+                >
+                  {server.models.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.loaded === false ? t("ai.modelNotLoaded", { model: m.id }) : m.id}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <input
+                  id="ai-local-model"
+                  value={form.localModel}
+                  onChange={(e) => set("localModel")(e.target.value)}
+                  className="h-9 rounded-[8px] border border-line-strong bg-surface px-2.5 outline-none focus:border-ink"
+                />
+              )}
+              <p className="text-[12px] text-muted">{server && !server.models.length ? t("ai.localNoModelsHint", { app: server.name }) : t("ai.localModelHint")}</p>
+            </div>
+          ))}
+
+        {p === "apple" && <p className="text-[13px] text-ink-soft">{t("ai.appleNote")}</p>}
+
+        {anthropic && (
+          <>
+            <TextField
+              label={t("ai.anthropicKey")}
+              kind="password"
+              value={form.apiKey}
+              onChange={set("apiKey")}
+              // i18n-ignore: sample value
+              placeholder={keySaved ? t("ai.keySavedPlaceholder") : "sk-ant-…"}
+              hint={tr("ai.anthropicKeyHint", { console: link(ANTHROPIC_KEYS, t("ai.anthropicConsole")), pricing: link(ANTHROPIC_PRICING, t("ai.pricingPage")) })}
+            />
+            <div className="flex flex-col gap-1.5">
+              <label htmlFor="ai-model" className="text-[13px] font-medium">
+                {t("ai.model")}
+              </label>
+              <select
+                id="ai-model"
+                value={form.model}
+                onChange={(e) => set("model")(e.target.value)}
+                className="h-9 rounded-[8px] border border-line-strong bg-surface px-2.5 outline-none focus:border-ink"
+              >
+                {saved.models.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.label}
+                  </option>
+                ))}
+                {!saved.models.some((m) => m.id === form.model) && <option value={form.model}>{form.model}</option>}
+              </select>
+              <p className="text-[12px] text-muted">{t("ai.modelHint")}</p>
+            </div>
+          </>
+        )}
+
+        {p === "openai" && (
+          <>
+            <TextField
+              label={t("ai.address")}
+              value={form.baseUrl}
+              onChange={set("baseUrl")}
+              // i18n-ignore: sample value
+              placeholder="https://api.openai.com/v1"
+              hint={t("ai.addressHintOther")}
+            />
+            <TextField label={t("ai.modelName")} value={form.openaiModel} onChange={set("openaiModel")} placeholder="gpt-4o-mini…" hint={t("ai.modelNameHint")} /* i18n-ignore: sample value */ />
+            <TextField label={t("ai.apiKeyOptional")} kind="password" value={form.apiKey} onChange={set("apiKey")} placeholder={keySaved ? t("ai.keySavedPlaceholder") : undefined} />
+          </>
+        )}
+
+        <Outcome result={result} />
+        <div className="flex items-center gap-2 pt-1">
+          <Button onClick={() => void run("test")} busy={busy === "test"} disabled={missing}>
+            {t("ai.test")}
+          </Button>
+          <Button type="submit" variant="primary" busy={busy === "save"} disabled={missing}>
+            {t("common.save")}
+          </Button>
+          <p className="ms-1 text-[12px] text-muted">{missing ? missingNote : onThisComputer(p) ? t("ai.testLocal") : t("ai.testCost")}</p>
+        </div>
+        {!onThisComputer(p) && <p className="text-[12px] text-muted">{t("ai.keyStored")}</p>}
+        {(saved.hasKey || saved.ready || saved.image.ready) && (
+          <div className="flex flex-col gap-2">
+            <div className="flex items-center gap-2">
+              <Button variant={confirmForget ? "danger" : "ghost"} busy={busy === "forget"} onClick={() => void forget()}>
+                {confirmForget ? t("ai.forgetConfirm") : t("ai.forget")}
               </Button>
+              {confirmForget && (
+                <Button variant="ghost" onClick={() => setConfirmForget(false)}>
+                  {t("ai.keepThem")}
+                </Button>
+              )}
+            </div>
+            {confirmForget && (
+              <p className="text-[12px] text-ink" role="status">
+                {t("ai.forgetExplain")}
+              </p>
             )}
           </div>
-          {confirmForget && (
-            <p className="text-[12px] text-ink" role="status">
-              {t("ai.forgetExplain")}
-            </p>
-          )}
-        </div>
-      )}
+        )}
+      </div>
     </form>
   );
 }

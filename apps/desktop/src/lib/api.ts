@@ -61,7 +61,7 @@ import type {
 } from "./types";
 import type { EmailSettings, NotificationSettings, OpenTarget, Theme, TimeZoneSetting } from "./types";
 
-import type { AiDraft, AiGenerate, AiImageRequest, AiRewrite, AiSettings, AiSettingsInput, AiSplit, AiTestResult, AiThread, ImageAiInput } from "./aiTypes";
+import type { AiDraft, AiGenerate, AiImageRequest, AiRewrite, AiSettings, AiSettingsInput, AiSplit, AiTestResult, AiThread, AppleStatus, ImageAiInput, LocalDetection } from "./aiTypes";
 
 export { PostaError, errorCode } from "./errors";
 import { coreText, t } from "../i18n";
@@ -654,10 +654,15 @@ export const testAi = (settings?: AiSettingsInput): Promise<AiTestResult> => cal
 export const saveImageAiSettings = (settings: ImageAiInput): Promise<AiSettings> => call("set_image_ai_settings", { settings });
 export const clearImageAiSettings = (): Promise<AiSettings> => call("clear_image_ai_settings");
 export const testImageAi = (settings?: ImageAiInput): Promise<AiTestResult> => call("test_image_ai", { settings: settings ?? null });
-export const aiRewrite = (request: AiRewrite): Promise<string> => call("ai_rewrite", { request });
-export const aiGenerate = (request: AiGenerate): Promise<AiDraft[]> => call("ai_generate", { request });
-export const aiSplit = (request: AiSplit): Promise<AiThread> => call("ai_split", { request });
+/** `jobId` lets `aiCancel` stop the request (the model on this computer stops working on it). */
+export const aiRewrite = (request: AiRewrite, jobId?: string): Promise<string> => call("ai_rewrite", { request, jobId: jobId ?? null });
+export const aiGenerate = (request: AiGenerate, jobId?: string): Promise<AiDraft[]> => call("ai_generate", { request, jobId: jobId ?? null });
+export const aiSplit = (request: AiSplit, jobId?: string): Promise<AiThread> => call("ai_split", { request, jobId: jobId ?? null });
 export const aiImage = (request: AiImageRequest): Promise<Media> => call("ai_image", { request });
+export const aiCancel = (jobId: string): Promise<boolean> => call("ai_cancel", { jobId });
+/** Looks for model apps on this computer (127.0.0.1 and ::1, their usual ports only; no text sent). */
+export const detectLocalAi = (): Promise<LocalDetection> => call("detect_local_ai");
+export const appleAiStatus = (): Promise<AppleStatus> => call("apple_ai_status");
 
 // ---------------------------------------------------------------- Additions 0.12: appearance, notifications, time zone
 // Commands in src-tauri/src/app_commands.rs; browser versions in ./mockApp.ts.

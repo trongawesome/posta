@@ -17,7 +17,9 @@ import type {
   AiSplit,
   AiTestResult,
   AiThread,
+  AppleStatus,
   ImageAiInput,
+  LocalDetection,
 } from "./aiTypes";
 
 const delay = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -39,10 +41,12 @@ interface Stored {
   openaiBaseUrl: string | null;
   imageBaseUrl: string | null;
   imageModel: string | null;
+  localBaseUrl: string | null;
+  localModel: string | null;
 }
 
 const STORE_KEY = "posta.mock.ai";
-const EMPTY: Stored = { provider: "anthropic", model: null, openaiModel: null, baseUrl: null, openaiBaseUrl: null, imageBaseUrl: null, imageModel: null };
+const EMPTY: Stored = { provider: "anthropic", model: null, openaiModel: null, baseUrl: null, openaiBaseUrl: null, imageBaseUrl: null, imageModel: null, localBaseUrl: null, localModel: null };
 
 // Only flags are kept between reloads; the mock never stores a key.
 let stored: Stored = EMPTY;
@@ -66,15 +70,16 @@ function persist() {
 
 function view(): AiSettings {
   const p = stored.provider;
-  const model = (p === "anthropic" ? stored.model : stored.openaiModel) ?? (p === "anthropic" ? DEFAULT_MODEL : "");
-  const baseUrl = p === "anthropic" ? stored.baseUrl : stored.openaiBaseUrl;
+  const model =
+    p === "apple" ? "Apple Intelligence" : ((p === "anthropic" ? stored.model : p === "local" ? stored.localModel : stored.openaiModel) ?? (p === "anthropic" ? DEFAULT_MODEL : ""));
+  const baseUrl = p === "anthropic" ? stored.baseUrl : p === "local" ? stored.localBaseUrl : p === "apple" ? null : stored.openaiBaseUrl;
   const hasKey = !!keys[p];
   return {
     provider: p,
     model,
     baseUrl,
     hasKey,
-    ready: p === "anthropic" ? hasKey : !!baseUrl && !!model,
+    ready: p === "anthropic" ? hasKey : p === "apple" ? true : !!baseUrl && !!model,
     models: AI_MODELS,
     image: {
       baseUrl: stored.imageBaseUrl,
@@ -103,12 +108,24 @@ function checkInput(i: AiSettingsInput): { model: string; base: string | null } 
     const b = base ? checkUrl(base) : null;
     return { model: model ?? DEFAULT_MODEL, base: b === "https://api.anthropic.com" ? null : b };
   }
+  if (i.provider === "apple") return { model: "Apple Intelligence", base: null };
+  if (i.provider === "local") {
+    const b = checkUrl(base ?? "http://127.0.0.1:11434/v1").replace("//localhost", "//127.0.0.1");
+    if (!/^https?:\/\/(127\.\d+\.\d+\.\d+|\[::1\])(:\d+)?(\/|$)/.test(b))
+      throw new PostaError(
+        "invalid",
+        "A model on this computer needs an address on this computer, such as http://127.0.0.1:11434/v1. For a service elsewhere, choose “Another service” in Settings → AI",
+      );
+    if (!model) throw new PostaError("invalid", "Pick a model in Settings → AI to use the model on this computer.");
+    return { model, base: b };
+  }
   if (!base) throw new PostaError("invalid", "Fill in the address of the AI service");
   if (!model) throw new PostaError("invalid", "Fill in the model name");
   return { model, base: checkUrl(base) };
 }
 
-const who = (p: AiProvider, base: string | null) => (p === "anthropic" ? "Anthropic" : base ? new URL(base).host : "the AI service");
+const who = (p: AiProvider, base: string | null) =>
+  p === "anthropic" ? "Anthropic" : p === "apple" ? "this Mac" : p === "local" ? "Ollama" : base ? new URL(base).host : "the AI service";
 
 /** Fails like the core for the trigger words above. */
 function simulateErrors(p: AiProvider, base: string | null, key: string | undefined, model: string) {
@@ -235,6 +252,35 @@ export interface AiMockDeps {
 
 export function makeAiMock(deps: AiMockDeps) {
   return {
+    /** The browser preview "finds" Ollama with two models, and Apple Intelligence. */
+    async detect_local_ai(): Promise<LocalDetection> {
+      await delay(400);
+      return {
+        servers: [
+          {
+            app: "ollama",
+            name: "Ollama",
+            baseUrl: "http://127.0.0.1:11434/v1",
+            models: [
+              { id: "llama3.2:latest", loaded: null },
+              { id: "qwen3:8b", loaded: null },
+            ],
+            needsKey: false,
+          },
+        ],
+      };
+    },
+
+    async apple_ai_status(): Promise<AppleStatus> {
+      await delay(150);
+      return { available: true, reason: null, message: null, contextSize: 4096 };
+    },
+
+    async ai_cancel(_args: { jobId: string }): Promise<boolean> {
+      void _args;
+      return true;
+    },
+
     async ai_settings(): Promise<AiSettings> {
       await delay(80);
       return view();
@@ -246,8 +292,9 @@ export function makeAiMock(deps: AiMockDeps) {
       const { model, base } = checkInput(i);
       stored = { ...stored, provider: i.provider };
       if (i.provider === "anthropic") stored = { ...stored, model, baseUrl: base };
-      else stored = { ...stored, openaiModel: model, openaiBaseUrl: base };
-      const k = i.apiKey?.trim();
+      else if (i.provider === "local") stored = { ...stored, localModel: model, localBaseUrl: base };
+      else if (i.provider === "openai") stored = { ...stored, openaiModel: model, openaiBaseUrl: base };
+      const k = i.provider === "local" || i.provider === "apple" ? undefined : i.apiKey?.trim();
       if (k) {
         keys = { ...keys, [i.provider]: "saved" };
         lastTyped[i.provider] = k;
@@ -269,6 +316,8 @@ export function makeAiMock(deps: AiMockDeps) {
         const i = args.settings;
         const { model, base } = checkInput(i);
         const key = i.apiKey?.trim() || (keys[i.provider] ? lastTyped[i.provider] ?? "saved" : undefined);
+        if (i.provider === "local") return { message: `It works: ${model} answered in Ollama, on this computer.`, model };
+        if (i.provider === "apple") return { message: "It works: Apple Intelligence answered on this Mac.", model };
         simulateErrors(i.provider, base, key, model);
         const name = AI_MODELS.find((m) => m.id === model)?.label.split(":")[0] ?? model;
         return { message: `It works: ${name} answered through ${who(i.provider, base)}.`, model };
@@ -310,7 +359,7 @@ export function makeAiMock(deps: AiMockDeps) {
       return { message: `It works: ${new URL(base).host} accepted the key and offers “${s.model}”.`, model: s.model };
     },
 
-    async ai_rewrite(args: { request: AiRewrite }): Promise<string> {
+    async ai_rewrite(args: { request: AiRewrite; jobId?: string | null }): Promise<string> {
       const r = args.request;
       if (!r.text.trim()) throw new PostaError("invalid", "There is no text to send to the AI");
       if (r.action === "tone" && !r.tone) throw new PostaError("invalid", "Choose a tone");
@@ -321,7 +370,7 @@ export function makeAiMock(deps: AiMockDeps) {
       return r.partial || r.action === "fix" ? out : fit(out, r.maxLength);
     },
 
-    async ai_generate(args: { request: AiGenerate }): Promise<AiDraft[]> {
+    async ai_generate(args: { request: AiGenerate; jobId?: string | null }): Promise<AiDraft[]> {
       const g = args.request;
       if (!g.topic.trim()) throw new PostaError("invalid", "There is no topic to send to the AI");
       ready();
@@ -355,7 +404,7 @@ export function makeAiMock(deps: AiMockDeps) {
       });
     },
 
-    async ai_split(args: { request: AiSplit }): Promise<AiThread> {
+    async ai_split(args: { request: AiSplit; jobId?: string | null }): Promise<AiThread> {
       const s = args.request;
       if (!s.text.trim()) throw new PostaError("invalid", "There is no text to send to the AI");
       const limits = s.channelIds.map((id) => deps.info(deps.channel(id)?.provider ?? "")?.maxLength ?? 0).filter((n) => n > 0);

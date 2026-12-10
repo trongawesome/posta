@@ -731,6 +731,32 @@ messages! {
     BucketNotFound = "bucket_not_found" => "the storage bucket was not found; check its name and endpoint";
     BucketHttp { status: u32, code: String } = "bucket_http" => "the storage bucket answered HTTP {status} {code}";
     LinkedinNoStats = "linkedin_no_stats" => "LinkedIn shares statistics only with apps it has approved for its Community Management API, after a review. Posta connects your personal profile with LinkedIn's self-serve products (Share on LinkedIn and Sign in with LinkedIn), which can publish posts but can't read follower counts or post statistics. Open your post on LinkedIn to see its numbers.";
+
+    // ------------------------------------------------------------ AI on this computer (ai_local.rs, ai_apple.rs)
+    AiLocalNotRunning { app: String } = "ai_local_not_running" => "Posta couldn’t reach {app} on this computer. Open {app} and check that its local server is on, then try again.";
+    AiLocalModelMissing { app: String, model: String } = "ai_local_model_missing" => "{app} doesn’t have the model “{model}”. Download it in {app}, or pick an installed model in Settings → AI.";
+    AiLocalNotLoaded { app: String, model: String } = "ai_local_not_loaded" => "{app} hasn’t loaded the model “{model}”. Load it in {app} (or wait until it has finished loading), then try again.";
+    AiLocalOutOfMemory { app: String, model: String } = "ai_local_out_of_memory" => "This computer doesn’t have enough free memory for {app} to run “{model}”. Close other apps, or pick a smaller model in Settings → AI.";
+    AiLocalTimeout { app: String } = "ai_local_timeout" => "{app} took too long to answer. Models on this computer can be slow: try a smaller model or a shorter text.";
+    AiLocalNeedsKey { app: String } = "ai_local_needs_key" => "{app} asks for an API key. Turn its key off in {app}, or set it up as “Another service” in Settings → AI with its key.";
+    AiLocalFailed { app: String, answer: String } = "ai_local_failed" => "{app} couldn’t write this: {answer}";
+    AiLocalNotLoopback = "ai_local_not_loopback" => "A model on this computer needs an address on this computer, such as http://127.0.0.1:11434/v1. For a service elsewhere, choose “Another service” in Settings → AI";
+    AiLocalNoModel = "ai_local_no_model" => "Pick a model in Settings → AI to use the model on this computer.";
+    AiLocalWorks { model: String, app: String } = "ai_local_works" => "It works: {model} answered in {app}, on this computer.";
+    AiAppleNotMac = "ai_apple_not_mac" => "Apple Intelligence is only available on a Mac.";
+    AiAppleNotInBuild = "ai_apple_not_in_build" => "This copy of Posta was built without Apple Intelligence.";
+    AiAppleOsTooOld = "ai_apple_os_too_old" => "Apple Intelligence in Posta needs macOS 26 or later.";
+    AiAppleNotEligible = "ai_apple_not_eligible" => "This Mac doesn’t support Apple Intelligence.";
+    AiAppleTurnedOff = "ai_apple_turned_off" => "Apple Intelligence is turned off. Turn it on in System Settings → Apple Intelligence & Siri.";
+    AiAppleNotReady = "ai_apple_not_ready" => "Apple Intelligence is still getting ready on this Mac (its model may be downloading). Try again later.";
+    AiAppleUnknown = "ai_apple_unknown" => "Posta couldn’t check Apple Intelligence on this Mac.";
+    AiAppleTooLong = "ai_apple_too_long" => "This text is too long for Apple Intelligence, which reads only a few pages at a time. Use a shorter text, or another AI service in Settings → AI.";
+    AiAppleUnsupportedLanguage = "ai_apple_unsupported_language" => "Apple Intelligence doesn’t support this language yet. Use another AI service in Settings → AI for it.";
+    AiAppleRefused = "ai_apple_refused" => "Apple Intelligence declined to write this. Try different wording.";
+    AiAppleBusy = "ai_apple_busy" => "Apple Intelligence is busy. Try again in a moment.";
+    AiAppleTimeout = "ai_apple_timeout" => "Apple Intelligence took too long to answer. Try a shorter text.";
+    AiAppleFailed { error: String } = "ai_apple_failed" => "Apple Intelligence couldn’t write this: {error}";
+    AiAppleWorks = "ai_apple_works" => "It works: Apple Intelligence answered on this Mac.";
 }
 
 impl Msg {
