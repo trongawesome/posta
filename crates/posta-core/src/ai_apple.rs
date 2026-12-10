@@ -168,6 +168,8 @@ impl HelperBridge {
     }
 }
 
+// Only the Mac build starts the helper; elsewhere it is always `Missing`.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 enum Ask {
     Missing,
     Failed,
