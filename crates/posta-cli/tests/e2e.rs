@@ -64,13 +64,17 @@ fn daemon_publishes_scheduled_post() {
     assert_eq!(status["running"], false);
     assert!(status["nextPostAt"].is_string());
 
+    // The daemon's log, kept for the assertion messages (outside the data
+    // folder).
+    let logs = tempfile::tempdir().unwrap();
+    let log_path = logs.path().join("daemon-stderr.txt");
     let mut daemon = Command::new(env!("CARGO_BIN_EXE_posta"))
         .args(["daemon"])
         .env("POSTA_DATA_DIR", d)
         .env("POSTA_ENABLE_MOCK", "1")
         .env("POSTA_SECRETS", "file")
         .stdout(Stdio::null())
-        .stderr(Stdio::null())
+        .stderr(std::fs::File::create(&log_path).unwrap())
         .spawn()
         .unwrap();
 
@@ -87,16 +91,23 @@ fn daemon_publishes_scheduled_post() {
     }
     let _ = daemon.kill();
     let _ = daemon.wait();
+    let log = std::fs::read_to_string(&log_path).unwrap_or_default();
 
     assert_eq!(last[0]["id"], post_id.as_str());
-    assert_eq!(last[0]["status"], "published", "{last}");
+    assert_eq!(
+        last[0]["status"], "published",
+        "{last}\ndaemon stderr: {log}"
+    );
     assert!(
         last[0]["releaseUrl"]
             .as_str()
             .unwrap()
             .starts_with("https://mock.invalid/")
     );
-    assert!(saw_running, "status reported the daemon as running");
+    assert!(
+        saw_running,
+        "status reported the daemon as running; daemon stderr: {log}"
+    );
 
     let published = posta(d, &["post", "list", "--status", "published"]);
     assert_eq!(published.as_array().unwrap().len(), 1);

@@ -55,52 +55,114 @@ fn spawn(dir: &Path, base: &str, args: &[&str]) -> Child {
         .unwrap()
 }
 
-/// Reads stderr until the sign-in address appears; returns its query.
-async fn auth_query(child: &mut Child) -> HashMap<String, String> {
-    let stderr = child.stderr.take().unwrap();
-    tokio::task::spawn_blocking(move || {
-        for line in BufReader::new(stderr).lines() {
-            let line = line.unwrap();
-            if line.starts_with("http") {
-                let q = line.split_once('?').unwrap().1.to_string();
-                return form_urlencoded::parse(q.as_bytes()).into_owned().collect();
-            }
-        }
-        panic!("no address printed");
-    })
-    .await
-    .unwrap()
+/// A running `posta channels connect` whose stderr is read to the end on a
+/// thread. The pipe must stay open: the CLI writes more after the address
+/// (the paste prompt), and a write to a closed pipe makes it exit with an
+/// error before printing anything on stdout.
+struct Connect {
+    child: Child,
+    stderr: std::thread::JoinHandle<String>,
+    address: std::sync::mpsc::Receiver<String>,
 }
 
-async fn finish(child: Child) -> Value {
-    let out = tokio::task::spawn_blocking(move || child.wait_with_output().unwrap())
+fn connect(dir: &Path, base: &str, args: &[&str]) -> Connect {
+    let mut child = spawn(dir, base, args);
+    let pipe = child.stderr.take().unwrap();
+    let (tx, address) = std::sync::mpsc::channel();
+    let stderr = std::thread::spawn(move || {
+        let mut all = String::new();
+        for line in BufReader::new(pipe).lines() {
+            let Ok(line) = line else { break };
+            if line.starts_with("http") {
+                let _ = tx.send(line.clone());
+            }
+            all.push_str(&line);
+            all.push('\n');
+        }
+        all
+    });
+    Connect {
+        child,
+        stderr,
+        address,
+    }
+}
+
+impl Connect {
+    /// Waits for the sign-in address on stderr; returns its query.
+    async fn auth_query(&mut self) -> HashMap<String, String> {
+        let rx = std::mem::replace(&mut self.address, std::sync::mpsc::channel().1);
+        let line = tokio::task::spawn_blocking(move || {
+            rx.recv_timeout(std::time::Duration::from_secs(30))
+        })
         .await
         .unwrap();
-    assert!(
-        out.status.success(),
-        "{}",
-        String::from_utf8_lossy(&out.stdout)
-    );
-    serde_json::from_slice(&out.stdout).unwrap()
+        let line = match line {
+            Ok(l) => l,
+            Err(_) => {
+                let _ = self.child.kill();
+                let (out, err) = self.output_blocking();
+                panic!("no address printed\nstdout: {out}\nstderr: {err}");
+            }
+        };
+        let q = line.split_once('?').unwrap().1.to_string();
+        form_urlencoded::parse(q.as_bytes()).into_owned().collect()
+    }
+
+    fn paste(&mut self, text: &str) {
+        self.child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(text.as_bytes())
+            .unwrap();
+    }
+
+    fn output_blocking(&mut self) -> (String, String) {
+        let mut out = String::new();
+        if let Some(mut s) = self.child.stdout.take() {
+            let _ = std::io::Read::read_to_string(&mut s, &mut out);
+        }
+        let _ = self.child.wait();
+        let stderr = std::mem::replace(&mut self.stderr, std::thread::spawn(String::new));
+        (out, stderr.join().unwrap_or_default())
+    }
+
+    /// Waits for the exit: (success, stdout, stderr).
+    async fn wait(mut self) -> (bool, String, String) {
+        tokio::task::spawn_blocking(move || {
+            let (out, err) = self.output_blocking();
+            let ok = self.child.wait().unwrap().success();
+            (ok, out, err)
+        })
+        .await
+        .unwrap()
+    }
+
+    async fn finish(self) -> Value {
+        let (ok, out, err) = self.wait().await;
+        assert!(ok, "the connect failed\nstdout: {out}\nstderr: {err}");
+        serde_json::from_str(&out).unwrap_or_else(|e| panic!("{e}\nstdout: {out}\nstderr: {err}"))
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn connect_through_the_loopback_redirect() {
     let s = platform().await;
     let dir = tempfile::tempdir().unwrap();
-    let mut child = spawn(
+    let mut child = connect(
         dir.path(),
         &s.uri(),
         &["--field", "client_id=cid", "--account", "a2"],
     );
-    let q = auth_query(&mut child).await;
+    let q = child.auth_query().await;
     assert_eq!(q["client_id"], "cid");
     assert_eq!(q["code_challenge_method"], "S256");
     // The browser comes back to the loopback address.
     let url = format!("{}?code=c1&state={}", q["redirect_uri"], q["state"]);
     let status = reqwest::get(&url).await.unwrap().status();
     assert_eq!(status, 200);
-    let chans = finish(child).await;
+    let chans = child.finish().await;
     assert_eq!(chans[0]["name"], "Page Two");
     assert_eq!(chans[0]["provider"], "mock-oauth");
 }
@@ -109,43 +171,77 @@ async fn connect_through_the_loopback_redirect() {
 async fn connect_by_pasting_and_reusing_saved_app_credentials() {
     let s = platform().await;
     let dir = tempfile::tempdir().unwrap();
-    let mut child = spawn(
+    let mut child = connect(
         dir.path(),
         &s.uri(),
         &["--field", "client_id=cid", "--paste", "--account", "a1"],
     );
-    let q = auth_query(&mut child).await;
-    let pasted = format!("{}?code=c1&state={}\n", q["redirect_uri"], q["state"]);
-    child
-        .stdin
-        .take()
-        .unwrap()
-        .write_all(pasted.as_bytes())
-        .unwrap();
-    assert_eq!(finish(child).await[0]["name"], "Page One");
+    let q = child.auth_query().await;
+    child.paste(&format!(
+        "{}?code=c1&state={}\n",
+        q["redirect_uri"], q["state"]
+    ));
+    assert_eq!(child.finish().await[0]["name"], "Page One");
 
     // Several accounts and none picked: a clear error listing them; the app
     // credentials were saved, so no --field is needed.
-    let mut child = spawn(dir.path(), &s.uri(), &["--paste"]);
-    let q = auth_query(&mut child).await;
+    let mut child = connect(dir.path(), &s.uri(), &["--paste"]);
+    let q = child.auth_query().await;
     assert_eq!(q["client_id"], "cid");
-    let pasted = format!("{}?code=c2&state={}\n", q["redirect_uri"], q["state"]);
-    child
-        .stdin
-        .take()
-        .unwrap()
-        .write_all(pasted.as_bytes())
-        .unwrap();
-    let out = tokio::task::spawn_blocking(move || child.wait_with_output().unwrap())
-        .await
-        .unwrap();
-    assert!(!out.status.success());
-    let v: Value = serde_json::from_slice(&out.stdout).unwrap();
+    child.paste(&format!(
+        "{}?code=c2&state={}\n",
+        q["redirect_uri"], q["state"]
+    ));
+    let (ok, out, stderr) = child.wait().await;
+    assert!(!ok, "stdout: {out}\nstderr: {stderr}");
+    let v: Value = serde_json::from_str(&out)
+        .unwrap_or_else(|e| panic!("{e}\nstdout: {out}\nstderr: {stderr}"));
     let err = v["error"].as_str().unwrap();
     assert!(
         err.contains("--account") && err.contains("a2  Page Two"),
         "{err}"
     );
+}
+
+#[test]
+fn a_closed_stderr_does_not_stop_the_sign_in() {
+    // Nobody reads stderr any more (the reader stopped after the address):
+    // the CLI used to panic on the next prompt and exit 101 with nothing on
+    // stdout (Linux CI). It now carries on and reports on stdout.
+    let dir = tempfile::tempdir().unwrap();
+    let (reader, writer) = std::io::pipe().unwrap();
+    drop(reader);
+    let mut child = Command::new(env!("CARGO_BIN_EXE_posta"))
+        .args([
+            "--json",
+            "channels",
+            "connect",
+            "mock-oauth",
+            "--no-browser",
+            "--paste",
+            "--field",
+            "client_id=cid",
+        ])
+        .env("POSTA_DATA_DIR", dir.path())
+        .env("POSTA_ENABLE_MOCK", "1")
+        .env("POSTA_SECRETS", "file")
+        .env("POSTA_MOCK_OAUTH_URL", "http://127.0.0.1:9")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(writer)
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(b"http://127.0.0.1:1/cb?code=c&state=wrong\n")
+        .unwrap();
+    let out = child.wait_with_output().unwrap();
+    assert_eq!(out.status.code(), Some(1));
+    let v: Value = serde_json::from_slice(&out.stdout)
+        .unwrap_or_else(|e| panic!("{e}: {}", String::from_utf8_lossy(&out.stdout)));
+    assert!(v["error"].as_str().unwrap().contains("state"), "{v}");
 }
 
 /// `posta channels connect mastodon`: the server is required, and an
