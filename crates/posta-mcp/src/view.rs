@@ -90,6 +90,13 @@ pub fn platform_rules(info: &ProviderInfo, bucket_ready: bool) -> Value {
         v["settingsNote"] =
             json!("Pass settings per channel in perChannel.<channelId>.settings as {key: value}.");
     }
+    if info.mention_search {
+        v["mentions"] = json!(
+            "To mention an account, find it with search_mentions and put the span it returns in this channel's text (perChannel.<channelId>.content)."
+        );
+    } else if let Some(h) = &info.mention_hint {
+        v["mentions"] = json!(h);
+    }
     v
 }
 

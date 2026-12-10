@@ -19,6 +19,19 @@ Found during the test: Facebook rejects sign-in with "Invalid Scopes" until ever
 
 Nothing else in this document has been run against a live platform. The same test found that the tester's Meta app offers no Instagram Login setup, which led to the Instagram through Facebook method below (not yet run live).
 
+## Mention search
+
+Typing `@` in the composer searches accounts where Postiz does (`mention()` in its providers). None of this has been run against a live platform.
+
+| Platform | Search | How | Not yet run live |
+|---|---|---|---|
+| X | Yes | Exact username: `GET /2/users/by/username/{username}` (Postiz x.provider.ts:1740). Found accounts are kept and offered again by name. Sent as `@username`. | Yes |
+| Bluesky | Yes | `app.bsky.actor.searchActors`, 10 results (Postiz bluesky.provider.ts:1065). Sent as `@handle`, with a mention facet resolved through `com.atproto.identity.resolveHandle`. | Yes |
+| LinkedIn | No | Postiz looks up companies by vanity name; that needs `rw_organization_admin` (Community Management API), which Posta's sign-in does not request. People cannot be searched. The composer says so. | Yes |
+| Threads | No | Postiz's search is commented out. Typed `@username` is sent as written. | Yes |
+| Mastodon | No | Postiz has none. Typed `@user@server` is sent as written. | Yes |
+| Facebook, Instagram, TikTok | No | Postiz has none. | Yes |
+
 ## Sign-in addresses
 
 | Platform | Redirect address Posta shows (to register) | How it reaches Posta |

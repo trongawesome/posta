@@ -404,6 +404,12 @@ impl Provider for Threads {
         }
     }
 
+    /// No search: Postiz's Threads `mention` is commented out
+    /// (threads.provider.ts:947-971).
+    fn mention_hint(&self) -> Option<String> {
+        Some("Posta can't search Threads accounts. Type the @username; it goes out as you wrote it.".into())
+    }
+
     fn max_concurrent(&self) -> usize {
         MAX_CONCURRENT
     }

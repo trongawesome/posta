@@ -1410,3 +1410,211 @@ async fn a_verified_account_saved_at_sign_in_allows_4000() {
     assert_eq!(ctx.channel.len(), 1, "credentials are not passed to checks");
     assert!(check_post(&p, &ctx, &post).is_ok());
 }
+
+// ------------------------------------------------------------ mentions
+
+/// `GET /2/users/by/username/{name}` (Postiz `userByUsername`,
+/// x.provider.ts:1740-1769): `ada_dev` exists; any other name is X's
+/// "Not Found Error" (a 200 without `data`).
+async fn mount_user_lookup(e: &XEnv) {
+    let st = e.fake.state.clone();
+    Mock::given(method("GET"))
+        .and(path_regex(r"^/2/users/by/username/[^/]+$"))
+        .respond_with(move |req: &Request| {
+            if bearer(req) != st.lock().unwrap().access {
+                return unauthorized();
+            }
+            let name = req.url.path().rsplit('/').next().unwrap().to_string();
+            if name.eq_ignore_ascii_case("ada_dev") {
+                ResponseTemplate::new(200).set_body_json(json!({"data": {
+                    "id": "17", "name": "Ada Lovelace", "username": "ada_dev",
+                    "profile_image_url": "https://pbs.twimg.com/ada.jpg"
+                }}))
+            } else {
+                ResponseTemplate::new(200).set_body_json(json!({"errors": [{
+                    "value": name, "detail": format!("Could not find user with username: [{name}]."),
+                    "title": "Not Found Error", "resource_type": "user", "parameter": "username",
+                    "resource_id": name, "type": "https://api.twitter.com/2/problems/resource-not-found"
+                }]}))
+            }
+        })
+        .mount(&e.fake.server)
+        .await;
+}
+
+async fn lookups(e: &XEnv) -> Vec<Request> {
+    e.fake
+        .server
+        .received_requests()
+        .await
+        .unwrap()
+        .into_iter()
+        .filter(|r| r.url.path().starts_with("/2/users/by/username/"))
+        .collect()
+}
+
+#[tokio::test]
+async fn mention_search_finds_the_exact_username_and_remembers_it() {
+    let e = XEnv::new().await;
+    let ch = e.connect().await;
+    mount_user_lookup(&e).await;
+    let info = e
+        .posta
+        .providers()
+        .await
+        .into_iter()
+        .find(|p| p.id == "x")
+        .unwrap();
+    assert!(info.mention_search);
+
+    let r = e.posta.search_mentions(&ch.id, "@ada_dev").await.unwrap();
+    assert_eq!(r.message, None);
+    assert_eq!(
+        r.items,
+        vec![MentionCandidate {
+            id: "ada_dev".into(),
+            label: "Ada Lovelace".into(),
+            handle: Some("@ada_dev".into()),
+            avatar_url: Some("https://pbs.twimg.com/ada.jpg".into()),
+        }]
+    );
+    let reqs = lookups(&e).await;
+    assert_eq!(reqs.len(), 1);
+    assert_eq!(reqs[0].url.path(), "/2/users/by/username/ada_dev");
+    assert_eq!(
+        query_of(reqs[0].url.as_str())["user.fields"],
+        "username,name,profile_image_url"
+    );
+    assert_bearer(&reqs[0], "access-1");
+
+    // Part of the name: X finds nothing, the account found before is offered.
+    let r = e.posta.search_mentions(&ch.id, "love").await.unwrap();
+    assert_eq!(r.items.len(), 1);
+    assert_eq!(r.items[0].id, "ada_dev");
+    assert_eq!(r.message, None);
+}
+
+#[tokio::test]
+async fn mention_search_with_nothing_found_or_nothing_to_ask() {
+    let e = XEnv::new().await;
+    let ch = e.connect().await;
+    mount_user_lookup(&e).await;
+    let r = e
+        .posta
+        .search_mentions(&ch.id, "nobody_here")
+        .await
+        .unwrap();
+    assert!(r.items.is_empty());
+    assert_eq!(r.message, None);
+    assert_eq!(lookups(&e).await.len(), 1);
+    // Too short, or not something a username can be: X is not asked.
+    for q in ["a", "@a", "  ", "ada lovelace", "way_too_long_for_x_names"] {
+        let r = e.posta.search_mentions(&ch.id, q).await.unwrap();
+        assert!(r.items.is_empty(), "{q}");
+        assert_eq!(r.message, None, "{q}");
+    }
+    assert_eq!(lookups(&e).await.len(), 1);
+}
+
+#[tokio::test]
+async fn mention_search_rate_limit_is_not_retried_and_says_so() {
+    let e = XEnv::new().await;
+    let ch = e.connect().await;
+    mount_user_lookup(&e).await;
+    e.posta.search_mentions(&ch.id, "ada_dev").await.unwrap();
+    e.fake.server.reset().await;
+    Mock::given(method("GET"))
+        .and(path_regex(r"^/2/users/by/username/"))
+        .respond_with(ResponseTemplate::new(429).set_body_json(json!({
+            "title": "Too Many Requests", "detail": "Too Many Requests", "type": "about:blank", "status": 429
+        })))
+        .mount(&e.fake.server)
+        .await;
+    let r = e.posta.search_mentions(&ch.id, "ada").await.unwrap();
+    assert_eq!(
+        r.message.as_deref(),
+        Some("X is limiting searches right now. Wait a minute, then type again.")
+    );
+    assert_eq!(r.items.len(), 1, "accounts found before are still offered");
+    assert_eq!(lookups(&e).await.len(), 1, "no retry while someone types");
+}
+
+#[tokio::test]
+async fn mention_search_errors_are_plain_sentences() {
+    for (status, body, want) in [
+        (
+            403,
+            json!({"title": "Forbidden", "detail": "You are not permitted to use this endpoint."}),
+            "X refused the search: You are not permitted to use this endpoint.",
+        ),
+        (
+            503,
+            json!({"title": "Service Unavailable"}),
+            "X is having trouble right now (HTTP 503). Try again in a moment.",
+        ),
+    ] {
+        let e = XEnv::new().await;
+        let ch = e.connect().await;
+        Mock::given(method("GET"))
+            .and(path_regex(r"^/2/users/by/username/"))
+            .respond_with(ResponseTemplate::new(status).set_body_json(body))
+            .mount(&e.fake.server)
+            .await;
+        let r = e.posta.search_mentions(&ch.id, "ada_dev").await.unwrap();
+        assert!(r.items.is_empty());
+        assert_eq!(r.message.as_deref(), Some(want));
+    }
+}
+
+#[tokio::test]
+async fn mention_search_renews_an_expired_sign_in_once() {
+    let e = XEnv::new().await;
+    let ch = e.connect().await;
+    mount_user_lookup(&e).await;
+    e.fake.expire_access();
+    let r = e.posta.search_mentions(&ch.id, "ada_dev").await.unwrap();
+    assert_eq!(r.items.len(), 1, "{:?}", r.message);
+    let reqs = lookups(&e).await;
+    assert_eq!(reqs.len(), 2);
+    assert_bearer(&reqs[1], "access-2");
+
+    // A refused renewal: a sentence, nothing thrown.
+    e.fake.expire_access();
+    e.fake.state.lock().unwrap().refresh_ok = false;
+    let r = e
+        .posta
+        .search_mentions(&ch.id, "nobody_else")
+        .await
+        .unwrap();
+    let m = r.message.unwrap();
+    assert!(m.contains("Reconnect"), "{m}");
+}
+
+#[tokio::test]
+async fn picked_mentions_are_sent_as_handles_and_others_as_text() {
+    let e = XEnv::new().await;
+    let ch = e.connect().await;
+    let html = r#"<p>Thanks <span data-mention-id="ada_dev" data-mention-label="Ada Lovelace" data-mention-platform="x">@Ada Lovelace</span> and <span data-mention-id="bob.bsky.social" data-mention-label="Bob" data-mention-platform="bluesky">@Bob</span></p>"#;
+    let reply = r#"<p>cc <span data-mention-id="ada_dev" data-mention-label="Ada Lovelace" data-mention-platform="x">@Ada Lovelace</span></p>"#;
+    let count = e
+        .posta
+        .character_count(&ch.id, html, &json!({}), false)
+        .await
+        .unwrap();
+    assert_eq!(count.count, "Thanks @ada_dev and @Bob".len());
+    let mut new = e.new_post(&ch.id, html, json!({}), vec![]);
+    new.thread = vec![ThreadItem {
+        content: reply.into(),
+        ..Default::default()
+    }];
+    let first = e.posta.create_post(new).await.unwrap().remove(0);
+    for _ in 0..3 {
+        e.posta.tick().await.unwrap();
+        e.advance_secs(60);
+    }
+    assert_eq!(e.post(&first.id).await.status, PostStatus::Published);
+    let t = e.fake.tweets().await;
+    assert_eq!(t.len(), 2);
+    assert_eq!(t[0].1["text"], "Thanks @ada_dev and @Bob");
+    assert_eq!(t[1].1["text"], "cc @ada_dev");
+}

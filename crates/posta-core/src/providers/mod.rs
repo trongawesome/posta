@@ -22,6 +22,7 @@ pub use crate::oauth::{
 };
 pub use posta_text::{Editor, MentionFormat};
 
+pub use crate::types::MentionCandidate;
 use crate::types::{
     AccountOption, ConnectionMethod, Fields, PlatformScheduling, ProviderInfo, SettingField,
     ToolSpec,
@@ -744,6 +745,35 @@ pub trait Provider: Send + Sync {
         None
     }
 
+    // ----------------------------------------------------------- mentions
+
+    /// Accounts to mention can be searched (Postiz: `mention` returns a
+    /// list rather than `{ none: true }`). Addition (0.6).
+    fn searches_mentions(&self) -> bool {
+        false
+    }
+
+    /// One plain sentence about mentions on this platform, shown when the
+    /// person types `@` (for example why there is no search). Addition
+    /// (0.6).
+    fn mention_hint(&self) -> Option<String> {
+        None
+    }
+
+    /// Accounts matching `query` (Postiz `mention`). The core has trimmed
+    /// it, dropped a leading `@`, and checked it has at least two
+    /// characters; it caps and caches what comes back. Use
+    /// `ctx.http().send_once` and `http::search_error`: a person is waiting.
+    /// An empty list means nothing was found. Addition (0.6).
+    async fn search_mentions(
+        &self,
+        _ctx: &ProviderContext,
+        _secrets: &Secrets,
+        _query: &str,
+    ) -> Result<Vec<MentionCandidate>, ProviderError> {
+        Ok(Vec::new())
+    }
+
     // -------------------------------------------------------------- tools
 
     /// Dynamic data the composer can ask for (Postiz integration functions,
@@ -823,6 +853,16 @@ pub fn describe(p: &dyn Provider) -> ProviderInfo {
     info.counted_as = p.length_rule();
     info.connection_method = p.connection_method();
     info.shares_app_with = p.shares_app_with().map(String::from);
+    info.mention_search = p.searches_mentions();
+    info.mention_hint = p.mention_hint();
+    info.mention_format = p.mention_format().map(|m| {
+        match m {
+            MentionFormat::Handle => "handle",
+            MentionFormat::LinkedIn => "linkedin",
+            MentionFormat::Discord => "discord",
+        }
+        .to_string()
+    });
     if let Some(spec) = p.oauth() {
         info.auth_kind = crate::types::AuthKind::Oauth;
         info.oauth = Some(spec.public_info());

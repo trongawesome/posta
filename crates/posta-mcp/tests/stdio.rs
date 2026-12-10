@@ -299,6 +299,7 @@ async fn every_tool_over_stdio() {
             "list_posts_needing_attention",
             "resolve_late_post",
             "scheduler_status",
+            "search_mentions",
             "update_post",
             "validate_post",
         ]
@@ -307,6 +308,7 @@ async fn every_tool_over_stdio() {
         "list_channels",
         "list_platforms",
         "get_setting_options",
+        "search_mentions",
         "validate_post",
         "list_posts",
         "get_post",
@@ -407,6 +409,15 @@ async fn every_tool_over_stdio() {
         )
         .await;
     assert!(e.contains("list_channels") && e.contains(&alice), "{e}");
+
+    // ---- search_mentions: a platform without search says so
+    let e = c
+        .fail(
+            "search_mentions",
+            json!({ "channelId": alice, "query": "ada" }),
+        )
+        .await;
+    assert!(e.contains("can't search"), "{e}");
 
     // ---- validate_post: per-channel problems, counts, sendFrom
     let long = "a".repeat(501);

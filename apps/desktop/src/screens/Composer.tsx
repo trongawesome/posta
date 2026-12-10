@@ -6,8 +6,8 @@ import * as api from "../lib/api";
 import { navigate, useStore } from "../lib/store";
 import type { Attempt, Channel, ChannelProblem, Media, MediaRef, NewPost, Post, PostMode, ProviderInfo, SendFrom, SettingField, ThreadEdit } from "../lib/types";
 import { PlatformMark } from "../lib/platforms";
-import { countStored, isBlank } from "../lib/text";
-import { PostEditor } from "../components/PostEditor";
+import { countStored, isBlank, type MentionTarget } from "../lib/text";
+import { PostEditor, type MentionSetup } from "../components/PostEditor";
 import { PlatformPreview } from "../components/Previews";
 import { Avatar, Button, ErrorNote, IconButton, MediaThumb, Modal, ModalHeader, STATUS_LABEL, Segmented, Spinner, StatusDot, useToast } from "../components/ui";
 import type { ComposerRequest } from "./Calendar";
@@ -158,11 +158,19 @@ export function Composer({ request, onClose }: { request: ComposerRequest; onClo
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tab, selectedChannels, overrides, providers]);
 
+  // Mentions count as each platform gets them (an X handle, LinkedIn's markup, or @Name).
+  const targetFor = (c: Channel): MentionTarget => ({ platform: c.provider, format: infoFor(c)?.mentionFormat });
   const counts = selectedChannels.map((c) => {
     const max = infoFor(c)?.maxLength ?? Infinity;
-    const n = countStored(textFor(c.id));
+    const n = countStored(textFor(c.id), targetFor(c));
     return { channel: c, n, max, over: n - max };
   });
+  // What `@` offers in the text being edited, and in the thread replies (which go to every channel).
+  const activeTargets = tab === SHARED ? selectedChannels.filter((c) => overrides[c.id] === undefined) : selectedChannels.filter((c) => c.id === tab);
+  const activeMentions = mentionSetup(activeTargets, infoFor);
+  const replyMentions = mentionSetup(selectedChannels, infoFor);
+  /** A reply's longest count over the channels it goes to. */
+  const replyCount = (content: string) => Math.max(0, ...selectedChannels.map((c) => countStored(content, targetFor(c))));
   const overflowing = counts.filter((c) => c.over > 0);
 
   const threadless = selectedChannels.filter((c) => !infoFor(c)?.supportsThreads);
@@ -172,7 +180,7 @@ export function Composer({ request, onClose }: { request: ComposerRequest; onClo
     return limits.length ? Math.min(...limits) : undefined;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedChannels, providers]);
-  const overReplies = replyLimit ? replies.filter((r) => countStored(r.content) > replyLimit) : [];
+  const overReplies = replyLimit ? replies.filter((r) => replyCount(r.content) > replyLimit) : [];
 
   const previewId = previewChannel && selected.includes(previewChannel) ? previewChannel : tab !== SHARED ? tab : selected[0];
   const preview = selectedChannels.find((c) => c.id === previewId);
@@ -366,6 +374,7 @@ export function Composer({ request, onClose }: { request: ComposerRequest; onClo
                   autoFocus={!editing}
                   readOnly={readOnly}
                   toolbar
+                  mentions={activeMentions}
                   aria-label={tab === SHARED ? "Post text" : `Text for ${selectedChannels.find((c) => c.id === tab)?.name}`}
                   aria-describedby="composer-counts"
                   placeholder={tab === SHARED ? "What do you want to share?" : "Write a version just for this channel"}
@@ -442,6 +451,8 @@ export function Composer({ request, onClose }: { request: ComposerRequest; onClo
                   threadless={[...new Set(threadless.map((c) => infoFor(c)?.name ?? c.provider))]}
                   limit={replyLimit}
                   hasChannels={selectedChannels.length > 0}
+                  mentions={replyMentions}
+                  measure={replyCount}
                 />
               )}
               {readOnly && replies.length > 0 && (
@@ -677,6 +688,35 @@ function ChannelPicker({ channels, selected, onToggle, locked }: { channels: Cha
   );
 }
 
+/**
+ * What typing `@` offers for text that goes to `targets`. Postiz searches
+ * accounts for one channel at a time (its global editor has no mention
+ * list), so: one platform with search gives the list (two accounts on the
+ * same platform share handles, so the first one searches); one platform
+ * without search gives its hint; several platforms give a pointer to the
+ * channel tabs, and a typed @name stays plain text.
+ */
+function mentionSetup(targets: Channel[], infoFor: (c: Channel) => ProviderInfo | undefined): MentionSetup | null {
+  if (!targets.length) return null;
+  const platforms = [...new Set(targets.map((c) => c.provider))];
+  if (platforms.length > 1) {
+    const searchable = targets.filter((c) => infoFor(c)?.mentionSearch);
+    if (!searchable.length) return null;
+    const names = [...new Set(searchable.map((c) => infoFor(c)?.name ?? c.provider))].join(" and ");
+    return {
+      channelId: null,
+      platform: null,
+      platformName: "",
+      hint: `Accounts are searched one platform at a time. To mention someone on ${names}, write that channel’s own text in its tab above. Here, @name goes out as plain text.`,
+    };
+  }
+  const info = infoFor(targets[0]);
+  const target: MentionTarget = { platform: platforms[0], format: info?.mentionFormat };
+  if (!info?.mentionSearch) return { channelId: null, platform: platforms[0], platformName: info?.name ?? platforms[0], hint: info?.mentionHint ?? null, target };
+  const usable = targets.find((c) => !c.disabled && !c.needsReconnect) ?? targets[0];
+  return { channelId: usable.id, platform: platforms[0], platformName: info.name, hint: info.mentionHint ?? null, target };
+}
+
 /** Thread replies (or the first comment): edit, reorder, add, remove, and the wait between posts. */
 function ThreadSection({
   replies,
@@ -685,6 +725,8 @@ function ThreadSection({
   threadless,
   limit,
   hasChannels,
+  mentions,
+  measure,
 }: {
   replies: Reply[];
   onChange: (r: Reply[]) => void;
@@ -692,6 +734,9 @@ function ThreadSection({
   threadless: string[];
   limit?: number;
   hasChannels: boolean;
+  mentions?: MentionSetup | null;
+  /** A reply's count as the channels get it. */
+  measure: (content: string) => number;
 }) {
   const update = (i: number, patch: Partial<Reply>) => onChange(replies.map((r, j) => (j === i ? { ...r, ...patch } : r)));
   const move = (i: number, by: number) => {
@@ -712,6 +757,8 @@ function ThreadSection({
           index={i}
           count={replies.length}
           limit={limit}
+          mentions={mentions}
+          measure={measure}
           onChange={(p) => update(i, p)}
           onMove={(by) => move(i, by)}
           onRemove={() => onChange(replies.filter((_, j) => j !== i))}
@@ -741,6 +788,8 @@ function ReplyEditor({
   index,
   count,
   limit,
+  mentions,
+  measure,
   onChange,
   onMove,
   onRemove,
@@ -749,12 +798,14 @@ function ReplyEditor({
   index: number;
   count: number;
   limit?: number;
+  mentions?: MentionSetup | null;
+  measure: (content: string) => number;
   onChange: (p: Partial<Reply>) => void;
   onMove: (by: number) => void;
   onRemove: () => void;
 }) {
   const delayId = useId();
-  const n = countStored(reply.content);
+  const n = measure(reply.content);
   const label = `Post ${index + 2}`;
   return (
     <div className="rounded-[8px] border border-line focus-within:border-line-strong">
@@ -788,7 +839,15 @@ function ReplyEditor({
           <X size={14} />
         </IconButton>
       </div>
-      <PostEditor value={reply.content} onChange={(v) => onChange({ content: v })} minHeight={60} limit={limit} aria-label={label} placeholder="Continue the thread" />
+      <PostEditor
+        value={reply.content}
+        onChange={(v) => onChange({ content: v })}
+        minHeight={60}
+        limit={limit}
+        mentions={mentions}
+        aria-label={label}
+        placeholder="Continue the thread"
+      />
       {reply.media.length > 0 && <p className="px-3.5 pb-2 text-[12px] text-muted">Keeps its {reply.media.length === 1 ? "attachment" : `${reply.media.length} attachments`}.</p>}
     </div>
   );

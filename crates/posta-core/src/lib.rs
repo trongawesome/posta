@@ -9,6 +9,7 @@ pub mod error;
 mod extras;
 pub mod media;
 pub mod media_host;
+pub mod mentions;
 pub mod oauth;
 pub mod providers;
 pub mod scheduler;
@@ -31,6 +32,7 @@ use uuid::Uuid;
 pub use clock::{Clock, MockClock, RecordingSleeper, Sleeper, SystemClock, TokioSleeper};
 pub use error::{Error, Result};
 pub use media_host::{MediaHost, S3Host};
+pub use mentions::{MAX_MENTION_RESULTS, MIN_MENTION_QUERY};
 pub use providers::{
     PendingCheck, Provider, ProviderContext, ProviderError, ProviderRegistry, PublishResult,
 };

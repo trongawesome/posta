@@ -129,3 +129,29 @@ All additive; existing calls and JSON keep their shape.
 - `ProviderInfo.sharesAppWith: string | absent`: the provider whose saved app credentials sign-in falls back to when none are saved for this one (`instagram-facebook` -> `facebook`).
 - `AppCredentialStatus.sharedFrom: string | absent`: when nothing is saved for the provider but its `sharesAppWith` provider has credentials saved, that provider's name; `fields` then holds their non-secret values and `configured` stays false. `begin_connect` uses them for fields left empty.
 - `Provider::connection_method()` and `Provider::shares_app_with()` (default `None`). Existing providers compile unchanged.
+
+## Additions 0.6: mentions
+
+All additive; existing calls and JSON keep their shape. Ported from Postiz's mention search (`integrations.controller.ts` `POST /integrations/mentions`, the providers' `mention` methods, `mention.component.tsx`).
+
+Types (camelCase JSON):
+
+- `ProviderInfo.mentionSearch: bool`: the composer can search accounts to mention on this platform.
+- `ProviderInfo.mentionHint: string | absent`: one plain sentence shown when the person types `@` (for example why a platform has no search).
+- `ProviderInfo.mentionFormat: "handle" | "linkedin" | "discord" | absent`: how a mention is written in the text sent (`@id`, `@[Name](urn:li:organization:id)`, Discord's format); absent means the mention's text (`@Name`).
+- `MentionCandidate {id, label, handle?, avatarUrl?}`: `id` is what the platform needs to write the mention (the handle on X and Bluesky) and goes into `data-mention-id`; `label` is the display name.
+- `MentionSearch {items: [MentionCandidate], message?}`: `message` is one plain sentence when the platform could not be asked (rate limit, expired sign-in, network); `items` then holds only accounts found before.
+
+Core (`Posta`):
+
+- `search_mentions(channel_id, query) -> MentionSearch`. The query is trimmed and one leading `@` dropped; under `MIN_MENTION_QUERY` (2) characters the answer is empty and the platform is not asked. Accounts found before on the same platform whose name or handle contains the query come first, then the live answer, without duplicate ids, at most `MAX_MENTION_RESULTS` (10). What the platform returns is kept in the `mention_cache` table for later searches. A 401 renews the sign-in once and retries; if renewal fails, the channel is marked `needsReconnect` and `message` says to reconnect it. Fails (`invalid`, with the platform's `mentionHint`) only for a platform without search, and for an unknown channel.
+- Mention spans in content may carry `data-mention-platform="<provider id>"`. On any other platform the span is sent as its text (`@Name`) before formatting (`text::foreign_mentions_as_text`), since an X handle means nothing on LinkedIn. Spans without the attribute (Postiz, older versions) are converted as before.
+- `Provider::searches_mentions()` (default false), `Provider::mention_hint()` (default `None`) and `Provider::search_mentions(ctx, secrets, query) -> Vec<MentionCandidate>` (default empty). Existing providers compile unchanged.
+- `HttpClient::send_once(build)`: one request, no retries, for lookups a person waits on; only a transport failure is an error. `http::search_error(platform, status, body)` maps a failed status: 429 or a rate-limit body is `Retryable` with a "wait a minute" sentence, 401 is `RefreshToken`, 403 and other 4xx are `BadBody` with the platform's message, 5xx is `Retryable`.
+- Migration: one self-contained entry creating `mention_cache (platform, id, label, handle, avatar_url, found_at)` with `CREATE TABLE IF NOT EXISTS`. It is the 4th entry in this branch; the runner is positional (`user_version` = array length), so it takes the next free position when merged after other migrations.
+
+Platforms: X searches by exact username (`GET /2/users/by/username/{username}`); Bluesky searches names and handles (`app.bsky.actor.searchActors`, limit 10) and now sends mention facets (handles resolved with `resolveHandle`). LinkedIn, Threads and Mastodon have a hint and no search. Others have neither.
+
+Tauri command added: `search_mentions {channelId, query} -> MentionSearch`.
+
+MCP: read-only tool `search_mentions {channelId, query}` returning accounts with `id`, `name`, `handle` and a ready `span` (with `data-mention-platform`) to put in that channel's `perChannel` content; `message` when the platform could not be asked. The per-platform rules in `list_channels` gain `mentions`: how to mention on a platform with search, or its hint otherwise.

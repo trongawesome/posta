@@ -2,7 +2,7 @@
 // name line, media proportions, action row), drawn with plain line icons.
 // No platform artwork beyond the simple marks in ../lib/platforms.tsx.
 
-import type { ReactNode } from "react";
+import { createContext, useContext, type ReactNode } from "react";
 import { format } from "date-fns";
 import {
   BarChart2,
@@ -20,7 +20,7 @@ import {
   ThumbsUp,
 } from "lucide-react";
 import type { Channel, MediaRef, ProviderInfo } from "../lib/types";
-import { toPlainText } from "../lib/text";
+import { toPlainText, type MentionTarget } from "../lib/text";
 import { PlatformMark } from "../lib/platforms";
 import { Avatar, MediaThumb } from "./ui";
 
@@ -36,7 +36,24 @@ export interface PreviewProps {
   settings?: Record<string, unknown>;
 }
 
+/** The platform the previewed text goes to: mentions are shown as it gets them. */
+const Target = createContext<MentionTarget | undefined>(undefined);
+
+/** Plain text as the previewed platform gets it. */
+function usePlain() {
+  const target = useContext(Target);
+  return (stored: string) => toPlainText(stored, target);
+}
+
 export function PlatformPreview(props: PreviewProps) {
+  return (
+    <Target.Provider value={{ platform: props.channel.provider, format: props.info?.mentionFormat }}>
+      <PreviewFor {...props} />
+    </Target.Provider>
+  );
+}
+
+function PreviewFor(props: PreviewProps) {
   switch (props.channel.provider) {
     case "x":
       return <XPreview {...props} />;
@@ -58,20 +75,23 @@ export function PlatformPreview(props: PreviewProps) {
 
 /** Plain text with links, mentions and hashtags tinted the way platforms do. */
 function Body({ stored, tint = "#1d9bf0", className = "", limit, placeholder = "Your post will appear here." }: { stored: string; tint?: string; className?: string; limit?: number; placeholder?: string }) {
-  let text = toPlainText(stored);
+  const target = useContext(Target);
+  let text = usePlain()(stored);
   if (!text.trim()) return <p className={`text-faint ${className}`}>{placeholder}</p>;
   let more = false;
   if (limit && [...text].length > limit) {
     text = [...text].slice(0, limit).join("").trimEnd();
     more = true;
   }
-  const parts = text.split(/(https?:\/\/[^\s]*[^\s.,;:!?)]|[@#][\p{L}\p{N}_]+(?:\.[\p{L}\p{N}_]+)*)/u);
+  // LinkedIn shows an organization mention `@[Name](urn:li:organization:id)` as the name.
+  const parts = text.split(/(@\[[^\]]*\]\(urn:li:organization:[^)]*\)|https?:\/\/[^\s]*[^\s.,;:!?)]|[@#][\p{L}\p{N}_]+(?:\.[\p{L}\p{N}_]+)*)/u);
   return (
     <p className={`whitespace-pre-wrap break-words ${className}`}>
       {parts.map((p, i) =>
-        i % 2 === 1 ? (
+        // On LinkedIn a typed @name stays plain text; only organization mentions link.
+        i % 2 === 1 && !(target?.format === "linkedin" && p.startsWith("@") && !p.startsWith("@[")) ? (
           <span key={i} style={{ color: tint }}>
-            {p}
+            {p.startsWith("@[") ? p.slice(2, p.indexOf("](")) : p}
           </span>
         ) : (
           p
@@ -255,7 +275,8 @@ function InstagramPreview({ channel, text, media, thread, settings }: PreviewPro
   const type = (settings?.postType as string | undefined) ?? "post";
   const tall = type === "reel" || type === "story";
   const username = channel.username ?? channel.name;
-  const caption = toPlainText(text);
+  const plain = usePlain();
+  const caption = plain(text);
   return (
     <Frame>
       <div className="flex items-center gap-2.5 px-3 py-2.5">
@@ -298,7 +319,7 @@ function InstagramPreview({ channel, text, media, thread, settings }: PreviewPro
         {caption.trim() ? ([...caption].length > 125 ? <>{[...caption].slice(0, 125).join("")}<span className="text-muted">… more</span></> : caption) : <span className="text-faint">Your caption will appear here.</span>}
         {thread[0] && (
           <span className="mt-1.5 block">
-            <span className="font-semibold">{username}</span> {toPlainText(thread[0])}
+            <span className="font-semibold">{username}</span> {plain(thread[0])}
           </span>
         )}
       </p>

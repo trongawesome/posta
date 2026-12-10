@@ -16,6 +16,7 @@ import type {
   ConnectOutcome,
   LateAction,
   Media,
+  MentionSearch,
   NewPost,
   Post,
   PostPatch,
@@ -209,6 +210,9 @@ export async function settingOptions(channelId: string, tool: string): Promise<{
     .filter((o): o is { value: unknown; label: unknown } => !!o && typeof o === "object" && "value" in o)
     .map((o) => ({ value: String(o.value), label: String(o.label ?? o.value) }));
 }
+
+/** Accounts to mention on the channel's platform (search_mentions). */
+export const searchMentions = (channelId: string, query: string): Promise<MentionSearch> => call("search_mentions", { channelId, query });
 
 /** What TikTok's posting screen must show for the account (the core's `creator_info` tool). */
 export interface CreatorInfo {
