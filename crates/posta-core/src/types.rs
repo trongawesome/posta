@@ -224,6 +224,9 @@ pub struct LiveEditInfo {
     /// Why not, in words a person understands (when not available).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
+    /// Thread replies can be changed too (otherwise only the first post).
+    #[serde(default)]
+    pub replies: bool,
 }
 
 /// An account that can be mentioned (`Posta::search_mentions`). Addition

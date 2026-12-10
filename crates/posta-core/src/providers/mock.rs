@@ -355,11 +355,13 @@ impl Provider for MockProvider {
             LiveEditInfo {
                 available: true,
                 reason: None,
+                replies: true,
             }
         } else {
             LiveEditInfo {
                 available: false,
                 reason: Some("Mock doesn't let apps change a post after it is published".into()),
+                replies: false,
             }
         }
     }

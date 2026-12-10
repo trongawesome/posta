@@ -51,12 +51,13 @@ use super::insights;
 use crate::analytics::{AnalyticsError, AnalyticsMetric, AnalyticsSupport};
 use super::{
     AccountDetails, Connected, Editor, GRANTED_SCOPES, MediaFile, OutgoingPost, PendingCheck,
-    Provider, ProviderContext, ProviderEnv, ProviderError, PublishResult, Release, ReplyTo,
-    Secrets, ValidationContext, lacks_permission,
+    Provider, ProviderContext, ProviderEnv, ProviderError, PublishResult, Release, RemotePost,
+    ReplyTo, Secrets, ValidationContext, lacks_permission, parse_time,
 };
 use crate::oauth::{self, AppCredentials, OAuthSpec, Pkce, RedirectStyle, TokenSet};
 use crate::types::{
-    ConnectionMethod, FieldKind, FieldSpec, ProviderInfo, ScopeOption, SettingField, SettingKind,
+    ConnectionMethod, FieldKind, FieldSpec, LiveEditInfo, PlatformPostsInfo, ProviderInfo,
+    ScopeOption, SettingField, SettingKind,
 };
 
 pub const ID: &str = "instagram";
@@ -643,6 +644,63 @@ impl IgGraph<'_> {
             }
         }
     }
+
+    /// The account's latest media (addition 0.18): `GET {ig-user}/media`
+    /// with the read token. Reads only.
+    pub(crate) async fn recent_media(&self, limit: usize) -> Result<Vec<RemotePost>, ProviderError> {
+        let user = self.user()?.to_string();
+        let limit = limit.clamp(1, 100).to_string();
+        let v = self
+            .get(
+                &self.read_token,
+                &format!("{user}/media"),
+                &[
+                    (
+                        "fields",
+                        "id,caption,media_type,media_url,thumbnail_url,permalink,timestamp",
+                    ),
+                    ("limit", limit.as_str()),
+                ],
+            )
+            .await?;
+        Ok(v["data"]
+            .as_array()
+            .map(Vec::as_slice)
+            .unwrap_or_default()
+            .iter()
+            .filter_map(|m| {
+                let id = m["id"].as_str()?;
+                let thumb = m["thumbnail_url"]
+                    .as_str()
+                    .or_else(|| {
+                        (m["media_type"].as_str() != Some("VIDEO"))
+                            .then(|| m["media_url"].as_str())
+                            .flatten()
+                    })
+                    .map(String::from);
+                Some(RemotePost {
+                    id: id.into(),
+                    url: m["permalink"].as_str().unwrap_or_default().into(),
+                    text: m["caption"].as_str().unwrap_or_default().into(),
+                    created_at: parse_time(&m["timestamp"]),
+                    media_thumb: thumb,
+                    meta: Value::Null,
+                })
+            })
+            .collect())
+    }
+}
+
+/// Instagram's API can change only whether comments are allowed on a
+/// published post, never its caption.
+pub(crate) fn no_live_edit() -> LiveEditInfo {
+    LiveEditInfo {
+        available: false,
+        reason: Some(
+            "Instagram doesn't let apps change a caption after the post is published; change it in the Instagram app".into(),
+        ),
+        replies: false,
+    }
 }
 
 /// A public URL for one file; images that are not JPEG are converted first
@@ -1061,6 +1119,29 @@ impl Provider for Instagram {
         pending: &Value,
     ) -> Result<PendingCheck, ProviderError> {
         self.publisher(secrets)?.finalize(pending).await
+    }
+
+    /// The account's latest posts (addition 0.18), with the basic
+    /// permission every Instagram sign-in asks for. Instagram can't change
+    /// a caption through its API, so `live_edit` keeps the refusal.
+    fn platform_posts(&self) -> PlatformPostsInfo {
+        PlatformPostsInfo {
+            available: true,
+            ..Default::default()
+        }
+    }
+
+    async fn recent_posts(
+        &self,
+        _ctx: &ProviderContext,
+        secrets: &Secrets,
+        limit: usize,
+    ) -> Result<Vec<RemotePost>, ProviderError> {
+        self.publisher(secrets)?.recent_media(limit).await
+    }
+
+    fn live_edit(&self) -> LiveEditInfo {
+        super::instagram::no_live_edit()
     }
 }
 

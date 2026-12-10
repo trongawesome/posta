@@ -20,12 +20,14 @@ use serde_json::{Value, json};
 
 use super::http::{Classified, Effect, HttpClient};
 use super::{
-    AccountDetails, Connected, MediaFile, OutgoingPost, Provider, ProviderError, Release, ReplyTo,
-    Secrets, field,
+    AccountDetails, Connected, MediaFile, OutgoingPost, Provider, ProviderError, Release,
+    RemotePost, ReplyTo, Secrets, field, parse_time, str_of,
 };
 use super::{ProviderContext, insights};
 use crate::analytics::{Aggregation, AnalyticsError, AnalyticsMetric, AnalyticsSupport};
-use crate::types::{AuthKind, FieldKind, FieldSpec, Fields, ProviderInfo};
+use crate::types::{
+    AuthKind, FieldKind, FieldSpec, Fields, LiveEditInfo, PlatformPostsInfo, ProviderInfo,
+};
 
 pub const MAX_LENGTH: usize = 500;
 pub const MAX_MEDIA: usize = 4;
@@ -422,5 +424,126 @@ impl Provider for Mastodon {
             AnalyticsMetric::single(label, Aggregation::Sum, &today, insights::number(&v[k]))
         })
         .collect())
+    }
+
+    /// The account's latest statuses (addition 0.18). The pasted token has
+    /// read access (the setup asks for it); a token without it gets 403.
+    fn platform_posts(&self) -> PlatformPostsInfo {
+        PlatformPostsInfo {
+            available: true,
+            ..Default::default()
+        }
+    }
+
+    /// `GET /api/v1/accounts/verify_credentials` for the account id, then
+    /// `GET /api/v1/accounts/{id}/statuses` without boosts and replies.
+    async fn recent_posts(
+        &self,
+        _ctx: &ProviderContext,
+        secrets: &Secrets,
+        limit: usize,
+    ) -> Result<Vec<RemotePost>, ProviderError> {
+        let base = secret(secrets, "instanceUrl")?;
+        let token = secret(secrets, "accessToken")?;
+        let me: Value = self
+            .http
+            .send_json(Effect::Safe, classify_list, |c| {
+                c.get(format!("{base}/api/v1/accounts/verify_credentials"))
+                    .bearer_auth(&token)
+            })
+            .await?;
+        let id = str_of(&me, "id");
+        if id.is_empty() {
+            return Err(ProviderError::BadBody(
+                "Mastodon did not say which account this is".into(),
+            ));
+        }
+        let limit = limit.clamp(1, 40).to_string();
+        let list: Value = self
+            .http
+            .send_json(Effect::Safe, classify_list, |c| {
+                c.get(format!("{base}/api/v1/accounts/{id}/statuses"))
+                    .query(&[
+                        ("limit", limit.as_str()),
+                        ("exclude_reblogs", "true"),
+                        ("exclude_replies", "true"),
+                    ])
+                    .bearer_auth(&token)
+            })
+            .await?;
+        Ok(list
+            .as_array()
+            .map(Vec::as_slice)
+            .unwrap_or_default()
+            .iter()
+            .filter(|s| !str_of(s, "id").is_empty())
+            .map(|s| {
+                let thumb = s["media_attachments"]
+                    .as_array()
+                    .and_then(|m| m.first())
+                    .and_then(|m| m["preview_url"].as_str().or(m["url"].as_str()))
+                    .map(String::from);
+                RemotePost {
+                    id: str_of(s, "id"),
+                    url: str_of(s, "url"),
+                    text: crate::text::to_preview_text(s["content"].as_str().unwrap_or_default()),
+                    created_at: parse_time(&s["created_at"]),
+                    media_thumb: thumb,
+                    meta: Value::Null,
+                }
+            })
+            .collect())
+    }
+
+    /// Mastodon 3.5 and later let the author change a status's text.
+    fn live_edit(&self) -> LiveEditInfo {
+        LiveEditInfo {
+            available: true,
+            reason: None,
+            replies: true,
+        }
+    }
+
+    /// `PUT /api/v1/statuses/{id}` with the new `status` text (sent once).
+    /// The visibility and media stay as they are.
+    async fn edit_live(
+        &self,
+        _ctx: &ProviderContext,
+        secrets: &Secrets,
+        release: &Release,
+        post: &OutgoingPost,
+    ) -> Result<(), ProviderError> {
+        let base = secret(secrets, "instanceUrl")?;
+        let token = secret(secrets, "accessToken")?;
+        let url = format!("{base}/api/v1/statuses/{}", release.id);
+        let body = json!({ "status": post.content });
+        self.http
+            .send(Effect::Edit, classify_edit, |c| {
+                c.put(&url).bearer_auth(&token).json(&body)
+            })
+            .await?;
+        Ok(())
+    }
+}
+
+/// Listing errors: a token without read access gets 403.
+fn classify_list(body: &str, status: u16) -> Option<Classified> {
+    if status == 403 {
+        return Some(super::listing_forbidden("Mastodon"));
+    }
+    classify(body, status)
+}
+
+/// Live edit errors: an older server has no edit (404 on the route), and
+/// a token without write access gets 403.
+fn classify_edit(body: &str, status: u16) -> Option<Classified> {
+    match status {
+        404 => Some(Classified::BadBody(
+            "Mastodon could not find this post to change it (it may be deleted, or the server is older than Mastodon 3.5, which can't change posts)".into(),
+        )),
+        403 => Some(Classified::BadBody(
+            "Mastodon did not let Posta change this post with this sign-in".into(),
+        )),
+        _ => classify(body, status),
     }
 }

@@ -55,13 +55,13 @@ use crate::analytics::{
 };
 use super::{
     AccountDetails, Connected, GRANTED_SCOPES, MediaFile, OutgoingPost, PendingCheck, Provider,
-    ProviderContext, ProviderEnv, ProviderError, PublishResult, Release, ReplyTo, Secrets,
-    ValidationContext, lacks_permission,
+    ProviderContext, ProviderEnv, ProviderError, PublishResult, Release, RemotePost, ReplyTo,
+    Secrets, ValidationContext, lacks_permission, parse_time,
 };
 use crate::oauth::{self, AppCredentials, OAuthSpec, Pkce, RedirectStyle, TokenSet};
 use crate::types::{
-    AccountOption, FieldKind, FieldSpec, PlatformScheduling, ProviderInfo, ScopeOption,
-    SettingField, SettingKind,
+    AccountOption, FieldKind, FieldSpec, LiveEditInfo, PlatformPostsInfo, PlatformScheduling,
+    ProviderInfo, ScopeOption, SettingField, SettingKind,
 };
 
 pub const ID: &str = "facebook";
@@ -1784,5 +1784,96 @@ impl Provider for Facebook {
         };
         let parent = reply_to.parent.url.clone();
         Ok(PublishResult::Done(release(&v, |_| parent.clone())?))
+    }
+
+    /// The Page's latest posts (addition 0.18), with `pages_read_engagement`,
+    /// which every Facebook sign-in already asks for.
+    fn platform_posts(&self) -> PlatformPostsInfo {
+        PlatformPostsInfo {
+            available: true,
+            ..Default::default()
+        }
+    }
+
+    /// `GET /{page}/published_posts` with the Page token.
+    async fn recent_posts(
+        &self,
+        _ctx: &ProviderContext,
+        secrets: &Secrets,
+        limit: usize,
+    ) -> Result<Vec<RemotePost>, ProviderError> {
+        let page = page_of(secrets)?;
+        let token = oauth::access_token(secrets)?.to_string();
+        let url = self.graph(&format!("/{page}/published_posts"));
+        let limit = limit.clamp(1, 100).to_string();
+        let v = graph_get(
+            &self.http,
+            classify,
+            &url,
+            &[
+                ("fields", "id,message,created_time,permalink_url,full_picture"),
+                ("limit", limit.as_str()),
+                ("access_token", token.as_str()),
+            ],
+        )
+        .await?;
+        Ok(v["data"]
+            .as_array()
+            .map(Vec::as_slice)
+            .unwrap_or_default()
+            .iter()
+            .filter_map(|p| {
+                let id = p["id"].as_str()?;
+                Some(RemotePost {
+                    id: id.into(),
+                    url: p["permalink_url"]
+                        .as_str()
+                        .map(String::from)
+                        .unwrap_or_else(|| format!("https://www.facebook.com/{id}")),
+                    text: p["message"].as_str().unwrap_or_default().into(),
+                    created_at: parse_time(&p["created_time"]),
+                    media_thumb: p["full_picture"].as_str().map(String::from),
+                    meta: Value::Null,
+                })
+            })
+            .collect())
+    }
+
+    /// A Page feed post's text can be changed (Graph API "Page Post":
+    /// update with `message`, `pages_manage_posts`). Not stories, videos
+    /// or reels, and not comments.
+    fn live_edit(&self) -> LiveEditInfo {
+        LiveEditInfo {
+            available: true,
+            reason: None,
+            replies: false,
+        }
+    }
+
+    /// `POST /{page-post-id}` with `message`, sent once.
+    async fn edit_live(
+        &self,
+        _ctx: &ProviderContext,
+        secrets: &Secrets,
+        release: &Release,
+        post: &OutgoingPost,
+    ) -> Result<(), ProviderError> {
+        let page = page_of(secrets)?;
+        if is_story(&post.settings) || !release.id.starts_with(&format!("{page}_")) {
+            return Err(ProviderError::BadBody(
+                "Facebook lets apps change the text of a Page post only; stories, videos and reels can't be changed".into(),
+            ));
+        }
+        let token = oauth::access_token(secrets)?.to_string();
+        let url = self.graph(&format!("/{}", release.id));
+        let body = json!({ "message": post.content });
+        self.http
+            .send(Effect::Edit, classify, |c| {
+                c.post(&url)
+                    .query(&[("access_token", token.as_str())])
+                    .json(&body)
+            })
+            .await?;
+        Ok(())
     }
 }

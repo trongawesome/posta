@@ -450,4 +450,26 @@ mod tests {
         // No change, no question.
         assert!(for_post_edit(now, &soon, false, &PostEdit::default()).is_none());
     }
+
+    #[test]
+    fn linking_live_edits_and_paid_reads_always_ask() {
+        let p = post(PostStatus::NeedsReview, None);
+        let why = for_link(&p, "Mastodon", "https://m.example/@me/1", 0);
+        assert!(why.contains("needs_review"));
+        assert!(why.contains("https://m.example/@me/1"));
+        assert!(why.contains("will not send it"));
+        assert!(for_link(&p, "Mastodon", "", 1).contains("the scheduled reply of its thread then goes out"));
+        assert!(for_link(&p, "Mastodon", "", 3).contains("3 scheduled replies"));
+        assert!(for_live_edit("LinkedIn", "https://l.example/1").contains("everyone who can see it"));
+        assert!(for_paid_read("one read").contains("one read"));
+        // Bound to the action and the arguments like every other question.
+        let c = Confirmations::default();
+        let args = serde_json::json!({ "id": "p1", "remoteId": "r1" });
+        let t = c.issue("link_platform_post", &args);
+        assert!(!c.redeem(&t, "edit_live_post", &args));
+        let t = c.issue("link_platform_post", &args);
+        assert!(!c.redeem(&t, "link_platform_post", &serde_json::json!({ "id": "p1", "remoteId": "r2" })));
+        let t = c.issue("link_platform_post", &args);
+        assert!(c.redeem(&t, "link_platform_post", &args));
+    }
 }

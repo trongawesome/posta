@@ -718,6 +718,11 @@ impl Posta {
             return Err(Error::Invalid("the new text is empty".into()));
         }
         let reply = post.parent_id.is_some();
+        if reply && !support.replies {
+            return Err(Error::Invalid(format!(
+                "on {name} Posta can change only the first post of a thread, not a reply"
+            )));
+        }
         let root_settings = if reply {
             self.root_settings_of(&post)?
         } else {

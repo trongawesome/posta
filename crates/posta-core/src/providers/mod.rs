@@ -328,6 +328,39 @@ pub fn is_provisional(meta: &Value) -> bool {
     meta.get(PROVISIONAL).and_then(Value::as_bool) == Some(true)
 }
 
+/// A platform's time stamp: RFC 3339 (`2026-06-01T12:00:00.000Z`), Graph
+/// API's `2026-06-01T12:00:00+0000`, or Unix seconds (a number or digits).
+pub(crate) fn parse_time(v: &Value) -> Option<DateTime<Utc>> {
+    if let Some(n) = v.as_i64() {
+        return DateTime::from_timestamp(n, 0);
+    }
+    let s = v.as_str()?.trim();
+    if let Ok(d) = DateTime::parse_from_rfc3339(s) {
+        return Some(d.with_timezone(&Utc));
+    }
+    if let Ok(d) = DateTime::parse_from_str(s, "%Y-%m-%dT%H:%M:%S%z") {
+        return Some(d.with_timezone(&Utc));
+    }
+    s.parse::<i64>()
+        .ok()
+        .and_then(|n| DateTime::from_timestamp(n, 0))
+}
+
+/// `v[key]` as a string, or empty.
+pub(crate) fn str_of(v: &Value, key: &str) -> String {
+    v.get(key)
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_string()
+}
+
+/// A listing's error for an HTTP 403 (a sign-in without read access).
+pub(crate) fn listing_forbidden(platform: &str) -> http::Classified {
+    http::Classified::BadBody(format!(
+        "{platform} did not let Posta read your posts with this sign-in. Reconnect the channel and allow reading"
+    ))
+}
+
 /// Where a thread reply goes.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ReplyTo {
@@ -1043,6 +1076,7 @@ pub trait Provider: Send + Sync {
                 "{} doesn't let apps change a post after it is published",
                 self.info().name
             )),
+            replies: false,
         }
     }
 

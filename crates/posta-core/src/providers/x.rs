@@ -44,10 +44,11 @@ use super::insights;
 use super::{
     AccountDetails, Connected, Editor, MediaFile, MentionCandidate, MentionFormat, OutgoingPost,
     PendingCheck,
-    Provider, ProviderContext, ProviderEnv, ProviderError, PublishResult, Release, ReplyTo,
-    Secrets, ValidationContext,
+    Provider, ProviderContext, ProviderEnv, ProviderError, PublishResult, Release, RemotePost,
+    ReplyTo, Secrets, ValidationContext, parse_time,
 };
 use crate::analytics::{Aggregation, AnalyticsError, AnalyticsMetric, AnalyticsSupport};
+use crate::types::{LiveEditInfo, PlatformPostsInfo};
 use crate::oauth::{self, AppCredentials, OAuthSpec, Pkce, RedirectStyle, TokenSet};
 use crate::types::{FieldKind, FieldSpec, ProviderInfo, SettingField, SettingKind};
 
@@ -1034,6 +1035,93 @@ impl Provider for X {
                 AnalyticsMetric::single(label, Aggregation::Sum, &today, insights::number(&m[*key]))
             })
             .collect())
+    }
+
+    /// The account's latest posts (addition 0.18), with the `tweet.read`
+    /// permission Posta already asks for. Every listing is a billed read,
+    /// so the core lists only when the person asks (`cost_note`).
+    fn platform_posts(&self) -> PlatformPostsInfo {
+        PlatformPostsInfo {
+            available: true,
+            cost_note: Some(
+                "X charges your developer app for every read. Listing your latest posts is one read".into(),
+            ),
+            ..Default::default()
+        }
+    }
+
+    /// `GET /2/users/{id}/tweets` without replies and reposts, one page.
+    async fn recent_posts(
+        &self,
+        _ctx: &ProviderContext,
+        secrets: &Secrets,
+        limit: usize,
+    ) -> Result<Vec<RemotePost>, ProviderError> {
+        let token = oauth::access_token(secrets)?.to_string();
+        let user = secrets
+            .get("userId")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+            .ok_or_else(|| {
+                ProviderError::Disconnected(
+                    "the stored X sign-in has no account id; reconnect the channel".into(),
+                )
+            })?
+            .to_string();
+        let name = username(secrets);
+        let url = format!("{}/2/users/{user}/tweets", self.api);
+        // X takes 5 to 100.
+        let max = limit.clamp(5, 100).to_string();
+        let v: Value = self
+            .http
+            .send_json(Effect::Safe, classify, |c| {
+                c.get(&url).bearer_auth(&token).query(&[
+                    ("tweet.fields", "created_at,attachments"),
+                    ("expansions", "attachments.media_keys"),
+                    ("media.fields", "preview_image_url,url"),
+                    ("exclude", "replies,retweets"),
+                    ("max_results", max.as_str()),
+                ])
+            })
+            .await?;
+        let media = v["includes"]["media"].as_array().cloned().unwrap_or_default();
+        let thumb_of = |t: &Value| {
+            let key = t["attachments"]["media_keys"][0].as_str()?;
+            let m = media.iter().find(|m| m["media_key"].as_str() == Some(key))?;
+            m["preview_image_url"]
+                .as_str()
+                .or(m["url"].as_str())
+                .map(String::from)
+        };
+        Ok(v["data"]
+            .as_array()
+            .map(Vec::as_slice)
+            .unwrap_or_default()
+            .iter()
+            .filter_map(|t| {
+                let id = t["id"].as_str()?;
+                Some(RemotePost {
+                    id: id.into(),
+                    url: format!("https://x.com/{name}/status/{id}"),
+                    text: t["text"].as_str().unwrap_or_default().into(),
+                    created_at: parse_time(&t["created_at"]),
+                    media_thumb: thumb_of(t),
+                    meta: Value::Null,
+                })
+            })
+            .take(limit)
+            .collect())
+    }
+
+    fn live_edit(&self) -> LiveEditInfo {
+        LiveEditInfo {
+            available: false,
+            reason: Some(
+                "X doesn't let apps change a post after it is published (editing is only in X's own app, for a short time)".into(),
+            ),
+
+            replies: false,
+        }
     }
 }
 

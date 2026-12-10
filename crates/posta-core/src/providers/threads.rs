@@ -59,13 +59,16 @@ use serde_json::{Value, json};
 use super::http::{Classified, Effect, HttpClient, platform_message};
 use super::{
     AccountDetails, Connected, Editor, MediaFile, OutgoingPost, PendingCheck, Provider,
-    ProviderContext, ProviderEnv, ProviderError, PublishResult, Release, ReplyTo, Secrets,
-    ValidationContext,
+    ProviderContext, ProviderEnv, ProviderError, PublishResult, Release, RemotePost, ReplyTo,
+    Secrets, ValidationContext, parse_time,
 };
 use crate::oauth::{self, AppCredentials, OAuthSpec, Pkce, RedirectStyle, TokenSet};
 use super::insights;
 use crate::analytics::{Aggregation, AnalyticsError, AnalyticsMetric, AnalyticsSupport};
-use crate::types::{FieldKind, FieldSpec, ProviderInfo, ScopeOption, SettingField, SettingKind};
+use crate::types::{
+    FieldKind, FieldSpec, LiveEditInfo, PlatformPostsInfo, ProviderInfo, ScopeOption,
+    SettingField, SettingKind,
+};
 
 pub const ID: &str = "threads";
 /// The Graph version in Meta's Threads examples (and Postiz).
@@ -883,6 +886,86 @@ impl Provider for Threads {
                 ))
             })
             .collect())
+    }
+
+    /// The profile's latest posts (addition 0.18), with `threads_basic`,
+    /// which every Threads sign-in asks for. Threads can't change a post
+    /// after it is published, so `live_edit` keeps the refusal.
+    fn platform_posts(&self) -> PlatformPostsInfo {
+        PlatformPostsInfo {
+            available: true,
+            ..Default::default()
+        }
+    }
+
+    /// `GET /{user}/threads` with the post's text, time, address and media.
+    async fn recent_posts(
+        &self,
+        _ctx: &ProviderContext,
+        secrets: &Secrets,
+        limit: usize,
+    ) -> Result<Vec<RemotePost>, ProviderError> {
+        let token = oauth::access_token(secrets)?.to_string();
+        let user = secrets
+            .get(USER_ID)
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+            .ok_or_else(|| {
+                ProviderError::Disconnected(
+                    "the stored Threads sign-in has no account id; reconnect the channel".into(),
+                )
+            })?
+            .to_string();
+        let limit = limit.clamp(1, 100).to_string();
+        let v = self
+            .get(
+                &token,
+                &format!("{user}/threads"),
+                &[
+                    (
+                        "fields",
+                        "id,text,timestamp,permalink,media_type,media_url,thumbnail_url",
+                    ),
+                    ("limit", limit.as_str()),
+                ],
+            )
+            .await?;
+        Ok(v["data"]
+            .as_array()
+            .map(Vec::as_slice)
+            .unwrap_or_default()
+            .iter()
+            .filter(|t| t["media_type"].as_str() != Some("REPOST_FACADE"))
+            .filter_map(|t| {
+                let id = t["id"].as_str()?;
+                let thumb = t["thumbnail_url"]
+                    .as_str()
+                    .or_else(|| {
+                        (t["media_type"].as_str() == Some("IMAGE"))
+                            .then(|| t["media_url"].as_str())
+                            .flatten()
+                    })
+                    .map(String::from);
+                Some(RemotePost {
+                    id: id.into(),
+                    url: t["permalink"].as_str().unwrap_or_default().into(),
+                    text: t["text"].as_str().unwrap_or_default().into(),
+                    created_at: parse_time(&t["timestamp"]),
+                    media_thumb: thumb,
+                    meta: Value::Null,
+                })
+            })
+            .collect())
+    }
+
+    fn live_edit(&self) -> LiveEditInfo {
+        LiveEditInfo {
+            available: false,
+            reason: Some(
+                "Threads doesn't let apps change a post after it is published".into(),
+            ),
+            replies: false,
+        }
     }
 }
 
