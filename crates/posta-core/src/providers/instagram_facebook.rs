@@ -68,12 +68,14 @@ use super::insights;
 use super::instagram::{self, IgGraph, TokenIn, USER_ID, USERNAME};
 use super::{
     AccountDetails, Connected, Editor, OutgoingPost, PendingCheck, Provider, ProviderContext,
-    ProviderEnv, ProviderError, PublishResult, Release, ReplyTo, Secrets, ValidationContext,
+    ProviderEnv, ProviderError, PublishResult, Release, RemotePost, ReplyTo, Secrets,
+    ValidationContext,
 };
 use crate::analytics::{AnalyticsError, AnalyticsMetric, AnalyticsSupport};
 use crate::oauth::{self, AppCredentials, OAuthSpec, TokenSet};
 use crate::types::{
-    AccountOption, ConnectionMethod, FieldKind, FieldSpec, ProviderInfo, ScopeOption, SettingField,
+    AccountOption, ConnectionMethod, FieldKind, FieldSpec, LiveEditInfo, PlatformPostsInfo,
+    ProviderInfo, ScopeOption, SettingField,
 };
 
 pub const ID: &str = "instagram-facebook";
@@ -594,5 +596,28 @@ impl Provider for InstagramFacebook {
         pending: &Value,
     ) -> Result<PendingCheck, ProviderError> {
         self.publisher(secrets)?.finalize(pending).await
+    }
+
+    /// The account's latest posts (addition 0.18), with the basic
+    /// permission every Instagram sign-in asks for. Instagram can't change
+    /// a caption through its API, so `live_edit` keeps the refusal.
+    fn platform_posts(&self) -> PlatformPostsInfo {
+        PlatformPostsInfo {
+            available: true,
+            ..Default::default()
+        }
+    }
+
+    async fn recent_posts(
+        &self,
+        _ctx: &ProviderContext,
+        secrets: &Secrets,
+        limit: usize,
+    ) -> Result<Vec<RemotePost>, ProviderError> {
+        self.publisher(secrets)?.recent_media(limit).await
+    }
+
+    fn live_edit(&self) -> LiveEditInfo {
+        instagram::no_live_edit()
     }
 }

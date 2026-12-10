@@ -10,7 +10,11 @@
 //! - schedules again a post that is `failed`, `needs_review` or late,
 //! - deletes something (a post, replies of a thread, a recurring post), or
 //! - creates or changes a rule that sends by itself (a recurring post, a
-//!   plug).
+//!   plug),
+//! - marks a post as published by connecting it to a post already on the
+//!   platform ([`for_link`]), or changes the text of a live post
+//!   ([`for_live_edit`]), or
+//! - reads from a platform that bills every read ([`for_paid_read`]).
 //!
 //! **The token.** Such a call is refused with a `confirmationToken`: random,
 //! bound to the exact action and arguments, valid [`TOKEN_TTL`] and once.
@@ -275,6 +279,58 @@ pub fn for_rule(what: &str) -> String {
     what.to_string()
 }
 
+/// Connecting a post to one already on the platform (`Posta::link_platform_post`):
+/// always confirmed. Posta then counts the post as published and never
+/// sends it; `url` is the platform post's address, `replies_follow` how
+/// many scheduled replies of its thread then go out after their delays.
+/// Addition (0.18).
+pub fn for_link(post: &Post, platform: &str, url: &str, replies_follow: usize) -> String {
+    let what = if url.is_empty() {
+        format!("the {platform} post chosen")
+    } else {
+        format!("the {platform} post at {url}")
+    };
+    let mut why = format!(
+        "it marks this {} post as published, as {what}, so Posta will not send it",
+        post.status.as_str()
+    );
+    if replies_follow > 0 {
+        why.push_str(&format!(
+            "; the {} of its thread then go{} out after {} delay",
+            if replies_follow == 1 {
+                "scheduled reply".to_string()
+            } else {
+                format!("{replies_follow} scheduled replies")
+            },
+            if replies_follow == 1 { "es" } else { "" },
+            if replies_follow == 1 { "its" } else { "their" },
+        ));
+    }
+    why
+}
+
+/// Changing the text of a post that is already live (`Posta::edit_live_post`):
+/// always confirmed, since everyone who can see the post sees the change.
+/// Addition (0.18).
+pub fn for_live_edit(platform: &str, url: &str) -> String {
+    if url.is_empty() {
+        format!(
+            "it changes the text of a post that is live on {platform}, where everyone who can see it sees the change"
+        )
+    } else {
+        format!(
+            "it changes the text of the post live on {platform} at {url}, where everyone who can see it sees the change"
+        )
+    }
+}
+
+/// A read the person pays for (listing posts on X, which bills every read):
+/// confirmed so it happens only when asked for. `note` is the platform's
+/// cost note. Addition (0.18).
+pub fn for_paid_read(note: &str) -> String {
+    format!("it reads from a platform that charges for reads ({note})")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -396,5 +452,36 @@ mod tests {
         );
         // No change, no question.
         assert!(for_post_edit(now, &soon, false, &PostEdit::default()).is_none());
+    }
+
+    #[test]
+    fn linking_live_edits_and_paid_reads_always_ask() {
+        let p = post(PostStatus::NeedsReview, None);
+        let why = for_link(&p, "Mastodon", "https://m.example/@me/1", 0);
+        assert!(why.contains("needs_review"));
+        assert!(why.contains("https://m.example/@me/1"));
+        assert!(why.contains("will not send it"));
+        assert!(
+            for_link(&p, "Mastodon", "", 1)
+                .contains("the scheduled reply of its thread then goes out")
+        );
+        assert!(for_link(&p, "Mastodon", "", 3).contains("3 scheduled replies"));
+        assert!(
+            for_live_edit("LinkedIn", "https://l.example/1").contains("everyone who can see it")
+        );
+        assert!(for_paid_read("one read").contains("one read"));
+        // Bound to the action and the arguments like every other question.
+        let c = Confirmations::default();
+        let args = serde_json::json!({ "id": "p1", "remoteId": "r1" });
+        let t = c.issue("link_platform_post", &args);
+        assert!(!c.redeem(&t, "edit_live_post", &args));
+        let t = c.issue("link_platform_post", &args);
+        assert!(!c.redeem(
+            &t,
+            "link_platform_post",
+            &serde_json::json!({ "id": "p1", "remoteId": "r2" })
+        ));
+        let t = c.issue("link_platform_post", &args);
+        assert!(c.redeem(&t, "link_platform_post", &args));
     }
 }

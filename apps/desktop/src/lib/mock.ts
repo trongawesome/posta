@@ -12,7 +12,7 @@
 
 import { addDays, setHours, setMinutes, startOfWeek, subDays, subHours } from "date-fns";
 import { PostaError } from "./errors";
-import { countStored } from "./text";
+import { countStored, previewText } from "./text";
 import type {
   AccountOption,
   AnalyticsMetric,
@@ -35,6 +35,7 @@ import type {
   MentionSearch,
   NewPost,
   Page,
+  PlatformPostList,
   Post,
   PostAnalytics,
   PostFamily,
@@ -255,6 +256,13 @@ const providers: ProviderInfo[] = [
       { key: "instanceUrl", label: "Instance address", kind: "text", hint: "for example https://mastodon.social", required: true },
       { key: "accessToken", label: "Access token", kind: "password", hint: "Preferences > Development > New application, with read and write scopes", required: true },
     ],
+    revokesAccess: true,
+    // Core mastodon.rs: sign in on your own server (begin_server_connect).
+    serverSignIn: {
+      scopes: ["read:accounts", "read:statuses", "write:statuses", "write:media"],
+      redirectUri: "http://127.0.0.1:8724/mastodon/callback",
+      example: "mastodon.social",
+    },
     settingsFields: [
       sf("visibility", "Visibility", "select", { defaultValue: "public", options: opts(["public", "Public"], ["unlisted", "Quiet public"], ["private", "Followers only"]) }),
       sf("spoiler", "Content warning", "text", { hint: "Optional. Readers see this first and tap to show the post." }),
@@ -521,6 +529,21 @@ let channels: Channel[] = emptyStart
       // A second X account, so other accounts can repost (plugs, 0.16).
       newChannel({ id: uuid(), provider: "x", name: "Lindqvist Studio", username: "lindqvist_studio", avatarUrl: null, disabled: false, needsReconnect: false, createdAt: iso(subDays(now, 8)), customerId: studioGroup }),
     ];
+
+// Posts on the platform (core 0.18): what each platform allows, as in the core.
+for (const p of providers) {
+  p.platformPosts =
+    p.id === "linkedin"
+      ? { available: false, reason: "LinkedIn lets only apps it has approved read your posts, so Posta can't list them. Open the post on LinkedIn and copy its address instead", permissions: ["r_member_social"] }
+      : p.id === "tiktok"
+        ? { available: true, permissions: ["video.list"], option: "analytics" }
+        : p.id === "x"
+          ? { available: true, permissions: [], costNote: "X charges your developer app for every read. Listing your latest posts is one read" }
+          : { available: true, permissions: [] };
+  p.liveEdit = ["mastodon", "linkedin", "facebook", "mock"].includes(p.id)
+    ? { available: true, replies: p.id === "mastodon" || p.id === "mock" }
+    : { available: false, reason: `${p.name} doesn't let apps change a post after it is published`, replies: false };
+}
 
 const infoOf = (provider: string) => providers.find((p) => p.id === provider);
 
@@ -1542,6 +1565,70 @@ export const mock = {
     return structuredClone(ch);
   },
 
+  async platform_posts(args: { id: string; goAhead?: boolean; refresh?: boolean }): Promise<PlatformPostList> {
+    await delay(500);
+    const post = requirePost(args.id);
+    const ch = requireChannel(post.channelId);
+    const info = infoOf(ch.provider)!;
+    const pp = info.platformPosts ?? { available: false, permissions: [] };
+    const canLink = post.status !== "publishing" && !(post.status === "published" && post.releaseUrl);
+    const base: PlatformPostList = { postId: post.id, channelId: ch.id, provider: ch.provider, platform: info.name, status: "ok", permissions: pp.permissions, option: pp.option, costNote: pp.costNote, posts: [], canLink };
+    if (!pp.available) return { ...base, status: "notAvailable", reason: pp.reason };
+    if (pp.costNote && !args.goAhead) return { ...base, status: "needsGoAhead", reason: `${info.name} charges for reading your posts, so Posta looks only when you ask` };
+    const at = (p: Post) => p.publishedAt ?? p.publishAt ?? p.createdAt;
+    const remote = posts
+      .filter((p) => p.channelId === ch.id && !p.parentId && (p.status === "published" || p.id === post.id))
+      .sort((a, b) => at(b).localeCompare(at(a)))
+      .slice(0, 20)
+      .map((p) => {
+        const rid = `${ch.provider}-${p.id.slice(0, 8)}`;
+        return {
+          id: rid,
+          url: p.status === "published" && p.releaseUrl ? p.releaseUrl : `https://example.com/${rid}`,
+          text: previewText(p.content),
+          createdAt: p.status === "published" ? at(p) : iso(new Date(new Date(at(p)).getTime() + 60_000)),
+          mediaThumb: null,
+          matches: p.id === post.id,
+          linkedPostId: p.status === "published" ? p.id : null,
+        };
+      });
+    const own = remote.find((r) => r.matches);
+    return { ...base, posts: remote, suggestion: canLink && own ? own.id : null, fetchedAt: iso(new Date()) };
+  },
+
+  async link_platform_post(args: { id: string; remoteId: string }): Promise<Post> {
+    await delay(300);
+    const p = requirePost(args.id);
+    if (p.status === "publishing") throw new PostaError("invalid", "Posta is sending this post right now. Wait until it is done");
+    const stamp = iso(new Date());
+    Object.assign(p, { status: "published", publishedAt: stamp, releaseUrl: `https://example.com/${args.remoteId}`, error: null, updatedAt: stamp });
+    attemptLog.set(p.id, [...(attemptLog.get(p.id) ?? []), { attempt: (attemptLog.get(p.id)?.length ?? 0) + 1, outcome: "linked", message: `Connected by hand to https://example.com/${args.remoteId}. Posta did not send anything` }]);
+    changed();
+    return structuredClone(p);
+  },
+
+  async mark_not_published(args: { id: string; status: "draft" | "scheduled"; publishAt?: string | null }): Promise<Post> {
+    await delay(200);
+    const p = requirePost(args.id);
+    if (p.status !== "needs_review") throw new PostaError("invalid", `Only a post waiting for review can be marked as not published (this one is ${p.status})`);
+    for (const id of [p.id, ...descendants(p.id)]) Object.assign(requirePost(id), { status: args.status, error: null, publishAt: args.publishAt ?? requirePost(id).publishAt, updatedAt: iso(new Date()) });
+    attemptLog.set(p.id, [...(attemptLog.get(p.id) ?? []), { attempt: attemptLog.get(p.id)?.length ?? 0, outcome: "not_sent", message: `Marked by hand as not published; now ${args.status}` }]);
+    changed();
+    return structuredClone(p);
+  },
+
+  async edit_live_post(args: { id: string; content: string }): Promise<Post> {
+    await delay(600);
+    const p = requirePost(args.id);
+    const info = infoOf(requireChannel(p.channelId).provider)!;
+    if (!info.liveEdit?.available) throw new PostaError("invalid", info.liveEdit?.reason ?? `${info.name} doesn't let apps change a post after it is published`);
+    if (p.status !== "published") throw new PostaError("invalid", `Only a published post can be changed on ${info.name} (this one is ${p.status})`);
+    Object.assign(p, { content: args.content, updatedAt: iso(new Date()) });
+    attemptLog.set(p.id, [...(attemptLog.get(p.id) ?? []), { attempt: attemptLog.get(p.id)?.length ?? 1, outcome: "edited", message: `Changed the text of the live post on ${info.name}` }]);
+    changed();
+    return structuredClone(p);
+  },
+
   async attempts(args: { id: string }): Promise<Attempt[]> {
     await delay();
     requirePost(args.id);
@@ -1577,6 +1664,37 @@ export const mock = {
       sessionId: id,
       redirectUri,
       authUrl: `https://auth.example/${p.id}/authorize?client_id=${encodeURIComponent(String(fields.client_id ?? ""))}&redirect_uri=${encodeURIComponent(redirectUri)}&state=${state}`,
+    };
+  },
+
+  /**
+   * Core begin_server_connect (Mastodon). Like the core: an address on this
+   * computer or a local network is refused, and a server with "closed" in
+   * its name refuses to register Posta, to show the fallback to a token.
+   */
+  async begin_server_connect(args: { provider: string; server: string }): Promise<ConnectStart> {
+    await delay(500);
+    const p = infoOf(args.provider);
+    if (!p?.serverSignIn) throw new PostaError("invalid", `${p?.name ?? args.provider} does not sign in on a server you name`);
+    const raw = args.server.trim();
+    if (!raw) throw new PostaError("invalid", "Enter your server's address, for example mastodon.social");
+    const host = (raw.includes("@") && !raw.includes("/") ? raw.split("@").pop()! : raw.replace(/^https:\/\//i, "").replace(/\/$/, "")).toLowerCase();
+    if (/^[a-z]+:\/\//.test(host)) throw new PostaError("invalid", "Posta signs in to servers over https:// only");
+    if (/[/?#:@]/.test(host)) throw new PostaError("invalid", "Type only the server's name, without a path or anything after it (for example mastodon.social)");
+    if (/^[\d.]+$/.test(host) || !host.includes(".") || /\.(local|lan|home|internal|localhost)$/.test(host))
+      throw new PostaError("invalid", `${host} is a name on this computer or a local network. Posta signs in only to servers on the internet`);
+    if (host.includes("closed"))
+      throw new PostaError("provider_bad_body", `${host} did not let Posta register (Registrations are closed). Some servers close this to new apps. Connect with an access token instead (Advanced).`);
+    const id = uuid();
+    const state = uuid().replace(/-/g, "");
+    const session: MockSession = { id, provider: p.id, fields: { server: host }, state, waiters: [] };
+    sessions.set(id, session);
+    session.timer = setTimeout(() => settleSession(session), 6_000);
+    const redirectUri = p.serverSignIn.redirectUri;
+    return {
+      sessionId: id,
+      redirectUri,
+      authUrl: `https://${host}/oauth/authorize?response_type=code&client_id=mock&redirect_uri=${encodeURIComponent(redirectUri)}&state=${state}`,
     };
   },
 

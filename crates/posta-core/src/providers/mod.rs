@@ -19,14 +19,14 @@ use serde_json::Value;
 
 pub use crate::media_host::MediaHost;
 pub use crate::oauth::{
-    AppCredentials, AuthorizeRequest, OAuthSpec, Pkce, RedirectStyle, TokenSet,
+    AppCredentials, AuthorizeRequest, OAuthSpec, Pkce, RedirectStyle, ServerSignIn, TokenSet,
 };
 pub use posta_text::{Editor, MentionFormat};
 
 pub use crate::types::MentionCandidate;
 use crate::types::{
-    AccountOption, ConnectionMethod, Fields, PlatformScheduling, ProviderInfo, SettingField,
-    ToolSpec,
+    AccountOption, ConnectionMethod, Fields, LiveEditInfo, PlatformPostsInfo, PlatformScheduling,
+    ProviderInfo, SettingField, ToolSpec,
 };
 
 /// Declares the built-in provider modules and registers them. Each module
@@ -283,6 +283,98 @@ pub struct Release {
     /// (for example Bluesky's `uri` and `cid`).
     #[serde(default)]
     pub meta: Value,
+}
+
+/// A post on the platform, as the account's recent posts list it
+/// (`Provider::recent_posts`; Postiz `missing()` returns `{id, url}`).
+/// Addition (0.18).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RemotePost {
+    /// The platform's id, as Posta stores it for a post it published (the
+    /// `Release::id` the provider's publish would have returned).
+    pub id: String,
+    /// The post's address on the platform (may be empty when the platform
+    /// gives none).
+    pub url: String,
+    /// The post's text as plain text (may be empty).
+    pub text: String,
+    /// When the platform says the post was made.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub created_at: Option<DateTime<Utc>>,
+    /// A small picture of the post's first image or video, if any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub media_thumb: Option<String>,
+    /// What Posta stores with the release (`Release::meta`), such as
+    /// Bluesky's `uri` and `cid`, so replies can follow it.
+    #[serde(default, skip_serializing_if = "Value::is_null")]
+    pub meta: Value,
+}
+
+impl RemotePost {
+    /// The release Posta stores when this post is connected.
+    pub fn release(&self) -> Release {
+        Release {
+            id: self.id.clone(),
+            url: self.url.clone(),
+            meta: self.meta.clone(),
+        }
+    }
+}
+
+/// What `resolve_release` found out about a published post whose stored id
+/// is provisional (Postiz `resolveReleaseId`). Addition (0.18).
+#[derive(Debug, Clone, PartialEq)]
+pub enum ReleaseCheck {
+    /// The platform's final id and address.
+    Resolved(Release),
+    /// No final id yet; ask again later.
+    NotYet,
+    /// The post will never get one (the reason, in words).
+    Never(String),
+}
+
+/// Release meta key: the stored id is provisional and the scheduler asks
+/// `resolve_release` for the final one (TikTok's publish id until
+/// moderation gives the video its id). Addition (0.18).
+pub const PROVISIONAL: &str = "provisional";
+
+/// Whether a stored release is provisional ([`PROVISIONAL`]).
+pub fn is_provisional(meta: &Value) -> bool {
+    meta.get(PROVISIONAL).and_then(Value::as_bool) == Some(true)
+}
+
+/// A platform's time stamp: RFC 3339 (`2026-06-01T12:00:00.000Z`), Graph
+/// API's `2026-06-01T12:00:00+0000`, or Unix seconds (a number or digits).
+pub(crate) fn parse_time(v: &Value) -> Option<DateTime<Utc>> {
+    if let Some(n) = v.as_i64() {
+        return DateTime::from_timestamp(n, 0);
+    }
+    let s = v.as_str()?.trim();
+    if let Ok(d) = DateTime::parse_from_rfc3339(s) {
+        return Some(d.with_timezone(&Utc));
+    }
+    if let Ok(d) = DateTime::parse_from_str(s, "%Y-%m-%dT%H:%M:%S%z") {
+        return Some(d.with_timezone(&Utc));
+    }
+    s.parse::<i64>()
+        .ok()
+        .and_then(|n| DateTime::from_timestamp(n, 0))
+}
+
+/// `v[key]` as a string, or empty.
+pub(crate) fn str_of(v: &Value, key: &str) -> String {
+    v.get(key)
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_string()
+}
+
+/// A listing's error for an HTTP 403 (a sign-in without read access).
+pub(crate) fn listing_forbidden(platform: &str) -> http::Classified {
+    http::Classified::BadBody(format!(
+        "{platform} did not let Posta read your posts with this sign-in. Reconnect the channel and allow reading"
+    ))
 }
 
 /// Where a thread reply goes.
@@ -703,6 +795,38 @@ pub trait Provider: Send + Sync {
         None
     }
 
+    // ------------------------------------------- browser sign-in per server
+
+    /// The person signs in on a server they name (Mastodon and servers with
+    /// the same API): `Posta::begin_server_connect`. `Some` describes it for
+    /// the setup screen. Default: `None`. Addition (0.18).
+    fn server_sign_in(&self) -> Option<crate::types::ServerSignInInfo> {
+        None
+    }
+
+    /// Checks the server address the person typed and returns the server's
+    /// base address (`https://mastodon.social`). Nothing is sent. The error
+    /// is a sentence for the person.
+    fn check_server(&self, _input: &str) -> Result<String, String> {
+        Err("this platform does not sign in on a server you name".into())
+    }
+
+    /// Prepares a sign-in on `server` (as `check_server` returned it): the
+    /// server's sign-in addresses and PKCE, and the app credentials to use.
+    /// `saved` is what an earlier call returned for this server (kept by the
+    /// core per server); reuse it when it still fits, else register Posta
+    /// on the server again.
+    async fn prepare_server_sign_in(
+        &self,
+        _ctx: &ProviderContext,
+        _server: &str,
+        _saved: Option<&Fields>,
+    ) -> Result<crate::oauth::ServerSignIn, ProviderError> {
+        Err(ProviderError::BadBody(
+            "this platform does not sign in on a server you name".into(),
+        ))
+    }
+
     /// After sign-in the user picks which accounts to add (Facebook Pages).
     fn needs_account_selection(&self) -> bool {
         false
@@ -958,6 +1082,86 @@ pub trait Provider: Send + Sync {
         ))
     }
 
+    // ------------------------------------------------- the account's posts
+
+    /// Whether Posta can list this account's recent posts
+    /// ([`Provider::recent_posts`]). Default: not available, with a reason
+    /// naming the platform. Addition (0.18).
+    fn platform_posts(&self) -> PlatformPostsInfo {
+        PlatformPostsInfo {
+            available: false,
+            reason: Some(format!(
+                "Posta can't list your posts on {} yet",
+                self.info().name
+            )),
+            ..Default::default()
+        }
+    }
+
+    /// The account's latest posts, newest first, at most `limit` (Postiz
+    /// `missing`). Reads only: every request is `Effect::Safe` and nothing
+    /// is created. Addition (0.18).
+    async fn recent_posts(
+        &self,
+        _ctx: &ProviderContext,
+        _secrets: &Secrets,
+        _limit: usize,
+    ) -> Result<Vec<RemotePost>, ProviderError> {
+        Err(ProviderError::BadBody(
+            self.platform_posts()
+                .reason
+                .unwrap_or_else(|| "Posta can't list posts on this platform".into()),
+        ))
+    }
+
+    /// Whether Posta can change the text of a live post
+    /// ([`Provider::edit_live`]). Only for a platform whose API documents
+    /// it. Default: not available, with a reason. Addition (0.18).
+    fn live_edit(&self) -> LiveEditInfo {
+        LiveEditInfo {
+            available: false,
+            reason: Some(format!(
+                "{} doesn't let apps change a post after it is published",
+                self.info().name
+            )),
+            replies: false,
+        }
+    }
+
+    /// Replaces the text of the live post `release` with `post.content`
+    /// (already converted for the platform). Sent once (`Effect::Edit`):
+    /// an unclear answer is `Unknown`. Never creates a post. Addition
+    /// (0.18).
+    async fn edit_live(
+        &self,
+        _ctx: &ProviderContext,
+        _secrets: &Secrets,
+        _release: &Release,
+        _post: &OutgoingPost,
+    ) -> Result<(), ProviderError> {
+        Err(ProviderError::BadBody(
+            self.live_edit()
+                .reason
+                .unwrap_or_else(|| "this platform can't change a live post".into()),
+        ))
+    }
+
+    /// Looks up the final id of a published post whose stored release is
+    /// provisional ([`PROVISIONAL`]); the scheduler asks a bounded number
+    /// of times (Postiz `resolveReleaseId`). `settings` are the post's.
+    /// Reads only. Default: never resolvable. Addition (0.18).
+    async fn resolve_release(
+        &self,
+        _ctx: &ProviderContext,
+        _secrets: &Secrets,
+        _release: &Release,
+        _settings: &Value,
+    ) -> Result<ReleaseCheck, ProviderError> {
+        Ok(ReleaseCheck::Never(
+            "this platform has no later id for a post".into(),
+        ))
+    }
+
     // -------------------------------------------------------------- tools
 
     /// Dynamic data the composer can ask for (Postiz integration functions,
@@ -1040,6 +1244,7 @@ pub fn describe(p: &dyn Provider) -> ProviderInfo {
     info.analytics = p.analytics();
     info.mention_search = p.searches_mentions();
     info.mention_hint = p.mention_hint();
+    info.server_sign_in = p.server_sign_in();
     info.mention_format = p.mention_format().map(|m| {
         match m {
             MentionFormat::Handle => "handle",
@@ -1048,6 +1253,8 @@ pub fn describe(p: &dyn Provider) -> ProviderInfo {
         }
         .to_string()
     });
+    info.platform_posts = p.platform_posts();
+    info.live_edit = p.live_edit();
     if let Some(spec) = p.oauth() {
         info.auth_kind = crate::types::AuthKind::Oauth;
         info.oauth = Some(spec.public_info());

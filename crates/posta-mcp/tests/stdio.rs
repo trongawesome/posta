@@ -354,12 +354,15 @@ async fn every_tool_over_stdio() {
             "copy_post",
             "create_post",
             "delete_post",
+            "edit_live_post",
             "find_free_slot",
+            "find_platform_posts",
             "get_channel_analytics",
             "get_post",
             "get_post_analytics",
             "get_setting_options",
             "import_media",
+            "link_platform_post",
             "list_channels",
             "list_feeds",
             "list_library",
@@ -371,6 +374,7 @@ async fn every_tool_over_stdio() {
             "list_recurring_posts",
             "list_webhooks",
             "list_workspaces",
+            "mark_post_not_sent",
             "rename_channel",
             "resolve_late_post",
             "save_plug_rule",
@@ -406,6 +410,7 @@ async fn every_tool_over_stdio() {
         "list_webhooks",
         "list_plugs",
         "list_workspaces",
+        "find_platform_posts",
     ] {
         assert_eq!(
             find(&tools, name)["annotations"]["readOnlyHint"],
@@ -1081,6 +1086,72 @@ async fn every_tool_over_stdio() {
     let e = c.fail("delete_post", json!({ "id": draft_id })).await;
     assert!(e.contains("Could not find"), "{e}");
 
+    c.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn posts_on_the_platform_over_stdio() {
+    let dir = tempfile::tempdir().unwrap();
+    let seed = seed(dir.path()).await;
+    let home = tempfile::Builder::new().prefix("home").tempdir().unwrap();
+    let mut c = Client::start_home(dir.path(), home.path(), &[]).await;
+
+    // Finding reads only and needs no confirmation (the mock bills nothing).
+    let found = c
+        .call("find_platform_posts", json!({ "id": seed.review }))
+        .await;
+    assert_eq!(found["status"], "ok");
+    assert_eq!(found["canLink"], true);
+    assert!(found["posts"].as_array().unwrap().is_empty());
+    // Linking always asks first; an id not on the platform is then refused.
+    let e = c
+        .confirmed_fail(
+            "link_platform_post",
+            json!({ "id": seed.review, "remoteId": "nope" }),
+        )
+        .await;
+    assert!(e.contains("can't find that post"), "{e}");
+    let att = c.call("list_posts_needing_attention", json!({})).await;
+    assert!(
+        att["needsReview"]["whatToDo"]
+            .as_str()
+            .unwrap()
+            .contains("find_platform_posts")
+    );
+
+    // A live edit always asks first.
+    let (why, out) = c
+        .confirmed(
+            "edit_live_post",
+            json!({ "id": seed.published, "content": "Changed while live" }),
+        )
+        .await;
+    assert!(why.contains("everyone who can see it"), "{why}");
+    assert_eq!(out["post"]["status"], "published");
+    let e = c
+        .fail(
+            "edit_live_post",
+            json!({ "id": seed.failed, "content": "x" }),
+        )
+        .await;
+    assert!(e.contains("Only a published post"), "{e}");
+
+    // "It did not go out": scheduling it again asks first.
+    let at = (Utc::now() + Span::hours(3)).to_rfc3339();
+    let (_, out) = c
+        .confirmed(
+            "mark_post_not_sent",
+            json!({ "id": seed.review, "status": "scheduled", "publishAt": at }),
+        )
+        .await;
+    assert_eq!(out["post"]["status"], "scheduled");
+    let e = c
+        .fail(
+            "mark_post_not_sent",
+            json!({ "id": seed.review, "status": "draft" }),
+        )
+        .await;
+    assert!(e.contains("Only a needs_review post"), "{e}");
     c.stop().await;
 }
 

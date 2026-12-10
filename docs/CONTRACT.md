@@ -484,6 +484,83 @@ Local API: serves the workspace open in the app only (`docs/HTTP-API.md`).
 
 Tests: `crates/posta-core/tests/workspaces.rs` (registry; isolation of channels, posts, settings and secrets; an old data folder as Default with unchanged files and keychain names; one scheduler per workspace; deleting removes only that workspace's keychain entries), unit tests in `workspace.rs` (delete refuses while sending, names-only index, hand-edited ids), `crates/posta-cli/tests/workspaces.rs`, `crates/posta-mcp/tests/stdio.rs` (`one_workspace_per_server`), `apps/desktop/src-tauri/tests/workspace_commands.rs`.
 
+## Additions 0.18: Mastodon sign-in on your server
+
+All additive; existing calls and JSON keep their shape. No database migration. Code in `crates/posta-core/src/providers/mastodon.rs` and `connect.rs`.
+
+The person types their server's address (`mastodon.social`) and signs in there; Posta registers itself on the server, so no developer app or keys (Postiz: `externalUrl`, `mastodon.custom.provider.ts`). Pasting an access token (`add_channel` with `instanceUrl` and `accessToken`) stays, under "Advanced" in the app, for servers that don't let apps register.
+
+Core:
+
+- `Posta::begin_server_connect(provider, server) -> ConnectStart`; then `finish_connect`, `finish_connect_with_url` and `cancel_connect` as for the other browser sign-ins. `begin_connect` on Mastodon answers `invalid` ("Mastodon signs in on your own server: give its address").
+- Provider trait, with defaults (only Mastodon overrides them): `server_sign_in() -> Option<ServerSignInInfo>`, `check_server(input) -> Result<String, String>` (the base address, nothing sent), `prepare_server_sign_in(ctx, server, saved) -> ServerSignIn {spec, app}` (`oauth::ServerSignIn`). `describe` fills `ProviderInfo.serverSignIn {scopes, redirectUri, example}` (camelCase; absent for other platforms). Mastodon's `authKind` stays `fields`.
+- The address (`mastodon::check_server_address`): a host name, the same with `https://` and a final `/`, or a handle (`@me@mastodon.social`: the part after the last `@`). Refused with `invalid`, before anything is sent: any scheme but `https`, a user name or password, a port, a path, a query or a fragment, an IP address, and names of this computer or a local network (`fetch::is_local_host`: `localhost`, names without a dot, `.local`, `.lan`, `.home`, `.internal`, `.home.arpa`).
+- Every request of the sign-in (discovery, registration, token, account, revoke) goes through `automation::fetch::request` with `Reach::PublicOnly` (the name resolved once, the connection pinned to the checked address; loopback, private, link-local, shared and reserved addresses refused), `follow_redirects: false` (any 3xx: "sent Posta to another address"), answers capped at 1 MB (`MAX_ANSWER_BYTES`), 30 seconds each. Errors quote the server's JSON message (tokens scrubbed) or the HTTP status, never an HTML page.
+- Discovery: `GET /.well-known/oauth-authorization-server`; `S256` in `code_challenge_methods_supported` means PKCE `S256`; no document (any non-200) means the plain code flow with `state`.
+- Registration: `POST /api/v1/apps` JSON `{client_name: "Posta", redirect_uris, scopes}`; the answer's `client_id` and `client_secret` are kept in the secret store under `oauth-app:mastodon:<host>` with `instanceUrl`, `redirect_uri` and `scopes`, and reused while all three still match (else Posta registers again). Before reusing one, Posta asks the server for an app token (`POST /oauth/token` `grant_type=client_credentials`, scope `read:accounts`) and revokes it at once: 401 or `invalid_client` means the server deleted the registration (Mastodon removes unused ones), and Posta registers again; any other answer keeps it. A non-2xx answer: "<host> did not let Posta register (<reason>). Some servers close this to new apps. Connect with an access token instead (Advanced)"; a 2xx without credentials: "does not look like a Mastodon server".
+- Redirect: `http://127.0.0.1:8724/mastodon/callback`, a fixed port as X's (8723), because the registration is reused and Mastodon compares the redirect with the registered one exactly. (Mastodon's OAuth library may accept any loopback port, RFC 8252 7.3; Posta does not rely on that.)
+- Scopes (`mastodon::SCOPES`), the minimum the provider uses: `read:accounts` (account check, follower counts), `read:statuses` (post statistics), `write:statuses`, `write:media`. No notifications: Mastodon has no mention search or plugs in Posta.
+- Token: `POST /oauth/token` form `grant_type=authorization_code`, `code`, `client_id`, `client_secret`, `redirect_uri`, `scope`, and `code_verifier` with PKCE. 401 or `invalid_client`: `Disconnected` ("no longer knows Posta's registration"), and the core deletes the saved registration so the next sign-in registers again; other refusals: "refused the sign-in (<reason>)". Then `GET /api/v1/accounts/verify_credentials`.
+- Channel secrets: `instanceUrl`, `accessToken`, `grantedScopes` (from the token's `scope`), `app {client_id, client_secret, instanceUrl}`. External id `<host>:<account id>`, as with a pasted token, so signing in to an account connected with a token updates that channel.
+- Removing (`disconnect_channel`): `supports_revoke` is true; `POST /oauth/revoke` form `client_id`, `client_secret`, `token`. A channel connected with a pasted token has no registration: `revokeError` says so and how to delete the application in Mastodon, nothing is sent. The per-server registration stays for the next account.
+- Sessions record where their app credentials are saved (`oauth-app:<provider>` for the own-keys platforms, as before).
+
+Desktop app: command `begin_server_connect {provider, server}` (`BeginServerConnectArgs`). The Channels setup screen for a provider with `serverSignIn`: the steps, the permissions in plain words with their names, the address field and "Sign in with Mastodon"; while waiting, the usual waiting card (open again, paste the address, cancel); "Advanced: paste an access token" opens the token form. A failed registration offers "Connect with an access token instead".
+
+CLI: `posta channels connect mastodon --server <address>` (with `--paste`, `--no-browser`); without `--server` it says to add it; `--field` and `--option` are refused with `--server`. `posta channels add mastodon --field instanceUrl=... --field accessToken=...` still connects with a token. MCP: unchanged; connecting accounts is not a tool.
+
+Guide: `docs/guides/mastodon.md`.
+
+Tests (stand-in servers only): `crates/posta-core/tests/mastodon_sign_in.rs` (registration with PKCE and the stored token, reuse of a saved registration after checking it and registering again when the redirect changes or the server deleted it, the plain flow without discovery, state mismatch, a refused registration pointing to the token method, a redirect and an oversized answer refused, address checks, token exchange failures, revoke on removal, a pasted token's removal), unit tests in `mastodon.rs` (the network guard refuses loopback, private, link-local and shared address literals), `crates/posta-cli/tests/connect.rs` `mastodon_needs_a_public_server_address`, `apps/desktop/src-tauri/tests/commands.rs` `mastodon_server_sign_in_is_described_and_checks_the_address`.
+
+Not verified against a real server: everything above. Reasoned from Mastodon's documentation only: GoToSocial, Pleroma, Akkoma and other servers with the same API (granular scopes, `/oauth/revoke`, the discovery document) are expected to work where they implement those endpoints; Posta falls back to the plain flow without discovery.
+
+## Additions 0.18: posts on the platform
+
+All additive. Code in `crates/posta-core/src/remote.rs`, the providers, `confirm.rs`, `scheduler.rs`. Migration `release_resolution` (appended; `ALTER TABLE posts ADD COLUMN resolve_next_at TEXT`, `resolve_tries INTEGER NOT NULL DEFAULT 0`, `resolve_state TEXT`).
+
+Provider (all methods have defaults, so other providers are unchanged):
+
+- `platform_posts() -> PlatformPostsInfo {available, reason?, permissions, option?, costNote?}` and `recent_posts(ctx, secrets, limit) -> Vec<RemotePost>`. `RemotePost {id, url, text, createdAt?, mediaThumb?, meta}`: `id` and `url` are what `publish` would have stored (Bluesky: the at:// URI, meta `{uri, cid}`). Every listing request is `Effect::Safe`. A listing permission is never added to the sign-in silently: `permissions` names what it needs beyond posting and `option` the optional sign-in choice that adds it; a channel connected without it answers `needsPermission`. `costNote` (X): every listing is billed, so it runs only on an explicit go-ahead.
+- `live_edit() -> LiveEditInfo {available, reason?, replies}` and `edit_live(ctx, secrets, release, &OutgoingPost)`. Requests use the new `Effect::Edit`, which follows the publish rules: never sent again after a 5xx, a broken connection or an unclear answer (`ProviderError::Unknown`), and a rate limit is a refusal.
+- `resolve_release(ctx, secrets, release, settings) -> ReleaseCheck {Resolved(Release), NotYet, Never(reason)}`. Default `Never`. A release whose `meta.provisional` is `true` (`providers::is_provisional`) has no public address yet.
+- `ProviderInfo` gains `platformPosts` and `liveEdit` (serde default, so older JSON still reads).
+
+| Platform | Listing | Live edit |
+|---|---|---|
+| Mastodon | `verify_credentials`, then `/api/v1/accounts/{id}/statuses` (no reblogs, no replies) | `PUT /api/v1/statuses/{id}` `{status}` (Mastodon 3.5+), replies too |
+| Bluesky | AppView `getAuthorFeed` `filter=posts_no_replies`, own posts only | No (no edit in the protocol) |
+| X | `/2/users/{id}/tweets` with media; billed, go-ahead needed | No (the API has no edit) |
+| LinkedIn | No (`r_member_social` is restricted to approved partners) | `POST /rest/posts/{urn}` `X-RestLi-Method: PARTIAL_UPDATE` `$set.commentary`; shares and ugcPosts, first post only |
+| Facebook Pages | `/{page}/published_posts` | `POST /{page}_{post}` `{message}`; feed posts only (not stories, videos, reels, comments) |
+| Instagram (both sign-ins) | `{ig-user}/media` | No (captions can't be changed through the API) |
+| Threads | `{user}/threads`, reposts left out | No |
+| TikTok | `POST /v2/video/list/`, needs `video.list` (sign-in choice `analytics`) | No |
+
+Posta (`remote.rs`):
+
+- `platform_posts(post_id, FindOptions {limit?, goAhead, refresh}) -> PlatformPostList {postId, channelId, provider, platform, status, reason?, permissions, option?, costNote?, posts: [PlatformPost], suggestion?, canLink, fetchedAt?}`. `status`: `ok`, `notAvailable`, `needsPermission`, `needsGoAhead`. `PlatformPost` = `RemotePost` + `{matches, linkedPostId?}`. Limit 1-100 (default 20). A listing is kept 15 minutes per channel (`refresh` reads again; a kept listing needs no go-ahead). `matches`: the first 40 characters of the text agree (spaces, case and links ignored; at least 4) and, for a `needs_review` post, it was made no earlier than 2 minutes before the last attempt started. `suggestion` is set only when exactly one unlinked post matches and the post can be linked. Reading never changes the post. A signed-out channel is refreshed once, then marked for reconnecting.
+- `link_summary(post_id, remote_id)` and `link_platform_post(post_id, remote_id) -> Post`: records the post as the one already on the platform. Allowed for `draft`, `scheduled` (not handed to the platform's own scheduler), `failed`, `needs_review`, and `published` only while its id is provisional. The remote post must be in the listing (kept or read again up to 100); one already linked to another post is refused. The update is guarded (`claim_owner IS NULL`, `handed_off = 0`, status unchanged), so a post being sent is never linked. Sets `status = published`, `release_id`, `release_url`, `published_at` (the platform's time), clears the error, gives the next reply its `publish_at` (its wait from now), writes a jobs row `linked`, detaches it from a series and sends the `post.published` webhook. Nothing is sent to the platform.
+- `mark_not_published(post_id, Draft | Scheduled, publish_at?)`: "it did not go out", only for `needs_review`; the same path and checks as `update_post` (the thread follows), then a jobs row `not_sent`.
+- `edit_live_post(post_id, content) -> Post`: only `published`, a release that is not provisional, the platform's `liveEdit`, and replies only where `replies` is true. The text is converted and length-checked as for publishing. One request; on an unclear answer a jobs row `edit_unknown` and an error saying the change was not sent again. On success the stored content changes and a jobs row `edited` is written.
+- `release_status(post_id) -> ReleaseStatus {provisional, state?, tries, nextCheckAt?}`.
+
+TikTok provisional ids (Postiz `resolveReleaseId`): when the status check finds a post sent to the inbox (`SEND_TO_USER_INBOX`) or complete without a public id, the release keeps the publish id with `provisional: true` and the scheduler's `finish` starts checks (`resolve_state = pending`). `SchedulerConfig.release_checks` (default 2, 10, 30, 60, 180, 360, 720, 1440, 1440, 1440 minutes, about 4 days in all) are the waits; `check_releases` claims a due row (compare-and-set on `resolve_next_at`), asks `resolve_release` (a status read, `Effect::Safe`), and stores the public id and address (guarded on the old `release_id`, jobs row `resolved`), waits for the next try, or ends `gave_up` / `unavailable` (private posts: `SELF_ONLY`, friends only). Nothing is ever sent again.
+
+Confirmation (`confirm.rs`, one rule each): `for_link(post, platform, url, repliesFollow)`, `for_live_edit(platform, url)` and `for_paid_read(note)` always ask. "It did not go out" uses `for_post_edit`.
+
+Tauri commands (`{args}`): `platform_posts {id, goAhead, refresh}`, `link_platform_post {id, remoteId}`, `mark_not_published {id, status, publishAt?}`, `edit_live_post {id, content}`. The app asks in its own words before each change.
+
+MCP: `find_platform_posts {id, limit?, refresh?, confirmationToken?}` (read-only; a token only for a billed read), `link_platform_post {id, remoteId, confirmationToken}` (always), `mark_post_not_sent {id, status, publishAt?, confirmationToken?}` (post-edit rule), `edit_live_post {id, content, confirmationToken}` (always; destructive hint).
+
+CLI: `posta post find <id> [--limit N] [--refresh] [--go-ahead]`, `posta post link <id> --remote <remote id>`, `posta post not-sent <id> [--at TIME]`, `posta post edit-live <id> --text TEXT`.
+
+Local API: `GET /v1/posts/{id}/platform-posts`, `POST /v1/posts/{id}/link`, `/not-sent`, `/edit-live` (`docs/HTTP-API.md`). Provider errors (`provider_*`) now answer `502`.
+
+Desktop: `components/PlatformPosts.tsx`. In the composer, a post needing review lists the platform's latest posts at once (not on X) with "We found this post on <platform>. Is this it?" and "It didn't go out"; drafts, scheduled and failed posts offer "Find it on <platform>". A published post on Mastodon, LinkedIn or Facebook has "Edit live post" (a dialog, then a second "Yes, update" step). Attempt log outcomes `linked`, `not_sent`, `edited`, `edit_unknown`, `resolved`.
+
+Tests: `crates/posta-core/tests/platform_posts.rs` (stand-in servers for every platform: listing, refusals, live edits, TikTok ids resolved and given up; every server refuses publish requests with `expect(0)`), `tests/remote_posts.rs` (match suggestion, link, did not go out, edit refusals, a post being sent is never linked), `confirm.rs` unit tests, `tests/automation.rs` (`the_api_finds_links_and_edits_posts_on_the_platform_behind_confirmation`), `posta-mcp/tests/stdio.rs` (`posts_on_the_platform_over_stdio`), `posta-cli/tests/e2e.rs` (`posts_on_the_platform_from_the_cli`).
+
 ## Desktop: interface languages
 
 Desktop app only; no core, Tauri command, CLI or MCP change. Code in `apps/desktop/src/i18n/`; how to translate in `docs/TRANSLATING.md`.

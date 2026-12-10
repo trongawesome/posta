@@ -256,6 +256,15 @@ impl AppCredentials {
     }
 }
 
+/// A sign-in on a server the person names (Mastodon): the addresses and
+/// PKCE of that server, and the app credentials Posta registered there
+/// (`Provider::prepare_server_sign_in`). Addition (0.18).
+#[derive(Debug, Clone, PartialEq)]
+pub struct ServerSignIn {
+    pub spec: OAuthSpec,
+    pub app: AppCredentials,
+}
+
 /// A token endpoint answer.
 #[derive(Debug, Clone, PartialEq)]
 pub struct TokenSet {

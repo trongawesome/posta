@@ -26,6 +26,7 @@ pub mod notices;
 pub mod oauth;
 pub mod plugs;
 pub mod providers;
+pub mod remote;
 pub mod scheduler;
 pub mod scheduler_state;
 pub mod secrets;
@@ -80,6 +81,9 @@ pub use plugs::{
 };
 pub use providers::{
     PendingCheck, Provider, ProviderContext, ProviderError, ProviderRegistry, PublishResult,
+};
+pub use remote::{
+    FindOptions, LinkSummary, PlatformPost, PlatformPostList, PlatformPostsStatus, ReleaseStatus,
 };
 pub use scheduler::SchedulerConfig;
 pub use secrets::{FileSecretStore, KeyringSecretStore, MemorySecretStore, SecretStore};
@@ -156,6 +160,9 @@ pub(crate) struct Inner {
     /// Names this `Posta` on the posts it claims (`scheduler`): the
     /// process id and a random part, new at every open.
     pub(crate) owner: String,
+    /// Each channel's latest listing of its posts on the platform
+    /// (`remote`), kept a few minutes.
+    pub(crate) platform_posts: remote::ListCache,
 }
 
 /// Secret-store key of the media bucket settings.
@@ -254,6 +261,7 @@ impl Posta {
                 automation: automation::State::default(),
                 analytics_cache: analytics::Cache::default(),
                 owner: format!("{}-{}", std::process::id(), Uuid::new_v4().simple()),
+                platform_posts: Default::default(),
             }),
         })
     }

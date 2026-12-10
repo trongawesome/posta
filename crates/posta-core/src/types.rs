@@ -183,6 +183,71 @@ pub struct ProviderInfo {
     /// `discord`; absent: the mention's text (`@Name`). Addition (0.6).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mention_format: Option<String>,
+    /// Whether Posta can list the account's recent posts on this platform
+    /// (`Provider::platform_posts`), to connect a post published outside
+    /// Posta. Addition (0.18).
+    #[serde(default)]
+    pub platform_posts: PlatformPostsInfo,
+    /// Whether Posta can change the text of a post that is already live
+    /// (`Provider::live_edit`). Addition (0.18).
+    #[serde(default)]
+    pub live_edit: LiveEditInfo,
+    /// Set when the person signs in on a server they name (Mastodon):
+    /// `Posta::begin_server_connect` registers Posta on that server and
+    /// opens its sign-in page. The pasted `fields` stay available as the
+    /// other way. Addition (0.18).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub server_sign_in: Option<ServerSignInInfo>,
+}
+
+/// Listing an account's recent posts on a platform
+/// (`Provider::platform_posts`). Addition (0.18).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct PlatformPostsInfo {
+    pub available: bool,
+    /// Why not, in words a person understands (when not available).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+    /// Permissions the listing needs besides what posting needs.
+    #[serde(default)]
+    pub permissions: Vec<String>,
+    /// The sign-in choice that adds `permissions` (an optional scope key).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub option: Option<String>,
+    /// Set when every listing costs the person money (X bills reads): the
+    /// listing then runs only when the person asks for it, after this note.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cost_note: Option<String>,
+}
+
+/// Changing the text of a live post (`Provider::live_edit`). Addition
+/// (0.18).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct LiveEditInfo {
+    pub available: bool,
+    /// Why not, in words a person understands (when not available).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+    /// Thread replies can be changed too (otherwise only the first post).
+    #[serde(default)]
+    pub replies: bool,
+}
+
+/// Sign-in on the person's own server (`ProviderInfo.serverSignIn`).
+/// Addition (0.18).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct ServerSignInInfo {
+    /// The permissions asked for, as the platform names them
+    /// (`write:statuses`).
+    pub scopes: Vec<String>,
+    /// Where the server sends the browser back (registered with the server
+    /// by Posta itself; nothing for the person to copy).
+    pub redirect_uri: String,
+    /// An example address for the form (`mastodon.social`).
+    pub example: String,
 }
 
 /// An account that can be mentioned (`Posta::search_mentions`). Addition

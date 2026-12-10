@@ -74,6 +74,40 @@ pub struct ResolveLateArgs {
     pub action: LateAction,
 }
 
+/// `platform_posts` (core 0.18). `goAhead`: the person asked, on a
+/// platform that charges for reads.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlatformPostsArgs {
+    pub id: String,
+    #[serde(default)]
+    pub go_ahead: bool,
+    #[serde(default)]
+    pub refresh: bool,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LinkPlatformPostArgs {
+    pub id: String,
+    pub remote_id: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MarkNotPublishedArgs {
+    pub id: String,
+    pub status: PostStatus,
+    #[serde(default)]
+    pub publish_at: Option<DateTime<Utc>>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct EditLivePostArgs {
+    pub id: String,
+    pub content: String,
+}
+
 #[derive(Debug, Clone, Deserialize)]
 pub struct SetLateWindowArgs {
     pub minutes: i64,
@@ -96,6 +130,15 @@ pub struct BeginConnectArgs {
     /// Sign-in choices (keys of `ProviderInfo.oauth.optionalScopes`).
     #[serde(default)]
     pub options: Vec<String>,
+}
+
+/// `begin_server_connect`: the platform (Mastodon) and the server address
+/// the person typed.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BeginServerConnectArgs {
+    pub provider: String,
+    pub server: String,
 }
 
 /// A browser sign-in in progress.
@@ -379,6 +422,38 @@ pub mod ops {
         p.resolve_late(&a.id, a.action).await.map_err(message)
     }
 
+    pub async fn platform_posts(
+        p: &Posta,
+        a: PlatformPostsArgs,
+    ) -> CmdResult<posta_core::PlatformPostList> {
+        p.platform_posts(
+            &a.id,
+            posta_core::FindOptions {
+                limit: None,
+                go_ahead: a.go_ahead,
+                refresh: a.refresh,
+            },
+        )
+        .await
+        .map_err(message)
+    }
+
+    pub async fn link_platform_post(p: &Posta, a: LinkPlatformPostArgs) -> CmdResult<Post> {
+        p.link_platform_post(&a.id, &a.remote_id)
+            .await
+            .map_err(message)
+    }
+
+    pub async fn mark_not_published(p: &Posta, a: MarkNotPublishedArgs) -> CmdResult<Post> {
+        p.mark_not_published(&a.id, a.status, a.publish_at)
+            .await
+            .map_err(message)
+    }
+
+    pub async fn edit_live_post(p: &Posta, a: EditLivePostArgs) -> CmdResult<Post> {
+        p.edit_live_post(&a.id, &a.content).await.map_err(message)
+    }
+
     pub async fn late_window_minutes(p: &Posta) -> CmdResult<i64> {
         p.late_window_minutes().await.map_err(message)
     }
@@ -415,6 +490,19 @@ pub mod ops {
     /// plugin, then calls `finish_connect`.
     pub async fn begin_connect(p: &Posta, a: BeginConnectArgs) -> CmdResult<ConnectStart> {
         p.begin_connect_with(&a.provider, a.app_fields, &a.options)
+            .await
+            .map_err(message)
+    }
+
+    /// Starts a sign-in on the person's own server (Mastodon): the core
+    /// checks the address, registers Posta there (or reuses the saved
+    /// registration) and returns the server's sign-in address. Then as
+    /// `begin_connect`.
+    pub async fn begin_server_connect(
+        p: &Posta,
+        a: BeginServerConnectArgs,
+    ) -> CmdResult<ConnectStart> {
+        p.begin_server_connect(&a.provider, &a.server)
             .await
             .map_err(message)
     }
@@ -728,6 +816,35 @@ pub async fn resolve_late(posta: State<'_, Posta>, args: ResolveLateArgs) -> Cmd
 }
 
 #[tauri::command]
+pub async fn platform_posts(
+    posta: State<'_, Posta>,
+    args: PlatformPostsArgs,
+) -> CmdResult<posta_core::PlatformPostList> {
+    ops::platform_posts(&posta, args).await
+}
+
+#[tauri::command]
+pub async fn link_platform_post(
+    posta: State<'_, Posta>,
+    args: LinkPlatformPostArgs,
+) -> CmdResult<Post> {
+    ops::link_platform_post(&posta, args).await
+}
+
+#[tauri::command]
+pub async fn mark_not_published(
+    posta: State<'_, Posta>,
+    args: MarkNotPublishedArgs,
+) -> CmdResult<Post> {
+    ops::mark_not_published(&posta, args).await
+}
+
+#[tauri::command]
+pub async fn edit_live_post(posta: State<'_, Posta>, args: EditLivePostArgs) -> CmdResult<Post> {
+    ops::edit_live_post(&posta, args).await
+}
+
+#[tauri::command]
 pub async fn late_window_minutes(posta: State<'_, Posta>, args: NoArgs) -> CmdResult<i64> {
     let _ = args;
     ops::late_window_minutes(&posta).await
@@ -760,6 +877,14 @@ pub async fn begin_connect(
     args: BeginConnectArgs,
 ) -> CmdResult<ConnectStart> {
     ops::begin_connect(&posta, args).await
+}
+
+#[tauri::command]
+pub async fn begin_server_connect(
+    posta: State<'_, Posta>,
+    args: BeginServerConnectArgs,
+) -> CmdResult<ConnectStart> {
+    ops::begin_server_connect(&posta, args).await
 }
 
 #[tauri::command]

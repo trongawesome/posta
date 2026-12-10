@@ -761,10 +761,13 @@ impl SchedulerLock {
         }
         #[cfg(not(unix))]
         {
-            // Windows does not delete a file that is open without
-            // FILE_SHARE_DELETE, so it can only be missing if never made.
+            // Rust opens files on Windows with FILE_SHARE_DELETE, so the
+            // lock file can be deleted while held. It then stays "delete
+            // pending" (no new file can be made at its path) until closed,
+            // and reading its metadata fails: a missing or unreadable path
+            // counts as lost.
             let _ = &self.file;
-            self.path.exists()
+            std::fs::metadata(&self.path).is_ok()
         }
     }
 }

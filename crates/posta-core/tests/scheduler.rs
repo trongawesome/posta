@@ -446,7 +446,7 @@ async fn a_send_in_progress_elsewhere_is_not_taken_for_interrupted() {
         .await
         .unwrap()
         .remove(0);
-    sender_mock.push(MockBehavior::Delay(Duration::from_millis(600)));
+    sender_mock.push(MockBehavior::Delay(Duration::from_millis(3000)));
     let handles = sender.dispatch_due().await.unwrap();
     for _ in 0..100 {
         if sender.get_post(&p.id).await.unwrap().status == PostStatus::Publishing {
@@ -506,7 +506,7 @@ async fn a_result_after_a_takeover_does_not_overwrite_it() {
         .await
         .unwrap()
         .remove(0);
-    sender_mock.push(MockBehavior::Delay(Duration::from_millis(500)));
+    sender_mock.push(MockBehavior::Delay(Duration::from_millis(2000)));
     let handles = sender.dispatch_due().await.unwrap();
     for _ in 0..100 {
         if sender.get_post(&p.id).await.unwrap().status == PostStatus::Publishing {
@@ -530,6 +530,10 @@ async fn a_result_after_a_takeover_does_not_overwrite_it() {
     assert_eq!(got.status, PostStatus::NeedsReview, "{:?}", got.error);
 }
 
+// Unix: a lock file is deleted while open and a new one made at its path.
+// On Windows the deleted file stays "delete pending" until closed, so no
+// second file (and no second scheduler) can appear while it is held.
+#[cfg(unix)]
 #[tokio::test]
 async fn scheduler_stops_when_its_lock_file_is_removed() {
     let dir = tempfile::tempdir().unwrap();

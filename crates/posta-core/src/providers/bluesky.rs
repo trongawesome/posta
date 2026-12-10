@@ -35,11 +35,13 @@ use unicode_segmentation::UnicodeSegmentation;
 use super::http::{Classified, Effect, HttpClient};
 use super::{
     AccountDetails, Connected, MediaFile, MentionCandidate, OutgoingPost, Provider,
-    ProviderContext, ProviderError, Release, ReplyTo, Secrets, field,
+    ProviderContext, ProviderError, Release, RemotePost, ReplyTo, Secrets, field, parse_time,
 };
 use super::insights;
 use crate::analytics::{Aggregation, AnalyticsError, AnalyticsMetric, AnalyticsSupport};
-use crate::types::{AuthKind, FieldKind, FieldSpec, Fields, ProviderInfo};
+use crate::types::{
+    AuthKind, FieldKind, FieldSpec, Fields, LiveEditInfo, PlatformPostsInfo, ProviderInfo,
+};
 
 pub const MAX_GRAPHEMES: usize = 300;
 pub const MAX_IMAGES: usize = 4;
@@ -828,6 +830,81 @@ impl Provider for Bluesky {
             AnalyticsMetric::single(label, Aggregation::Sum, &today, insights::number(&post[k]))
         })
         .collect())
+    }
+
+    /// The account's latest posts from the public AppView (addition 0.18;
+    /// no sign-in needed). Bluesky has no edit, so the default refusal
+    /// stands for `live_edit`.
+    fn platform_posts(&self) -> PlatformPostsInfo {
+        PlatformPostsInfo {
+            available: true,
+            ..Default::default()
+        }
+    }
+
+    /// `app.bsky.feed.getAuthorFeed` with `filter=posts_no_replies`; reposts
+    /// of other accounts' posts are left out. The id is the at:// URI, as
+    /// `publish` stores it.
+    async fn recent_posts(
+        &self,
+        _ctx: &ProviderContext,
+        secrets: &Secrets,
+        limit: usize,
+    ) -> Result<Vec<RemotePost>, ProviderError> {
+        let did = secret(secrets, "did")?;
+        let url = format!("{}/xrpc/app.bsky.feed.getAuthorFeed", self.appview);
+        let limit = limit.clamp(1, 100).to_string();
+        let v: Value = self
+            .http
+            .send_json(Effect::Safe, classify, |c| {
+                c.get(&url).query(&[
+                    ("actor", did.as_str()),
+                    ("filter", "posts_no_replies"),
+                    ("limit", limit.as_str()),
+                ])
+            })
+            .await?;
+        Ok(v["feed"]
+            .as_array()
+            .map(Vec::as_slice)
+            .unwrap_or_default()
+            .iter()
+            .filter(|item| item["reason"].is_null())
+            .map(|item| &item["post"])
+            .filter(|p| p["author"]["did"].as_str() == Some(did.as_str()))
+            .filter_map(|p| {
+                let uri = p["uri"].as_str()?;
+                let rkey = uri.rsplit('/').next().unwrap_or_default();
+                let handle = p["author"]["handle"].as_str().unwrap_or(&did);
+                let embed = &p["embed"];
+                let thumb = embed["images"][0]["thumb"]
+                    .as_str()
+                    .or(embed["thumbnail"].as_str())
+                    .or(embed["media"]["images"][0]["thumb"].as_str())
+                    .or(embed["external"]["thumb"].as_str())
+                    .map(String::from);
+                Some(RemotePost {
+                    id: uri.into(),
+                    url: format!("{}/profile/{handle}/post/{rkey}", self.app_url),
+                    text: p["record"]["text"].as_str().unwrap_or_default().into(),
+                    created_at: parse_time(&p["record"]["createdAt"])
+                        .or_else(|| parse_time(&p["indexedAt"])),
+                    media_thumb: thumb,
+                    meta: json!({ "uri": uri, "cid": p["cid"] }),
+                })
+            })
+            .collect())
+    }
+
+    fn live_edit(&self) -> LiveEditInfo {
+        LiveEditInfo {
+            available: false,
+            reason: Some(
+                crate::messages::Msg::BlueskyNoEdit.into(),
+            ),
+
+            replies: false,
+        }
     }
 }
 

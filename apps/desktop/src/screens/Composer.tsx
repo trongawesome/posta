@@ -24,6 +24,7 @@ import { ThreadMerge } from "../components/ThreadMerge";
 import { ShortenLinksOption, linksIn } from "../components/LinkOptions";
 import { SHORTEN_SETTING } from "../lib/composerTypes";
 import { PostPlugs, PostPlugsStatus } from "../components/PostPlugs";
+import { EditLivePost, PlatformPostsPanel } from "../components/PlatformPosts";
 import type { Editor } from "@tiptap/react";
 
 const SHARED = "__shared__";
@@ -455,6 +456,13 @@ export function Composer({ request, onClose, onOpen }: { request: ComposerReques
     }
   };
 
+  /** After linking, "did not go out" or a live edit: the post changed elsewhere. */
+  const platformChanged = (p: Post) => {
+    toast(p.status === "published" ? (existing?.status === "published" ? t("platformPosts.toast.edited") : t("platformPosts.toast.linked")) : t("platformPosts.toast.notSent"));
+    postsChanged();
+    onClose();
+  };
+
   const stopRepeating = async () => {
     if (!series) return;
     if (!confirmStop) {
@@ -521,6 +529,7 @@ export function Composer({ request, onClose, onOpen }: { request: ComposerReques
               {/* ------------------------------------------------ editor */}
               <div className="scroll-quiet flex min-w-0 flex-1 flex-col gap-5 overflow-y-auto px-6 py-5">
                 {existing && (existing.status === "failed" || existing.status === "needs_review") && <ProblemPanel post={existing} />}
+                {existing && ["needs_review", "failed", "draft", "scheduled"].includes(existing.status) && <PlatformPostsPanel post={existing} onChanged={platformChanged} />}
                 {readOnly && (
                   <p className="rounded-[8px] border border-line px-3 py-2.5 text-muted">
                     {t("composer.liveNote")}
@@ -534,6 +543,7 @@ export function Composer({ request, onClose, onOpen }: { request: ComposerReques
                         <ChartLine size={12} aria-hidden /> {t("composer.statistics")}
                       </button>
                     )}
+                    {existing && <EditLivePost post={existing} onChanged={platformChanged} />}
                   </p>
                 )}
 
@@ -1537,6 +1547,7 @@ function ProblemPanel({ post }: { post: Post }) {
 
 function outcomeLabel(o: string) {
   if (o === "ok" || o === "failed" || o === "retry" || o === "running" || o === "unknown") return t(`composer.outcome.${o}`);
+  if (o === "linked" || o === "not_sent" || o === "edited" || o === "edit_unknown" || o === "resolved") return t(`platformPosts.outcome.${o}`);
   // An outcome this version doesn't know: the core's own word.
   return o.charAt(0).toUpperCase() + o.slice(1).replace(/_/g, " ");
 }

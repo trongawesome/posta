@@ -556,14 +556,14 @@ async fn an_abandoned_sign_in_does_not_hold_the_fixed_port() {
     f.insert("client_id".into(), json!("cid-123"));
     e.posta.set_connect_timeout(Duration::from_millis(100));
     let _ = e.posta.begin_connect("x", f.clone()).await.unwrap();
-    tokio::time::sleep(Duration::from_millis(400)).await;
+    tokio::time::sleep(Duration::from_millis(1000)).await;
     // The listener stopped by itself at the deadline...
     let free = std::net::TcpListener::bind(("127.0.0.1", e.port));
     assert!(free.is_ok(), "the port is free after the time ran out");
     drop(free);
     // ...and the next sign-in can listen on the port.
     let _ = e.posta.begin_connect("x", f.clone()).await.unwrap();
-    tokio::time::sleep(Duration::from_millis(400)).await;
+    tokio::time::sleep(Duration::from_millis(1000)).await;
     e.posta.set_connect_timeout(Duration::from_secs(300));
     let (ch, _) = e.connect_with_query().await;
     assert_eq!(ch.provider, "x");

@@ -31,13 +31,14 @@ use super::http::{Classified, Effect, HttpClient, no_classifier};
 use super::insights;
 use crate::analytics::{Aggregation, AnalyticsError, AnalyticsMetric, AnalyticsSupport};
 use super::{
-    AccountDetails, Connected, GRANTED_SCOPES, MediaFile, OutgoingPost, PendingCheck, Provider,
-    ProviderContext, ProviderEnv, ProviderError, PublishResult, Release, Secrets,
-    ValidationContext,
+    AccountDetails, Connected, GRANTED_SCOPES, MediaFile, OutgoingPost, PROVISIONAL, PendingCheck,
+    Provider, ProviderContext, ProviderEnv, ProviderError, PublishResult, Release, ReleaseCheck,
+    RemotePost, Secrets, ValidationContext, is_provisional, parse_time,
 };
 use crate::oauth::{self, AppCredentials, OAuthSpec, Pkce, RedirectStyle, TokenSet};
 use crate::types::{
-    FieldKind, FieldSpec, ProviderInfo, ScopeOption, SettingField, SettingKind, ToolSpec,
+    FieldKind, FieldSpec, LiveEditInfo, PlatformPostsInfo, ProviderInfo, ScopeOption,
+    SettingField, SettingKind, ToolSpec,
 };
 
 pub const ID: &str = "tiktok";
@@ -1222,17 +1223,30 @@ impl Provider for TikTok {
         let username = pending["username"]
             .as_str()
             .or_else(|| secrets.get("username").and_then(Value::as_str));
-        let meta = json!({ "publishId": publish_id, "mode": pending["mode"] });
+        let mut meta = json!({ "publishId": publish_id, "mode": pending["mode"] });
+        if let Some(u) = username {
+            meta["username"] = json!(u);
+        }
         match data["status"].as_str() {
-            Some("SEND_TO_USER_INBOX") => Ok(PendingCheck::Completed(Release {
-                id: publish_id.clone(),
-                // Postiz: the draft has no post id; it opens the inbox.
-                url: format!("https://www.tiktok.com/messages?lang=en#{publish_id}"),
-                meta,
-            })),
+            Some("SEND_TO_USER_INBOX") => {
+                // Postiz: the draft has no post id; it opens the inbox. The
+                // id is provisional: once the person posts the draft, the
+                // scheduler finds the video's id (addition 0.18).
+                meta[PROVISIONAL] = json!(true);
+                Ok(PendingCheck::Completed(Release {
+                    id: publish_id.clone(),
+                    url: format!("https://www.tiktok.com/messages?lang=en#{publish_id}"),
+                    meta,
+                }))
+            }
             Some("PUBLISH_COMPLETE") => {
-                // The post id appears only for public posts after moderation.
+                // The post id appears only for public posts after moderation;
+                // until then the id is provisional and the scheduler asks
+                // again later (addition 0.18, Postiz `resolveReleaseId`).
                 let post_id = public_post_id(data);
+                if post_id.is_none() {
+                    meta[PROVISIONAL] = json!(true);
+                }
                 Ok(PendingCheck::Completed(Release {
                     id: post_id.clone().unwrap_or_else(|| publish_id.clone()),
                     url: release_url(username, &publish_id, post_id.as_deref()),
@@ -1297,6 +1311,138 @@ impl Provider for TikTok {
                 Ok(Value::Array(options(&c)))
             }
             other => Err(ProviderError::BadBody(format!("unknown tool `{other}`"))),
+        }
+    }
+
+    /// The account's latest videos (addition 0.18, Postiz `missing`). Needs
+    /// `video.list`, which Posta asks for only with the statistics choice
+    /// ([`ANALYTICS_OPTION`]).
+    fn platform_posts(&self) -> PlatformPostsInfo {
+        PlatformPostsInfo {
+            available: true,
+            permissions: vec!["video.list".into()],
+            option: Some(ANALYTICS_OPTION.into()),
+            ..Default::default()
+        }
+    }
+
+    /// `POST /v2/video/list/` (at most 20 per page).
+    async fn recent_posts(
+        &self,
+        _ctx: &ProviderContext,
+        secrets: &Secrets,
+        limit: usize,
+    ) -> Result<Vec<RemotePost>, ProviderError> {
+        let token = oauth::access_token(secrets)?.to_string();
+        let v = self
+            .post_api(
+                Effect::Safe,
+                &token,
+                "/v2/video/list/?fields=id,title,video_description,create_time,cover_image_url,share_url",
+                Some(json!({ "max_count": limit.clamp(1, 20) })),
+            )
+            .await?;
+        let username = secrets.get("username").and_then(Value::as_str);
+        Ok(v["data"]["videos"]
+            .as_array()
+            .map(Vec::as_slice)
+            .unwrap_or_default()
+            .iter()
+            .filter_map(|video| {
+                let id = match &video["id"] {
+                    Value::String(s) if !s.is_empty() => s.clone(),
+                    Value::Number(n) => n.to_string(),
+                    _ => return None,
+                };
+                let share = video["share_url"]
+                    .as_str()
+                    .map(|u| u.split('?').next().unwrap_or(u).to_string())
+                    .filter(|u| !u.is_empty());
+                let text = video["video_description"]
+                    .as_str()
+                    .filter(|t| !t.is_empty())
+                    .or(video["title"].as_str())
+                    .unwrap_or_default();
+                Some(RemotePost {
+                    url: share.unwrap_or_else(|| release_url(username, "", Some(&id))),
+                    id,
+                    text: text.into(),
+                    created_at: parse_time(&video["create_time"]),
+                    media_thumb: video["cover_image_url"].as_str().map(String::from),
+                    meta: Value::Null,
+                })
+            })
+            .collect())
+    }
+
+    fn live_edit(&self) -> LiveEditInfo {
+        LiveEditInfo {
+            available: false,
+            reason: Some(
+                "TikTok doesn't let apps change a post after it is published".into(),
+            ),
+            replies: false,
+        }
+    }
+
+    /// Postiz `resolveReleaseId` (tiktok.provider.ts:1229): one read-only
+    /// status fetch for a published post whose id is provisional. A video
+    /// only for me or for friends never gets a public id.
+    async fn resolve_release(
+        &self,
+        _ctx: &ProviderContext,
+        secrets: &Secrets,
+        release: &Release,
+        settings: &Value,
+    ) -> Result<ReleaseCheck, ProviderError> {
+        if !is_provisional(&release.meta) {
+            return Ok(ReleaseCheck::Never("the post already has its id".into()));
+        }
+        let publish_id = release.meta["publishId"]
+            .as_str()
+            .filter(|s| !s.is_empty())
+            .unwrap_or(&release.id)
+            .to_string();
+        if matches!(
+            settings["privacy_level"].as_str(),
+            Some("SELF_ONLY" | "MUTUAL_FOLLOW_FRIENDS")
+        ) {
+            return Ok(ReleaseCheck::Never(
+                "TikTok gives a post seen only by you or your friends no public address".into(),
+            ));
+        }
+        let token = oauth::access_token(secrets)?.to_string();
+        let v = self
+            .post_api(
+                Effect::Safe,
+                &token,
+                "/v2/post/publish/status/fetch/",
+                Some(json!({ "publish_id": publish_id })),
+            )
+            .await?;
+        let data = &v["data"];
+        match data["status"].as_str() {
+            Some("FAILED") => Ok(ReleaseCheck::Never(format!(
+                "TikTok says the post failed ({})",
+                data["fail_reason"].as_str().unwrap_or("no reason given")
+            ))),
+            _ => match public_post_id(data) {
+                Some(post_id) => {
+                    let username = release.meta["username"]
+                        .as_str()
+                        .or_else(|| secrets.get("username").and_then(Value::as_str));
+                    let mut meta = release.meta.clone();
+                    if let Some(m) = meta.as_object_mut() {
+                        m.remove(PROVISIONAL);
+                    }
+                    Ok(ReleaseCheck::Resolved(Release {
+                        url: release_url(username, &publish_id, Some(&post_id)),
+                        id: post_id,
+                        meta,
+                    }))
+                }
+                None => Ok(ReleaseCheck::NotYet),
+            },
         }
     }
 }

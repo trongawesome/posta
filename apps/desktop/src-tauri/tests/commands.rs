@@ -1368,3 +1368,33 @@ fn the_picker_list_comes_from_the_core_and_no_media_is_exposed_statically() {
         "media folders are allowed at run time, for the shown workspace only"
     );
 }
+
+/// The Channels screen's Mastodon sign-in: the provider list says how
+/// (scopes, redirect), and an address on this computer or a private
+/// network is refused before anything is sent (the sign-in itself is
+/// tested in posta-core, `tests/mastodon_sign_in.rs`).
+#[tokio::test(flavor = "multi_thread")]
+async fn mastodon_server_sign_in_is_described_and_checks_the_address() {
+    use posta_desktop_lib::commands::BeginServerConnectArgs;
+    let dir = tempfile::tempdir().unwrap();
+    let posta = open(dir.path());
+    let providers = ops::providers(&posta).await.unwrap();
+    let m = providers.iter().find(|p| p.id == "mastodon").unwrap();
+    let ssi = m.server_sign_in.as_ref().unwrap();
+    assert!(ssi.scopes.contains(&"write:statuses".to_string()));
+    assert_eq!(ssi.redirect_uri, "http://127.0.0.1:8724/mastodon/callback");
+    let json = serde_json::to_value(m).unwrap();
+    assert_eq!(json["serverSignIn"]["example"], "mastodon.social");
+    for server in ["192.168.1.5", "localhost", "http://mastodon.social", ""] {
+        let err = ops::begin_server_connect(
+            &posta,
+            BeginServerConnectArgs {
+                provider: "mastodon".into(),
+                server: server.into(),
+            },
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(err.code, "invalid", "{server}: {}", err.message);
+    }
+}

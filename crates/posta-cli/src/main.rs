@@ -7,9 +7,9 @@ use anyhow::{Context, Result, anyhow, bail};
 use chrono::{DateTime, Utc};
 use clap::{Args, Parser, Subcommand};
 use posta_core::{
-    AnalyticsMetric, ConnectOutcome, CopyKind, CopyPost, Fields, LateAction, NewPost, PostMode,
-    PostQuery, PostStatus, Posta, Repeat, SeriesPatch, SignatureInput, TemplateInput,
-    default_data_dir,
+    AnalyticsMetric, ConnectOutcome, CopyKind, CopyPost, Fields, FindOptions, LateAction, NewPost,
+    PlatformPostList, PlatformPostsStatus, PostMode, PostQuery, PostStatus, Posta, Repeat,
+    SeriesPatch, SignatureInput, TemplateInput, default_data_dir,
 };
 use serde::Serialize;
 
@@ -117,10 +117,18 @@ enum ChannelsCmd {
         id: String,
     },
     /// Connect an account through the browser (OAuth platforms):
-    /// `posta channels connect <provider> --field client_id=...`. Prints the
-    /// sign-in address on stderr and waits for the browser to come back.
+    /// `posta channels connect <provider> --field client_id=...`, or on your
+    /// own server: `posta channels connect mastodon --server mastodon.social`.
+    /// Prints the sign-in address on stderr and waits for the browser to
+    /// come back.
     Connect {
         provider: String,
+        /// Mastodon: your server's address (`mastodon.social`). Posta
+        /// registers itself there and opens the server's sign-in page; no
+        /// developer app or keys needed. If the server does not allow
+        /// that, use `posta channels add mastodon` with an access token.
+        #[arg(long)]
+        server: Option<String>,
         /// App credentials, key=value, repeatable (asked once per platform;
         /// saved for the next account).
         #[arg(long = "field", short = 'f', value_parser = parse_kv)]
@@ -197,6 +205,41 @@ enum PostCmd {
         #[arg(value_parser = ["send", "skip"])]
         action: String,
     },
+    /// The account's latest posts on the post's platform, with the one that
+    /// looks like this post marked. Reads only.
+    Find {
+        id: String,
+        /// Most posts to list (1-100, default 20).
+        #[arg(long)]
+        limit: Option<usize>,
+        /// Read again even if a listing from the last 15 minutes is kept.
+        #[arg(long)]
+        refresh: bool,
+        /// On a platform that charges for every read (X): list anyway.
+        #[arg(long)]
+        go_ahead: bool,
+    },
+    /// Record that the post is the one already on the platform with this
+    /// id (from `post find`): it becomes published; nothing is sent.
+    Link {
+        id: String,
+        #[arg(long)]
+        remote: String,
+    },
+    /// A post waiting for review did not go out: back to a draft, or
+    /// scheduled again with --at.
+    NotSent {
+        id: String,
+        #[arg(long, value_parser = parse_time)]
+        at: Option<DateTime<Utc>>,
+    },
+    /// Change the text of a published post on the platform (Mastodon,
+    /// LinkedIn, Facebook Page posts). Sent once.
+    EditLive {
+        id: String,
+        #[arg(long)]
+        text: String,
+    },
 }
 
 #[derive(Args)]
@@ -226,6 +269,59 @@ struct CreateArgs {
     /// Tag, repeatable.
     #[arg(long = "tag")]
     tags: Vec<String>,
+}
+
+/// `post find` as text: one line per platform post, the suggestion marked.
+fn platform_posts_text(list: &PlatformPostList) -> String {
+    match list.status {
+        PlatformPostsStatus::Ok => {}
+        PlatformPostsStatus::NeedsGoAhead => {
+            return format!(
+                "{} {} Run it again with --go-ahead to list anyway.",
+                list.reason.clone().unwrap_or_default(),
+                list.cost_note.clone().unwrap_or_default()
+            );
+        }
+        _ => return list.reason.clone().unwrap_or_default(),
+    }
+    if list.posts.is_empty() {
+        return format!("No posts found on {}.", list.platform);
+    }
+    let mut lines: Vec<String> = list
+        .posts
+        .iter()
+        .map(|p| {
+            let mark = if list.suggestion.as_deref() == Some(p.post.id.as_str()) {
+                "*"
+            } else if p.matches {
+                "~"
+            } else {
+                " "
+            };
+            let when = p
+                .post
+                .created_at
+                .map(|t| t.to_rfc3339())
+                .unwrap_or_else(|| "-".into());
+            let text: String = p.post.text.chars().take(60).collect();
+            let linked = p
+                .linked_post_id
+                .as_deref()
+                .map(|l| format!("  (linked to {l})"))
+                .unwrap_or_default();
+            format!(
+                "{mark} {}  {when}  {}  {text}{linked}",
+                p.post.id, p.post.url
+            )
+        })
+        .collect();
+    if let Some(s) = &list.suggestion {
+        lines.push(format!(
+            "* looks like this post. If it is, run: posta post link {} --remote {s}",
+            list.post_id
+        ));
+    }
+    lines.join("\n")
 }
 
 #[derive(Subcommand)]
@@ -640,16 +736,39 @@ async fn run(cli: Cli) -> Result<()> {
             }
             ChannelsCmd::Connect {
                 provider,
+                server,
                 fields,
                 accounts,
                 options,
                 paste,
                 no_browser,
             } => {
-                let chans = connect(
-                    &posta, &provider, fields, accounts, &options, paste, no_browser,
-                )
-                .await?;
+                let start = match server {
+                    Some(server) => {
+                        if !fields.is_empty() || !options.is_empty() {
+                            bail!("--server signs in without --field or --option");
+                        }
+                        posta.begin_server_connect(&provider, &server).await?
+                    }
+                    None => {
+                        let per_server = posta
+                            .providers()
+                            .await
+                            .into_iter()
+                            .any(|p| p.id == provider && p.server_sign_in.is_some());
+                        if per_server {
+                            bail!(
+                                "{provider} signs in on your own server: add --server <address>, for example --server mastodon.social"
+                            );
+                        }
+                        let mut map = Fields::new();
+                        for (k, v) in fields {
+                            map.insert(k, serde_json::Value::String(v));
+                        }
+                        posta.begin_connect_with(&provider, map, &options).await?
+                    }
+                };
+                let chans = connect(&posta, start, accounts, paste, no_browser).await?;
                 out.print(&chans, || {
                     chans
                         .iter()
@@ -810,6 +929,41 @@ async fn run(cli: Cli) -> Result<()> {
                     other => return Err(anyhow!("unknown action {other}")),
                 };
                 let p = posta.resolve_late(&id, action).await?;
+                out.print(&p, || post_line(&p))?;
+            }
+            PostCmd::Find {
+                id,
+                limit,
+                refresh,
+                go_ahead,
+            } => {
+                let list = posta
+                    .platform_posts(
+                        &id,
+                        FindOptions {
+                            limit,
+                            go_ahead,
+                            refresh,
+                        },
+                    )
+                    .await?;
+                out.print(&list, || platform_posts_text(&list))?;
+            }
+            PostCmd::Link { id, remote } => {
+                let p = posta.link_platform_post(&id, &remote).await?;
+                out.print(&p, || post_line(&p))?;
+            }
+            PostCmd::NotSent { id, at } => {
+                let status = if at.is_some() {
+                    PostStatus::Scheduled
+                } else {
+                    PostStatus::Draft
+                };
+                let p = posta.mark_not_published(&id, status, at).await?;
+                out.print(&p, || post_line(&p))?;
+            }
+            PostCmd::EditLive { id, text } => {
+                let p = posta.edit_live_post(&id, &text).await?;
                 out.print(&p, || post_line(&p))?;
             }
         },
@@ -1168,22 +1322,15 @@ async fn send_now(posta: &Posta, out: &Out, posts: &mut [posta_core::Post]) -> R
     }
 }
 
-/// Browser sign-in: print the address, wait for the redirect (or a pasted
-/// address), pick accounts.
+/// Browser sign-in, once started: print the address, wait for the redirect
+/// (or a pasted address), pick accounts.
 async fn connect(
     posta: &Posta,
-    provider: &str,
-    fields: Vec<(String, String)>,
+    start: posta_core::ConnectStart,
     accounts: Vec<String>,
-    options: &[String],
     paste: bool,
     no_browser: bool,
 ) -> Result<Vec<posta_core::Channel>> {
-    let mut map = Fields::new();
-    for (k, v) in fields {
-        map.insert(k, serde_json::Value::String(v));
-    }
-    let start = posta.begin_connect_with(provider, map, options).await?;
     eprintln!(
         "Open this address in your browser to sign in:\n{}",
         start.auth_url

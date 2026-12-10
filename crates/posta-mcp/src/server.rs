@@ -486,6 +486,66 @@ pub struct AttentionArgs {
     pub limit: usize,
 }
 
+#[derive(Debug, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct FindPlatformPostsArgs {
+    /// Post id (a needs_review post, or one the user published by hand).
+    pub id: String,
+    /// Most posts to list, 1-100; default 20.
+    #[serde(default)]
+    pub limit: Option<usize>,
+    /// Read again even if a listing from the last 15 minutes is kept.
+    #[serde(default)]
+    pub refresh: bool,
+    /// The confirmationToken from this exact call's refusal (only on platforms that
+    /// charge for reads, such as X). Pass it only after the user agreed to the cost.
+    #[serde(default, skip_serializing)]
+    pub confirmation_token: Option<String>,
+}
+
+#[derive(Debug, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct LinkPlatformPostArgs {
+    /// Post id.
+    pub id: String,
+    /// The platform post's id from find_platform_posts (posts[].id).
+    pub remote_id: String,
+    /// The confirmationToken from this exact call's refusal (same tool, same arguments).
+    /// Pass it only after showing the user which platform post it is and the user agreed.
+    /// Works once, for 5 minutes.
+    #[serde(default, skip_serializing)]
+    pub confirmation_token: Option<String>,
+}
+
+#[derive(Debug, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct MarkNotSentArgs {
+    /// Post id of a needs_review post.
+    pub id: String,
+    /// "draft" keeps it unsent; "scheduled" sends it again at publishAt.
+    pub status: NewStatusArg,
+    /// With status "scheduled": when to send it again (the time rule of create_post).
+    #[serde(default)]
+    pub publish_at: Option<String>,
+    /// The confirmationToken from this exact call's refusal (same tool, same arguments).
+    #[serde(default, skip_serializing)]
+    pub confirmation_token: Option<String>,
+}
+
+#[derive(Debug, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct EditLivePostArgs {
+    /// Post id of a published post.
+    pub id: String,
+    /// The new text (HTML or plain text, as in create_post).
+    pub content: String,
+    /// The confirmationToken from this exact call's refusal (same tool, same arguments).
+    /// Pass it only after showing the user the new text and the user agreed. Works once,
+    /// for 5 minutes.
+    #[serde(default, skip_serializing)]
+    pub confirmation_token: Option<String>,
+}
+
 #[derive(Debug, Clone, Copy, Deserialize, Serialize, JsonSchema, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub enum LateActionArg {
@@ -1947,12 +2007,214 @@ impl PostaServer {
         let mut out = json!({
             "late": group(late, "Ask the user, then resolve_late_post with \"send\" or \"skip\" (both need confirmation)."),
             "failed": group(failed, "get_post shows why. Fix it, then update_post with status \"scheduled\" to retry, or delete_post."),
-            "needsReview": group(review, "Ask the user to check the platform; then update_post with status \"scheduled\" to send again, or delete_post (after confirmation) if it was published."),
+            "needsReview": group(review, "Posta can't tell whether these went out. find_platform_posts lists the account's latest posts on the platform and suggests the one that looks like it; show it to the user. If it went out, link_platform_post (confirmation) records it as published; if not, mark_post_not_sent turns it back into a draft or schedules it again. Never send it again without the user's yes."),
         });
         if nothing {
             out["message"] = json!("Nothing needs attention.");
         }
         json_result(&out)
+    }
+
+    /// The account's latest posts on the platform of a post's channel, newest first, with
+    /// text, time, link and a small picture, and `suggestion`: the one post whose text
+    /// starts the same and that was made after Posta's last attempt (only when exactly one
+    /// fits). Use it for a needs_review post, or a post the user published by hand. Reads
+    /// only. status: ok, notAvailable (the platform can't list posts; reason says why),
+    /// needsPermission (reconnect the channel with the choice in `option`). On a platform
+    /// that charges for reads (X) the first call is refused with a confirmationToken: ask
+    /// the user, then call again with it. Nothing is linked: link_platform_post does that.
+    #[tool(annotations(
+        title = "Find post on the platform",
+        read_only_hint = true,
+        open_world_hint = true
+    ))]
+    async fn find_platform_posts(
+        &self,
+        Parameters(args): Parameters<FindPlatformPostsArgs>,
+    ) -> ToolResult {
+        let opts = |go_ahead: bool| posta_core::FindOptions {
+            limit: args.limit,
+            go_ahead,
+            refresh: args.refresh,
+        };
+        let mut list = core!(self.posta.platform_posts(&args.id, opts(false)).await);
+        if list.status == posta_core::PlatformPostsStatus::NeedsGoAhead {
+            let note = list.cost_note.clone().unwrap_or_default();
+            let reason = format!(
+                "{} (listing the latest posts of this channel on {})",
+                confirm::for_paid_read(&note),
+                list.platform
+            );
+            if let Some(refusal) = self.confirmation(
+                "find_platform_posts",
+                &args,
+                args.confirmation_token.as_deref(),
+                Some(reason),
+            ) {
+                return refusal;
+            }
+            list = core!(self.posta.platform_posts(&args.id, opts(true)).await);
+        }
+        let mut out = json!(list);
+        if let Some(s) = &list.suggestion {
+            out["whatToDo"] = json!(format!(
+                "Show the user the suggested post ({s}) and ask whether it is theirs; if yes, link_platform_post with remoteId \"{s}\". Never link without their yes."
+            ));
+        }
+        json_result(&out)
+    }
+
+    /// Record that a post went out outside Posta (or that a needs_review post did go out):
+    /// it becomes published with the platform post's id and link, the attempt log says it was
+    /// linked by hand, and Posta never sends it. remoteId comes from find_platform_posts.
+    /// Always needs confirmation: the first call is refused with a confirmationToken; show
+    /// the user the platform post and call again with the token only after they agree.
+    #[tool(annotations(
+        title = "Link post to the platform",
+        read_only_hint = false,
+        destructive_hint = false,
+        idempotent_hint = true,
+        open_world_hint = true
+    ))]
+    async fn link_platform_post(
+        &self,
+        Parameters(args): Parameters<LinkPlatformPostArgs>,
+    ) -> ToolResult {
+        let post = core!(self.posta.get_post(&args.id).await);
+        let summary = core!(self.posta.link_summary(&args.id, &args.remote_id).await);
+        let reason = format!(
+            "{} (the post: \"{}\")",
+            confirm::for_link(
+                &post,
+                &summary.platform,
+                &summary.url,
+                summary.replies_follow
+            ),
+            view::preview(&post.content, 60)
+        );
+        if let Some(refusal) = self.confirmation(
+            "link_platform_post",
+            &args,
+            args.confirmation_token.as_deref(),
+            Some(reason),
+        ) {
+            return refusal;
+        }
+        let post = core!(
+            self.posta
+                .link_platform_post(&args.id, &args.remote_id)
+                .await
+        );
+        let look = core!(self.lookup().await);
+        json_result(&json!({ "post": view::post_view(&post, &look.channels, false) }))
+    }
+
+    /// "It did not go out": a needs_review post goes back to a draft ("draft"), or is
+    /// scheduled again for publishAt ("scheduled"). The attempt log says so. Scheduling it
+    /// again needs confirmation (it is sent to the real account): the first call is refused
+    /// with a confirmationToken; call again with it only after the user agreed.
+    #[tool(annotations(
+        title = "Mark post as not sent",
+        read_only_hint = false,
+        destructive_hint = false,
+        idempotent_hint = false,
+        open_world_hint = true
+    ))]
+    async fn mark_post_not_sent(
+        &self,
+        Parameters(args): Parameters<MarkNotSentArgs>,
+    ) -> ToolResult {
+        let publish_at = check!(opt_time("publishAt", args.publish_at.as_deref()));
+        let current = core!(self.posta.get_post(&args.id).await);
+        if current.status != PostStatus::NeedsReview {
+            return tool_error(format!(
+                "Only a needs_review post can be marked as not sent; this one is {}.",
+                current.status.as_str()
+            ));
+        }
+        let status = match args.status {
+            NewStatusArg::Draft => PostStatus::Draft,
+            NewStatusArg::Scheduled => PostStatus::Scheduled,
+        };
+        if status == PostStatus::Scheduled && publish_at.is_none() {
+            return tool_error(format!(
+                "To schedule it again it needs a publishAt ({TIME_RULE})."
+            ));
+        }
+        let edit = PostEdit {
+            status_after: Some(status),
+            publish_at_after: publish_at.or(current.publish_at),
+            changes_anything: true,
+            deletes_replies: 0,
+        };
+        let reason = confirm::for_post_edit(Utc::now(), &current, false, &edit).map(|r| {
+            format!(
+                "{r} (the post: \"{}\")",
+                view::preview(&current.content, 60)
+            )
+        });
+        if let Some(refusal) = self.confirmation(
+            "mark_post_not_sent",
+            &args,
+            args.confirmation_token.as_deref(),
+            reason,
+        ) {
+            return refusal;
+        }
+        let post = core!(
+            self.posta
+                .mark_not_published(&args.id, status, publish_at)
+                .await
+        );
+        let look = core!(self.lookup().await);
+        let mut out = json!({ "post": view::post_view(&post, &look.channels, false) });
+        if post.status == PostStatus::Scheduled {
+            out["scheduler"] = self.scheduler_note().await;
+        }
+        json_result(&out)
+    }
+
+    /// Change the text of a published post on the platform, where the platform allows it
+    /// (Mastodon, LinkedIn, Facebook Page posts; list_platforms shows liveEdit per platform).
+    /// Elsewhere it is refused with the reason. Sent once: if the platform's answer is
+    /// unclear, the error says to check the post and Posta does not send it again. Always
+    /// needs confirmation: the first call is refused with a confirmationToken; show the user
+    /// the new text and call again with the token only after they agree.
+    #[tool(annotations(
+        title = "Edit live post",
+        read_only_hint = false,
+        destructive_hint = true,
+        idempotent_hint = true,
+        open_world_hint = true
+    ))]
+    async fn edit_live_post(&self, Parameters(args): Parameters<EditLivePostArgs>) -> ToolResult {
+        let post = core!(self.posta.get_post(&args.id).await);
+        if post.status != PostStatus::Published {
+            return tool_error(format!(
+                "Only a published post can be changed on the platform; this one is {}. Use update_post for posts not sent yet.",
+                post.status.as_str()
+            ));
+        }
+        let look = core!(self.lookup().await);
+        let platform = look
+            .info(&post.channel_id)
+            .map(|i| i.name.clone())
+            .unwrap_or_else(|| "the platform".into());
+        let reason = format!(
+            "{} (new text: \"{}\")",
+            confirm::for_live_edit(&platform, post.release_url.as_deref().unwrap_or_default()),
+            view::preview(&args.content, 80)
+        );
+        if let Some(refusal) = self.confirmation(
+            "edit_live_post",
+            &args,
+            args.confirmation_token.as_deref(),
+            Some(reason),
+        ) {
+            return refusal;
+        }
+        let post = core!(self.posta.edit_live_post(&args.id, &args.content).await);
+        json_result(&json!({ "post": view::post_view(&post, &look.channels, false) }))
     }
 
     /// Decide what happens to a late post (from list_posts_needing_attention): "send"

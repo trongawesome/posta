@@ -4,17 +4,17 @@
 
 use std::collections::VecDeque;
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Duration;
 
 use async_trait::async_trait;
-use serde_json::json;
+use serde_json::{Value, json};
 
 use super::{
-    AccountDetails, Connected, OutgoingPost, Provider, ProviderError, Release, ReplyTo, Secrets,
-    field,
+    AccountDetails, Connected, OutgoingPost, PROVISIONAL, Provider, ProviderContext,
+    ProviderError, Release, ReleaseCheck, RemotePost, ReplyTo, Secrets, field,
 };
-use crate::types::{AuthKind, FieldKind, FieldSpec, Fields, ProviderInfo};
+use crate::types::{AuthKind, FieldKind, FieldSpec, Fields, LiveEditInfo, PlatformPostsInfo, ProviderInfo};
 
 /// What the next publish call does.
 #[derive(Debug, Clone)]
@@ -50,6 +50,17 @@ pub struct MockProvider {
     max_concurrent: usize,
     refresh_ok: Mutex<bool>,
     refreshes: AtomicUsize,
+    /// The account's posts on the "platform", newest first
+    /// (`recent_posts`). Addition (0.18).
+    platform: Mutex<Vec<RemotePost>>,
+    listings: AtomicUsize,
+    listing_cost: Mutex<Option<String>>,
+    live_edit: AtomicBool,
+    edits: Mutex<Vec<(String, String)>>,
+    edit_answers: Mutex<VecDeque<Result<(), ProviderError>>>,
+    provisional: AtomicBool,
+    release_answers: Mutex<VecDeque<Result<ReleaseCheck, ProviderError>>>,
+    release_checks: AtomicUsize,
 }
 
 impl Default for MockProvider {
@@ -75,7 +86,63 @@ impl MockProvider {
             max_concurrent,
             refresh_ok: Mutex::new(true),
             refreshes: AtomicUsize::new(0),
+            platform: Mutex::new(Vec::new()),
+            listings: AtomicUsize::new(0),
+            listing_cost: Mutex::new(None),
+            live_edit: AtomicBool::new(true),
+            edits: Mutex::new(Vec::new()),
+            edit_answers: Mutex::new(VecDeque::new()),
+            provisional: AtomicBool::new(false),
+            release_answers: Mutex::new(VecDeque::new()),
+            release_checks: AtomicUsize::new(0),
         }
+    }
+
+    /// The posts `recent_posts` lists, newest first.
+    pub fn set_platform_posts(&self, posts: Vec<RemotePost>) {
+        *self.platform.lock().unwrap() = posts;
+    }
+
+    /// How many times the posts were listed.
+    pub fn listings(&self) -> usize {
+        self.listings.load(Ordering::SeqCst)
+    }
+
+    /// Makes every listing "cost money" (as X): `platform_posts` gets this
+    /// cost note.
+    pub fn set_listing_cost(&self, note: Option<&str>) {
+        *self.listing_cost.lock().unwrap() = note.map(String::from);
+    }
+
+    /// Whether live posts can be changed (default yes).
+    pub fn set_live_edit(&self, on: bool) {
+        self.live_edit.store(on, Ordering::SeqCst);
+    }
+
+    /// The answer of the next `edit_live` (default: done).
+    pub fn push_edit_answer(&self, r: Result<(), ProviderError>) {
+        self.edit_answers.lock().unwrap().push_back(r);
+    }
+
+    /// Live edits asked for: (release id, new text).
+    pub fn edits(&self) -> Vec<(String, String)> {
+        self.edits.lock().unwrap().clone()
+    }
+
+    /// Published posts get a provisional release (as TikTok's before
+    /// moderation).
+    pub fn set_provisional(&self, on: bool) {
+        self.provisional.store(on, Ordering::SeqCst);
+    }
+
+    /// The answer of the next `resolve_release` (default: not yet).
+    pub fn push_release_answer(&self, r: Result<ReleaseCheck, ProviderError>) {
+        self.release_answers.lock().unwrap().push_back(r);
+    }
+
+    /// How many times a final id was asked for.
+    pub fn release_checks(&self) -> usize {
+        self.release_checks.load(Ordering::SeqCst)
     }
 
     /// Queues the behavior of the next publish/comment call.
@@ -162,10 +229,14 @@ impl MockProvider {
                 .map(String::from),
         });
         let n = calls.len();
+        let mut meta = json!({ "postId": post.post_id });
+        if self.provisional.load(Ordering::SeqCst) {
+            meta[PROVISIONAL] = json!(true);
+        }
         Ok(Release {
             id: format!("mock-{n}"),
             url: format!("https://mock.invalid/post/{n}"),
-            meta: json!({ "postId": post.post_id }),
+            meta,
         })
     }
 }
@@ -252,5 +323,79 @@ impl Provider for MockProvider {
         reply_to: &ReplyTo,
     ) -> Result<Release, ProviderError> {
         self.run(secrets, post, Some(reply_to)).await
+    }
+
+    fn platform_posts(&self) -> PlatformPostsInfo {
+        PlatformPostsInfo {
+            available: true,
+            cost_note: self.listing_cost.lock().unwrap().clone(),
+            ..Default::default()
+        }
+    }
+
+    async fn recent_posts(
+        &self,
+        _ctx: &ProviderContext,
+        _secrets: &Secrets,
+        limit: usize,
+    ) -> Result<Vec<RemotePost>, ProviderError> {
+        self.listings.fetch_add(1, Ordering::SeqCst);
+        Ok(self
+            .platform
+            .lock()
+            .unwrap()
+            .iter()
+            .take(limit)
+            .cloned()
+            .collect())
+    }
+
+    fn live_edit(&self) -> LiveEditInfo {
+        if self.live_edit.load(Ordering::SeqCst) {
+            LiveEditInfo {
+                available: true,
+                reason: None,
+                replies: true,
+            }
+        } else {
+            LiveEditInfo {
+                available: false,
+                reason: Some("Mock doesn't let apps change a post after it is published".into()),
+                replies: false,
+            }
+        }
+    }
+
+    async fn edit_live(
+        &self,
+        _ctx: &ProviderContext,
+        _secrets: &Secrets,
+        release: &Release,
+        post: &OutgoingPost,
+    ) -> Result<(), ProviderError> {
+        self.edits
+            .lock()
+            .unwrap()
+            .push((release.id.clone(), post.content.clone()));
+        self.edit_answers
+            .lock()
+            .unwrap()
+            .pop_front()
+            .unwrap_or(Ok(()))
+    }
+
+    async fn resolve_release(
+        &self,
+        _ctx: &ProviderContext,
+        _secrets: &Secrets,
+        _release: &Release,
+        _settings: &Value,
+    ) -> Result<ReleaseCheck, ProviderError> {
+        self.release_checks.fetch_add(1, Ordering::SeqCst);
+        self.release_answers
+            .lock()
+            .unwrap()
+            .pop_front()
+            .unwrap_or(Ok(ReleaseCheck::NotYet))
     }
 }

@@ -673,6 +673,13 @@ messages! {
     StatsNotAllowedOptionSaid { platform: String, option: String, answer: String } = "stats_not_allowed_option_said" => "{platform} did not allow Posta to read statistics for this channel. Check the permissions of your {platform} app or access token, then reconnect the channel in Channels with \"{option}\" turned on. {platform} said: {answer}";
     StatsNeedPermissionSaid { permission: String, platform: String, answer: String } = "stats_need_permission_said" => "Statistics need the {permission} permission, which this channel was connected without. Add it to your {platform} developer app, then reconnect the channel in Channels. {platform} said: {answer}";
     StatsNeedPermissionOptionSaid { permission: String, platform: String, option: String, answer: String } = "stats_need_permission_option_said" => "Statistics need the {permission} permission, which this channel was connected without. Add it to your {platform} developer app, then reconnect the channel in Channels with \"{option}\" turned on. {platform} said: {answer}";
+    // ------------------------------------------------------------ posts on the platform (live edits, listing)
+    BlueskyNoEdit = "bluesky_no_edit" => "Bluesky doesn't let anyone change a post after it is published; delete it and post again instead";
+    FacebookEditPostsOnly = "facebook_edit_posts_only" => "Facebook lets apps change the text of a Page post only; stories, videos and reels can't be changed";
+    InstagramNoEdit = "instagram_no_edit" => "Instagram doesn't let apps change a caption after the post is published; change it in the Instagram app";
+    LinkedinNoPostList = "linkedin_no_post_list" => "LinkedIn lets only apps it has approved read your posts, so Posta can't list them. Open the post on LinkedIn and copy its address instead";
+    LinkedinEditPostsOnly = "linkedin_edit_posts_only" => "Posta can change only a LinkedIn post this way, not a comment";
+
     // ------------------------------------------------------------ notifications (notices.rs)
     NoticePublished { channel: String } = "notice_published" => "Posted to {channel}";
     NoticeLive { platform: String } = "notice_live" => "Your post is live on {platform}";

@@ -42,7 +42,9 @@ use super::{
 };
 use crate::automation::Reach;
 use crate::oauth::{self, AppCredentials, OAuthSpec, Pkce, RedirectStyle, TokenSet};
-use crate::types::{FieldKind, FieldSpec, ProviderInfo, SettingField, SettingKind};
+use crate::types::{
+    FieldKind, FieldSpec, LiveEditInfo, PlatformPostsInfo, ProviderInfo, SettingField, SettingKind,
+};
 
 pub const ID: &str = "linkedin";
 /// The `LinkedIn-Version` header of the `/rest` endpoints. Verified as the
@@ -1069,6 +1071,61 @@ impl Provider for Linkedin {
         self.create_post(&token, &person, text, &media, article)
             .await
             .map(PendingCheck::Completed)
+    }
+
+    /// Listing a member's posts needs `r_member_social`, which LinkedIn
+    /// gives only to approved partners; Posta's sign-in has [`SCOPES`].
+    /// Addition (0.18).
+    fn platform_posts(&self) -> PlatformPostsInfo {
+        PlatformPostsInfo {
+            available: false,
+            reason: Some(
+                crate::messages::Msg::LinkedinNoPostList.into(),
+            ),
+            permissions: vec!["r_member_social".into()],
+            ..Default::default()
+        }
+    }
+
+    /// The Posts API "Update Posts" changes a post's `commentary` with the
+    /// `w_member_social` permission Posta already has. Addition (0.18).
+    fn live_edit(&self) -> LiveEditInfo {
+        LiveEditInfo {
+            available: true,
+            reason: None,
+            replies: false,
+        }
+    }
+
+    /// `POST /rest/posts/{urn}` with `X-RestLi-Method: PARTIAL_UPDATE` and
+    /// `{"patch":{"$set":{"commentary": ...}}}`, sent once. Only a post
+    /// (share or ugcPost URN); a thread reply is a comment, which this
+    /// doesn't change.
+    async fn edit_live(
+        &self,
+        _ctx: &ProviderContext,
+        secrets: &Secrets,
+        release: &Release,
+        post: &OutgoingPost,
+    ) -> Result<(), ProviderError> {
+        if !(release.id.starts_with("urn:li:share:") || release.id.starts_with("urn:li:ugcPost:"))
+        {
+            return Err(ProviderError::BadBody(
+                crate::messages::Msg::LinkedinEditPostsOnly.into(),
+            ));
+        }
+        let token = oauth::access_token(secrets)?.to_string();
+        let url = format!("{}/rest/posts/{}", self.api, encode(&release.id));
+        let body = json!({ "patch": { "$set": { "commentary": escape_commentary(&post.content) } } });
+        self.http
+            .send(Effect::Edit, classify, |c| {
+                self.rest(c.post(&url), &token)
+                    .header("X-RestLi-Method", "PARTIAL_UPDATE")
+                    .header("Content-Type", "application/json")
+                    .body(body.to_string())
+            })
+            .await?;
+        Ok(())
     }
 }
 
