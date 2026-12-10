@@ -1,0 +1,1038 @@
+//! `instagram`: Instagram API with Instagram Login, for Instagram
+//! professional (Business or Creator) accounts.
+//!
+//! Ported from Postiz `instagram.standalone.provider.ts` (sign-in, refresh)
+//! and `instagram.provider.ts` (publishing, `handleErrors`), both under
+//! `libraries/nestjs-libraries/src/integrations/social/`.
+//!
+//! Endpoints and parameters were checked against Meta's official pages on
+//! 2026-12-10 (`instagram-platform/content-publishing` and
+//! `instagram-api-with-instagram-login/business-login`). The examples there
+//! use `graph.instagram.com/v27.0` and send the token as
+//! `Authorization: Bearer` with a JSON body; Postiz uses `v25.0` and puts
+//! everything, token included, in the query string.
+//!
+//! | Step | Request |
+//! |---|---|
+//! | Sign-in page | `GET https://www.instagram.com/oauth/authorize?...&scope=a,b&enable_fb_login=0` |
+//! | Code exchange | `POST https://api.instagram.com/oauth/access_token` (multipart form) |
+//! | Long-lived token | `GET https://graph.instagram.com/access_token?grant_type=ig_exchange_token` |
+//! | Account | `GET /v27.0/me?fields=user_id,username,name,profile_picture_url` |
+//! | Refresh | `GET https://graph.instagram.com/refresh_access_token?grant_type=ig_refresh_token` |
+//! | Container | `POST /v27.0/{ig-user-id}/media` |
+//! | Container status | `GET /v27.0/{container-id}?fields=status_code,status` |
+//! | Publish | `POST /v27.0/{ig-user-id}/media_publish` `{creation_id}` |
+//! | Permalink | `GET /v27.0/{media-id}?fields=permalink` |
+//! | Latest media | `GET /v27.0/{ig-user-id}/media?fields=id,permalink&limit=1` |
+//! | First comment | `POST /v27.0/{media-id}/comments` `{message}` |
+//!
+//! Publishing is asynchronous: `publish_with` creates the containers and
+//! returns `Pending`; `check_status` polls them; `finalize` creates the
+//! carousel parent (then polls again) or calls `media_publish`. A container
+//! is invisible until it is published, so creating one again after a crash is
+//! harmless; `media_publish` is only called after a check that saw the
+//! container unpublished, and a container found `PUBLISHED` completes the
+//! post instead of publishing it again.
+//!
+//! Registered only when `POSTA_OAUTH_BOUNCE_URL` names the HTTPS page that
+//! forwards Instagram's redirect to Posta's loopback listener: Instagram
+//! does not accept `http://127.0.0.1` redirects (docs/PLATFORM-RULES.md).
+
+use std::sync::Arc;
+
+use async_trait::async_trait;
+use chrono::{DateTime, Utc};
+use serde_json::{Map, Value, json};
+
+use super::http::{Classified, Effect, HttpClient, platform_message};
+use super::{
+    AccountDetails, Connected, Editor, MediaFile, OutgoingPost, PendingCheck, Provider,
+    ProviderContext, ProviderEnv, ProviderError, PublishResult, Release, ReplyTo, Secrets,
+};
+use crate::oauth::{self, AppCredentials, OAuthSpec, Pkce, RedirectStyle, TokenSet};
+use crate::types::{FieldKind, FieldSpec, ProviderInfo, SettingField, SettingKind};
+
+pub const ID: &str = "instagram";
+/// Graph API version used in Meta's examples on 2026-12-10 (Postiz: v25.0).
+pub const GRAPH_VERSION: &str = "v27.0";
+/// Caption and comment limit (Postiz `maxLength`).
+pub const MAX_CAPTION: i64 = 2200;
+/// Carousel size. Meta's content-publishing page and Postiz both say 20.
+pub const MAX_ITEMS: usize = 20;
+/// Alt text limit (Postiz `checkValidity`).
+pub const MAX_ALT: usize = 1000;
+/// Permissions requested; the same as docs/guides/instagram.md step 7.
+pub const SCOPES: [&str; 2] = [
+    "instagram_business_basic",
+    "instagram_business_content_publish",
+];
+/// The stored `expiresAt` is this long before the real expiry, so the core's
+/// refresh-before-expiry (5 minutes) runs during the last week instead.
+pub const REFRESH_AHEAD_SECONDS: i64 = 7 * 24 * 3600;
+/// Long-lived tokens last 60 days (used when Instagram gives no `expires_in`).
+pub const DEFAULT_LIFETIME_SECONDS: i64 = 60 * 24 * 3600;
+/// The environment variable naming the HTTPS bounce page.
+pub const BOUNCE_ENV: &str = "POSTA_OAUTH_BOUNCE_URL";
+
+/// Secret keys besides the standard OAuth ones.
+const USER_ID: &str = "userId";
+const USERNAME: &str = "username";
+/// The real expiry of the long-lived token (Unix seconds).
+const TOKEN_EXPIRES_AT: &str = "tokenExpiresAt";
+
+pub struct Instagram {
+    http: HttpClient,
+    /// `https://www.instagram.com` (sign-in page).
+    auth_base: String,
+    /// `https://api.instagram.com` (code exchange).
+    api_base: String,
+    /// `https://graph.instagram.com`.
+    graph_base: String,
+    redirect: RedirectStyle,
+}
+
+/// Registered only when a bounce page is configured (see the module docs).
+pub fn register(env: &ProviderEnv) -> Option<Arc<dyn Provider>> {
+    let url = std::env::var(BOUNCE_ENV).ok()?;
+    let url = url.trim();
+    if !url.starts_with("https://") {
+        return None;
+    }
+    Some(Arc::new(Instagram::new(env.http.clone(), url)))
+}
+
+impl Instagram {
+    /// The real hosts, with Instagram's redirect going to `bounce_url`.
+    pub fn new(http: HttpClient, bounce_url: &str) -> Self {
+        Self {
+            http,
+            auth_base: "https://www.instagram.com".into(),
+            api_base: "https://api.instagram.com".into(),
+            graph_base: "https://graph.instagram.com".into(),
+            redirect: RedirectStyle::Bounce {
+                url: bounce_url.into(),
+                path: "/callback".into(),
+            },
+        }
+    }
+
+    /// Sends every request to `base` instead (tests).
+    pub fn with_base(mut self, base: &str) -> Self {
+        let b = base.trim_end_matches('/').to_string();
+        self.auth_base = b.clone();
+        self.api_base = b.clone();
+        self.graph_base = b;
+        self
+    }
+
+    pub fn with_redirect(mut self, r: RedirectStyle) -> Self {
+        self.redirect = r;
+        self
+    }
+
+    fn spec(&self) -> OAuthSpec {
+        let mut spec = OAuthSpec::new(
+            &format!("{}/oauth/authorize", self.auth_base),
+            &format!("{}/oauth/access_token", self.api_base),
+            &SCOPES,
+            Pkce::None,
+            self.redirect.clone(),
+        );
+        // Postiz instagram.standalone.provider.ts:131-142: comma-separated
+        // scopes and `enable_fb_login=0`.
+        spec.scope_separator = ",".into();
+        spec.extra_auth_params
+            .push(("enable_fb_login".into(), "0".into()));
+        spec
+    }
+
+    fn graph(&self, path: &str) -> String {
+        format!("{}/{GRAPH_VERSION}/{path}", self.graph_base)
+    }
+
+    async fn get(&self, token: &str, path: &str, query: &[(&str, &str)]) -> Result<Value, ProviderError> {
+        let url = self.graph(path);
+        self.http
+            .send_json(Effect::Safe, classify, |c| {
+                c.get(&url).bearer_auth(token).query(query)
+            })
+            .await
+    }
+
+    async fn post(
+        &self,
+        effect: Effect,
+        token: &str,
+        path: &str,
+        body: &Value,
+    ) -> Result<Value, ProviderError> {
+        let url = self.graph(path);
+        self.http
+            .send_json(effect, classify, |c| c.post(&url).bearer_auth(token).json(body))
+            .await
+    }
+
+    /// `media_url`: a public URL for one file; images that are not JPEG are
+    /// converted first (Instagram takes JPEG only).
+    async fn media_url(&self, ctx: &ProviderContext, m: &MediaFile) -> Result<String, ProviderError> {
+        if !ctx.has_media_host() || !needs_conversion(m) {
+            return ctx.public_url(m).await;
+        }
+        let bytes = ctx.media_bytes(m).await?;
+        let jpeg = tokio::task::spawn_blocking(move || to_jpeg(&bytes))
+            .await
+            .map_err(|e| ProviderError::BadBody(format!("could not convert the image: {e}")))?
+            .map_err(|e| {
+                ProviderError::BadBody(format!(
+                    "Instagram takes JPEG images only, and this image could not be converted to JPEG ({e})"
+                ))
+            })?;
+        let tmp = std::env::temp_dir().join(format!("posta-instagram-{}.jpg", uuid::Uuid::new_v4()));
+        tokio::fs::write(&tmp, &jpeg)
+            .await
+            .map_err(|e| ProviderError::Retryable(format!("could not write the converted image: {e}")))?;
+        let converted = MediaFile {
+            path: tmp.clone(),
+            mime: "image/jpeg".into(),
+            alt: m.alt.clone(),
+            width: m.width,
+            height: m.height,
+        };
+        let url = ctx.public_url(&converted).await;
+        let _ = tokio::fs::remove_file(&tmp).await;
+        url
+    }
+
+    /// One read-only container status check (Postiz `igContainerStatus`,
+    /// instagram.provider.ts:701-737).
+    async fn container_status(&self, token: &str, id: &str) -> Result<String, ProviderError> {
+        let v = self.get(token, id, &[("fields", "status_code,status")]).await?;
+        let code = v["status_code"].as_str().unwrap_or_default().to_string();
+        if code == "ERROR" || code == "EXPIRED" {
+            let status = v["status"].as_str().unwrap_or_default();
+            return Err(match classify(status, 200) {
+                Some(Classified::Disconnect(m)) => ProviderError::Disconnected(m),
+                Some(Classified::BadBody(m) | Classified::Retry(m) | Classified::RefreshToken(m)) => {
+                    ProviderError::BadBody(m)
+                }
+                None if !status.is_empty() && status != code => {
+                    ProviderError::BadBody(format!("Instagram could not process the media: {status}"))
+                }
+                None if code == "EXPIRED" => ProviderError::BadBody(
+                    "Instagram's copy of the media expired before it was published. Schedule the post again".into(),
+                ),
+                None => ProviderError::BadBody("Instagram could not process the media".into()),
+            });
+        }
+        Ok(code)
+    }
+
+    /// The permalink of a live post; never fails (Postiz `igPermalink`,
+    /// instagram.provider.ts:781-797).
+    async fn permalink(&self, token: &str, media_id: &str, secrets: &Secrets) -> String {
+        match self.get(token, media_id, &[("fields", "permalink")]).await {
+            Ok(v) => v["permalink"]
+                .as_str()
+                .map(String::from)
+                .unwrap_or_else(|| profile_url(secrets)),
+            Err(_) => profile_url(secrets),
+        }
+    }
+
+    /// The account's latest media, for a container found already published
+    /// (Postiz `igPublishedMediaId`, instagram.provider.ts:741-777). Falls
+    /// back to the container id and the profile address.
+    async fn published_release(&self, token: &str, secrets: &Secrets, container: &str) -> Release {
+        let ig = secrets.get(USER_ID).and_then(Value::as_str).unwrap_or_default();
+        let latest = self
+            .get(
+                token,
+                &format!("{ig}/media"),
+                &[("fields", "id,permalink"), ("limit", "1")],
+            )
+            .await
+            .ok()
+            .and_then(|v| v["data"].get(0).cloned());
+        match latest.as_ref().and_then(|d| d["id"].as_str()) {
+            Some(id) => Release {
+                id: id.into(),
+                url: latest
+                    .as_ref()
+                    .and_then(|d| d["permalink"].as_str())
+                    .map(String::from)
+                    .unwrap_or_else(|| profile_url(secrets)),
+                meta: Value::Null,
+            },
+            None => Release {
+                id: container.into(),
+                url: profile_url(secrets),
+                meta: Value::Null,
+            },
+        }
+    }
+
+    /// `media_publish`, with Postiz's check for 2207051 ("action is
+    /// blocked"), which Instagram sometimes answers while still publishing
+    /// (instagram.provider.ts:1105-1132).
+    async fn media_publish(
+        &self,
+        token: &str,
+        secrets: &Secrets,
+        creation_id: &str,
+    ) -> Result<Release, ProviderError> {
+        let ig = user_id(secrets)?;
+        match self
+            .post(
+                Effect::Publish,
+                token,
+                &format!("{ig}/media_publish"),
+                &json!({ "creation_id": creation_id }),
+            )
+            .await
+        {
+            Ok(v) => {
+                let id = v["id"].as_str().ok_or_else(|| {
+                    ProviderError::Unknown("Instagram accepted the post but returned no id".into())
+                })?;
+                Ok(Release {
+                    id: id.into(),
+                    url: self.permalink(token, id, secrets).await,
+                    meta: Value::Null,
+                })
+            }
+            Err(ProviderError::BadBody(m)) if m.contains("blocked") => {
+                match self.container_status(token, creation_id).await {
+                    Ok(s) if s == "PUBLISHED" => {
+                        Ok(self.published_release(token, secrets, creation_id).await)
+                    }
+                    _ => Err(ProviderError::BadBody(m)),
+                }
+            }
+            Err(e) => Err(e),
+        }
+    }
+}
+
+#[async_trait]
+impl Provider for Instagram {
+    fn info(&self) -> ProviderInfo {
+        ProviderInfo {
+            id: ID.into(),
+            name: "Instagram".into(),
+            // docs/guides/instagram.md, "Copy these into Posta".
+            fields: vec![
+                FieldSpec::new("client_id", "Client ID", FieldKind::Text, Some("Instagram App ID")),
+                FieldSpec::new(
+                    "client_secret",
+                    "Client secret",
+                    FieldKind::Password,
+                    Some("Instagram app secret"),
+                ),
+            ],
+            max_length: MAX_CAPTION as usize,
+            supports_threads: true,
+            supports_media: true,
+            ..Default::default()
+        }
+    }
+
+    fn editor(&self) -> Editor {
+        // Postiz `editor = 'normal'`.
+        Editor::Normal
+    }
+
+    fn oauth(&self) -> Option<OAuthSpec> {
+        Some(self.spec())
+    }
+
+    fn needs_media_host(&self) -> bool {
+        true
+    }
+
+    fn settings_fields(&self) -> Vec<SettingField> {
+        // Postiz InstagramDto.post_type. Collaborators, trial reels, audio
+        // and the AI label are not ported.
+        vec![
+            SettingField::new("post_type", "Post as", SettingKind::Select)
+                .option("post", "Post (photo, Reel or carousel)")
+                .option("story", "Story")
+                .default_value(json!("post")),
+        ]
+    }
+
+    fn validate(&self, post: &OutgoingPost, is_reply: bool) -> Result<(), String> {
+        let len = posta_text::count_length("instagram", &post.content);
+        if is_reply {
+            if !post.media.is_empty() {
+                return Err(
+                    "the first comment can only be text; move the photos or videos to the post"
+                        .into(),
+                );
+            }
+            if post.content.trim().is_empty() {
+                return Err("the comment is empty".into());
+            }
+            if len > MAX_CAPTION {
+                return Err(format!(
+                    "comments can be at most {MAX_CAPTION} characters (this one has {len})"
+                ));
+            }
+            return Ok(());
+        }
+        if post.media.is_empty() {
+            return Err("Instagram posts need at least one photo or video".into());
+        }
+        if post.media.len() > MAX_ITEMS {
+            return Err(format!(
+                "Instagram takes at most {MAX_ITEMS} photos or videos in one post (this one has {})",
+                post.media.len()
+            ));
+        }
+        if len > MAX_CAPTION {
+            return Err(format!(
+                "captions can be at most {MAX_CAPTION} characters (this one has {len})"
+            ));
+        }
+        for m in &post.media {
+            if !is_image(m) && m.mime != "video/mp4" {
+                return Err(format!(
+                    "Instagram takes photos (JPEG, or PNG, GIF and WebP converted to JPEG) and MP4 videos, not {}",
+                    m.mime
+                ));
+            }
+            if m.alt.as_deref().is_some_and(|a| a.chars().count() > MAX_ALT) {
+                return Err(format!("alt text can be at most {MAX_ALT} characters"));
+            }
+        }
+        Ok(())
+    }
+
+    async fn exchange_code(
+        &self,
+        _ctx: &ProviderContext,
+        _spec: &OAuthSpec,
+        app: &AppCredentials,
+        code: &str,
+        _code_verifier: Option<&str>,
+        redirect_uri: &str,
+    ) -> Result<TokenSet, ProviderError> {
+        let id = app.client_id().to_string();
+        let secret = app.client_secret().unwrap_or_default().to_string();
+        let code = code.to_string();
+        let redirect = redirect_uri.to_string();
+        // Short-lived token: multipart form, as Postiz
+        // (instagram.standalone.provider.ts:153-172) and Meta's curl -F example.
+        let url = format!("{}/oauth/access_token", self.api_base);
+        let short: Value = self
+            .http
+            .send_json(Effect::Safe, classify_sign_in, |c| {
+                let form = reqwest::multipart::Form::new()
+                    .text("client_id", id.clone())
+                    .text("client_secret", secret.clone())
+                    .text("grant_type", "authorization_code")
+                    .text("redirect_uri", redirect.clone())
+                    .text("code", code.clone());
+                c.post(&url).multipart(form)
+            })
+            .await?;
+        // Meta documents `{data: [{...}]}`; Postiz reads the fields at the top.
+        let short = match short.get("data").and_then(|d| d.get(0)) {
+            Some(d) => d.clone(),
+            None => short,
+        };
+        let short_token = short["access_token"].as_str().ok_or_else(|| {
+            ProviderError::BadBody(format!(
+                "Instagram did not return a sign-in token ({})",
+                meta_message(&short.to_string())
+            ))
+        })?;
+        check_permissions(&short["permissions"])?;
+
+        // Long-lived token (instagram.standalone.provider.ts:184-192). Meta's
+        // page lists grant_type, client_secret and access_token; Postiz also
+        // sends client_id, which is left out here.
+        let url = format!("{}/access_token", self.graph_base);
+        let long: Value = self
+            .http
+            .send_json(Effect::Safe, classify_sign_in, |c| {
+                c.get(&url).query(&[
+                    ("grant_type", "ig_exchange_token"),
+                    ("client_secret", secret.as_str()),
+                    ("access_token", short_token),
+                ])
+            })
+            .await?;
+        let mut tokens = TokenSet::from_json(long)?;
+        tokens.raw["permissions"] = short["permissions"].clone();
+        Ok(tokens)
+    }
+
+    async fn oauth_connect(
+        &self,
+        ctx: &ProviderContext,
+        _app: &AppCredentials,
+        tokens: TokenSet,
+    ) -> Result<Connected, ProviderError> {
+        // instagram.standalone.provider.ts:221-225.
+        let me = self
+            .get(
+                &tokens.access_token,
+                "me",
+                &[("fields", "user_id,username,name,profile_picture_url")],
+            )
+            .await?;
+        let id = me["user_id"]
+            .as_str()
+            .map(String::from)
+            .or_else(|| me["user_id"].as_i64().map(|n| n.to_string()))
+            .ok_or_else(|| ProviderError::BadBody("Instagram did not say which account signed in".into()))?;
+        let username = me["username"].as_str().unwrap_or_default().to_string();
+        let mut secrets = Secrets::new();
+        write_token(&mut secrets, &tokens, ctx.now());
+        secrets.insert(USER_ID.into(), json!(id));
+        secrets.insert(USERNAME.into(), json!(username));
+        Ok(Connected {
+            account: AccountDetails {
+                external_id: id,
+                name: me["name"]
+                    .as_str()
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or(&username)
+                    .to_string(),
+                username: Some(username.clone()).filter(|s| !s.is_empty()),
+                avatar_url: me["profile_picture_url"]
+                    .as_str()
+                    .filter(|s| !s.is_empty())
+                    .map(String::from),
+            },
+            secrets,
+        })
+    }
+
+    async fn refresh_with(
+        &self,
+        ctx: &ProviderContext,
+        secrets: &Secrets,
+    ) -> Result<Secrets, ProviderError> {
+        let token = oauth::access_token(secrets)?.to_string();
+        // An expired long-lived token can't be refreshed (business-login page).
+        if let Some(at) = secrets.get(TOKEN_EXPIRES_AT).and_then(Value::as_i64)
+            && at <= ctx.now().timestamp()
+        {
+            return Err(ProviderError::Disconnected(
+                "the Instagram sign-in expired after 60 days without a post. Sign in again from Posta"
+                    .into(),
+            ));
+        }
+        // instagram.standalone.provider.ts:99-104.
+        let url = format!("{}/refresh_access_token", self.graph_base);
+        let v: Value = self
+            .http
+            .send_json(Effect::Safe, classify_refresh, |c| {
+                c.get(&url)
+                    .query(&[("grant_type", "ig_refresh_token"), ("access_token", token.as_str())])
+            })
+            .await?;
+        let tokens = TokenSet::from_json(v)?;
+        let mut out = secrets.clone();
+        write_token(&mut out, &tokens, ctx.now());
+        Ok(out)
+    }
+
+    async fn publish_with(
+        &self,
+        ctx: &ProviderContext,
+        secrets: &Secrets,
+        post: &OutgoingPost,
+    ) -> Result<PublishResult, ProviderError> {
+        if let Err(m) = self.validate(post, false) {
+            return Err(ProviderError::BadBody(m));
+        }
+        let token = oauth::access_token(secrets)?.to_string();
+        let ig = user_id(secrets)?;
+        let story = post.settings["post_type"].as_str() == Some("story");
+        let single = post.media.len() == 1;
+        let carousel = !single && !story;
+        // Containers (Postiz postPending, instagram.provider.ts:821-911).
+        let mut containers = Vec::new();
+        for m in &post.media {
+            let url = self.media_url(ctx, m).await?;
+            let video = m.mime == "video/mp4";
+            let mut body = Map::new();
+            body.insert(
+                if video { "video_url" } else { "image_url" }.into(),
+                json!(url),
+            );
+            if story {
+                body.insert("media_type".into(), json!("STORIES"));
+            } else if video {
+                body.insert(
+                    "media_type".into(),
+                    json!(if single { "REELS" } else { "VIDEO" }),
+                );
+            }
+            if carousel {
+                body.insert("is_carousel_item".into(), json!(true));
+            }
+            if let Some(alt) = m.alt.as_deref().filter(|a| !a.is_empty())
+                && !story
+                && !video
+            {
+                body.insert("alt_text".into(), json!(alt));
+            }
+            if single {
+                body.insert("caption".into(), json!(post.content));
+            }
+            // A container is invisible until published: safe to repeat.
+            let v = self
+                .post(Effect::Safe, &token, &format!("{ig}/media"), &Value::Object(body))
+                .await?;
+            let id = v["id"].as_str().ok_or_else(|| {
+                ProviderError::BadBody("Instagram did not return a media container".into())
+            })?;
+            containers.push(json!(id));
+        }
+        let post_type = if story && !single {
+            "stories"
+        } else if single {
+            "single"
+        } else {
+            "carousel"
+        };
+        Ok(PublishResult::Pending(json!({
+            "postType": post_type,
+            "containers": containers,
+            "caption": post.content,
+        })))
+    }
+
+    async fn comment_with(
+        &self,
+        _ctx: &ProviderContext,
+        secrets: &Secrets,
+        post: &OutgoingPost,
+        reply_to: &ReplyTo,
+    ) -> Result<PublishResult, ProviderError> {
+        // Postiz comment (instagram.provider.ts:1210-1250): on the first post.
+        let token = oauth::access_token(secrets)?.to_string();
+        let v = self
+            .post(
+                Effect::Publish,
+                &token,
+                &format!("{}/comments", reply_to.root.id),
+                &json!({ "message": post.content }),
+            )
+            .await?;
+        let id = v["id"].as_str().ok_or_else(|| {
+            ProviderError::Unknown("Instagram accepted the comment but returned no id".into())
+        })?;
+        Ok(PublishResult::Done(Release {
+            id: id.into(),
+            url: if reply_to.root.url.is_empty() {
+                profile_url(secrets)
+            } else {
+                reply_to.root.url.clone()
+            },
+            meta: Value::Null,
+        }))
+    }
+
+    async fn check_status(
+        &self,
+        _ctx: &ProviderContext,
+        secrets: &Secrets,
+        pending: &Value,
+    ) -> Result<PendingCheck, ProviderError> {
+        // Postiz checkPostStatus (instagram.provider.ts:945-1011).
+        let token = oauth::access_token(secrets)?.to_string();
+        if let Some(parent) = pending["carouselId"].as_str() {
+            return match self.container_status(&token, parent).await?.as_str() {
+                "IN_PROGRESS" => Ok(PendingCheck::Pending(pending.clone())),
+                // A finalize that published but died before reporting.
+                "PUBLISHED" => Ok(PendingCheck::Completed(
+                    self.published_release(&token, secrets, parent).await,
+                )),
+                _ => Ok(PendingCheck::Ready(pending.clone())),
+            };
+        }
+        for c in containers(pending) {
+            match self.container_status(&token, &c).await?.as_str() {
+                "IN_PROGRESS" => return Ok(PendingCheck::Pending(pending.clone())),
+                "PUBLISHED" if pending["postType"] == "single" => {
+                    return Ok(PendingCheck::Completed(
+                        self.published_release(&token, secrets, &c).await,
+                    ));
+                }
+                _ => {}
+            }
+        }
+        Ok(PendingCheck::Ready(pending.clone()))
+    }
+
+    async fn finalize(
+        &self,
+        _ctx: &ProviderContext,
+        secrets: &Secrets,
+        pending: &Value,
+    ) -> Result<PendingCheck, ProviderError> {
+        // Postiz finalizePost (instagram.provider.ts:1013-1144).
+        let token = oauth::access_token(secrets)?.to_string();
+        let ig = user_id(secrets)?;
+        let list = containers(pending);
+        match pending["postType"].as_str() {
+            Some("stories") => {
+                // Each story on its own; skip the ones a crashed run published.
+                let mut last: Option<Release> = None;
+                for c in &list {
+                    if self.container_status(&token, c).await? == "PUBLISHED" {
+                        continue;
+                    }
+                    last = Some(self.media_publish(&token, secrets, c).await?);
+                }
+                let release = match last {
+                    Some(r) => r,
+                    None => {
+                        self.published_release(&token, secrets, list.last().map_or("", |s| s))
+                            .await
+                    }
+                };
+                Ok(PendingCheck::Completed(release))
+            }
+            Some("carousel") if pending["carouselId"].is_null() => {
+                // The parent container, then wait for it.
+                let v = self
+                    .post(
+                        Effect::Safe,
+                        &token,
+                        &format!("{ig}/media"),
+                        &json!({
+                            "media_type": "CAROUSEL",
+                            "children": list.join(","),
+                            "caption": pending["caption"].as_str().unwrap_or_default(),
+                        }),
+                    )
+                    .await?;
+                let id = v["id"].as_str().ok_or_else(|| {
+                    ProviderError::BadBody("Instagram did not return a carousel container".into())
+                })?;
+                let mut next = pending.clone();
+                next["carouselId"] = json!(id);
+                Ok(PendingCheck::Pending(next))
+            }
+            _ => {
+                let creation = pending["carouselId"]
+                    .as_str()
+                    .map(String::from)
+                    .or_else(|| list.first().cloned())
+                    .ok_or_else(|| ProviderError::BadBody("the post has no media container".into()))?;
+                Ok(PendingCheck::Completed(
+                    self.media_publish(&token, secrets, &creation).await?,
+                ))
+            }
+        }
+    }
+}
+
+// ------------------------------------------------------------------ helpers
+
+fn is_image(m: &MediaFile) -> bool {
+    matches!(
+        m.mime.as_str(),
+        "image/jpeg" | "image/png" | "image/gif" | "image/webp"
+    )
+}
+
+fn needs_conversion(m: &MediaFile) -> bool {
+    is_image(m) && m.mime != "image/jpeg"
+}
+
+/// Decodes any supported image and encodes it as JPEG. Transparent pixels
+/// are put on white (JPEG has no transparency); an animated GIF keeps its
+/// first frame.
+pub fn to_jpeg(bytes: &[u8]) -> Result<Vec<u8>, String> {
+    let img = image::load_from_memory(bytes).map_err(|e| e.to_string())?;
+    let rgba = img.to_rgba8();
+    let (w, h) = rgba.dimensions();
+    let mut rgb = image::RgbImage::new(w, h);
+    for (x, y, p) in rgba.enumerate_pixels() {
+        let a = p[3] as u32;
+        let on_white = |c: u8| ((c as u32 * a + 255 * (255 - a)) / 255) as u8;
+        rgb.put_pixel(x, y, image::Rgb([on_white(p[0]), on_white(p[1]), on_white(p[2])]));
+    }
+    let mut out = Vec::new();
+    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 90)
+        .encode_image(&rgb)
+        .map_err(|e| e.to_string())?;
+    Ok(out)
+}
+
+fn containers(pending: &Value) -> Vec<String> {
+    pending["containers"]
+        .as_array()
+        .map(|a| {
+            a.iter()
+                .filter_map(Value::as_str)
+                .map(String::from)
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn user_id(s: &Secrets) -> Result<String, ProviderError> {
+    s.get(USER_ID)
+        .and_then(Value::as_str)
+        .map(String::from)
+        .ok_or_else(|| {
+            ProviderError::Disconnected("the stored Instagram sign-in has no account".into())
+        })
+}
+
+fn profile_url(s: &Secrets) -> String {
+    format!(
+        "https://www.instagram.com/{}",
+        s.get(USERNAME).and_then(Value::as_str).unwrap_or_default()
+    )
+}
+
+/// Stores the long-lived token: `expiresAt` (when the core refreshes) a week
+/// before the real expiry, `tokenExpiresAt` the real one.
+fn write_token(s: &mut Secrets, t: &TokenSet, now: DateTime<Utc>) {
+    let life = t.expires_in.unwrap_or(DEFAULT_LIFETIME_SECONDS);
+    let real = now.timestamp() + life;
+    s.insert(oauth::ACCESS_TOKEN.into(), json!(t.access_token));
+    s.insert(TOKEN_EXPIRES_AT.into(), json!(real));
+    s.insert(
+        oauth::EXPIRES_AT.into(),
+        json!(real - REFRESH_AHEAD_SECONDS.min(life / 2)),
+    );
+}
+
+/// Postiz `checkScopes` (instagram.standalone.provider.ts:194-219): every
+/// requested permission must have been granted.
+fn check_permissions(v: &Value) -> Result<(), ProviderError> {
+    let granted: Vec<String> = match v {
+        Value::Array(a) => a.iter().filter_map(Value::as_str).map(String::from).collect(),
+        Value::String(s) => s.split(',').map(|p| p.trim().to_string()).collect(),
+        // Not reported: nothing to check.
+        _ => return Ok(()),
+    };
+    let missing: Vec<&str> = SCOPES
+        .iter()
+        .copied()
+        .filter(|s| !granted.iter().any(|g| g == s))
+        .collect();
+    if missing.is_empty() {
+        Ok(())
+    } else {
+        Err(ProviderError::BadBody(format!(
+            "Instagram did not grant {}. Sign in again and allow every permission Posta asks for",
+            missing.join(" and ")
+        )))
+    }
+}
+
+/// The message in a Meta error body: `error.error_user_msg`,
+/// `error.message`, or `error_message` (api.instagram.com).
+fn meta_message(body: &str) -> String {
+    if let Ok(v) = serde_json::from_str::<Value>(body) {
+        for p in ["/error/error_user_msg", "/error/message", "/error_message"] {
+            if let Some(s) = v.pointer(p).and_then(Value::as_str).filter(|s| !s.is_empty()) {
+                return s.to_string();
+            }
+        }
+    }
+    platform_message(body)
+}
+
+/// Code exchange errors (an expired or reused code, a wrong secret).
+fn classify_sign_in(body: &str, status: u16) -> Option<Classified> {
+    (400..500).contains(&status).then(|| {
+        Classified::BadBody(format!("Instagram refused the sign-in: {}", meta_message(body)))
+    })
+}
+
+/// `ig_refresh_token` errors: the token is expired or revoked, so only a new
+/// sign-in helps.
+fn classify_refresh(body: &str, status: u16) -> Option<Classified> {
+    (400..500).contains(&status).then(|| {
+        Classified::Disconnect(format!(
+            "Instagram refused to renew the sign-in ({}). Sign in again from Posta",
+            meta_message(body)
+        ))
+    })
+}
+
+/// Postiz `handleErrors` (instagram.provider.ts:126-471), in the same order,
+/// mapped onto Posta's classes. Differences: Postiz's `refresh-token` cases
+/// that a refresh can't fix (revoked token, invalidated session, personal
+/// account) are `Disconnect` here, with the same message; an expired session
+/// (code 190, subcode 463) is `RefreshToken` instead of the "missing
+/// permissions" text Postiz's `190,` rule gives it; the daily-limit text
+/// (2207042) says 100 posts, the limit Meta documents for Instagram Login;
+/// the `(#200)` text no longer mentions a Facebook Page; Facebook-only trial
+/// reel and collaborator texts are kept as they are. Anything else in 4xx
+/// (except 401 and 429) is `BadBody` with Meta's message.
+pub fn classify(body: &str, status: u16) -> Option<Classified> {
+    let has = |s: &str| body.contains(s);
+    let lower = body.to_lowercase();
+    let bad = |s: &str| Some(Classified::BadBody(s.into()));
+    if has("An unknown error occurred") {
+        return Some(Classified::Retry(
+            "Instagram had an unknown error, please try again later".into(),
+        ));
+    }
+    if has("2207081") {
+        return bad("This account doesn't support Trial Reels");
+    }
+    if has("2207078") {
+        return bad("Instagram Trial Reel publish limit reached for this account, please try again later or publish the post as a regular Reel");
+    }
+    if has("REVOKED_ACCESS_TOKEN") || has("\"error_subcode\":33") {
+        return Some(Classified::Disconnect(
+            "Something is wrong with your connected Instagram user, please sign in again from Posta"
+                .into(),
+        ));
+    }
+    if lower.contains("the user is not an instagram business") {
+        return Some(Classified::Disconnect(
+            "Your Instagram account is not a professional account. Switch it to Business or Creator, then sign in again from Posta".into(),
+        ));
+    }
+    if lower.contains("session has been invalidated") {
+        return Some(Classified::Disconnect(
+            "Your Instagram session has been invalidated, this can happen after a password change or a security check by Instagram. Sign in again from Posta".into(),
+        ));
+    }
+    if has("2207050") {
+        return bad("Instagram user is restricted");
+    }
+    if has("2207003") {
+        return bad("Timeout downloading media, please try again");
+    }
+    if has("2207020") {
+        return bad("Media expired, please upload again");
+    }
+    if has("2207032") {
+        return bad("Failed to create media, please try again");
+    }
+    if has("2207053") {
+        return bad("Instagram failed to upload the video. If it exceeds Instagram's limits (300MB, 1920px width, 25Mbps bitrate), export a smaller version and try again");
+    }
+    if has("2207052") {
+        return Some(Classified::Retry("Media fetch failed, please try again".into()));
+    }
+    if has("2207057") {
+        return bad("Invalid thumbnail offset for video");
+    }
+    if has("2207026") {
+        return bad("Unsupported video format");
+    }
+    if has("2207023") {
+        return bad("Unknown media type");
+    }
+    if has("2207006") {
+        return bad("Media not found, please upload again");
+    }
+    if has("2207008") {
+        return bad("Media builder expired, please try again");
+    }
+    if has("2207028") {
+        return bad("Carousel validation failed");
+    }
+    if has("2207010") {
+        return bad("Caption is too long");
+    }
+    if has("2207035") {
+        return bad("Product tag positions not supported for videos");
+    }
+    if has("2207036") {
+        return bad("Product tag positions required for photos");
+    }
+    if has("2207037") {
+        return bad("Product tag validation failed");
+    }
+    if has("2207040") {
+        return bad("Too many product tags");
+    }
+    if has("2207004") {
+        return bad("Image is too large");
+    }
+    if has("2207005") {
+        return bad("Unsupported image format");
+    }
+    if has("2207009") {
+        return bad("Aspect ratio not supported, must be between 4:5 to 1.91:1");
+    }
+    if has("Page request limit reached") {
+        return bad("Posting for today is limited, please try again tomorrow");
+    }
+    if has("2207042") {
+        return bad("Instagram allows 100 posts in 24 hours through its API, and this account has reached that limit. Try again later");
+    }
+    if has("(#200)") {
+        return bad("Instagram rejected the post due to missing permissions. Sign in again from Posta and allow every permission it asks for");
+    }
+    if has("Not enough permissions to post") {
+        return bad("Not enough permissions to post");
+    }
+    if has("36003") {
+        return bad("Aspect ratio not supported, must be between 4:5 to 1.91:1");
+    }
+    if has("You cannot access the app till you log in to") || has("Session key is malformed") {
+        return Some(Classified::Disconnect(
+            "Instagram requires you to log in at instagram.com and follow its instructions before posting can resume. After that, sign in again from Posta".into(),
+        ));
+    }
+    if has("\"error_subcode\":463") || lower.contains("session has expired") {
+        return Some(Classified::RefreshToken(
+            "the Instagram sign-in expired".into(),
+        ));
+    }
+    if has("190,") {
+        return bad("The account is missing some permissions to perform this action, please sign in again and allow all permissions");
+    }
+    if has("36001") {
+        return bad("Invalid Instagram image resolution max: 1920x1080px");
+    }
+    if has("2207051") {
+        return bad("Instagram blocked your request");
+    }
+    if has("2207001") {
+        return bad("Instagram detected that your post is spam, please try again with different content");
+    }
+    if has("1772107") {
+        return bad("Instagram did not add the comment, the post itself was published. Please try again with different comment text");
+    }
+    if has("2207082") {
+        return Some(Classified::Retry(
+            "Instagram could not process this video. If you attached audio to a video that has no sound track, set the original video volume to 0 and try again".into(),
+        ));
+    }
+    if has("2207085") {
+        return bad("Instagram could not process the video, please check the video format, duration and resolution and try again");
+    }
+    if has("2207077") {
+        return bad("Instagram Video download failed");
+    }
+    if has("too little or too many attachments") {
+        return bad("Instagram carousel should have between 2 and 20 media attachments");
+    }
+    if has("2207027") {
+        return Some(Classified::Retry(
+            "Instagram media was not ready for publishing, please try again".into(),
+        ));
+    }
+    if has("2207018") {
+        return bad("One of the collaborators could not be tagged, please check the username is correct, the account is public, and that it allows collaborator invites");
+    }
+    if has("param collaborators is not allowed") {
+        return bad("Collaborators are not allowed for carousel");
+    }
+    if (400..500).contains(&status) && status != 401 && status != 429 {
+        return Some(Classified::BadBody(format!(
+            "Instagram refused the request: {}",
+            meta_message(body)
+        )));
+    }
+    None
+}

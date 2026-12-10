@@ -43,6 +43,7 @@ macro_rules! providers {
 providers! {
     bluesky,
     linkedin,
+    instagram,
     mastodon,
     facebook,
     mock,
