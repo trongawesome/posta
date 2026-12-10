@@ -52,6 +52,12 @@ pub(crate) struct Session {
     /// After sign-in, while the user picks accounts.
     signed_in: Option<Secrets>,
     accounts: Vec<AccountOption>,
+    /// Where the app credentials are saved (`oauth-app:<provider>`, or per
+    /// server for `begin_server_connect`).
+    app_key: String,
+    /// Started with `begin_server_connect`: a registration the server no
+    /// longer knows is forgotten, so the next sign-in registers again.
+    per_server: bool,
 }
 
 impl Drop for Session {
@@ -79,6 +85,12 @@ async fn bind_retrying(host: &str, port: u16) -> std::io::Result<tokio::net::Tcp
 
 fn app_key(provider: &str) -> String {
     format!("oauth-app:{provider}")
+}
+
+/// Where the registration on one server is kept: `oauth-app:<provider>:<host>`.
+fn server_app_key(provider: &str, base: &str) -> String {
+    let host = base.split("://").nth(1).unwrap_or(base);
+    format!("oauth-app:{provider}:{}", host.trim_end_matches('/'))
 }
 
 impl Posta {
@@ -115,10 +127,17 @@ impl Posta {
         let p = self.provider(provider)?;
         let info = p.info();
         let mut spec = p.oauth().ok_or_else(|| {
-            Error::Invalid(format!(
-                "{} connects with fields, not through the browser",
-                info.name
-            ))
+            Error::Invalid(if p.server_sign_in().is_some() {
+                format!(
+                    "{} signs in on your own server: give its address (begin_server_connect)",
+                    info.name
+                )
+            } else {
+                format!(
+                    "{} connects with fields, not through the browser",
+                    info.name
+                )
+            })
         })?;
         for key in options {
             let opt = spec
@@ -172,7 +191,52 @@ impl Posta {
             }
         }
         let app = AppCredentials { fields };
+        self.start_session(provider, p.as_ref(), spec, app, app_key(provider), false)
+            .await
+    }
 
+    /// Starts a browser sign-in on a server the person names (Mastodon and
+    /// servers with the same API; `ProviderInfo.serverSignIn`). `server` is
+    /// what they typed (`mastodon.social`); the provider checks it, refuses
+    /// addresses on this computer or a private network, and registers Posta
+    /// on the server unless a registration saved from an earlier sign-in
+    /// there still fits. Registrations are kept in the secret store per
+    /// server. Then as [`Posta::begin_connect`]: open `authUrl`, call
+    /// `finish_connect`.
+    pub async fn begin_server_connect(&self, provider: &str, server: &str) -> Result<ConnectStart> {
+        let p = self.provider(provider)?;
+        let info = p.info();
+        if p.server_sign_in().is_none() {
+            return Err(Error::Invalid(format!(
+                "{} does not sign in on a server you name",
+                info.name
+            )));
+        }
+        let base = p.check_server(server).map_err(Error::Invalid)?;
+        let key = server_app_key(provider, &base);
+        let saved = self.inner.secrets.get(&key)?;
+        let ctx = self.provider_ctx(p.as_ref());
+        let prepared = p
+            .prepare_server_sign_in(&ctx, &base, saved.as_ref())
+            .await?;
+        if saved.as_ref() != Some(&prepared.app.fields) {
+            self.inner.secrets.set(&key, &prepared.app.fields)?;
+        }
+        self.start_session(provider, p.as_ref(), prepared.spec, prepared.app, key, true)
+            .await
+    }
+
+    /// Listens for the browser and records the sign-in. `app_key` is where
+    /// the app credentials are saved once the sign-in works.
+    async fn start_session(
+        &self,
+        provider: &str,
+        p: &dyn Provider,
+        spec: OAuthSpec,
+        app: AppCredentials,
+        app_key: String,
+        per_server: bool,
+    ) -> Result<ConnectStart> {
         // Before listening: sign-ins whose time ran out stop listening and
         // are forgotten (kept 10 minutes more only after the sign-in, while
         // accounts are picked). They used to be pruned after binding, so an
@@ -271,6 +335,8 @@ impl Posta {
                 deadline: now + timeout,
                 signed_in: None,
                 accounts: Vec::new(),
+                app_key,
+                per_server,
             },
         );
         Ok(ConnectStart {
@@ -368,7 +434,7 @@ impl Posta {
         session_id: &str,
         params: CallbackParams,
     ) -> Result<ConnectOutcome> {
-        let (provider, spec, app, verifier, redirect_uri) = {
+        let (provider, spec, app, verifier, redirect_uri, key, per_server) = {
             let sessions = self.inner.oauth_sessions.lock().unwrap();
             let s = sessions
                 .get(session_id)
@@ -382,6 +448,8 @@ impl Posta {
                 s.app.clone(),
                 s.verifier.clone(),
                 s.redirect_uri.clone(),
+                s.app_key.clone(),
+                s.per_server,
             )
         };
         if let Some(err) = params.get("error") {
@@ -397,15 +465,25 @@ impl Posta {
             .ok_or_else(|| Error::Connect("the platform sent no sign-in code".into()))?;
         let p = self.provider(&provider)?;
         let ctx = self.provider_ctx(p.as_ref());
-        let tokens = p
+        let tokens = match p
             .exchange_code(&ctx, &spec, &app, code, verifier.as_deref(), &redirect_uri)
-            .await?;
+            .await
+        {
+            Ok(t) => t,
+            // The server no longer knows Posta's registration (deleted
+            // there): forget it, so the next sign-in registers again.
+            Err(e @ ProviderError::Disconnected(_)) if per_server => {
+                let _ = self.inner.secrets.delete(&key);
+                return Err(e.into());
+            }
+            Err(e) => return Err(e.into()),
+        };
         let mut connected = p.oauth_connect(&ctx, &app, tokens).await?;
         connected
             .secrets
             .entry(APP)
             .or_insert_with(|| Value::Object(app.fields.clone()));
-        self.inner.secrets.set(&app_key(&provider), &app.fields)?;
+        self.inner.secrets.set(&key, &app.fields)?;
 
         if p.needs_account_selection() {
             let accounts = p.list_accounts(&ctx, &connected.secrets).await?;

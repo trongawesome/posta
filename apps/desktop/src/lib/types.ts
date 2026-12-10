@@ -92,6 +92,18 @@ export interface ProviderInfo {
   mentionHint?: string;
   /** How a mention is written in the text sent: handle (@id), linkedin (@[Name](urn:li:organization:id)), discord; absent: @Name. */
   mentionFormat?: "handle" | "linkedin" | "discord";
+  /** Set when the person signs in on a server they name (Mastodon): begin_server_connect. The `fields` stay as the other way (a pasted token). */
+  serverSignIn?: ServerSignInInfo;
+}
+
+/** Sign-in on the person's own server (ProviderInfo.serverSignIn). */
+export interface ServerSignInInfo {
+  /** The permissions asked for, as the platform names them (write:statuses). */
+  scopes: string[];
+  /** Where the server sends the browser back; Posta registers it itself. */
+  redirectUri: string;
+  /** An example address for the form (mastodon.social). */
+  example: string;
 }
 
 /** An account that can be mentioned. `id` goes into data-mention-id. */

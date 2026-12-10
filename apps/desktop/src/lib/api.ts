@@ -166,6 +166,18 @@ export async function startSignIn(provider: string, fields: Record<string, strin
   return session;
 }
 
+/**
+ * Starts signing in on the person's own server (Mastodon, core
+ * `begin_server_connect`): Posta registers itself there and the server's
+ * sign-in page opens in the browser. Then `waitForSignIn`, as above.
+ */
+export async function startServerSignIn(provider: string, server: string): Promise<SignInSession> {
+  const start = await call("begin_server_connect", { provider, server });
+  const session: SignInSession = { id: start.sessionId, authorizeUrl: start.authUrl, redirectUri: start.redirectUri };
+  await openSignInPage(session);
+  return session;
+}
+
 /** Opens (again) the sign-in page of a session. The browser mock has no real page to open. */
 export async function openSignInPage(session: SignInSession) {
   if (inTauri) await openExternal(session.authorizeUrl);

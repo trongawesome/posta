@@ -183,6 +183,27 @@ pub struct ProviderInfo {
     /// `discord`; absent: the mention's text (`@Name`). Addition (0.6).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mention_format: Option<String>,
+    /// Set when the person signs in on a server they name (Mastodon):
+    /// `Posta::begin_server_connect` registers Posta on that server and
+    /// opens its sign-in page. The pasted `fields` stay available as the
+    /// other way. Addition (0.18).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub server_sign_in: Option<ServerSignInInfo>,
+}
+
+/// Sign-in on the person's own server (`ProviderInfo.serverSignIn`).
+/// Addition (0.18).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct ServerSignInInfo {
+    /// The permissions asked for, as the platform names them
+    /// (`write:statuses`).
+    pub scopes: Vec<String>,
+    /// Where the server sends the browser back (registered with the server
+    /// by Posta itself; nothing for the person to copy).
+    pub redirect_uri: String,
+    /// An example address for the form (`mastodon.social`).
+    pub example: String,
 }
 
 /// An account that can be mentioned (`Posta::search_mentions`). Addition

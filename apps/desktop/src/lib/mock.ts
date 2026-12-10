@@ -255,6 +255,13 @@ const providers: ProviderInfo[] = [
       { key: "instanceUrl", label: "Instance address", kind: "text", hint: "for example https://mastodon.social", required: true },
       { key: "accessToken", label: "Access token", kind: "password", hint: "Preferences > Development > New application, with read and write scopes", required: true },
     ],
+    revokesAccess: true,
+    // Core mastodon.rs: sign in on your own server (begin_server_connect).
+    serverSignIn: {
+      scopes: ["read:accounts", "read:statuses", "write:statuses", "write:media"],
+      redirectUri: "http://127.0.0.1:8724/mastodon/callback",
+      example: "mastodon.social",
+    },
     settingsFields: [
       sf("visibility", "Visibility", "select", { defaultValue: "public", options: opts(["public", "Public"], ["unlisted", "Quiet public"], ["private", "Followers only"]) }),
       sf("spoiler", "Content warning", "text", { hint: "Optional. Readers see this first and tap to show the post." }),
@@ -1570,6 +1577,37 @@ export const mock = {
       sessionId: id,
       redirectUri,
       authUrl: `https://auth.example/${p.id}/authorize?client_id=${encodeURIComponent(String(fields.client_id ?? ""))}&redirect_uri=${encodeURIComponent(redirectUri)}&state=${state}`,
+    };
+  },
+
+  /**
+   * Core begin_server_connect (Mastodon). Like the core: an address on this
+   * computer or a local network is refused, and a server with "closed" in
+   * its name refuses to register Posta, to show the fallback to a token.
+   */
+  async begin_server_connect(args: { provider: string; server: string }): Promise<ConnectStart> {
+    await delay(500);
+    const p = infoOf(args.provider);
+    if (!p?.serverSignIn) throw new PostaError("invalid", `${p?.name ?? args.provider} does not sign in on a server you name`);
+    const raw = args.server.trim();
+    if (!raw) throw new PostaError("invalid", "Enter your server's address, for example mastodon.social");
+    const host = (raw.includes("@") && !raw.includes("/") ? raw.split("@").pop()! : raw.replace(/^https:\/\//i, "").replace(/\/$/, "")).toLowerCase();
+    if (/^[a-z]+:\/\//.test(host)) throw new PostaError("invalid", "Posta signs in to servers over https:// only");
+    if (/[/?#:@]/.test(host)) throw new PostaError("invalid", "Type only the server's name, without a path or anything after it (for example mastodon.social)");
+    if (/^[\d.]+$/.test(host) || !host.includes(".") || /\.(local|lan|home|internal|localhost)$/.test(host))
+      throw new PostaError("invalid", `${host} is a name on this computer or a local network. Posta signs in only to servers on the internet`);
+    if (host.includes("closed"))
+      throw new PostaError("provider_bad_body", `${host} did not let Posta register (Registrations are closed). Some servers close this to new apps. Connect with an access token instead (Advanced).`);
+    const id = uuid();
+    const state = uuid().replace(/-/g, "");
+    const session: MockSession = { id, provider: p.id, fields: { server: host }, state, waiters: [] };
+    sessions.set(id, session);
+    session.timer = setTimeout(() => settleSession(session), 6_000);
+    const redirectUri = p.serverSignIn.redirectUri;
+    return {
+      sessionId: id,
+      redirectUri,
+      authUrl: `https://${host}/oauth/authorize?response_type=code&client_id=mock&redirect_uri=${encodeURIComponent(redirectUri)}&state=${state}`,
     };
   },
 
