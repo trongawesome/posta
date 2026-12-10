@@ -1,0 +1,1123 @@
+//! TikTok (Content Posting API), ported from Postiz's
+//! `libraries/nestjs-libraries/src/integrations/social/tiktok.provider.ts`
+//! (AGPL-3.0) for a desktop app.
+//!
+//! Sign-in is Login Kit for Desktop: a loopback redirect on any port, PKCE
+//! with TikTok's hex-encoded SHA-256 challenge, `client_key` instead of
+//! `client_id`, comma-separated scopes, and the client secret on the token
+//! call. Access tokens last about 2 hours (capped at 7200 s like Postiz) and
+//! every refresh returns a new refresh token.
+//!
+//! Publishing is asynchronous: the post is initialised, the video is
+//! uploaded in chunks (photos are pulled by TikTok from the user's storage
+//! bucket), then `check_status` polls the publish status. The publish id is
+//! the pending data, so polling survives a restart and nothing is sent twice.
+//!
+//! Endpoints and field names were checked on 2026-12-10 against
+//! developers.tiktok.com: login-kit-desktop, oauth-get-a-user-access-token,
+//! oauth-user-access-token-management, content-posting-api-reference-
+//! direct-post, -upload-video, -photo-post, -query-creator-info,
+//! -get-video-status, content-posting-api-media-transfer-guide. Where a field
+//! comes from Postiz but is not in those pages, the code says so.
+
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use async_trait::async_trait;
+use serde_json::{Value, json};
+use tokio::io::{AsyncReadExt, AsyncSeekExt};
+
+use super::http::{Classified, Effect, HttpClient};
+use super::{
+    AccountDetails, Connected, MediaFile, OutgoingPost, PendingCheck, Provider, ProviderContext,
+    ProviderEnv, ProviderError, PublishResult, Release, Secrets,
+};
+use crate::oauth::{self, AppCredentials, OAuthSpec, Pkce, RedirectStyle, TokenSet};
+use crate::types::{FieldKind, FieldSpec, ProviderInfo, SettingField, SettingKind, ToolSpec};
+
+pub const ID: &str = "tiktok";
+/// Postiz `maxLength()`.
+pub const MAX_LENGTH: usize = 2000;
+/// Postiz caps `expires_in` at 2 hours (TikTok: "valid for 2 hours").
+pub const MAX_TOKEN_SECONDS: i64 = 7200;
+/// TikTok photo posts: at most 35 images (photo-post reference).
+pub const MAX_PHOTOS: usize = 35;
+/// Postiz `checkValidity`: at most 1080 px on the shorter side.
+pub const MAX_PHOTO_SHORT_SIDE: u32 = 1080;
+/// Postiz `TIKTOK_MAX_SINGLE_CHUNK`: up to 64 MB goes in one request.
+pub const MAX_SINGLE_CHUNK: u64 = 64 * 1024 * 1024;
+/// Postiz `TIKTOK_CHUNK_SIZE`: larger files are sent in 10 MB chunks.
+pub const CHUNK_SIZE: u64 = 10 * 1024 * 1024;
+
+/// Scopes requested at sign-in; they match `docs/guides/tiktok.md`.
+pub const SCOPES: &[&str] = &["user.info.basic", "video.publish", "video.upload"];
+
+const API: &str = "https://open.tiktokapis.com";
+const AUTH: &str = "https://www.tiktok.com";
+const JSON_UTF8: &str = "application/json; charset=UTF-8";
+
+pub const DIRECT_POST: &str = "DIRECT_POST";
+pub const UPLOAD: &str = "UPLOAD";
+
+const PRIVACY: &[(&str, &str)] = &[
+    ("PUBLIC_TO_EVERYONE", "Everyone"),
+    ("MUTUAL_FOLLOW_FRIENDS", "Friends (followers you follow back)"),
+    ("FOLLOWER_OF_CREATOR", "Followers"),
+    ("SELF_ONLY", "Only me"),
+];
+
+pub struct TikTok {
+    http: HttpClient,
+    api: String,
+    auth: String,
+    max_single_chunk: u64,
+    chunk_size: u64,
+}
+
+pub fn register(env: &ProviderEnv) -> Option<Arc<dyn Provider>> {
+    Some(Arc::new(TikTok::new(env.http.clone())))
+}
+
+/// `(chunk_size, total_chunk_count)` for a video of `size` bytes, as Postiz's
+/// `tiktokChunkPlan` computes it: up to `max_single` in one chunk, otherwise
+/// `chunk` bytes per chunk, `floor(size / chunk)` chunks, the last one carrying
+/// the remainder (TikTok's media transfer guide allows that).
+pub fn chunk_plan(size: u64, max_single: u64, chunk: u64) -> (u64, u64) {
+    if size <= max_single {
+        (size, 1)
+    } else {
+        (chunk, size / chunk)
+    }
+}
+
+impl TikTok {
+    pub fn new(http: HttpClient) -> Self {
+        Self::with_base(http, API, AUTH)
+    }
+
+    /// `api` replaces `https://open.tiktokapis.com`, `auth` replaces
+    /// `https://www.tiktok.com` (tests point both at a local server).
+    pub fn with_base(http: HttpClient, api: &str, auth: &str) -> Self {
+        Self {
+            http,
+            api: api.trim_end_matches('/').into(),
+            auth: auth.trim_end_matches('/').into(),
+            max_single_chunk: MAX_SINGLE_CHUNK,
+            chunk_size: CHUNK_SIZE,
+        }
+    }
+
+    /// Smaller chunk limits, so tests can exercise chunking with small files.
+    pub fn with_chunk_limits(mut self, max_single: u64, chunk: u64) -> Self {
+        self.max_single_chunk = max_single;
+        self.chunk_size = chunk.max(1);
+        self
+    }
+
+    fn spec(&self) -> OAuthSpec {
+        let mut s = OAuthSpec::new(
+            &format!("{}/v2/auth/authorize/", self.auth),
+            &format!("{}/v2/oauth/token/", self.api),
+            SCOPES,
+            Pkce::HexSha256,
+            // TikTok's examples register `http://127.0.0.1:*/callback/`.
+            RedirectStyle::LoopbackAny {
+                host: "127.0.0.1".into(),
+                path: "/callback/".into(),
+            },
+        );
+        s.scope_separator = ",".into();
+        s.client_id_param = "client_key".into();
+        s
+    }
+
+    /// A JSON POST to the Content Posting API. TikTok answers `error.code`
+    /// `ok` on success; creator_info reports some refusals with HTTP 200.
+    async fn post_api(
+        &self,
+        effect: Effect,
+        token: &str,
+        path: &str,
+        body: Option<Value>,
+    ) -> Result<Value, ProviderError> {
+        let url = format!("{}{path}", self.api);
+        let v: Value = self
+            .http
+            .send_json(effect, classify, |c| {
+                let r = c
+                    .post(&url)
+                    .bearer_auth(token)
+                    .header("Content-Type", JSON_UTF8);
+                match &body {
+                    Some(b) => r.body(b.to_string()),
+                    None => r,
+                }
+            })
+            .await?;
+        check_ok(&v)?;
+        Ok(v)
+    }
+
+    async fn user_info(&self, token: &str) -> Result<Value, ProviderError> {
+        // Only user.info.basic fields: Postiz also asks for `username`,
+        // which needs user.info.profile (not requested, see the guide).
+        let url = format!(
+            "{}/v2/user/info/?fields=open_id,union_id,avatar_url,display_name",
+            self.api
+        );
+        let v: Value = self
+            .http
+            .send_json(Effect::Safe, classify, |c| c.get(&url).bearer_auth(token))
+            .await?;
+        check_ok(&v)?;
+        Ok(v["data"]["user"].clone())
+    }
+
+    async fn creator_info(&self, token: &str) -> Result<Value, ProviderError> {
+        let v = self
+            .post_api(
+                Effect::Safe,
+                token,
+                "/v2/post/publish/creator_info/query/",
+                None,
+            )
+            .await?;
+        Ok(v["data"].clone())
+    }
+
+    /// Hosts each photo and returns the URLs. PNG is converted to JPEG
+    /// first (Postiz `convertToJPEG`, quality 100): TikTok takes JPEG and
+    /// WebP only.
+    async fn photo_urls(
+        &self,
+        ctx: &ProviderContext,
+        media: &[MediaFile],
+    ) -> Result<Vec<String>, ProviderError> {
+        let mut urls = Vec::new();
+        for m in media {
+            let url = if m.mime == "image/png" {
+                let bytes = ctx.media_bytes(m).await?;
+                let jpeg = to_jpeg(&bytes)?;
+                let tmp: PathBuf =
+                    std::env::temp_dir().join(format!("posta-tiktok-{}.jpg", uuid::Uuid::new_v4()));
+                tokio::fs::write(&tmp, &jpeg).await.map_err(|e| {
+                    ProviderError::Retryable(format!("could not write a temporary file: {e}"))
+                })?;
+                let converted = MediaFile {
+                    path: tmp.clone(),
+                    mime: "image/jpeg".into(),
+                    ..m.clone()
+                };
+                let r = ctx.public_url(&converted).await;
+                let _ = tokio::fs::remove_file(&tmp).await;
+                r
+            } else {
+                ctx.public_url(m).await
+            };
+            urls.push(url.map_err(photo_host_error)?);
+        }
+        Ok(urls)
+    }
+
+    /// PUTs the video to `upload_url` in the chunks announced at init
+    /// (Postiz `uploadTikTokVideoBytes` / `uploadTikTokChunk`).
+    async fn upload_video(
+        &self,
+        upload_url: &str,
+        m: &MediaFile,
+        size: u64,
+    ) -> Result<(), ProviderError> {
+        let (chunk, count) = chunk_plan(size, self.max_single_chunk, self.chunk_size);
+        let mut file = tokio::fs::File::open(&m.path).await.map_err(|e| {
+            ProviderError::BadBody(format!("could not read the video {}: {e}", m.path.display()))
+        })?;
+        for i in 0..count {
+            let start = i * chunk;
+            let end = if i == count - 1 {
+                size - 1
+            } else {
+                start + chunk - 1
+            };
+            let mut buf = vec![0u8; (end - start + 1) as usize];
+            file.seek(std::io::SeekFrom::Start(start))
+                .await
+                .map_err(|e| ProviderError::BadBody(format!("could not read the video: {e}")))?;
+            file.read_exact(&mut buf)
+                .await
+                .map_err(|e| ProviderError::BadBody(format!("could not read the video: {e}")))?;
+            let range = format!("bytes {start}-{end}/{size}");
+            let mime = if m.mime.starts_with("video/") {
+                m.mime.clone()
+            } else {
+                "video/mp4".into()
+            };
+            self.http
+                .send(Effect::Safe, classify_upload, |c| {
+                    c.put(upload_url)
+                        .header("Content-Type", &mime)
+                        .header("Content-Range", &range)
+                        .body(buf.clone())
+                })
+                .await?;
+        }
+        Ok(())
+    }
+}
+
+// ------------------------------------------------------------------ helpers
+
+fn to_error(c: Classified) -> ProviderError {
+    match c {
+        Classified::RefreshToken(_) => ProviderError::RefreshToken,
+        Classified::BadBody(m) => ProviderError::BadBody(m),
+        Classified::Retry(m) => ProviderError::Retryable(m),
+        Classified::Disconnect(m) => ProviderError::Disconnected(m),
+    }
+}
+
+/// `error.code` other than `ok` in a 2xx answer.
+fn check_ok(v: &Value) -> Result<(), ProviderError> {
+    match v["error"]["code"].as_str() {
+        None | Some("ok") | Some("") => Ok(()),
+        Some(code) => {
+            let body = v.to_string();
+            Err(classify(&body, 200).map(to_error).unwrap_or_else(|| {
+                ProviderError::BadBody(format!(
+                    "TikTok refused the request: {}",
+                    v["error"]["message"].as_str().unwrap_or(code)
+                ))
+            }))
+        }
+    }
+}
+
+/// TikTok's error texts, after Postiz `handleErrors` (tiktok.provider.ts
+/// lines 93-296), in the same order (`spam_risk` must come after its longer
+/// variants). Where the class or wording differs from Postiz, the comment
+/// says why.
+pub fn classify(body: &str, _status: u16) -> Option<Classified> {
+    let has = |s: &str| body.contains(s);
+    let bad = |s: &str| Some(Classified::BadBody(s.into()));
+    if has("access_token_invalid") {
+        return Some(Classified::RefreshToken(
+            "TikTok says the access token is invalid".into(),
+        ));
+    }
+    // Postiz: bad-body. Here: the channel must be signed in again, which is
+    // what Disconnect means in Posta.
+    if has("scope_not_authorized") {
+        return Some(Classified::Disconnect(
+            "your TikTok sign-in does not include posting (video.publish and video.upload). Check the scopes of your TikTok app, then reconnect the channel".into(),
+        ));
+    }
+    if has("scope_permission_missed") {
+        return Some(Classified::Disconnect(
+            "TikTok needs additional permissions. Reconnect the channel".into(),
+        ));
+    }
+    if has("rate_limit_exceeded") {
+        return bad("TikTok's API rate limit was exceeded. Try again in a few minutes");
+    }
+    if has("file_format_check_failed") {
+        return bad("TikTok refused the file format. Check that the video meets TikTok's specifications");
+    }
+    if has("app_version_check_failed") {
+        return bad(
+            "To use TikTok's upload feature, update the TikTok app on your phone to the latest version",
+        );
+    }
+    if has("duration_check_failed") {
+        return bad("TikTok refused the video's duration. Check the longest video your account may post");
+    }
+    if has("frame_rate_check_failed") {
+        return bad("TikTok refused the video's frame rate. Check TikTok's video specifications");
+    }
+    if has("video_pull_failed") {
+        return bad("TikTok could not download the video. Check its web address and try again");
+    }
+    if has("photo_pull_failed") {
+        return bad(
+            "TikTok could not download the photos from your storage bucket. Check that the bucket serves them over HTTPS without redirects, then try again",
+        );
+    }
+    if has("spam_risk_user_banned_from_posting") {
+        return bad("TikTok has banned this account from posting. Check the account's status in the TikTok app");
+    }
+    if has("spam_risk_text") {
+        return bad("TikTok flagged the post's text as possible spam. Change the text and try again");
+    }
+    if has("spam_risk_too_many_posts") {
+        return bad(
+            "You reached TikTok's daily post limit for this account. Try again tomorrow",
+        );
+    }
+    if has("spam_risk_too_many_pending_share") {
+        return bad(
+            "TikTok allows at most 5 pending posts in 24 hours. Finish or delete the drafts in your TikTok inbox, or try again after 24 hours",
+        );
+    }
+    if has("spam_risk") {
+        return bad("TikTok flagged this post as possible spam");
+    }
+    // Postiz: disconnect (so the channel can move to another app). Here the
+    // user owns the app and the cap resets daily, so reconnecting does not
+    // help: the post fails with an explanation.
+    if has("reached_active_user_cap") {
+        return bad(
+            "Too many accounts posted through your TikTok app today (TikTok's daily user limit). Try again tomorrow",
+        );
+    }
+    // Postiz: "App not approved for public posting, contact support". Here
+    // the user owns the unaudited app, so the message says what to do.
+    if has("unaudited_client_can_only_post_to_private_accounts") {
+        return bad(
+            "TikTok lets an app it has not audited post only to private accounts. Set your TikTok account to private in the TikTok app, choose \"Only me\" as who can see the post, and try again",
+        );
+    }
+    // Postiz: "You have to upload the picture/video to Postiz...".
+    if has("url_ownership_unverified") {
+        return bad(&photo_domain_message(
+            "TikTok refused the photo addresses because their domain is not verified for your TikTok app",
+        ));
+    }
+    if has("privacy_level_option_mismatch") {
+        return bad(
+            "This account can't post with the chosen \"Who can see this post\" option. Pick one of the options TikTok offers for the account (an unaudited app can only use \"Only me\")",
+        );
+    }
+    if has("invalid_file_upload") {
+        return bad("TikTok refused the file: its format or specifications are not supported");
+    }
+    // Postiz matches `invalid_params`; TikTok's documented code is
+    // `invalid_param`, which this also matches.
+    if has("invalid_param") {
+        return bad("TikTok refused the request parameters. Check the post's content and settings");
+    }
+    if has("auth_removed") {
+        // Documented fail_reason (get-video-status); not in Postiz.
+        return Some(Classified::Disconnect(
+            "the TikTok account removed Posta's access. Reconnect the channel".into(),
+        ));
+    }
+    if has("publish_cancelled") {
+        // Documented fail_reason; not in Postiz.
+        return bad("The post was cancelled on TikTok");
+    }
+    if has("internal") {
+        return bad("There is a problem with TikTok's servers. Try again later");
+    }
+    if has("picture_size_check_failed") {
+        return bad(
+            "TikTok refused the media size: photos may be at most 1080 px on the shorter side, videos at least 360 px on both sides",
+        );
+    }
+    if has("TikTok API error") {
+        return bad("TikTok API error. Try again");
+    }
+    None
+}
+
+/// Chunk uploads: a 5xx is "submit the chunk again" (media transfer guide;
+/// Postiz retries 5xx and 429 up to 3 times). Anything else fails the post.
+fn classify_upload(body: &str, status: u16) -> Option<Classified> {
+    if status >= 500 {
+        return Some(Classified::Retry(format!(
+            "TikTok's upload server failed (HTTP {status})"
+        )));
+    }
+    match classify(body, status) {
+        Some(c) => Some(c),
+        None => Some(Classified::BadBody(match status {
+            403 => "TikTok's upload address expired before the video was sent".into(),
+            416 => "TikTok refused a video chunk (Content-Range did not match the upload)".into(),
+            _ => format!("TikTok refused the video upload (HTTP {status})"),
+        })),
+    }
+}
+
+fn photo_domain_message(lead: &str) -> String {
+    format!(
+        "{lead}. TikTok only takes photos from a web address on a domain (or URL prefix) you have verified in your TikTok developer app, served over HTTPS without redirects. Verify your storage bucket's public domain there, or post a video instead"
+    )
+}
+
+/// The framework's "connect a storage bucket" error, with TikTok's
+/// verified-domain rule added.
+fn photo_host_error(e: ProviderError) -> ProviderError {
+    match e {
+        ProviderError::MediaHostRequired(_) => ProviderError::MediaHostRequired(
+            photo_domain_message(
+                "TikTok photo posts need a storage bucket: TikTok downloads each photo from its web address. Connect a storage bucket in Settings",
+            ),
+        ),
+        other => other,
+    }
+}
+
+fn to_jpeg(bytes: &[u8]) -> Result<Vec<u8>, ProviderError> {
+    let img = image::load_from_memory(bytes)
+        .map_err(|e| ProviderError::BadBody(format!("could not read the PNG image: {e}")))?;
+    let rgb = img.to_rgb8();
+    let mut out = Vec::new();
+    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 100)
+        .encode_image(&rgb)
+        .map_err(|e| ProviderError::BadBody(format!("could not convert the PNG to JPEG: {e}")))?;
+    Ok(out)
+}
+
+fn is_video(m: &MediaFile) -> bool {
+    m.mime.starts_with("video/")
+}
+
+/// Postiz `assetBoolean`: `true` or `"true"`.
+fn flag(settings: &Value, key: &str) -> bool {
+    match &settings[key] {
+        Value::Bool(b) => *b,
+        Value::String(s) => s.eq_ignore_ascii_case("true"),
+        _ => false,
+    }
+}
+
+fn text<'a>(settings: &'a Value, key: &str) -> Option<&'a str> {
+    settings[key].as_str().map(str::trim).filter(|s| !s.is_empty())
+}
+
+/// Postiz `contentPostingMethod`: only an explicit `UPLOAD` goes to the
+/// inbox; anything else publishes.
+fn posting_method(settings: &Value) -> &'static str {
+    if text(settings, "content_posting_method") == Some(UPLOAD) {
+        UPLOAD
+    } else {
+        DIRECT_POST
+    }
+}
+
+fn utf16(s: &str) -> usize {
+    crate::text::count_length("tiktok", s) as usize
+}
+
+fn with_secret_extras(s: &mut Secrets, open_id: Option<&str>, username: Option<&str>) {
+    if let Some(o) = open_id {
+        s.insert("openId".into(), json!(o));
+    }
+    if let Some(u) = username {
+        s.insert("username".into(), json!(u));
+    }
+}
+
+fn cap_expiry(t: &mut TokenSet) {
+    t.expires_in = Some(t.expires_in.unwrap_or(MAX_TOKEN_SECONDS).min(MAX_TOKEN_SECONDS));
+}
+
+/// `post_info` for the init call (Postiz `buildTikokPostInfoBody`, lines
+/// 564-626).
+fn post_info(post: &OutgoingPost, is_photo: bool) -> Result<Value, ProviderError> {
+    let s = &post.settings;
+    let mut info = serde_json::Map::new();
+    let caption = post.content.as_str();
+    if posting_method(s) == UPLOAD {
+        if is_photo {
+            if let Some(t) = text(s, "title") {
+                info.insert("title".into(), json!(t));
+            }
+            info.insert("description".into(), json!(caption));
+        } else if !caption.is_empty() {
+            // Postiz sends the caption as the inbox video's title. TikTok's
+            // upload-video reference documents only `source_info` for this
+            // call; TikTok drops the caption (Postiz rules, line 32).
+            info.insert("title".into(), json!(caption));
+        }
+        return Ok(Value::Object(info));
+    }
+    let privacy = text(s, "privacy_level").ok_or_else(|| {
+        ProviderError::BadBody("choose who can see this TikTok post before sending it".into())
+    })?;
+    if is_photo {
+        if let Some(t) = text(s, "title") {
+            // Postiz slices to 90; validate refuses longer titles instead.
+            info.insert("title".into(), json!(t));
+        }
+        info.insert("description".into(), json!(caption));
+    } else if !caption.is_empty() {
+        info.insert("title".into(), json!(caption));
+    }
+    info.insert("privacy_level".into(), json!(privacy));
+    if !is_photo {
+        info.insert("disable_duet".into(), json!(!flag(s, "duet")));
+    }
+    info.insert("disable_comment".into(), json!(!flag(s, "comment")));
+    if !is_photo {
+        info.insert("disable_stitch".into(), json!(!flag(s, "stitch")));
+        info.insert("is_aigc".into(), json!(flag(s, "video_made_with_ai")));
+    }
+    info.insert(
+        "brand_content_toggle".into(),
+        json!(flag(s, "brand_content_toggle")),
+    );
+    info.insert(
+        "brand_organic_toggle".into(),
+        json!(flag(s, "brand_organic_toggle")),
+    );
+    if is_photo {
+        info.insert(
+            "auto_add_music".into(),
+            json!(text(s, "autoAddMusic") == Some("yes")),
+        );
+    }
+    Ok(Value::Object(info))
+}
+
+fn release_url(username: Option<&str>, publish_id: &str, post_id: Option<&str>) -> String {
+    let Some(u) = username.filter(|u| !u.is_empty()) else {
+        return "https://www.tiktok.com/".into();
+    };
+    match post_id {
+        // Postiz `postUrl`: photo posts (p_...) live under /photo/.
+        Some(id) => format!(
+            "https://www.tiktok.com/@{u}/{}/{id}",
+            if publish_id.starts_with("p_") {
+                "photo"
+            } else {
+                "video"
+            }
+        ),
+        None => format!("https://www.tiktok.com/@{u}"),
+    }
+}
+
+fn public_post_id(data: &Value) -> Option<String> {
+    let first = data["publicaly_available_post_id"].as_array()?.first()?;
+    match first {
+        Value::Number(n) => Some(n.to_string()),
+        Value::String(s) if !s.is_empty() => Some(s.clone()),
+        _ => None,
+    }
+}
+
+// ------------------------------------------------------------------ provider
+
+#[async_trait]
+impl Provider for TikTok {
+    fn info(&self) -> ProviderInfo {
+        ProviderInfo {
+            id: ID.into(),
+            name: "TikTok".into(),
+            fields: vec![
+                FieldSpec::new(
+                    "client_id",
+                    "Client ID",
+                    FieldKind::Text,
+                    Some("TikTok calls it Client key"),
+                ),
+                FieldSpec::new("client_secret", "Client secret", FieldKind::Password, None),
+            ],
+            max_length: MAX_LENGTH,
+            supports_threads: false,
+            supports_media: true,
+            ..Default::default()
+        }
+    }
+
+    fn oauth(&self) -> Option<OAuthSpec> {
+        Some(self.spec())
+    }
+
+    // Postiz: `editor = 'normal'`, no mention format.
+
+    /// Videos are uploaded as files, so a bucket is not needed for every
+    /// TikTok post; photo posts ask for one when they are sent.
+    fn needs_media_host(&self) -> bool {
+        false
+    }
+
+    fn settings_fields(&self) -> Vec<SettingField> {
+        let mut privacy = SettingField::new("privacy_level", "Who can see this post", SettingKind::Select)
+            .options_tool("privacy_levels")
+            .hint("Required when posting directly. TikTok offers different choices per account; an app TikTok has not audited can only use \"Only me\".");
+        for (v, l) in PRIVACY {
+            privacy = privacy.option(v, l);
+        }
+        vec![
+            SettingField::new("content_posting_method", "How to send", SettingKind::Select)
+                .option(DIRECT_POST, "Post directly to TikTok")
+                .option(UPLOAD, "Send to my TikTok inbox as a draft")
+                .default_value(json!(DIRECT_POST))
+                .hint("A draft waits in the TikTok app's inbox, where you finish and publish it. TikTok ignores the settings below for drafts (photo drafts keep the title)."),
+            privacy,
+            SettingField::new("title", "Title", SettingKind::Text)
+                .max_length(90)
+                .hint("Photo posts only. The post text is the caption."),
+            SettingField::new("comment", "Allow comments", SettingKind::Checkbox)
+                .default_value(json!(false)),
+            SettingField::new("duet", "Allow Duet", SettingKind::Checkbox)
+                .default_value(json!(false))
+                .hint("Videos only."),
+            SettingField::new("stitch", "Allow Stitch", SettingKind::Checkbox)
+                .default_value(json!(false))
+                .hint("Videos only."),
+            SettingField::new("video_made_with_ai", "Video made with AI", SettingKind::Checkbox)
+                .default_value(json!(false))
+                .hint("Videos only."),
+            SettingField::new("autoAddMusic", "Add recommended music", SettingKind::Select)
+                .option("no", "No")
+                .option("yes", "Yes")
+                .default_value(json!("no"))
+                .hint("Photo posts only."),
+            SettingField::new("disclose", "Disclose post content", SettingKind::Checkbox)
+                .default_value(json!(false))
+                .hint("Turn on if this post promotes goods or services in exchange for something of value."),
+            SettingField::new("brand_organic_toggle", "Your brand", SettingKind::Checkbox)
+                .default_value(json!(false))
+                .hint("You are promoting yourself or your own business. The post is labeled \"Promotional content\". By posting, you agree to TikTok's Music Usage Confirmation."),
+            SettingField::new("brand_content_toggle", "Branded content", SettingKind::Checkbox)
+                .default_value(json!(false))
+                .hint("You are promoting another brand or a third party. The post is labeled \"Paid partnership\" and can't be private. By posting, you agree to TikTok's Branded Content Policy and Music Usage Confirmation."),
+        ]
+    }
+
+    fn tools(&self) -> Vec<ToolSpec> {
+        vec![
+            ToolSpec::new(
+                "creator_info",
+                "The account's posting screen data: {nickname, username, avatarUrl, privacyLevelOptions: [{value, label}], commentDisabled, duetDisabled, stitchDisabled, maxVideoPostDurationSec}",
+            ),
+            ToolSpec::new(
+                "privacy_levels",
+                "The privacy choices this account allows, as {value, label}",
+            ),
+        ]
+    }
+
+    fn validate(&self, post: &OutgoingPost, is_reply: bool) -> Result<(), String> {
+        if is_reply {
+            return Err("TikTok does not support threads".into());
+        }
+        let media = &post.media;
+        // Postiz checkValidity (lines 56-91).
+        if media.is_empty() {
+            return Err("add a video or at least one photo: a TikTok post needs media".into());
+        }
+        let videos = media.iter().filter(|m| is_video(m)).count();
+        if videos > 0 && media.len() > 1 {
+            return Err("a TikTok post is one video, or one or more photos, not both".into());
+        }
+        let is_photo = videos == 0;
+        if is_photo {
+            if media.len() > MAX_PHOTOS {
+                return Err(format!(
+                    "a TikTok photo post can have at most {MAX_PHOTOS} photos (this one has {})",
+                    media.len()
+                ));
+            }
+            for (i, m) in media.iter().enumerate() {
+                if !matches!(m.mime.as_str(), "image/jpeg" | "image/png" | "image/webp") {
+                    return Err(format!(
+                        "photo {} is {}; TikTok takes JPEG, PNG (sent as JPEG) or WebP",
+                        i + 1,
+                        m.mime
+                    ));
+                }
+                let dims = match (m.width, m.height) {
+                    (Some(w), Some(h)) => Some((w, h)),
+                    _ => image::image_dimensions(&m.path).ok(),
+                };
+                if let Some((w, h)) = dims
+                    && w.min(h) > MAX_PHOTO_SHORT_SIDE
+                {
+                    return Err(format!(
+                        "photo {} is {w}x{h}; TikTok allows at most {MAX_PHOTO_SHORT_SIDE} px on the shorter side",
+                        i + 1
+                    ));
+                }
+            }
+        }
+        let n = utf16(&post.content);
+        if n > MAX_LENGTH {
+            return Err(format!(
+                "the caption can be at most {MAX_LENGTH} characters (this one has {n})"
+            ));
+        }
+        let s = &post.settings;
+        if let Some(t) = text(s, "title")
+            && utf16(t) > 90
+        {
+            return Err("the title can be at most 90 characters".into());
+        }
+        if posting_method(s) == DIRECT_POST {
+            let privacy = text(s, "privacy_level");
+            let Some(privacy) = privacy else {
+                return Err(
+                    "choose who can see this post: TikTok has no default, you pick it for every post (or send it to your TikTok inbox as a draft)"
+                        .into(),
+                );
+            };
+            let organic = flag(s, "brand_organic_toggle");
+            let branded = flag(s, "brand_content_toggle");
+            if flag(s, "disclose") && !organic && !branded {
+                return Err(
+                    "you turned on content disclosure: choose \"Your brand\", \"Branded content\", or both".into(),
+                );
+            }
+            if branded && privacy == "SELF_ONLY" {
+                return Err(
+                    "branded content can't be private: choose another audience than \"Only me\", or turn off \"Branded content\"".into(),
+                );
+            }
+        }
+        Ok(())
+    }
+
+    async fn oauth_connect(
+        &self,
+        ctx: &ProviderContext,
+        _app: &AppCredentials,
+        mut tokens: TokenSet,
+    ) -> Result<Connected, ProviderError> {
+        // Postiz `checkScopes` (social.abstract.ts lines 764-783).
+        if let Some(granted) = &tokens.scope {
+            let got: Vec<&str> = granted.split([',', ' ']).map(str::trim).collect();
+            let missing: Vec<&str> = SCOPES
+                .iter()
+                .copied()
+                .filter(|s| !got.contains(s))
+                .collect();
+            if !missing.is_empty() {
+                return Err(ProviderError::BadBody(format!(
+                    "TikTok did not grant {}. Add them to your TikTok app (Login Kit and Content Posting API), then connect again and approve every permission",
+                    missing.join(", ")
+                )));
+            }
+        }
+        let user = self.user_info(&tokens.access_token).await?;
+        // The username (for post links) comes from creator_info, which
+        // needs only video.publish; best effort.
+        let creator = self.creator_info(&tokens.access_token).await.ok();
+        let username = creator
+            .as_ref()
+            .and_then(|c| c["creator_username"].as_str())
+            .filter(|s| !s.is_empty())
+            .map(String::from);
+        let open_id = user["open_id"]
+            .as_str()
+            .or_else(|| tokens.raw["open_id"].as_str())
+            .unwrap_or_default()
+            .to_string();
+        cap_expiry(&mut tokens);
+        let mut secrets = tokens.into_secrets(ctx.now());
+        with_secret_extras(&mut secrets, Some(&open_id), username.as_deref());
+        Ok(Connected {
+            account: AccountDetails {
+                // Postiz: `open_id.replace(/-/g, '')`.
+                external_id: open_id.replace('-', ""),
+                name: user["display_name"]
+                    .as_str()
+                    .or_else(|| creator.as_ref().and_then(|c| c["creator_nickname"].as_str()))
+                    .unwrap_or("TikTok")
+                    .into(),
+                username,
+                avatar_url: user["avatar_url"].as_str().map(String::from),
+            },
+            secrets,
+        })
+    }
+
+    /// Postiz `refreshToken` (lines 298-341). TikTok answers a refused
+    /// refresh with an `error` field; the refresh token rotates.
+    async fn refresh_with(
+        &self,
+        ctx: &ProviderContext,
+        secrets: &Secrets,
+    ) -> Result<Secrets, ProviderError> {
+        let app = AppCredentials::from_secrets(secrets).ok_or_else(|| {
+            ProviderError::Disconnected("the stored sign-in has no app credentials".into())
+        })?;
+        let refresh = secrets
+            .get(oauth::REFRESH_TOKEN)
+            .and_then(Value::as_str)
+            .ok_or_else(|| {
+                ProviderError::Disconnected(
+                    "the TikTok sign-in expired and has no refresh token; reconnect the channel"
+                        .into(),
+                )
+            })?
+            .to_string();
+        let body = {
+            let mut form = form_urlencoded::Serializer::new(String::new());
+            form.append_pair("client_key", app.client_id());
+            form.append_pair("client_secret", app.client_secret().unwrap_or_default());
+            form.append_pair("grant_type", "refresh_token");
+            form.append_pair("refresh_token", &refresh);
+            form.finish()
+        };
+        let url = self.spec().token_url;
+        let v: Value = ctx
+            .http()
+            .send_json(Effect::Safe, classify_token, |c| {
+                c.post(&url)
+                    .header("Content-Type", "application/x-www-form-urlencoded")
+                    .body(body.clone())
+            })
+            .await?;
+        if let Some(err) = v["error"].as_str().filter(|e| !e.is_empty()) {
+            return Err(ProviderError::Disconnected(format!(
+                "TikTok refused to renew the sign-in ({}); reconnect the channel",
+                v["error_description"].as_str().unwrap_or(err)
+            )));
+        }
+        let mut tokens = TokenSet::from_json(v)?;
+        cap_expiry(&mut tokens);
+        let mut out = secrets.clone();
+        tokens.write_to(&mut out, ctx.now());
+        with_secret_extras(&mut out, tokens.raw["open_id"].as_str(), None);
+        Ok(out)
+    }
+
+    /// Postiz `postPending` (lines 906-979): init, upload, then `Pending`.
+    async fn publish_with(
+        &self,
+        ctx: &ProviderContext,
+        secrets: &Secrets,
+        post: &OutgoingPost,
+    ) -> Result<PublishResult, ProviderError> {
+        let token = oauth::access_token(secrets)?.to_string();
+        let Some(first) = post.media.first() else {
+            return Err(ProviderError::BadBody(
+                "a TikTok post needs a video or photos".into(),
+            ));
+        };
+        let is_photo = !is_video(first);
+        let method = posting_method(&post.settings);
+        let mut body = json!({ "post_info": post_info(post, is_photo)? });
+        let (path, video_size) = if is_photo {
+            let urls = self.photo_urls(ctx, &post.media).await?;
+            body["post_mode"] = json!(if method == DIRECT_POST {
+                "DIRECT_POST"
+            } else {
+                "MEDIA_UPLOAD"
+            });
+            body["media_type"] = json!("PHOTO");
+            body["source_info"] = json!({
+                "source": "PULL_FROM_URL",
+                "photo_cover_index": 0,
+                "photo_images": urls,
+            });
+            ("/v2/post/publish/content/init/", None)
+        } else {
+            let size = tokio::fs::metadata(&first.path)
+                .await
+                .map_err(|e| {
+                    ProviderError::BadBody(format!(
+                        "could not read the video {}: {e}",
+                        first.path.display()
+                    ))
+                })?
+                .len();
+            if size == 0 {
+                return Err(ProviderError::BadBody("the video file is empty".into()));
+            }
+            let (chunk, count) = chunk_plan(size, self.max_single_chunk, self.chunk_size);
+            body["source_info"] = json!({
+                "source": "FILE_UPLOAD",
+                "video_size": size,
+                "chunk_size": chunk,
+                "total_chunk_count": count,
+            });
+            let path = if method == DIRECT_POST {
+                "/v2/post/publish/video/init/"
+            } else {
+                "/v2/post/publish/inbox/video/init/"
+            };
+            (path, Some(size))
+        };
+        let v = self
+            .post_api(Effect::Publish, &token, path, Some(body))
+            .await?;
+        let publish_id = v["data"]["publish_id"]
+            .as_str()
+            .filter(|s| !s.is_empty())
+            .ok_or_else(|| {
+                ProviderError::Unknown("TikTok accepted the post but returned no publish id".into())
+            })?
+            .to_string();
+        if let Some(size) = video_size {
+            let Some(upload_url) = v["data"]["upload_url"].as_str() else {
+                return Err(ProviderError::Unknown(
+                    "TikTok started the post but returned no upload address".into(),
+                ));
+            };
+            match self.upload_video(upload_url, first, size).await {
+                Ok(()) => {}
+                // An explicit refusal: the post won't publish.
+                Err(e @ ProviderError::BadBody(_)) => return Err(e),
+                // Anything else is ambiguous (TikTok may have every byte):
+                // poll for TikTok's own verdict instead of sending again.
+                Err(e) => tracing::warn!("tiktok upload ended unclearly: {e}"),
+            }
+        }
+        Ok(PublishResult::Pending(json!({
+            "publishId": publish_id,
+            "mode": method,
+            "isPhoto": is_photo,
+            "username": secrets.get("username").cloned().unwrap_or(Value::Null),
+        })))
+    }
+
+    /// Postiz `checkPostStatus` (lines 447-520): one read-only status fetch.
+    async fn check_status(
+        &self,
+        _ctx: &ProviderContext,
+        secrets: &Secrets,
+        pending: &Value,
+    ) -> Result<PendingCheck, ProviderError> {
+        let token = oauth::access_token(secrets)?.to_string();
+        let publish_id = pending["publishId"].as_str().unwrap_or_default().to_string();
+        let v = match self
+            .post_api(
+                Effect::Safe,
+                &token,
+                "/v2/post/publish/status/fetch/",
+                Some(json!({ "publish_id": publish_id })),
+            )
+            .await
+        {
+            Ok(v) => v,
+            Err(e @ (ProviderError::RefreshToken | ProviderError::Disconnected(_))) => {
+                return Err(e);
+            }
+            // Postiz keeps polling on any other error (the post may be live);
+            // here that is a failed check, which never fails the post.
+            Err(e) => {
+                return Err(ProviderError::Retryable(format!(
+                    "TikTok's status check failed: {e}"
+                )));
+            }
+        };
+        let data = &v["data"];
+        let username = pending["username"]
+            .as_str()
+            .or_else(|| secrets.get("username").and_then(Value::as_str));
+        let meta = json!({ "publishId": publish_id, "mode": pending["mode"] });
+        match data["status"].as_str() {
+            Some("SEND_TO_USER_INBOX") => Ok(PendingCheck::Completed(Release {
+                id: publish_id.clone(),
+                // Postiz: the draft has no post id; it opens the inbox.
+                url: format!("https://www.tiktok.com/messages?lang=en#{publish_id}"),
+                meta,
+            })),
+            Some("PUBLISH_COMPLETE") => {
+                // The post id appears only for public posts after moderation.
+                let post_id = public_post_id(data);
+                Ok(PendingCheck::Completed(Release {
+                    id: post_id.clone().unwrap_or_else(|| publish_id.clone()),
+                    url: release_url(username, &publish_id, post_id.as_deref()),
+                    meta,
+                }))
+            }
+            Some("FAILED") => {
+                let body = v.to_string();
+                Err(match classify(&body, 200).map(to_error) {
+                    // A failed post is final; only the access class matters.
+                    Some(ProviderError::RefreshToken) | None => ProviderError::BadBody(format!(
+                        "TikTok could not publish the post ({})",
+                        data["fail_reason"].as_str().unwrap_or("no reason given")
+                    )),
+                    Some(e) => e,
+                })
+            }
+            _ => Ok(PendingCheck::Pending(pending.clone())),
+        }
+    }
+
+    async fn run_tool(
+        &self,
+        _ctx: &ProviderContext,
+        secrets: &Secrets,
+        name: &str,
+        _args: &Value,
+    ) -> Result<Value, ProviderError> {
+        let options = |c: &Value| -> Vec<Value> {
+            c["privacy_level_options"]
+                .as_array()
+                .cloned()
+                .unwrap_or_default()
+                .iter()
+                .filter_map(Value::as_str)
+                .map(|v| {
+                    let label = PRIVACY
+                        .iter()
+                        .find(|(k, _)| *k == v)
+                        .map(|(_, l)| *l)
+                        .unwrap_or(v);
+                    json!({ "value": v, "label": label })
+                })
+                .collect()
+        };
+        match name {
+            "creator_info" => {
+                let c = self.creator_info(oauth::access_token(secrets)?).await?;
+                Ok(json!({
+                    "nickname": c["creator_nickname"],
+                    "username": c["creator_username"],
+                    "avatarUrl": c["creator_avatar_url"],
+                    "privacyLevelOptions": options(&c),
+                    "commentDisabled": c["comment_disabled"].as_bool().unwrap_or(false),
+                    "duetDisabled": c["duet_disabled"].as_bool().unwrap_or(false),
+                    "stitchDisabled": c["stitch_disabled"].as_bool().unwrap_or(false),
+                    "maxVideoPostDurationSec": c["max_video_post_duration_sec"],
+                }))
+            }
+            "privacy_levels" => {
+                let c = self.creator_info(oauth::access_token(secrets)?).await?;
+                Ok(Value::Array(options(&c)))
+            }
+            other => Err(ProviderError::BadBody(format!("unknown tool `{other}`"))),
+        }
+    }
+}
+
+/// Token endpoint: a refused refresh token needs a new sign-in.
+fn classify_token(body: &str, status: u16) -> Option<Classified> {
+    if body.contains("invalid_grant") || body.contains("invalid_client") || status == 401 {
+        return Some(Classified::Disconnect(format!(
+            "TikTok refused to renew the sign-in ({}); reconnect the channel",
+            super::http::platform_message(body)
+        )));
+    }
+    None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn chunk_plan_matches_postiz_and_tiktok() {
+        // Up to 64 MB: one request with the whole file.
+        assert_eq!(chunk_plan(1, MAX_SINGLE_CHUNK, CHUNK_SIZE), (1, 1));
+        assert_eq!(
+            chunk_plan(MAX_SINGLE_CHUNK, MAX_SINGLE_CHUNK, CHUNK_SIZE),
+            (MAX_SINGLE_CHUNK, 1)
+        );
+        // Above: 10 MB chunks, floor(size / chunk), remainder in the last.
+        let size = MAX_SINGLE_CHUNK + 1;
+        assert_eq!(chunk_plan(size, MAX_SINGLE_CHUNK, CHUNK_SIZE), (CHUNK_SIZE, 6));
+        let size = 70 * 1024 * 1024 + 123;
+        assert_eq!(chunk_plan(size, MAX_SINGLE_CHUNK, CHUNK_SIZE), (CHUNK_SIZE, 7));
+        // The last chunk stays under TikTok's 128 MB limit for any size.
+        let (c, n) = chunk_plan(size, MAX_SINGLE_CHUNK, CHUNK_SIZE);
+        assert!(size - c * (n - 1) < 128 * 1024 * 1024);
+    }
+
+    #[test]
+    fn classification_order_follows_postiz() {
+        let msg = |b: &str| match classify(b, 403) {
+            Some(Classified::BadBody(m)) => m,
+            other => panic!("{other:?}"),
+        };
+        assert!(msg("spam_risk_too_many_posts").contains("daily post limit"));
+        assert!(msg("spam_risk_too_many_pending_share").contains("5 pending"));
+        assert!(msg("spam_risk").contains("possible spam"));
+        assert!(msg("invalid_param").contains("parameters"));
+        assert_eq!(classify("something else", 400), None);
+    }
+}

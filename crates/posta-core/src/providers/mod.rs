@@ -49,6 +49,7 @@ providers! {
     mock,
     mock_oauth,
     x,
+    tiktok,
 }
 
 /// What a provider's `register` function gets.
