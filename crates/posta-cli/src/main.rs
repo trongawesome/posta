@@ -1,6 +1,16 @@
 //! `posta`: command-line front for posta-core. Every command goes through
 //! the `Posta` facade; this file only parses arguments and prints results.
 
+/// A message for the person on stderr. Unlike `eprintln!` it does not panic
+/// when stderr is gone (a closed pipe, a reader that stopped after the
+/// sign-in address): the command carries on and still prints its result.
+macro_rules! note {
+    ($($t:tt)*) => {{
+        use std::io::Write as _;
+        let _ = writeln!(std::io::stderr(), $($t)*);
+    }};
+}
+
 use std::path::PathBuf;
 
 use anyhow::{Context, Result, anyhow, bail};
@@ -663,7 +673,7 @@ async fn main() {
         if json {
             println!("{}", serde_json::json!({ "error": e.to_string() }));
         } else {
-            eprintln!("error: {e:#}");
+            note!("error: {e:#}");
         }
         std::process::exit(1);
     }
@@ -1303,7 +1313,7 @@ async fn run(cli: Cli) -> Result<()> {
                 bail!(posta_core::workspace::SCHEDULER_BUSY);
             };
             if !out.json {
-                eprintln!(
+                note!(
                     "Posta scheduler running on {}. Ctrl-C to stop.",
                     dir.display()
                 );
@@ -1346,7 +1356,7 @@ async fn send_now(posta: &Posta, out: &Out, posts: &mut [posta_core::Post]) -> R
             return refresh(posta, posts).await;
         }
         if !told && !out.json {
-            eprintln!(
+            note!(
                 "The scheduler is running for this workspace (the Posta app or `posta daemon`); it sends the post. Waiting for the result..."
             );
             told = true;
@@ -1371,7 +1381,7 @@ async fn connect(
     paste: bool,
     no_browser: bool,
 ) -> Result<Vec<posta_core::Channel>> {
-    eprintln!(
+    note!(
         "Open this address in your browser to sign in:\n{}",
         start.auth_url
     );
@@ -1379,7 +1389,7 @@ async fn connect(
         open_browser(&start.auth_url);
     }
     let outcome = if paste {
-        eprintln!("Then paste the address the browser ends on and press Enter:");
+        note!("Then paste the address the browser ends on and press Enter:");
         let line = tokio::task::spawn_blocking(|| {
             let mut s = String::new();
             std::io::stdin().read_line(&mut s).map(|_| s)
@@ -1389,7 +1399,7 @@ async fn connect(
             .finish_connect_with_url(&start.session_id, line.trim())
             .await?
     } else {
-        eprintln!("Waiting for the browser (Ctrl-C to cancel)...");
+        note!("Waiting for the browser (Ctrl-C to cancel)...");
         tokio::select! {
             r = posta.finish_connect(&start.session_id) => r?,
             _ = tokio::signal::ctrl_c() => {
@@ -1432,7 +1442,7 @@ fn open_browser(url: &str) {
     #[cfg(not(any(target_os = "macos", target_os = "windows")))]
     let r = std::process::Command::new("xdg-open").arg(url).status();
     if r.map(|s| !s.success()).unwrap_or(true) {
-        eprintln!("(Could not open a browser; open the address yourself.)");
+        note!("(Could not open a browser; open the address yourself.)");
     }
 }
 

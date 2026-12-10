@@ -209,22 +209,31 @@ fn one_daemon_per_workspace() {
     let root = dir.path();
     posta(root, &["workspaces", "create", "A"]);
 
-    let spawn = |args: &[&str]| {
+    // Each daemon's stderr goes to a file (outside the data folder) that
+    // the assertion messages show.
+    let logs = tempfile::tempdir().unwrap();
+    let log = |name: &str| logs.path().join(format!("{name}.txt"));
+    let read = |name: &str| std::fs::read_to_string(log(name)).unwrap_or_default();
+    let spawn = |args: &[&str], name: &str| {
         Command::new(env!("CARGO_BIN_EXE_posta"))
             .args(args)
             .env("POSTA_DATA_DIR", root)
             .env("POSTA_ENABLE_MOCK", "1")
             .env("POSTA_SECRETS", "file")
             .stdout(Stdio::null())
-            .stderr(Stdio::null())
+            .stderr(std::fs::File::create(log(name)).unwrap())
             .spawn()
             .unwrap()
     };
-    let mut first = spawn(&["--workspace", "A", "daemon"]);
+    let mut first = spawn(&["--workspace", "A", "daemon"], "first");
     // Wait until it reports running.
     let deadline = Instant::now() + Duration::from_secs(20);
     while posta(root, &["--workspace", "A", "status"])["running"] != true {
-        assert!(Instant::now() < deadline, "the daemon started");
+        assert!(
+            Instant::now() < deadline,
+            "the daemon started; its stderr: {}",
+            read("first")
+        );
         std::thread::sleep(Duration::from_millis(100));
     }
 
@@ -235,11 +244,12 @@ fn one_daemon_per_workspace() {
     assert!(fails(root, &["workspaces", "delete", "A", "--yes"]).contains("running"));
 
     // Another workspace's daemon runs alongside.
-    let mut other = spawn(&["daemon"]);
+    let mut other = spawn(&["daemon"], "other");
     std::thread::sleep(Duration::from_millis(500));
     assert!(
         other.try_wait().unwrap().is_none(),
-        "Default's daemon keeps running"
+        "Default's daemon keeps running; its stderr: {}",
+        read("other")
     );
 
     let _ = first.kill();
