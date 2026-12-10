@@ -10,7 +10,7 @@ Version 1 scope, decided 2026-12-10: everything that works locally or with a key
 
 | Feature | Status | Size | Notes |
 |---|---|---|---|
-| Mention picker with account search | Building | Medium | LinkedIn can only mention companies |
+| Mention picker with account search | Done | Medium | Search on X and Bluesky. Not run live. LinkedIn has none: even company search needs a permission that requires LinkedIn's review |
 | Recurring posts | Building | Medium | Postiz offers 1 to 7, 14 or 30 days |
 | Republish and duplicate | Building | Small | |
 | Templates and signatures | Building | Small | |
