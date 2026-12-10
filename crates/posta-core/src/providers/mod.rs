@@ -1001,6 +1001,20 @@ pub trait Provider: Send + Sync {
         crate::analytics::lacking_granted(channel, needed)
     }
 
+    /// The permissions the platform reported as granted at sign-in, from a
+    /// channel's (or a fresh sign-in's) secrets; `None` when the provider
+    /// does not record them. Default: the `grantedScopes` list. Used to
+    /// tell which sign-in choices were granted (`ConnectOutcome.declined`,
+    /// `Posta::granted_options`).
+    fn granted_scopes(&self, secrets: &Secrets) -> Option<Vec<String>> {
+        secrets.get(GRANTED_SCOPES).and_then(Value::as_array).map(|a| {
+            a.iter()
+                .filter_map(Value::as_str)
+                .map(String::from)
+                .collect()
+        })
+    }
+
     /// A channel's metrics over `days` days, ending `offset` days before
     /// today (Postiz `analytics(id, token, date, offset)`; `offset = days`
     /// loads the previous period). Named series as the platform reports

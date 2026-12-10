@@ -414,7 +414,7 @@ impl T {
 
     async fn connect(&self) -> Channel {
         match self.try_connect().await.unwrap() {
-            ConnectOutcome::Connected { channel } => channel,
+            ConnectOutcome::Connected { channel, .. } => channel,
             other => panic!("{other:?}"),
         }
     }
@@ -554,7 +554,7 @@ async fn sign_in_uses_client_key_hex_pkce_and_comma_scopes() {
     let waiting = tokio::spawn(async move { p.finish_connect(&sid).await });
     t.fake.browse(&start.auth_url).await;
     let ch = match waiting.await.unwrap().unwrap() {
-        ConnectOutcome::Connected { channel } => channel,
+        ConnectOutcome::Connected { channel, .. } => channel,
         o => panic!("{o:?}"),
     };
     assert_eq!(ch.provider, "tiktok");

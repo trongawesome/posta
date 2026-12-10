@@ -544,6 +544,12 @@ pub mod ops {
         p.oauth_app(&a.provider).await.map_err(message)
     }
 
+    /// The sign-in choices a channel was granted at its last sign-in
+    /// (`optionalScopes` keys), for a reconnect to start with them ticked.
+    pub async fn granted_options(p: &Posta, a: IdArgs) -> CmdResult<Vec<String>> {
+        p.granted_options(&a.id).await.map_err(message)
+    }
+
     // ------------------------------------------------------------ media host
 
     pub async fn media_bucket(p: &Posta) -> CmdResult<Option<BucketConfig>> {
@@ -922,6 +928,11 @@ pub async fn oauth_app(
     args: ProviderArgs,
 ) -> CmdResult<AppCredentialStatus> {
     ops::oauth_app(&posta, args).await
+}
+
+#[tauri::command]
+pub async fn granted_options(posta: State<'_, Posta>, args: IdArgs) -> CmdResult<Vec<String>> {
+    ops::granted_options(&posta, args).await
 }
 
 #[tauri::command]

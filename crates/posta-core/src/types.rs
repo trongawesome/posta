@@ -337,10 +337,45 @@ pub struct ScopeOption {
     pub key: String,
     /// The choice, in words (`Also post thread replies as comments`).
     pub label: String,
-    /// What it needs from the person, in words.
+    /// What it needs from the person, in words (one sentence; kept for
+    /// fronts that show only a line).
     pub hint: String,
     /// The permissions added to the sign-in when chosen.
     pub scopes: Vec<String>,
+    /// Where the steps are done, as the person knows it (`Meta app`,
+    /// `TikTok app`). Addition (0.19).
+    #[serde(default)]
+    pub app: String,
+    /// What to do in the developer app before turning the choice on, one
+    /// step each, worded by what to look for on the platform's screens
+    /// (dashboards change). The permission names appear as they are in
+    /// `scopes`. Addition (0.19).
+    #[serde(default)]
+    pub steps: Vec<String>,
+    /// The section of the setup guide that explains the choice:
+    /// `<file>#<anchor>` under `docs/guides/`, for example
+    /// `facebook.md#optional-statistics`. Empty when there is none.
+    /// Addition (0.19).
+    #[serde(default)]
+    pub guide_anchor: String,
+}
+
+/// A sign-in choice the person turned on whose permissions the platform
+/// did not grant: the channel is connected without it
+/// (`ConnectOutcome.declined`). Addition (0.19).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct DeclinedOption {
+    /// The choice's key (`analytics`).
+    pub key: String,
+    /// The choice, in words.
+    pub label: String,
+    /// Its permissions that were not granted.
+    pub permissions: Vec<String>,
+    /// What is off and how to turn it on later (`option_not_granted`).
+    pub message: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message_coded: Option<crate::messages::Coded>,
 }
 
 /// Lead times a platform accepts for a post it holds (Facebook: 10 minutes to
@@ -835,13 +870,23 @@ pub struct AccountOption {
 #[allow(clippy::large_enum_variant)]
 pub enum ConnectOutcome {
     /// The channel was created (or reconnected).
-    Connected { channel: Channel },
+    Connected {
+        channel: Channel,
+        /// Sign-in choices whose permissions were not granted; the channel
+        /// works without them. Omitted when empty. Addition (0.19).
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        declined: Vec<DeclinedOption>,
+    },
     /// Pick one or more accounts, then call `choose_accounts`.
     #[serde(rename = "chooseAccount")]
     ChooseAccount {
         #[serde(rename = "sessionId")]
         session_id: String,
         accounts: Vec<AccountOption>,
+        /// As for `Connected`: the channels made from this sign-in lack
+        /// these choices. Addition (0.19).
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        declined: Vec<DeclinedOption>,
     },
 }
 

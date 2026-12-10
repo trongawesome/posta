@@ -1,14 +1,15 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { Check, ChevronDown, ChevronRight, ExternalLink, KeyRound, Loader2, Lock, Sparkles } from "lucide-react";
+import { Check, ChevronDown, ChevronRight, Copy, ExternalLink, KeyRound, Loader2, Lock, Sparkles } from "lucide-react";
 import * as api from "../lib/api";
 import { navigate, routeHref, useStore } from "../lib/store";
-import type { Channel, PickableAccount, ProviderInfo, SignInSession } from "../lib/types";
+import type { Channel, DeclinedOption, PickableAccount, ProviderInfo, ScopeOption, SignInSession } from "../lib/types";
 import { PlatformMark, oauthSteps, platformMeta, setupSteps } from "../lib/platforms";
 import { guideFor, visibleSteps, type Guide } from "../lib/guides";
 import { CopyBox, GuideBefore, GuideLimits, GuideSteps, GuideTroubleshooting, StepList, type GuideValues } from "../components/Guide";
 import { Avatar, Button, EmptyState, ErrorNote, PageHeader, Spinner, TextField, useToast } from "../components/ui";
 import { ChannelMenu, GroupsSection, byGroup } from "../components/ChannelOrg";
-import { errorText, t, tr, type MessageKey } from "../i18n";
+import { coreMessage, currentLanguage, errorText, t, tr, type MessageKey } from "../i18n";
+import { PostaError } from "../lib/errors";
 import { formatDate } from "../i18n/format";
 
 // ---------------------------------------------------------------- list
@@ -656,7 +657,8 @@ const isKeyError = (message: string, code: string | null) =>
 
 type Stage =
   | { name: "keys" }
-  | { name: "waiting"; session: SignInSession }
+  /** `chosen`: the sign-in choices this sign-in asked for (`optionalScopes` keys). */
+  | { name: "waiting"; session: SignInSession; chosen: string[] }
   | { name: "choose"; session: SignInSession; accounts: PickableAccount[] }
   /** Signed in through Posta's sign-in page: the account is shown and stays off until the user says it is the right one. */
   | { name: "confirm"; channel: Channel }
@@ -738,7 +740,50 @@ function OwnKeys({
   // unless the screen was opened to add one (Analytics' Reconnect button).
   const scopeOptions = info.oauth?.optionalScopes ?? [];
   const [options, setOptions] = useState<string[]>(() => (initialOptions ?? []).filter((k) => scopeOptions.some((o) => o.key === k)));
+  // Ticked choices whose permission the person says is in their app ("I've
+  // added it"); Connect waits for every ticked one.
+  const [confirmed, setConfirmed] = useState<string[]>([]);
+  // On a reconnect: the choices the channel was granted last time, ticked at the start.
+  const [granted, setGranted] = useState<string[]>([]);
+  // A sign-in with choices that did not come back, was cancelled or was
+  // refused for a permission: what to offer (connect without, or how to add it).
+  const [trouble, setTrouble] = useState<{ keys: string[]; message?: string } | null>(null);
+  // Choices connected without, because their permissions were not granted.
+  const [declined, setDeclined] = useState<DeclinedOption[]>([]);
+  const [scrollTo, setScrollTo] = useState<string | null>(null);
+  const choiceRefs = useRef<Record<string, HTMLDivElement | null>>({});
   const sessionRef = useRef<string | null>(null);
+  const unconfirmed = options.filter((k) => !confirmed.includes(k));
+
+  // Reconnecting: start with only what the platform granted last time (not
+  // what was asked for). Choices the screen was opened with stay ticked.
+  useEffect(() => {
+    if (!reconnecting || !scopeOptions.length) return;
+    let live = true;
+    api
+      .grantedOptions(reconnecting.id)
+      .then((keys) => {
+        if (!live) return;
+        const known = keys.filter((k) => scopeOptions.some((o) => o.key === k));
+        setGranted(known);
+        setOptions((xs) => [...xs, ...known.filter((k) => !xs.includes(k))]);
+        setConfirmed((xs) => [...xs, ...known.filter((k) => !xs.includes(k))]);
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [reconnecting?.id, info.id]);
+
+  // "Show me how to add it": once the form is back, bring the steps into view.
+  useEffect(() => {
+    if (!scrollTo || stage.name !== "keys") return;
+    const el = choiceRefs.current[scrollTo];
+    el?.scrollIntoView({ block: "center", behavior: "smooth" });
+    el?.querySelector<HTMLInputElement>("input[data-confirm]")?.focus({ preventScroll: true });
+    setScrollTo(null);
+  }, [scrollTo, stage.name]);
 
   // Keys saved from an earlier sign-in: pre-fill the non-secret ones; empty secrets reuse the saved ones.
   useEffect(() => {
@@ -796,6 +841,8 @@ function OwnKeys({
 
   const handleResult = async (session: SignInSession, r: Awaited<ReturnType<typeof api.waitForSignIn>>) => {
     clearError();
+    setTrouble(null);
+    setDeclined(r.declined);
     if (r.kind === "connected" && info.oauth?.usesSignInPage && !reconnecting) {
       // The sign-in came back through the web page: show whose account it
       // is before anything can be posted to it. Off until confirmed.
@@ -826,16 +873,17 @@ function OwnKeys({
     }
   };
 
-  const start = async () => {
+  const start = async (chosen: string[] = options) => {
     // A new attempt: whatever went wrong last time is no longer on screen.
     clearError();
+    setTrouble(null);
     setBusy(true);
     try {
       const fields = Object.fromEntries(info.fields.map((f) => [f.key, (values[f.key] ?? "").trim()]));
-      const session = await api.startSignIn(info.id, fields, options);
+      const session = await api.startSignIn(info.id, fields, chosen);
       sessionRef.current = session.id;
       clearError();
-      setStage({ name: "waiting", session });
+      setStage({ name: "waiting", session, chosen });
       // The wait runs in the backend; the window stays usable and Cancel ends it.
       api
         .waitForSignIn(session.id)
@@ -846,6 +894,14 @@ function OwnKeys({
           if (sessionRef.current !== session.id) return;
           sessionRef.current = null;
           setStage({ name: "keys" });
+          // With choices: a refused permission, a cancel or a time-out offers
+          // to connect without them (the core's code says which, never the words).
+          const code = e instanceof PostaError ? e.coded?.code : undefined;
+          if (chosen.length && code === "sign_in_scope_refused") {
+            setTrouble({ keys: chosen, message: errorText(e) });
+            return;
+          }
+          if (chosen.length && (code === "sign_in_cancelled" || code === "sign_in_timed_out")) setTrouble({ keys: chosen });
           setError(errorText(e));
           setErrorCode(api.errorCode(e));
         });
@@ -860,9 +916,36 @@ function OwnKeys({
   const cancel = async () => {
     const id = sessionRef.current;
     sessionRef.current = null;
+    if (stage.name === "waiting" && stage.chosen.length) setTrouble({ keys: stage.chosen });
     setStage({ name: "keys" });
     if (id) await api.cancelSignIn(id).catch(() => {});
   };
+
+  /** "Connect without statistics": the same sign-in again, without those choices. */
+  const connectWithout = async (keys: string[]) => {
+    const id = sessionRef.current;
+    sessionRef.current = null;
+    if (id) await api.cancelSignIn(id).catch(() => {});
+    const rest = options.filter((k) => !keys.includes(k));
+    setOptions(rest);
+    await start(rest);
+  };
+
+  /** "Show me how to add it": back to the form, the steps open and "I've added it" unticked. */
+  const showHow = async (keys: string[]) => {
+    const id = sessionRef.current;
+    sessionRef.current = null;
+    setStage({ name: "keys" });
+    setTrouble(null);
+    clearError();
+    setOptions((xs) => [...xs, ...keys.filter((k) => !xs.includes(k))]);
+    setConfirmed((xs) => xs.filter((k) => !keys.includes(k)));
+    setGranted((xs) => xs.filter((k) => !keys.includes(k)));
+    setScrollTo(keys[0] ?? null);
+    if (id) await api.cancelSignIn(id).catch(() => {});
+  };
+
+  const choicesOf = (keys: string[]) => scopeOptions.filter((o) => keys.includes(o.key));
 
   const waiting = stage.name === "waiting" || stage.name === "choose";
 
@@ -898,11 +981,19 @@ function OwnKeys({
       <section aria-labelledby="signin-h" className="self-start">
         <div className="rounded-[8px] border border-line">
           {stage.name === "done" ? (
-            <Connected info={info} channels={stage.channels} reconnected={!!reconnecting} />
+            <Connected info={info} channels={stage.channels} reconnected={!!reconnecting} declined={declined} />
           ) : stage.name === "confirm" ? (
             <ConfirmAccount info={info} channel={stage.channel} error={error} onAnswer={(yes) => confirmAccount(yes, stage.channel)} />
           ) : stage.name === "waiting" ? (
-            <Waiting info={info} session={stage.session} onCancel={cancel} onResult={(r) => void handleResult(stage.session, r)} />
+            <Waiting
+              info={info}
+              session={stage.session}
+              onCancel={cancel}
+              onResult={(r) => void handleResult(stage.session, r)}
+              chosen={choicesOf(stage.chosen)}
+              onWithout={(keys) => void connectWithout(keys)}
+              onShowHow={(keys) => void showHow(keys)}
+            />
           ) : stage.name === "choose" ? (
             <ChooseAccounts info={info} session={stage.session} accounts={stage.accounts} onDone={finish} onCancel={cancel} />
           ) : (
@@ -910,7 +1001,7 @@ function OwnKeys({
               className="flex flex-col gap-4 p-5"
               onSubmit={(e) => {
                 e.preventDefault();
-                if (!missing.length) void start();
+                if (!missing.length && !unconfirmed.length) void start();
               }}
             >
               <h2 id="signin-h" className="font-medium">
@@ -939,26 +1030,40 @@ function OwnKeys({
                 />
               ))}
               {scopeOptions.map((o) => (
-                <label key={o.key} className="flex items-start gap-2.5 rounded-[6px] border border-line px-3 py-2.5">
-                  <input
-                    type="checkbox"
-                    className="mt-0.5"
-                    checked={options.includes(o.key)}
-                    onChange={(e) => {
-                      setOptions((xs) => (e.target.checked ? [...xs, o.key] : xs.filter((x) => x !== o.key)));
-                      clearError();
-                    }}
-                  />
-                  <span className="flex-1">
-                    <span className="block font-medium">{o.label}</span>
-                    <span className="mt-0.5 block text-[12px] text-muted">{o.hint}</span>
-                  </span>
-                </label>
+                <ScopeChoice
+                  key={o.key}
+                  option={o}
+                  site={site}
+                  platform={info.name}
+                  checked={options.includes(o.key)}
+                  confirmed={confirmed.includes(o.key)}
+                  granted={granted.includes(o.key)}
+                  boxRef={(el) => {
+                    choiceRefs.current[o.key] = el;
+                  }}
+                  onToggle={(on) => {
+                    setOptions((xs) => (on ? [...xs, o.key] : xs.filter((x) => x !== o.key)));
+                    if (!on) setGranted((xs) => xs.filter((x) => x !== o.key));
+                    clearError();
+                    setTrouble(null);
+                  }}
+                  onConfirm={(on) => setConfirmed((xs) => (on ? [...xs, o.key] : xs.filter((x) => x !== o.key)))}
+                />
               ))}
+              {trouble && (
+                <ScopeTrouble
+                  site={site}
+                  chosen={choicesOf(trouble.keys)}
+                  message={trouble.message}
+                  after
+                  onWithout={(keys) => void connectWithout(keys)}
+                  onShowHow={(keys) => void showHow(keys)}
+                />
+              )}
               {error && (errorCode === "sign_in_page_missing" ? <SignInPageOff info={info} /> : <ErrorNote message={error} />)}
               {pageMissing && !error && <SignInPageOff info={info} />}
               <div className="flex flex-col gap-2 pt-1">
-                <Button type="submit" variant="primary" busy={busy} disabled={missing.length > 0 || !!pageMissing} className="w-full">
+                <Button type="submit" variant="primary" busy={busy} disabled={missing.length > 0 || !!pageMissing || unconfirmed.length > 0} className="w-full">
                   <PlatformGlyphOnDark provider={site === "Facebook" ? "facebook" : info.id} />
                   {t("channels.setup.signInWith", { site })}
                 </Button>
@@ -967,6 +1072,8 @@ function OwnKeys({
                     ? t("channels.setup.turnPageOn")
                     : missing.length
                     ? t("channels.setup.stillToFill", { missing: missing.length, total: required.length })
+                    : unconfirmed.length
+                    ? t("channels.scope.confirmFirst", { label: choicesOf(unconfirmed)[0]?.label ?? "" })
                     : info.accountSelection
                       ? t("channels.setup.opensBrowserChoose")
                       : t("channels.setup.opensBrowser")}
@@ -980,6 +1087,167 @@ function OwnKeys({
           {t("channels.setup.keysAndSignInStay", { recipient: keysGoTo(info) })}
         </p>
       </section>
+    </div>
+  );
+}
+
+/** The setup guides, where `ScopeOption.guideAnchor` points. */
+const GUIDES_URL = "https://github.com/trongawesome/posta/blob/main/docs/guides/";
+
+/** Permission names in a sentence ("a, b and c"), the language's way. */
+const listOf = (names: string[]) => new Intl.ListFormat(currentLanguage(), { type: "conjunction" }).format(names);
+
+/** The developer app a choice's permissions go in, in words. */
+const appOf = (chosen: ScopeOption[]) => chosen.find((o) => o.app)?.app ?? t("channels.scope.yourApp");
+
+/**
+ * A sign-in choice that asks for more permissions. Ticked, it shows what to
+ * do in the developer app first (the core's steps), and Connect waits for
+ * "I've added it": a permission the app lacks makes the platform stop the
+ * whole sign-in on its own page.
+ */
+function ScopeChoice({
+  option,
+  site,
+  platform,
+  checked,
+  confirmed,
+  granted,
+  boxRef,
+  onToggle,
+  onConfirm,
+}: {
+  option: ScopeOption;
+  site: string;
+  platform: string;
+  checked: boolean;
+  confirmed: boolean;
+  granted: boolean;
+  boxRef: (el: HTMLDivElement | null) => void;
+  onToggle: (on: boolean) => void;
+  onConfirm: (on: boolean) => void;
+}) {
+  const stepsId = useId();
+  const steps = option.steps ?? [];
+  return (
+    <div ref={boxRef} className={`rounded-[6px] border ${checked ? "border-line-strong" : "border-line"}`}>
+      <label className="flex items-start gap-2.5 px-3 py-2.5">
+        <input type="checkbox" className="mt-0.5 accent-ink" checked={checked} onChange={(e) => onToggle(e.target.checked)} aria-describedby={checked && !granted ? stepsId : undefined} />
+        <span className="flex-1">
+          <span className="block font-medium">{option.label}</span>
+          {/* Ticked, the steps below replace the hint. */}
+          {(!checked || granted) && <span className="mt-0.5 block text-[12px] text-muted">{granted && checked ? t("channels.scope.grantedBefore", { platform }) : option.hint}</span>}
+        </span>
+      </label>
+      {checked && !granted && (
+        <div id={stepsId} className="mx-2 mb-2 flex flex-col gap-2.5 rounded-[6px] bg-warn-bg px-3 py-2.5">
+          <div>
+            <p className="font-medium text-ink">{t("channels.scope.firstTitle", { app: appOf([option]) })}</p>
+            <p className="mt-0.5 text-[12px] text-ink-soft">{t("channels.scope.firstBody", { site })}</p>
+          </div>
+          {steps.length > 0 && (
+            <ol className="flex flex-col gap-1">
+              {steps.map((s, i) => (
+                <li key={i} className="flex gap-2 text-[12px] text-ink-soft">
+                  <span className="w-3.5 shrink-0 text-end font-medium text-ink tabular-nums" aria-hidden>
+                    {i + 1}.
+                  </span>
+                  <span className="min-w-0 flex-1">{s}</span>
+                </li>
+              ))}
+            </ol>
+          )}
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-[12px] text-muted">{t("channels.scope.permissionLabel")}</span>
+            {option.scopes.map((s) => (
+              <PermissionChip key={s} name={s} />
+            ))}
+          </div>
+          {option.guideAnchor && (
+            <a href={GUIDES_URL + option.guideAnchor} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 self-start text-[12px] text-ink underline underline-offset-2">
+              {t("channels.scope.guideLink")}
+              <ExternalLink size={11} aria-hidden />
+            </a>
+          )}
+          <label className="flex items-center gap-2 border-t border-line-strong pt-2.5 font-medium">
+            <input type="checkbox" data-confirm className="accent-ink" checked={confirmed} onChange={(e) => onConfirm(e.target.checked)} />
+            {t("channels.scope.added")}
+          </label>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** A permission name to copy exactly, as the developer dashboard lists it. */
+function PermissionChip({ name }: { name: string }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <button
+      type="button"
+      title={t("channels.scope.copyPermission", { permission: name })}
+      aria-label={t("channels.scope.copyPermission", { permission: name })}
+      onClick={async () => {
+        try {
+          await navigator.clipboard.writeText(name);
+          setCopied(true);
+          setTimeout(() => setCopied(false), 1500);
+        } catch {
+          /* clipboard not available */
+        }
+      }}
+      className="inline-flex h-6 items-center gap-1 rounded-[5px] border border-line-strong bg-surface px-1.5 font-mono text-[11.5px] text-ink hover:bg-hover"
+    >
+      {name}
+      {copied ? <Check size={11} aria-hidden /> : <Copy size={11} className="text-muted" aria-hidden />}
+    </button>
+  );
+}
+
+/**
+ * A sign-in with choices that is still waiting, was cancelled or timed out,
+ * or came back refusing a permission: most likely the app lacks one. Offers
+ * the same sign-in without the choices, or the steps to add them.
+ */
+function ScopeTrouble({
+  site,
+  chosen,
+  message,
+  after,
+  onWithout,
+  onShowHow,
+}: {
+  site: string;
+  chosen: ScopeOption[];
+  /** The core's message, when the platform said so itself (`sign_in_scope_refused`). */
+  message?: string;
+  /** The sign-in has ended (cancelled or timed out), rather than still waiting. */
+  after?: boolean;
+  onWithout: (keys: string[]) => void;
+  onShowHow: (keys: string[]) => void;
+}) {
+  if (!chosen.length) return null;
+  const keys = chosen.map((o) => o.key);
+  const vars = { site, app: appOf(chosen), permission: listOf(chosen.flatMap((o) => o.scopes)) };
+  const one = chosen.length === 1 ? chosen[0] : null;
+  const without = !one
+    ? t("channels.scope.withoutAll")
+    : one.key === "analytics"
+      ? t("channels.scope.without.analytics")
+      : one.key === "comments"
+        ? t("channels.scope.without.comments")
+        : t("channels.scope.withoutChoice", { label: one.label });
+  return (
+    <div role="alert" className="flex flex-col gap-2.5 rounded-[8px] border border-line-strong bg-warn-bg px-3 py-2.5">
+      <p className="text-ink">{message ?? (after ? t("channels.scope.troubleAfter", vars) : t("channels.scope.troubleQuestion", vars))}</p>
+      <div className="flex flex-wrap gap-2">
+        <Button size="sm" variant="primary" onClick={() => onWithout(keys)}>
+          {without}
+        </Button>
+        <Button size="sm" onClick={() => onShowHow(keys)}>
+          {t("channels.scope.showHow")}
+        </Button>
+      </div>
     </div>
   );
 }
@@ -1081,17 +1349,36 @@ function PortalLink({ meta }: { meta: ReturnType<typeof platformMeta> }) {
   );
 }
 
+/** How long a sign-in with choices may wait before Posta asks whether the platform refused a permission. */
+const SCOPE_TROUBLE_AFTER_MS = 20_000;
+
 function Waiting({
   info,
   session,
   onCancel,
   onResult,
+  chosen = [],
+  onWithout,
+  onShowHow,
 }: {
   info: ProviderInfo;
   session: SignInSession;
   onCancel: () => void;
   onResult: (r: Awaited<ReturnType<typeof api.waitForSignIn>>) => void;
+  /** The sign-in choices this sign-in asked for. */
+  chosen?: ScopeOption[];
+  onWithout?: (keys: string[]) => void;
+  onShowHow?: (keys: string[]) => void;
 }) {
+  // Still waiting after a while with choices: Facebook may be showing
+  // "Invalid Scopes" on its own page, which never comes back to Posta.
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    setSlow(false);
+    if (!chosen.length) return;
+    const id = setTimeout(() => setSlow(true), SCOPE_TROUBLE_AFTER_MS);
+    return () => clearTimeout(id);
+  }, [session.id, chosen.length]);
   const [pasting, setPasting] = useState(false);
   const [url, setUrl] = useState("");
   const [busy, setBusy] = useState(false);
@@ -1128,6 +1415,7 @@ function Waiting({
           {t("common.cancel")}
         </Button>
       </div>
+      {slow && onWithout && onShowHow && <ScopeTrouble site={signInSite(info)} chosen={chosen} onWithout={onWithout} onShowHow={onShowHow} />}
       <div className="border-t border-line pt-3">
         {!pasting ? (
           <button type="button" className="text-[12px] text-muted underline underline-offset-2 hover:text-ink" onClick={() => setPasting(true)}>
@@ -1289,7 +1577,7 @@ function ConfirmAccount({ info, channel, error, onAnswer }: { info: ProviderInfo
   );
 }
 
-function Connected({ info, channels, reconnected }: { info: ProviderInfo; channels: Channel[]; reconnected: boolean }) {
+function Connected({ info, channels, reconnected, declined = [] }: { info: ProviderInfo; channels: Channel[]; reconnected: boolean; declined?: DeclinedOption[] }) {
   const first = channels[0];
   return (
     <div className="flex flex-col items-center gap-3 px-6 py-10 text-center" role="status">
@@ -1308,6 +1596,11 @@ function Connected({ info, channels, reconnected }: { info: ProviderInfo; channe
           {t("channels.connected.postingAs", { accounts: channels.map((c) => (c.username ? `${c.name} (${c.username})` : c.name)).join(", ") })}
         </p>
       </div>
+      {declined.map((d) => (
+        <p key={d.key} className="rounded-[6px] border border-line-strong bg-warn-bg px-3 py-2 text-start text-[12px] text-ink">
+          {coreMessage(d.message, d.messageCoded)}
+        </p>
+      ))}
       <div className="mt-2 flex gap-2">
         <Button variant="primary" onClick={() => navigate({ name: "calendar" })}>
           {t("channels.connected.goToCalendar")}

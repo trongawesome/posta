@@ -57,6 +57,34 @@ You will use a developer app: a registration that lets Posta post for you. It li
 16. Click **Sign in with Facebook**. Your browser opens Facebook. When it asks which Pages and Instagram accounts Posta may use, tick the Page your Instagram account is linked to and the Instagram account, and approve every permission.
 17. Back in Posta, choose your Instagram account. If Posta says Facebook shared no Pages, see the first row under "If something goes wrong".
 
+## Optional permissions
+
+Posta's setup screen has two choices that ask Facebook for more. Both start unticked. Tick one only after you add its permission to your app: if Posta asks for a permission your app doesn't have, Facebook stops the whole sign-in on its own page ("Invalid Scopes: ..." or "This content isn't available at the moment") and never sends you back to Posta. This is what happens with **Also read statistics (Analytics)** when `instagram_manage_insights` is not added.
+
+When you tick a choice, Posta shows the same steps as below and asks you to tick **I've added it** before it signs in. If Facebook still shows "Invalid Scopes", Posta offers **Connect without** that choice after about 20 seconds. If you approve the sign-in but don't grant the permission, Posta connects the account anyway and tells you which choice is off. You can turn a choice on later: add the permission, then reconnect the channel with the choice ticked. A reconnect starts with only the choices Facebook granted last time.
+
+The labels on Meta's screens change. Look for the words below rather than an exact place. Labels marked *unverified* were not yet seen on a real Meta dashboard.
+
+### Optional: comments
+
+For **Also post thread replies as comments** (CLI: `--option comments`). Posta posts each reply in a thread as a comment under your post, such as a first comment. Needs `instagram_manage_comments`.
+
+1. On developers.facebook.com, open the app you use with Posta.
+2. Open the use case named "Manage messaging and content on Instagram" (look in the left menu, or under Use cases on the dashboard). *Unverified: the use case's name; in the app we tested, the menu called it the Instagram use case.*
+3. Open its list of permissions: look for **Permissions and features**, or a **Customize** button.
+4. Find `instagram_manage_comments` in that list and click **Add** next to it.
+5. Check that the list now shows it as added.
+
+### Optional: statistics
+
+For **Also read statistics (Analytics)** (CLI: `--option analytics`). Posta reads the account's reach, views and interactions, and each post's statistics, on the Analytics screen. Needs `instagram_manage_insights`.
+
+1. On developers.facebook.com, open the app you use with Posta.
+2. Open the use case named "Manage messaging and content on Instagram" (look in the left menu, or under Use cases on the dashboard). *Unverified: the use case's name; in the app we tested, the menu called it the Instagram use case.*
+3. Open its list of permissions: look for **Permissions and features**, or a **Customize** button.
+4. Find `instagram_manage_insights` in that list and click **Add** next to it. *Unverified: that the list offers `instagram_manage_insights` without App Review.*
+5. Check that the list now shows it as added.
+
 ## Copy these into Posta
 
 | On Meta's screen (App settings, Basic) | Posta field |
@@ -71,7 +99,7 @@ These are the same values as for Facebook Pages. Do not use an Instagram App ID:
 | Problem | Fix |
 |---|---|
 | Posta says Facebook shared no Pages, or that none of the Pages shared with Posta has an Instagram account linked | Facebook decides which Pages and Instagram accounts your app may see, and changing them on its sign-in screen is not always reliable. On Facebook, open **Settings & privacy**, then **Settings**, then **Business integrations**. Find your app, click **View and edit**, tick the Page and the Instagram account, and save. Then sign in again from Posta. |
-| Facebook shows "Invalid Scopes" followed by a permission name when you sign in | That permission is not added to your app. Go back to the **Permissions and features** step, click **Add** next to the permission Facebook named, then sign in again. If you turned on "Also post thread replies as comments" and Facebook names `instagram_manage_comments`, add it or turn the choice off. |
+| Facebook shows "Invalid Scopes" followed by a permission name, or "This content isn't available at the moment", when you sign in | That permission is not added to your app. Go back to the **Permissions and features** step, click **Add** next to the permission Facebook named, then sign in again. If it is `instagram_manage_comments` or `instagram_manage_insights` (see "Optional permissions") and you don't need that choice, click **Connect without** it in Posta (or untick it) instead. |
 | Facebook says the address is not allowed | The address in Valid OAuth Redirect URIs differs from Posta's. Copy `{{redirect_uri}}` from Posta again and paste it exactly. |
 | Posta says none of your Pages has an Instagram account linked, and Business integrations already shows both ticked | Link your Instagram professional account to the Page, then sign in again. A personal Instagram account cannot be linked this way: switch it to professional first. |
 | Posta says a permission is missing | Go back to the **Permissions and features** step and check that every permission is added, then sign in again and approve every permission. |

@@ -301,14 +301,25 @@ impl Provider for InstagramFacebook {
             label: "Also post thread replies as comments".into(),
             hint: "Thread replies become comments under your post, such as a first comment. Add instagram_manage_comments to your Meta app's Instagram use case first, or Facebook refuses the sign-in.".into(),
             scopes: vec![COMMENT_SCOPE.into()],
+            app: "Meta app".into(),
+            steps: facebook::meta_use_case_steps(facebook::INSTAGRAM_USE_CASE, &[COMMENT_SCOPE]),
+            guide_anchor: "instagram-facebook.md#optional-comments".into(),
         });
         spec.optional_scopes.push(ScopeOption {
             key: ANALYTICS_OPTION.into(),
             label: "Also read statistics (Analytics)".into(),
             hint: "Posta reads the account's reach, views and interactions, and each post's statistics. Add instagram_manage_insights to your Meta app's Instagram use case first, or Facebook refuses the sign-in.".into(),
             scopes: vec![INSIGHTS_SCOPE.into()],
+            app: "Meta app".into(),
+            steps: facebook::meta_use_case_steps(facebook::INSTAGRAM_USE_CASE, &[INSIGHTS_SCOPE]),
+            guide_anchor: "instagram-facebook.md#optional-statistics".into(),
         });
         Some(spec)
+    }
+
+    /// Kept under this provider's own key (`permissions`).
+    fn granted_scopes(&self, secrets: &Secrets) -> Option<Vec<String>> {
+        granted(secrets)
     }
 
     /// Postiz `analyticsDays` (instagram.provider.ts:1306-1308).
@@ -402,8 +413,9 @@ impl Provider for InstagramFacebook {
     ) -> Result<Connected, ProviderError> {
         let token = tokens.access_token.clone();
         // Postiz `checkScopes(this.scopes, permissions)` (551-554): what
-        // this sign-in asked for (the base, plus the comment permission when
-        // chosen) must be granted.
+        // this sign-in asked for must be granted, except the permissions of
+        // sign-in choices: without them the channel is connected without
+        // the choice (the core reports it, `ConnectOutcome.declined`).
         let granted = facebook::granted_permissions(&self.http, &self.hosts, &token).await?;
         let requested: Vec<String> = match &tokens.scope {
             Some(s) => s
@@ -413,10 +425,14 @@ impl Provider for InstagramFacebook {
                 .collect(),
             None => REQUIRED_SCOPES.iter().map(|s| s.to_string()).collect(),
         };
+        let optional = self
+            .oauth()
+            .map(|s| facebook::optional_scope_names(&s))
+            .unwrap_or_default();
         let missing: Vec<&str> = requested
             .iter()
             .map(String::as_str)
-            .filter(|s| !granted.iter().any(|g| g == s))
+            .filter(|s| !granted.iter().any(|g| g == s) && !optional.iter().any(|o| o == s))
             .collect();
         if !missing.is_empty() {
             return Err(ProviderError::BadBody(format!(

@@ -49,6 +49,22 @@ You will create a developer app: a registration that lets Posta post for you. It
 12. In the Threads app or on threads.com, open your account settings, then **Website permissions**, and accept the invitation from your app. <!-- unverified label: the name of the invitations tab -->
 13. In Posta, paste both values and click the button to sign in. Your browser opens Threads. Approve access.
 
+## Optional permissions
+
+Posta's setup screen has one choice that asks Threads for more. It starts unticked. Tick it only after you add its permission to your app: if Posta asks for a permission your app doesn't have, the sign-in can stop on Threads' page without coming back to Posta. *Unverified: the exact words Threads shows.*
+
+When you tick it, Posta shows the same steps as below and asks you to tick **I've added it** before it signs in. If the sign-in seems stuck, Posta offers **Connect without statistics** after about 20 seconds. You can turn it on later: add the permission, then reconnect the channel with the choice ticked. Threads does not tell Posta which permissions it granted, so a reconnect starts with the choice unticked.
+
+### Optional: statistics
+
+For **Also read statistics (Analytics)** (CLI: `--option analytics`). Posta reads your profile's views, likes, replies, reposts and quotes, and those of each post, on the Analytics screen. Needs `threads_manage_insights`.
+
+1. On developers.facebook.com, open the app you use with Posta.
+2. Open the use case named "Access the Threads API" (look in the left menu, or under Use cases on the dashboard).
+3. Open its list of permissions: look for **Permissions and features**, or a **Customize** button. *Unverified: in step 6 the permissions are on the use case's own page.*
+4. Find `threads_manage_insights` in that list and click **Add** next to it. *Unverified: that this use case lists it.*
+5. Check that the list now shows it as added.
+
 ## Copy these into Posta
 
 | On Meta's screen (Access the Threads API > Settings) | Posta field |

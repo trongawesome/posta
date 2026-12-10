@@ -197,8 +197,12 @@ export async function openSignInPage(session: SignInSession) {
 }
 
 function toResult(o: ConnectOutcome): SignInResult {
-  return o.status === "connected" ? { kind: "connected", channel: o.channel } : { kind: "choose", accounts: o.accounts };
+  const declined = o.declined ?? [];
+  return o.status === "connected" ? { kind: "connected", channel: o.channel, declined } : { kind: "choose", accounts: o.accounts, declined };
 }
+
+/** The sign-in choices a channel was granted last time (`optionalScopes` keys), to start a reconnect with. */
+export const grantedOptions = (id: string): Promise<string[]> => call("granted_options", { id });
 
 /**
  * Resolves when the browser comes back to Posta; rejects if sign-in fails, times

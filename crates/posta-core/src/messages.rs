@@ -730,6 +730,16 @@ messages! {
     BucketRefused { code: String } = "bucket_refused" => "the storage bucket refused access ({code}); check the keys and their permissions";
     BucketNotFound = "bucket_not_found" => "the storage bucket was not found; check its name and endpoint";
     BucketHttp { status: u32, code: String } = "bucket_http" => "the storage bucket answered HTTP {status} {code}";
+    // ------------------------------------------------------------ browser sign-in (connect.rs)
+    SignInCancelled = "sign_in_cancelled" => "the sign-in was cancelled";
+    SignInTimedOut = "sign_in_timed_out" => "the sign-in timed out. Start again, or paste the address the browser ended on";
+    /// The platform came back with an error about permissions while the
+    /// sign-in asked for optional ones: the developer app lacks them.
+    /// `app`: where the permission is added (`Meta app`).
+    SignInScopeRefused { app: String, permission: String } = "sign_in_scope_refused" => "the sign-in was refused because your {app} doesn't have {permission} yet. Add it there first, or connect again without that choice";
+    /// Signed in, but an optional permission was not granted: connected
+    /// without the choice that needs it.
+    OptionNotGranted { option: String, permission: String, app: String } = "option_not_granted" => "Connected without “{option}”: {permission} was not granted at sign-in. To turn it on later, add {permission} to your {app}, then reconnect the channel in Channels with that choice ticked.";
     LinkedinNoStats = "linkedin_no_stats" => "LinkedIn shares statistics only with apps it has approved for its Community Management API, after a review. Posta connects your personal profile with LinkedIn's self-serve products (Share on LinkedIn and Sign in with LinkedIn), which can publish posts but can't read follower counts or post statistics. Open your post on LinkedIn to see its numbers.";
 }
 

@@ -50,6 +50,34 @@ You will create a developer app: a registration that lets Posta post for you. It
 18. Click **Show** next to **App secret**, enter your Facebook password if asked, and copy it. <!-- unverified label -->
 19. In Posta, paste both values and click the button to sign in. Your browser opens Facebook. Choose your Page and approve every permission.
 
+## Optional permissions
+
+Posta's setup screen has two choices that ask Facebook for more. Both start unticked. Tick one only after you add its permission to your app: if Posta asks for a permission your app doesn't have, Facebook stops the whole sign-in on its own page ("Invalid Scopes: ..." or "This content isn't available at the moment") and never sends you back to Posta.
+
+When you tick a choice, Posta shows the same steps as below and asks you to tick **I've added it** before it signs in. If Facebook still shows "Invalid Scopes", Posta offers **Connect without** that choice after about 20 seconds. If you approve the sign-in but don't grant the permission, Posta connects the Page anyway and tells you which choice is off. You can turn a choice on later: add the permission, then reconnect the channel with the choice ticked. A reconnect starts with only the choices Facebook granted last time.
+
+The labels on Meta's screens change. Look for the words below rather than an exact place. Labels marked *unverified* were not yet seen on a real Meta dashboard.
+
+### Optional: comments
+
+For **Also post thread replies as comments** (CLI: `--option comments`). Posta posts each reply in a thread as a comment from the Page. Needs `pages_manage_engagement` and `pages_read_user_content`: Meta refuses the first unless the second is added too.
+
+1. On developers.facebook.com, open the app you use with Posta.
+2. Open the use case named "Manage everything on your Page" (look in the left menu, or under Use cases on the dashboard).
+3. Open its list of permissions: look for **Permissions and features**, or a **Customize** button. *Unverified: the name of this page for the Page use case.*
+4. Find `pages_manage_engagement` and `pages_read_user_content` in that list and click **Add** next to each one.
+5. Check that the list now shows them as added.
+
+### Optional: statistics
+
+For **Also read statistics (Analytics)** (CLI: `--option analytics`). Posta reads the Page's views, engagement and follows, and each post's statistics, on the Analytics screen. Needs `read_insights`.
+
+1. On developers.facebook.com, open the app you use with Posta.
+2. Open the use case named "Manage everything on your Page" (look in the left menu, or under Use cases on the dashboard).
+3. Open its list of permissions: look for **Permissions and features**, or a **Customize** button. *Unverified: the name of this page for the Page use case.*
+4. Find `read_insights` in that list and click **Add** next to it. *Unverified: that this use case lists `read_insights`.*
+5. Check that the list now shows it as added.
+
 ## Copy these into Posta
 
 | On Meta's screen (App settings, Basic) | Posta field |
@@ -65,7 +93,7 @@ Keep the App secret private. If it leaks, reset it on the same Basic page.
 |---|---|
 | Facebook says the address is not allowed | The address in Valid OAuth redirect URIs differs from Posta's. Copy `{{redirect_uri}}` from Posta again and paste it exactly. |
 | Your Page is not in the list during sign-in | Sign in again and select the Page on Facebook's screen. You need permission to create content on that Page. |
-| Facebook shows "Invalid Scopes" followed by a permission name when you sign in | Posta asked for a permission that is not added to your developer app. Go back to the permission steps, click **Add** next to the permission Facebook named, then sign in again. If Facebook names `pages_manage_engagement` or `pages_read_user_content` and you don't need thread replies, turn off "Also post thread replies as comments" in Posta instead. |
+| Facebook shows "Invalid Scopes" followed by a permission name, or "This content isn't available at the moment", when you sign in | Posta asked for a permission that is not added to your developer app. Go back to the permission steps, click **Add** next to the permission Facebook named, then sign in again. If it is the permission of a choice under "Optional permissions" and you don't need that choice, click **Connect without** it in Posta (or untick it) instead. |
 | You are not sure whether to publish the app | Leave it unpublished. An unpublished app works for you and anyone with a role on it. |
 | Posta says a permission is missing | Go back to the permission steps and check that `pages_show_list`, `pages_manage_posts` and `pages_read_engagement` are added, plus `pages_manage_engagement` and `pages_read_user_content` if you turned on "Also post thread replies as comments". Then sign in again and approve every permission. |
 | Posta says thread replies need permission to comment | The channel was connected without "Also post thread replies as comments". Add `pages_manage_engagement` and `pages_read_user_content` to your app, then reconnect the channel in Posta with that choice turned on. Or post without replies. |
