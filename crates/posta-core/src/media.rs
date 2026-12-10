@@ -101,9 +101,8 @@ pub fn sniff(bytes: &[u8]) -> Result<(&'static str, &'static str)> {
 /// regular file, checked before opening (so a FIFO or device is never
 /// opened) and again on the opened file. Returns the file and its size.
 pub fn open_regular_file(src: &Path) -> Result<(std::fs::File, u64)> {
-    let unreadable = |e: std::io::Error| {
-        Error::Invalid(format!("could not read {}: {e}", src.display()))
-    };
+    let unreadable =
+        |e: std::io::Error| Error::Invalid(format!("could not read {}: {e}", src.display()));
     let real = std::fs::canonicalize(src).map_err(unreadable)?;
     let meta = std::fs::metadata(&real).map_err(unreadable)?;
     if !meta.file_type().is_file() {
@@ -148,7 +147,8 @@ pub fn inspect(src: &Path) -> Result<(u64, &'static str, &'static str)> {
 /// bytes, size checked against the cap first, copied in a stream.
 pub fn import(src: &Path, media_dir: &Path, id: &str) -> Result<Imported> {
     let (file, size) = open_regular_file(src)?;
-    let read_err = |e: std::io::Error| Error::Invalid(format!("could not read {}: {e}", src.display()));
+    let read_err =
+        |e: std::io::Error| Error::Invalid(format!("could not read {}: {e}", src.display()));
     let mut reader = std::io::BufReader::new(file);
     let mut head = Vec::new();
     (&mut reader)

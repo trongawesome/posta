@@ -61,7 +61,7 @@ fn a_database_from_a_newer_posta_is_refused() {
     c.execute_batch("DROP TABLE IF EXISTS schema_migrations; PRAGMA user_version = 99;")
         .unwrap();
     drop(c);
-    let err = posta_core::db::open(&path).err().expect("refused");
+    let err = posta_core::db::open(&path).map(|_| ()).expect_err("refused");
     assert_eq!(
         err.to_string(),
         "This data was last opened by a newer version of Posta. Update Posta to continue."
@@ -78,10 +78,10 @@ fn a_database_from_a_newer_posta_is_refused() {
     )
     .unwrap();
     drop(c);
-    let err = posta_core::db::open(&path).err().expect("refused");
+    let err = posta_core::db::open(&path).map(|_| ()).expect_err("refused");
     assert!(err.to_string().contains("newer version of Posta"), "{err}");
     // Through the facade too, and nothing was changed.
-    let err = posta_core::Posta::open(dir.path()).err().expect("refused");
+    let err = posta_core::Posta::open(dir.path()).map(|_| ()).expect_err("refused");
     assert!(err.to_string().contains("newer version of Posta"), "{err}");
     let c = Connection::open(&path).unwrap();
     let n: i64 = c

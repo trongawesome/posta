@@ -337,7 +337,9 @@ mod tests {
         assert!(for_new_post(now, PostMode::Schedule, Some(now - min(1)), None).is_some());
         assert!(for_new_post(now, PostMode::Schedule, Some(now + min(16)), None).is_none());
         assert!(for_new_post(now, PostMode::Draft, None, None).is_none());
-        assert!(for_new_post(now, PostMode::Schedule, Some(now + min(60)), Some("daily")).is_some());
+        assert!(
+            for_new_post(now, PostMode::Schedule, Some(now + min(60)), Some("daily")).is_some()
+        );
 
         let change = |status_after, at| PostEdit {
             status_after,
@@ -346,11 +348,19 @@ mod tests {
             deletes_replies: 0,
         };
         // A post 61 seconds out: any change, drafting included.
-        let soon = post(PostStatus::Scheduled, Some(now + chrono::Duration::seconds(61)));
+        let soon = post(
+            PostStatus::Scheduled,
+            Some(now + chrono::Duration::seconds(61)),
+        );
         assert!(for_post_edit(now, &soon, false, &change(None, soon.publish_at)).is_some());
         assert!(
-            for_post_edit(now, &soon, false, &change(Some(PostStatus::Draft), soon.publish_at))
-                .is_some()
+            for_post_edit(
+                now,
+                &soon,
+                false,
+                &change(Some(PostStatus::Draft), soon.publish_at)
+            )
+            .is_some()
         );
         // A post far out: a text change is free, moving it close is not.
         let later = post(PostStatus::Scheduled, Some(now + min(120)));
@@ -360,8 +370,13 @@ mod tests {
         for s in [PostStatus::Failed, PostStatus::NeedsReview] {
             let p = post(s, Some(now + min(120)));
             assert!(
-                for_post_edit(now, &p, false, &change(Some(PostStatus::Scheduled), p.publish_at))
-                    .is_some()
+                for_post_edit(
+                    now,
+                    &p,
+                    false,
+                    &change(Some(PostStatus::Scheduled), p.publish_at)
+                )
+                .is_some()
             );
             assert!(for_post_edit(now, &p, false, &change(None, p.publish_at)).is_none());
         }
@@ -373,7 +388,11 @@ mod tests {
         let mut e = change(None, None);
         assert!(for_post_edit(now, &draft, false, &e).is_none());
         e.deletes_replies = 2;
-        assert!(for_post_edit(now, &draft, false, &e).unwrap().contains("2 replies"));
+        assert!(
+            for_post_edit(now, &draft, false, &e)
+                .unwrap()
+                .contains("2 replies")
+        );
         // No change, no question.
         assert!(for_post_edit(now, &soon, false, &PostEdit::default()).is_none());
     }

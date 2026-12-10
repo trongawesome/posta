@@ -881,7 +881,9 @@ impl Ctx {
                 "to schedule this post, give it a publishAt",
             );
         }
-        let late = core!(p.late_posts().await).iter().any(|l| l.id == current.id);
+        let late = core!(p.late_posts().await)
+            .iter()
+            .any(|l| l.id == current.id);
         let edit = confirm::PostEdit {
             status_after: status,
             publish_at_after: effective_at,

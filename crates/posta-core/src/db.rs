@@ -1044,9 +1044,7 @@ mod tests {
         for (kind, name, table) in rows {
             out.push(format!("{kind} {name}"));
             if kind == "table" {
-                let mut cols = c
-                    .prepare("SELECT name FROM pragma_table_info(?1)")
-                    .unwrap();
+                let mut cols = c.prepare("SELECT name FROM pragma_table_info(?1)").unwrap();
                 let mut cols: Vec<String> = cols
                     .query_map(params![table], |r| r.get(0))
                     .unwrap()

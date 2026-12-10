@@ -1347,13 +1347,18 @@ fn the_picker_list_comes_from_the_core_and_no_media_is_exposed_statically() {
             e => e,
         };
         assert!(
-            posta_core::media::ALLOWED.iter().any(|(_, e)| *e == as_stored),
+            posta_core::media::ALLOWED
+                .iter()
+                .any(|(_, e)| *e == as_stored),
             "the picker offers .{ext}, which the core refuses"
         );
     }
     let dir = env!("CARGO_MANIFEST_DIR");
     let api = std::fs::read_to_string(format!("{dir}/../src/lib/api.ts")).unwrap();
-    assert!(!api.contains("MEDIA_EXTENSIONS"), "api.ts keeps its own list");
+    assert!(
+        !api.contains("MEDIA_EXTENSIONS"),
+        "api.ts keeps its own list"
+    );
     let conf: Value =
         serde_json::from_str(&std::fs::read_to_string(format!("{dir}/tauri.conf.json")).unwrap())
             .unwrap();

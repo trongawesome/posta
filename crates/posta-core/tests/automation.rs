@@ -918,9 +918,13 @@ async fn the_api_follows_the_confirm_rules() {
                 .contains("Nothing was done"),
             "{b}"
         );
-        b["error"]["confirmationToken"].as_str().unwrap().to_string()
+        b["error"]["confirmationToken"]
+            .as_str()
+            .unwrap()
+            .to_string()
     };
-    let now_post = json!({"channelIds": [ch.id], "content": "Now!", "mode": "now", "confirm": true});
+    let now_post =
+        json!({"channelIds": [ch.id], "content": "Now!", "mode": "now", "confirm": true});
     let (s, b) = api.call("POST", "/v1/posts", Some(now_post.clone())).await;
     let token = refused(s, &b);
     assert_eq!(api.call("GET", "/v1/posts", None).await.1["total"], 0);

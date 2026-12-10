@@ -440,6 +440,8 @@ type Stage =
   | { name: "keys" }
   | { name: "waiting"; session: SignInSession }
   | { name: "choose"; session: SignInSession; accounts: PickableAccount[] }
+  /** Signed in through Posta's sign-in page: the account is shown and stays off until the user says it is the right one. */
+  | { name: "confirm"; channel: Channel }
   | { name: "done"; channels: Channel[] };
 
 function OAuthSetup({ info, reconnecting, options }: { info: ProviderInfo; reconnecting?: Channel; options?: string[] }) {
@@ -576,8 +578,34 @@ function OwnKeys({
 
   const handleResult = async (session: SignInSession, r: Awaited<ReturnType<typeof api.waitForSignIn>>) => {
     clearError();
-    if (r.kind === "connected") await finish([r.channel]);
+    if (r.kind === "connected" && info.oauth?.usesSignInPage && !reconnecting) {
+      // The sign-in came back through the web page: show whose account it
+      // is before anything can be posted to it. Off until confirmed.
+      sessionRef.current = null;
+      try {
+        const off = await api.setChannelDisabled(r.channel.id, true);
+        setStage({ name: "confirm", channel: off });
+      } catch (e) {
+        setStage({ name: "confirm", channel: r.channel });
+        setError(errorText(e));
+      }
+      await reloadChannels();
+    } else if (r.kind === "connected") await finish([r.channel]);
     else setStage({ name: "choose", session, accounts: r.accounts });
+  };
+
+  const confirmAccount = async (yes: boolean, channel: Channel) => {
+    clearError();
+    try {
+      if (yes) await finish([await api.setChannelDisabled(channel.id, false)]);
+      else {
+        await api.removeChannel(channel.id);
+        setStage({ name: "keys" });
+        await reloadChannels();
+      }
+    } catch (e) {
+      setError(errorText(e));
+    }
   };
 
   const start = async () => {
@@ -653,6 +681,8 @@ function OwnKeys({
         <div className="rounded-[8px] border border-line">
           {stage.name === "done" ? (
             <Connected info={info} channels={stage.channels} reconnected={!!reconnecting} />
+          ) : stage.name === "confirm" ? (
+            <ConfirmAccount info={info} channel={stage.channel} error={error} onAnswer={(yes) => confirmAccount(yes, stage.channel)} />
           ) : stage.name === "waiting" ? (
             <Waiting info={info} session={stage.session} onCancel={cancel} onResult={(r) => void handleResult(stage.session, r)} />
           ) : stage.name === "choose" ? (
@@ -1004,6 +1034,40 @@ function ChooseAccounts({
         </Button>
       </div>
     </form>
+  );
+}
+
+/** After a sign-in through Posta's sign-in page: whose account came back, before Posta posts to it. */
+function ConfirmAccount({ info, channel, error, onAnswer }: { info: ProviderInfo; channel: Channel; error: string | null; onAnswer: (yes: boolean) => Promise<void> }) {
+  const [busy, setBusy] = useState<"yes" | "no" | null>(null);
+  const answer = async (yes: boolean) => {
+    setBusy(yes ? "yes" : "no");
+    await onAnswer(yes);
+    setBusy(null);
+  };
+  return (
+    <div className="flex flex-col gap-4 p-5" role="status">
+      <h2 id="signin-h" className="font-medium">
+        {t("channels.confirmAccount.title")}
+      </h2>
+      <div className="flex items-center gap-3 rounded-[8px] border border-line px-3 py-2.5">
+        <Avatar channel={channel} size={36} />
+        <span className="min-w-0 flex-1">
+          <span className="block truncate font-medium">{channel.name}</span>
+          {channel.username && <span className="block truncate text-[12px] text-muted">@{channel.username}</span>}
+        </span>
+      </div>
+      <p className="text-muted">{t("channels.confirmAccount.body", { platform: info.name })}</p>
+      {error && <ErrorNote message={error} />}
+      <div className="flex gap-2">
+        <Button variant="primary" busy={busy === "yes"} disabled={!!busy} onClick={() => void answer(true)}>
+          {t("channels.confirmAccount.yes")}
+        </Button>
+        <Button variant="ghost" busy={busy === "no"} disabled={!!busy} onClick={() => void answer(false)}>
+          {t("channels.confirmAccount.no")}
+        </Button>
+      </div>
+    </div>
   );
 }
 

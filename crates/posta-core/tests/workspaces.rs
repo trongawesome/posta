@@ -447,7 +447,13 @@ async fn a_folder_without_its_marker_never_reaches_default_secrets() {
 
     // Its service comes from where the folder is.
     assert_eq!(keychain_service(&info.path), "posta.workspace.client-b");
-    assert!(chain.store_for(&info.path).get("ai-keys").unwrap().is_none());
+    assert!(
+        chain
+            .store_for(&info.path)
+            .get("ai-keys")
+            .unwrap()
+            .is_none()
+    );
 
     // It is neither opened nor deleted.
     let err = Posta::open(&info.path).err().expect("refused");
@@ -463,11 +469,7 @@ async fn a_folder_without_its_marker_never_reaches_default_secrets() {
     }
 
     // A marker naming another workspace is refused the same way.
-    std::fs::write(
-        info.path.join("workspace.json"),
-        r#"{"id":"someone-else"}"#,
-    )
-    .unwrap();
+    std::fs::write(info.path.join("workspace.json"), r#"{"id":"someone-else"}"#).unwrap();
     assert!(Posta::open(&info.path).is_err());
     assert!(
         ws.delete_with("client-b", |d| chain.store_for(d))

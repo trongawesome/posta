@@ -119,9 +119,7 @@ pub async fn run(root: &Path, out: &Out, cmd: WorkspacesCmd) -> Result<()> {
                 format!(
                     "Repaired the {} workspace: {} names it again.",
                     label(&w),
-                    w.path
-                        .join(posta_core::workspace::MARKER_FILE)
-                        .display()
+                    w.path.join(posta_core::workspace::MARKER_FILE).display()
                 )
             })?;
         }

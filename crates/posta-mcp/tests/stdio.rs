@@ -163,7 +163,11 @@ impl Client {
             .as_str()
             .unwrap_or_default()
             .to_string();
-        assert_eq!(result["isError"], json!(true), "{name} went through: {text}");
+        assert_eq!(
+            result["isError"],
+            json!(true),
+            "{name} went through: {text}"
+        );
         let token = result["structuredContent"]["confirmationToken"]
             .as_str()
             .unwrap_or_else(|| panic!("{name} refusal without a token: {result}"))
@@ -692,7 +696,9 @@ async fn every_tool_over_stdio() {
 
     // ---- confirmation tokens: publishing now or within 15 minutes
     let total = async |c: &mut Client| {
-        c.call("list_posts", json!({ "includeReplies": true })).await["total"].clone()
+        c.call("list_posts", json!({ "includeReplies": true }))
+            .await["total"]
+            .clone()
     };
     let before = total(&mut c).await;
     let right_away = json!({ "channelIds": [alice], "content": "Right away", "mode": "now" });
@@ -700,7 +706,10 @@ async fn every_tool_over_stdio() {
     let mut with_confirm = right_away.clone();
     with_confirm["confirm"] = json!(true);
     let (e, token) = c.refused("create_post", with_confirm).await;
-    assert!(e.contains("right away") && e.contains("Show the user"), "{e}");
+    assert!(
+        e.contains("right away") && e.contains("Show the user"),
+        "{e}"
+    );
     // Nothing was saved by the refusal.
     assert_eq!(total(&mut c).await, before);
     // The token is bound to the exact arguments and to the tool.
@@ -1159,7 +1168,10 @@ async fn recurring_posts_tags_copies_and_library_over_stdio() {
             json!({ "id": sid, "content": "Weekly tip, edited", "repeat": { "kind": "days", "every": 1 } }),
         )
         .await;
-    assert!(e.contains("sends by itself") && e.contains("every day"), "{e}");
+    assert!(
+        e.contains("sends by itself") && e.contains("every day"),
+        "{e}"
+    );
     assert_eq!(changed["replaced"], 1, "{changed}");
     assert_eq!(changed["recurringPost"]["repeats"], "every day");
 
@@ -1490,7 +1502,10 @@ async fn plug_tools() {
             json!({ "channelId": s.alice, "action": "repost", "likes": 10, "confirm": true }),
         )
         .await;
-    assert!(text.contains("by itself") && text.contains("10 likes"), "{text}");
+    assert!(
+        text.contains("by itself") && text.contains("10 likes"),
+        "{text}"
+    );
     // The test platform has no plugs: refused by the core, nothing saved.
     let text = c
         .confirmed_fail(
@@ -1513,7 +1528,10 @@ async fn import_media_reads_only_allowed_folders() {
     let home = tempfile::Builder::new().prefix("home").tempdir().unwrap();
     let data = home.path().join("Posta data");
     std::fs::create_dir_all(&data).unwrap();
-    let outside = tempfile::Builder::new().prefix("outside").tempdir().unwrap();
+    let outside = tempfile::Builder::new()
+        .prefix("outside")
+        .tempdir()
+        .unwrap();
     let put = |dir: &Path, name: &str| {
         std::fs::create_dir_all(dir).unwrap();
         let p = dir.join(name);

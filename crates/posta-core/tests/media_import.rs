@@ -78,14 +78,10 @@ fn a_symlink_to_a_regular_file_is_read_and_a_directory_is_not() {
     std::os::unix::fs::symlink(&real, &link).unwrap();
     let m = media::import(&link, &media_dir, "m1").unwrap();
     assert_eq!(m.mime, "image/png");
-    assert_eq!(
-        std::fs::read(&m.stored_path).unwrap(),
-        PNG,
-        "copied whole"
-    );
+    assert_eq!(std::fs::read(&m.stored_path).unwrap(), PNG, "copied whole");
     let e = media::import(dir.path(), &media_dir, "m2")
-        .err()
-        .expect("a directory is refused")
+        .map(|_| ())
+        .expect_err("a directory is refused")
         .to_string();
     assert!(e.contains("not a regular file"), "{e}");
     // A file that is not an image or video is refused from its first bytes.

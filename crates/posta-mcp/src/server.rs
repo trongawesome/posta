@@ -626,7 +626,8 @@ impl ImportRules {
     /// The rules for this computer: `$HOME`, and Posta's data root and the
     /// served workspace's folder excluded.
     pub fn for_data_dir(data_dir: &std::path::Path, allowed: Vec<std::path::PathBuf>) -> Self {
-        let real = |p: &std::path::Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+        let real =
+            |p: &std::path::Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
         Self {
             home: std::env::var_os("HOME")
                 .filter(|h| !h.is_empty())
@@ -1285,9 +1286,7 @@ impl PostaServer {
                 ),
                 None => r,
             });
-        if let Some(refusal) =
-            self.confirmation("create_post", &call, token.as_deref(), reason)
-        {
+        if let Some(refusal) = self.confirmation("create_post", &call, token.as_deref(), reason) {
             return refusal;
         }
         let thread_len = new.thread.len();

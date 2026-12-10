@@ -36,12 +36,32 @@ they come from somewhere else:
 
 Changes follow the same rules as the MCP tools:
 
-- `mode: "now"`, or a `publishAt` less than a minute away, needs
-  `"confirm": true`. Without it: `409 confirm_required`, nothing saved.
-- Moving a scheduled post to less than a minute from now needs
-  `"confirm": true`.
-- Deleting a scheduled, published or needs-attention post needs
-  `?confirm=true` (or `{"confirm": true}` as the body).
+- A request that publishes now (`mode: "now"`) or within 15 minutes (a
+  `publishAt` that close, or past), changes a scheduled post that goes out
+  within 15 minutes, schedules again a failed, needs-attention or late post,
+  or deletes a post (any status) needs a **confirmation token**. The first
+  request is answered `409 confirm_required` and nothing is done; the error
+  carries `confirmationToken` and `expiresInSeconds`:
+
+  ```json
+  { "error": { "code": "confirm_required",
+               "message": "Nothing was done: this needs confirming because it publishes to the real account right away. …",
+               "confirmationToken": "ct_…", "expiresInSeconds": 300 } }
+  ```
+
+  Send the **same** request again with `"confirmationToken": "ct_…"` in the
+  body (for `DELETE`, as `?confirmationToken=ct_…` or in the body). The token
+  is random, works once, for 5 minutes, and only for that method, path and
+  body (other fields or values get a new `409` and a new token).
+  `"confirm": true` (or `?confirm=true`) is still accepted but does nothing
+  on its own.
+
+  What this does and does not do: it makes every such change a second,
+  deliberate request after the effect was spelled out, so a script that
+  fires once by mistake changes nothing. It cannot prove that a person
+  agreed: anything holding the access key can read the token and send it.
+  A script that acts for a person should show them the message and send the
+  token only after they agree.
 - Posts that will publish are checked against every channel's rules first;
   every problem is returned (`400 invalid` with `problems`), nothing saved.
 - Published posts and posts being sent can't be changed (`409 cannot_change`).
@@ -56,7 +76,7 @@ Changes follow the same rules as the MCP tools:
 Every error is JSON:
 
 ```json
-{ "error": { "code": "confirm_required", "message": "publishAt is less than a minute away, …" } }
+{ "error": { "code": "invalid", "message": "publishAt must be a time like 2026-12-24T09:00:00+01:00" } }
 ```
 
 | Status | Codes |
@@ -149,7 +169,7 @@ Creates one post per channel. Answers `201 {"posts": [...]}`.
 | `perChannel` | `{ "<channelId>": { "content": …, "settings": {…} } }` |
 | `thread` | follow-up posts: `[{ "content": …, "media": [ids], "delayMinutes": 0 }]` |
 | `tags` | tag names |
-| `confirm` | see the safety rules |
+| `confirmationToken` | see the safety rules |
 
 ```sh
 # A draft
@@ -162,9 +182,13 @@ curl -X POST -H "Authorization: Bearer $POSTA_KEY" -H "Content-Type: application
   -d '{"channelIds":["'$CH'"],"content":"We open at 10 tomorrow.","mode":"schedule","publishAt":"2026-12-24T09:00:00+01:00","tags":["Hours"]}' \
   $POSTA/v1/posts
 
-# Right now: needs confirm
+# Right now: the first request answers 409 with a confirmationToken ...
 curl -X POST -H "Authorization: Bearer $POSTA_KEY" -H "Content-Type: application/json" \
-  -d '{"channelIds":["'$CH'"],"content":"Live now!","mode":"now","confirm":true}' \
+  -d '{"channelIds":["'$CH'"],"content":"Live now!","mode":"now"}' \
+  $POSTA/v1/posts
+# ... and the same body with the token publishes it
+curl -X POST -H "Authorization: Bearer $POSTA_KEY" -H "Content-Type: application/json" \
+  -d '{"channelIds":["'$CH'"],"content":"Live now!","mode":"now","confirmationToken":"'$TOKEN'"}' \
   $POSTA/v1/posts
 ```
 
@@ -172,7 +196,7 @@ curl -X POST -H "Authorization: Bearer $POSTA_KEY" -H "Content-Type: application
 
 Changes a post that has not gone out. Fields (all optional): `content`,
 `settings`, `mediaIds`, `publishAt`, `status` (`"draft"` or `"scheduled"`),
-`confirm`. Answers `{"post": {...}}`.
+`confirmationToken` (see the safety rules). Answers `{"post": {...}}`.
 
 ```sh
 curl -X PATCH -H "Authorization: Bearer $POSTA_KEY" -H "Content-Type: application/json" \
@@ -181,12 +205,13 @@ curl -X PATCH -H "Authorization: Bearer $POSTA_KEY" -H "Content-Type: applicatio
 
 ### `DELETE /v1/posts/{id}`
 
-Deletes the post and its follow-ups. A scheduled, published or
-needs-attention post needs `?confirm=true`. Deleting a published post removes
+Deletes the post and its follow-ups. Every delete needs a confirmation token
+(the first request answers `409` with one). Deleting a published post removes
 only Posta's record; it stays on the platform.
 
 ```sh
-curl -X DELETE -H "Authorization: Bearer $POSTA_KEY" "$POSTA/v1/posts/$ID?confirm=true"
+curl -X DELETE -H "Authorization: Bearer $POSTA_KEY" "$POSTA/v1/posts/$ID"   # 409, with a token
+curl -X DELETE -H "Authorization: Bearer $POSTA_KEY" "$POSTA/v1/posts/$ID?confirmationToken=$TOKEN"
 ```
 
 ### `POST /v1/media`
