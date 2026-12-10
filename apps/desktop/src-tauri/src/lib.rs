@@ -9,6 +9,7 @@ pub mod channel_commands;
 pub mod commands;
 pub mod composer_commands;
 pub mod notifier;
+pub mod plug_commands;
 pub mod workspace_commands;
 
 use std::sync::Mutex;
@@ -230,6 +231,13 @@ pub fn run() {
             workspace_commands::update_workspace,
             workspace_commands::switch_workspace,
             workspace_commands::delete_workspace,
+            plug_commands::plug_support,
+            plug_commands::plug_rules,
+            plug_commands::save_plug_rule,
+            plug_commands::remove_plug_rule,
+            plug_commands::plug_activity,
+            plug_commands::post_plugs,
+            plug_commands::cancel_plug,
         ])
         .build(tauri::generate_context!())
         .expect("error while building Posta");

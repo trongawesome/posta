@@ -622,6 +622,64 @@ impl Provider for Bluesky {
         self.post(secrets, post, Some(reply_to)).await
     }
 
+    // ----------------------------------------------------------- plugs
+
+    /// Postiz `bluesky-autoRepostPost` and `bluesky-autoPlugPost`
+    /// (`@Plug`, bluesky.provider.ts:931-1060). Postiz has no `@PostPlug`
+    /// for Bluesky. Likes come from the public AppView (`getPosts`), which
+    /// costs nothing and needs no sign-in.
+    fn plugs(&self) -> crate::plugs::PlugCaps {
+        crate::plugs::PlugCaps {
+            like_repost: true,
+            like_reply: true,
+            ..Default::default()
+        }
+    }
+
+    /// Postiz `agent.repost(uri, cid)` (bluesky.provider.ts:974): a
+    /// `app.bsky.feed.repost` record `{subject: {uri, cid}, createdAt}`
+    /// made with `com.atproto.repo.createRecord` (`@atproto/api`
+    /// `Agent.repost`). Signs in like `post`. Addition (0.16).
+    async fn repost(
+        &self,
+        _ctx: &ProviderContext,
+        secrets: &Secrets,
+        target: &Release,
+    ) -> Result<(), ProviderError> {
+        let subject = strong_ref(target)?;
+        let service = secret(secrets, "service")?;
+        let session = self
+            .login(
+                &service,
+                &secret(secrets, "identifier")?,
+                &secret(secrets, "password")?,
+            )
+            .await?;
+        let url = format!("{service}/xrpc/com.atproto.repo.createRecord");
+        let body = json!({
+            "repo": session.did,
+            "collection": "app.bsky.feed.repost",
+            "record": {
+                "$type": "app.bsky.feed.repost",
+                "subject": subject,
+                "createdAt": chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
+            },
+        });
+        let token = session.access_jwt.clone();
+        let created: Value = self
+            .http
+            .send_json(Effect::Publish, classify, |c| {
+                c.post(&url).bearer_auth(&token).json(&body)
+            })
+            .await?;
+        if created.get("uri").and_then(Value::as_str).is_none() {
+            return Err(ProviderError::Unknown(
+                "Bluesky accepted the repost but did not return its address".into(),
+            ));
+        }
+        Ok(())
+    }
+
     // ------------------------------------------------------- analytics
 
     /// No permission to ask for: everything is public. Counts are as of

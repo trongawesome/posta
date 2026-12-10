@@ -518,6 +518,8 @@ let channels: Channel[] = emptyStart
       newChannel({ id: uuid(), provider: "tiktok", name: "Lindqvist Studio", username: "lindqvist.studio", avatarUrl: null, disabled: true, needsReconnect: false, createdAt: iso(subDays(now, 5)), customerId: studioGroup }),
       newChannel({ id: uuid(), provider: "threads", name: "Maya Lindqvist", username: "maya.makes", avatarUrl: null, disabled: false, needsReconnect: false, createdAt: iso(subDays(now, 9)), customerId: personalGroup }),
       newChannel({ id: uuid(), provider: "mastodon", name: "Maya", username: "maya", avatarUrl: null, disabled: false, needsReconnect: false, createdAt: iso(subDays(now, 9)), customerId: personalGroup }),
+      // A second X account, so other accounts can repost (plugs, 0.16).
+      newChannel({ id: uuid(), provider: "x", name: "Lindqvist Studio", username: "lindqvist_studio", avatarUrl: null, disabled: false, needsReconnect: false, createdAt: iso(subDays(now, 8)), customerId: studioGroup }),
     ];
 
 const infoOf = (provider: string) => providers.find((p) => p.id === provider);
@@ -706,6 +708,9 @@ export const mockStore = {
     changed();
   },
   post: (id: string): Post | undefined => posts.find((p) => p.id === id),
+  /** For the 0.16 mocks (plugMock.ts). */
+  channels: (): Channel[] => channels,
+  posts: (): Post[] => posts,
   thread(id: string): Post[] {
     const out: Post[] = [];
     let cur = posts.find((p) => p.id === id);

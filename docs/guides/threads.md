@@ -7,6 +7,7 @@
 - Write up to 500 characters per post. Threads counts an emoji as several characters (its size in bytes), so a post full of emoji holds fewer.
 - Post up to 250 times in 24 hours, plus up to 1,000 replies. Those are Threads' limits for posts made through its API.
 - Post text without a storage bucket.
+- Reply to your post by itself once it has the number of likes you choose (channel menu, "Repost or reply after likes"). Reading likes needs the statistics choice when you connect.
 
 ## What you won't
 

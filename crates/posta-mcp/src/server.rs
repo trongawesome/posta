@@ -102,6 +102,7 @@ macro_rules! check {
 }
 
 mod automation;
+mod plugs;
 mod workspaces;
 
 fn opt_time(field: &str, s: Option<&str>) -> Result<Option<DateTime<Utc>>, String> {
@@ -594,7 +595,10 @@ impl PostaServer {
     pub fn new(posta: Posta) -> Self {
         Self {
             posta: Arc::new(posta),
-            tool_router: Self::tool_router() + automation::router() + workspaces::router(),
+            tool_router: Self::tool_router()
+                + automation::router()
+                + workspaces::router()
+                + plugs::router(),
         }
     }
 

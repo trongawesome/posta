@@ -5,6 +5,7 @@
 - Publish posts to your own X account from Posta, at the time you choose.
 - Publish threads: each reply in a Posta thread is posted as a reply to the one before.
 - Posts up to 280 characters, counted the way X counts them (links count as 23). With X Premium, up to 4,000: turn on "Verified account (X Premium)" in the post's X settings. Posta also allows 4,000 when X reports your account as verified at sign-in. The first post's setting applies to the whole thread.
+- Repost or reply to your post by itself once it has the number of likes you choose (channel menu, "Repost or reply after likes"), and have another X account you connected repost it. Each likes check is a paid read, so Posta checks a post at most 3 times, 6 hours apart, while it is open.
 
 ## What you won't
 

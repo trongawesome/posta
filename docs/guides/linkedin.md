@@ -6,6 +6,7 @@
 - Add comments under your post: each reply in a Posta thread becomes a text comment on the post.
 - Turn two or more images into a carousel people swipe through, with "Post images as a carousel" in the post's LinkedIn settings. Posta makes it into one document for you.
 - Post up to 150 times a day. That is LinkedIn's daily limit per member for its posting service.
+- Have another LinkedIn account you connected comment on or repost your post, right away or up to 24 hours later ("Other accounts" in the composer).
 
 ## What you won't
 

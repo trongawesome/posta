@@ -938,6 +938,54 @@ impl Provider for Linkedin {
         }))
     }
 
+    /// Postiz `linkedin-add-comment` and `linkedin-repost-post-users`
+    /// (`@PostPlug`, linkedin.provider.ts:1134-1214): another LinkedIn
+    /// channel comments on or reshares the post. The `@Plug` auto-repost is
+    /// on company pages only (linkedin.page.provider.ts:625-760), which
+    /// Posta does not have. Addition (0.16).
+    fn plugs(&self) -> crate::plugs::PlugCaps {
+        crate::plugs::PlugCaps {
+            others_repost: true,
+            others_comment: true,
+            ..Default::default()
+        }
+    }
+
+    /// Postiz `repostPostUsers` (linkedin.provider.ts:1182-1214): `POST
+    /// /rest/posts` with an empty commentary and `reshareContext.parent` =
+    /// the post's URN, as the member in `secrets`. Addition (0.16).
+    async fn repost(
+        &self,
+        _ctx: &ProviderContext,
+        secrets: &Secrets,
+        target: &Release,
+    ) -> Result<(), ProviderError> {
+        let token = oauth::access_token(secrets)?.to_string();
+        let person = person_id(secrets)?;
+        let body = json!({
+            "author": person_urn(&person),
+            "commentary": "",
+            "visibility": "PUBLIC",
+            "distribution": {
+                "feedDistribution": "MAIN_FEED",
+                "targetEntities": [],
+                "thirdPartyDistributionChannels": [],
+            },
+            "lifecycleState": "PUBLISHED",
+            "isReshareDisabledByAuthor": false,
+            "reshareContext": { "parent": target.id },
+        });
+        let url = format!("{}/rest/posts", self.api);
+        self.http
+            .send(Effect::Publish, classify, |c| {
+                self.rest(c.post(&url), token.as_str())
+                    .header("Content-Type", "application/json")
+                    .body(body.to_string())
+            })
+            .await?;
+        Ok(())
+    }
+
     /// Postiz `checkPostStatus` (linkedin.provider.ts:897-1015). `Ready`
     /// carries `attempting: true`, which the core stores before calling
     /// `finalize`: if it is seen again, a create may have reached LinkedIn

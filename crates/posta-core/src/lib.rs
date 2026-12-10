@@ -22,6 +22,7 @@ pub mod media_host;
 pub mod mentions;
 pub mod notices;
 pub mod oauth;
+pub mod plugs;
 pub mod providers;
 pub mod scheduler;
 pub mod secrets;
@@ -69,6 +70,10 @@ pub use media_host::{MediaHost, S3Host};
 pub use mentions::{MAX_MENTION_RESULTS, MIN_MENTION_QUERY};
 pub use notices::{
     Notice, NoticeEvent, NoticeKind, NoticeKinds, NotificationSettings, group_notices,
+};
+pub use plugs::{
+    PlatformPlugs, PlugActivity, PlugCaps, PlugKind, PlugQuery, PlugRule, PlugRuleInput, PlugRun,
+    PlugSource, PlugState, PostPlug,
 };
 pub use providers::{
     PendingCheck, Provider, ProviderContext, ProviderError, ProviderRegistry, PublishResult,
@@ -932,7 +937,12 @@ impl Posta {
                 "{name} fetches media from a web address. Connect a storage bucket in Settings first"
             )));
         }
-        providers::check_post(p, &ctx, &out).map_err(|m| Error::Invalid(format!("{name}: {m}")))
+        providers::check_post(p, &ctx, &out).map_err(|m| Error::Invalid(format!("{name}: {m}")))?;
+        if !reply {
+            plugs::check_post_plugs(p, settings)
+                .map_err(|m| Error::Invalid(format!("{name}: {m}")))?;
+        }
+        Ok(())
     }
 
     pub(crate) fn is_handed_off(&self, id: &str) -> Result<bool> {

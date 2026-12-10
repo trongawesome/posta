@@ -844,6 +844,69 @@ impl Provider for X {
         }
     }
 
+    // ----------------------------------------------------------- plugs
+
+    /// Postiz `x-autoRepostPost` and `x-autoPlugPost` (`@Plug`,
+    /// x.provider.ts:310-441) and `x-repost-post-users` (`@PostPlug`,
+    /// x.provider.ts:355-385). No other-account comment on X in Postiz.
+    /// Likes are read with the post statistics request (one billed read).
+    fn plugs(&self) -> crate::plugs::PlugCaps {
+        crate::plugs::PlugCaps {
+            like_repost: true,
+            like_reply: true,
+            others_repost: true,
+            others_comment: false,
+            read_cost: Some(
+                "X charges your developer app for every read. Each check of a post's likes is one read".into(),
+            ),
+        }
+    }
+
+    /// `POST /2/users/{id}/retweets {"tweet_id"}` (Postiz
+    /// `client.v2.retweet(userId, id)`, x.provider.ts:349 and 379;
+    /// twitter-api-v2 `retweet` posts to `users/:id/retweets`; docs.x.com
+    /// "Repost Post", scopes `tweet.read tweet.write users.read`, which every
+    /// X channel has). Addition (0.16).
+    async fn repost(
+        &self,
+        _ctx: &ProviderContext,
+        secrets: &Secrets,
+        target: &Release,
+    ) -> Result<(), ProviderError> {
+        let token = oauth::access_token(secrets)?.to_string();
+        let user = secrets
+            .get("userId")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+            .ok_or_else(|| {
+                ProviderError::Disconnected(
+                    "the stored X sign-in has no account id; reconnect the channel".into(),
+                )
+            })?
+            .to_string();
+        let url = format!("{}/2/users/{user}/retweets", self.api);
+        let body = json!({ "tweet_id": target.id });
+        let v: Value = self
+            .http
+            .send_json(Effect::Publish, classify, |c| {
+                c.post(&url).bearer_auth(&token).json(&body)
+            })
+            .await?;
+        if v["data"]["retweeted"].as_bool() == Some(true) {
+            return Ok(());
+        }
+        if let Some(e) = v["errors"].as_array().and_then(|a| a.first()) {
+            let msg = e["detail"]
+                .as_str()
+                .or(e["message"].as_str())
+                .unwrap_or("X refused the repost");
+            return Err(ProviderError::BadBody(msg.into()));
+        }
+        Err(ProviderError::Unknown(
+            "X answered without saying whether the post was reposted".into(),
+        ))
+    }
+
     // ------------------------------------------------------- analytics
 
     /// Postiz `analyticsDays` (x.provider.ts:1555-1557) and `postAnalytics`.

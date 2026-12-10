@@ -5,7 +5,8 @@
 //! (`libraries/nestjs-libraries/src/integrations/social/`): sign-in,
 //! refresh, containers, carousels, replies, `handleErrors`, and analytics
 //! (`analytics`, `postAnalytics`, behind the optional sign-in choice
-//! `analytics`). The "auto plug" feature is not ported.
+//! `analytics`), and the "auto plug" (`threads-autoPlugPost`, a reply once
+//! a post passes a number of likes; `plugs.rs`, additions 0.16).
 //!
 //! Hosts, paths and parameters were checked against Meta's Threads pages on
 //! 2026-12-10 (`threads/get-started/get-access-tokens-and-permissions`,
@@ -742,6 +743,20 @@ impl Provider for Threads {
             id,
             meta: Value::Null,
         }))
+    }
+
+    // ----------------------------------------------------------- plugs
+
+    /// Postiz `threads-autoPlugPost` (`@Plug`, threads.provider.ts:813-879):
+    /// likes from the post's insights (the statistics request, which needs
+    /// `threads_manage_insights`, the sign-in choice "analytics"), then a
+    /// reply with `reply_to_id` (the thread-reply path). Postiz has no
+    /// auto-repost and no `@PostPlug` for Threads.
+    fn plugs(&self) -> crate::plugs::PlugCaps {
+        crate::plugs::PlugCaps {
+            like_reply: true,
+            ..Default::default()
+        }
     }
 
     // ------------------------------------------------------- analytics

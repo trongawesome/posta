@@ -21,6 +21,7 @@ import { MediaDetails, MediaDetailsButton } from "../components/MediaDetails";
 import { ThreadMerge } from "../components/ThreadMerge";
 import { ShortenLinksOption, linksIn } from "../components/LinkOptions";
 import { SHORTEN_SETTING } from "../lib/composerTypes";
+import { PostPlugs, PostPlugsStatus } from "../components/PostPlugs";
 import type { Editor } from "@tiptap/react";
 
 const SHARED = "__shared__";
@@ -756,6 +757,8 @@ export function Composer({ request, onClose, onOpen }: { request: ComposerReques
                     />
                   ) : null,
                 )}
+                {!readOnly && selectedChannels.map((c) => <PostPlugs key={`plugs-${c.id}`} channel={c} settings={settings[c.id] ?? {}} onChange={(v) => setSettings((s) => ({ ...s, [c.id]: v }))} />)}
+                {existing && existing.status !== "draft" && !existing.parentId && <PostPlugsStatus postId={existing.id} />}
 
                 {error && <ErrorNote message={error} />}
               </div>

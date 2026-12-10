@@ -4,6 +4,7 @@
       "You can: Publish posts to your own X account from Posta, at the time you choose.",
       "You can: Publish threads: each reply in a Posta thread is posted as a reply to the one before.",
       "You can: Posts up to 280 characters, counted the way X counts them (links count as 23). With X Premium, up to 4,000: turn on \"Verified account (X Premium)\" in the post's X settings. Posta also allows 4,000 when X reports your account as verified at sign-in. The first post's setting applies to the whole thread.",
+      "You can: Repost or reply to your post by itself once it has the number of likes you choose (channel menu, \"Repost or reply after likes\"), and have another X account you connected repost it. Each likes check is a paid read, so Posta checks a post at most 3 times, 6 hours apart, while it is open.",
       "You can't: Post for free. X charges for every post. Its pricing page lists $0.015 for each post and $0.200 for each post that contains a link. You buy credits (prepaid API balance) in advance.",
       "You can't: Post when your computer is off. X has no way to hold a post until later, so Posta sends it at the scheduled time from your computer.",
       "You can't: Read statistics for free. The Analytics screen reads your recent posts and their counts from X, and X charges reads from your credits too. Posta reads once when you open a channel or post and keeps the answer for an hour. A channel's figures read every post you published in the chosen period, so a 90-day view of a busy account reads the most.",
@@ -127,6 +128,7 @@
       "You can: Publish posts to your personal LinkedIn profile from Posta: text and links, with up to 20 images or one video.",
       "You can: Add comments under your post: each reply in a Posta thread becomes a text comment on the post.",
       "You can: Post up to 150 times a day. That is LinkedIn's daily limit per member for its posting service.",
+      "You can: Have another LinkedIn account you connected comment on or repost your post, right away or up to 24 hours later (\"Other accounts\" in the composer).",
       "You can't: Post to a company page. Company pages need a LinkedIn product that only approved, registered businesses can get.",
       "You can't: Post when your computer is off. LinkedIn has no way to hold a post until later, so Posta sends it at the scheduled time from your computer.",
       "If you would rather skip this setup, \"Connect with Posta\" will connect LinkedIn in one click. It is coming later and will be part of the paid service."
@@ -759,6 +761,7 @@
       "You can: Write up to 500 characters per post. Threads counts an emoji as several characters (its size in bytes), so a post full of emoji holds fewer.",
       "You can: Post up to 250 times in 24 hours, plus up to 1,000 replies. Those are Threads' limits for posts made through its API.",
       "You can: Post text without a storage bucket.",
+      "You can: Reply to your post by itself once it has the number of likes you choose (channel menu, \"Repost or reply after likes\"). Reading likes needs the statistics choice when you connect.",
       "You can't: Post photos or videos without a storage bucket (online file storage Threads can fetch from). Threads only takes media from a public web address. Set up a bucket first: see storage-bucket.md.",
       "You can't: Count on the public seeing your posts. Your app stays unreviewed (Meta's test state). Meta says an unapproved app can \"only post on behalf of Threads testers on your app\"; it does not say whether those posts are public.",
       "You can't: Post when your computer is off. Threads has no way to hold a post until later, so Posta sends it at the scheduled time from your computer.",

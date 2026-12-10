@@ -16,6 +16,7 @@ use serde::Serialize;
 mod ai;
 mod automation;
 mod org;
+mod plugs;
 mod settings;
 mod workspaces;
 
@@ -97,6 +98,9 @@ enum Cmd {
     /// Separate workspaces: list, create, rename, delete, use.
     #[command(subcommand)]
     Workspaces(workspaces::WorkspacesCmd),
+    /// Repost or reply after likes, and other accounts acting on posts.
+    #[command(subcommand)]
+    Plugs(plugs::PlugsCmd),
 }
 
 #[derive(Subcommand)]
@@ -1095,6 +1099,7 @@ async fn run(cli: Cli) -> Result<()> {
         Cmd::Feeds(cmd) => automation::run_feeds(&posta, &out, cmd).await?,
         Cmd::Webhooks(cmd) => automation::run_webhooks(&posta, &out, cmd).await?,
         Cmd::Workspaces(_) => unreachable!("handled above"),
+        Cmd::Plugs(cmd) => plugs::run(&posta, &out, cmd).await?,
         Cmd::Daemon => {
             // One scheduler per workspace: refuse when the app or another
             // daemon already sends this workspace's posts.

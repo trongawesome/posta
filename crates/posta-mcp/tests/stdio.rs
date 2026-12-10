@@ -306,6 +306,7 @@ async fn every_tool_over_stdio() {
             "list_library",
             "list_media",
             "list_platforms",
+            "list_plugs",
             "list_posts",
             "list_posts_needing_attention",
             "list_recurring_posts",
@@ -313,6 +314,7 @@ async fn every_tool_over_stdio() {
             "list_workspaces",
             "rename_channel",
             "resolve_late_post",
+            "save_plug_rule",
             "scheduler_status",
             "search_mentions",
             "set_channel_group",
@@ -343,6 +345,7 @@ async fn every_tool_over_stdio() {
         "find_free_slot",
         "list_feeds",
         "list_webhooks",
+        "list_plugs",
         "list_workspaces",
     ] {
         assert_eq!(
@@ -1362,4 +1365,38 @@ async fn one_workspace_per_server() {
         .unwrap();
     assert!(!out.status.success());
     assert!(String::from_utf8_lossy(&out.stderr).contains("Client A"));
+}
+
+/// Plugs (0.16): listing is read-only; a like rule needs the user's yes.
+#[tokio::test]
+async fn plug_tools() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = seed(dir.path()).await;
+    let mut c = Client::start(dir.path()).await;
+    let (is_error, text) = c.tool("list_plugs", json!({})).await;
+    assert!(!is_error, "{text}");
+    let v: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(v["rules"], json!([]));
+    assert_eq!(v["actions"], json!([]));
+    let (is_error, text) = c
+        .tool(
+            "save_plug_rule",
+            json!({ "channelId": s.alice, "action": "repost", "likes": 10 }),
+        )
+        .await;
+    assert!(is_error);
+    assert!(text.contains("confirm: true"), "{text}");
+    // The test platform has no plugs: refused by the core, nothing saved.
+    let (is_error, text) = c
+        .tool(
+            "save_plug_rule",
+            json!({ "channelId": s.alice, "action": "repost", "likes": 10, "confirm": true }),
+        )
+        .await;
+    assert!(is_error);
+    assert!(text.contains("can't repost"), "{text}");
+    let (_, text) = c.tool("list_plugs", json!({ "channelId": s.alice })).await;
+    let v: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(v["rules"], json!([]));
+    c.stop().await;
 }
