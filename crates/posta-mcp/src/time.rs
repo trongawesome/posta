@@ -9,19 +9,14 @@
 //! moment in this computer's timezone.
 
 use chrono::offset::LocalResult;
-use chrono::{DateTime, Local, NaiveDate, NaiveDateTime, SecondsFormat, TimeZone, Utc};
+use chrono::{DateTime, NaiveDate, NaiveDateTime, SecondsFormat, TimeZone, Utc};
+use posta_core::zone::Zone;
 use serde_json::{Value, json};
 
 /// This computer's timezone name (IANA, for example `Europe/Paris`). `TZ`
 /// wins when set, as it does for the offset itself.
 pub fn tz_name() -> String {
-    if let Ok(tz) = std::env::var("TZ") {
-        let tz = tz.trim_start_matches(':');
-        if !tz.is_empty() {
-            return tz.to_string();
-        }
-    }
-    iana_time_zone::get_timezone().unwrap_or_else(|_| "local time".into())
+    Zone::computer().name()
 }
 
 pub fn utc(t: DateTime<Utc>) -> String {
@@ -29,7 +24,9 @@ pub fn utc(t: DateTime<Utc>) -> String {
 }
 
 pub fn local(t: DateTime<Utc>) -> String {
-    t.with_timezone(&Local)
+    // The core's zone, not chrono's `Local`: on Windows `Local` ignores `TZ`,
+    // so the name and the offset could disagree.
+    t.with_timezone(&Zone::computer())
         .to_rfc3339_opts(SecondsFormat::Secs, false)
 }
 
@@ -44,13 +41,17 @@ pub fn now_view() -> Value {
 }
 
 fn example_local() -> String {
-    let tomorrow = Local::now().date_naive().succ_opt().unwrap_or_default();
+    let tomorrow = Utc::now()
+        .with_timezone(&Zone::computer())
+        .date_naive()
+        .succ_opt()
+        .unwrap_or_default();
     suggest_local(tomorrow.and_hms_opt(9, 0, 0).unwrap_or_default())
         .unwrap_or_else(|| "2026-12-24T09:00:00+01:00".into())
 }
 
 fn suggest_local(n: NaiveDateTime) -> Option<String> {
-    match Local.from_local_datetime(&n) {
+    match Zone::computer().from_local_datetime(&n) {
         LocalResult::Single(t) => Some(t.to_rfc3339_opts(SecondsFormat::Secs, false)),
         LocalResult::Ambiguous(t, _) => Some(t.to_rfc3339_opts(SecondsFormat::Secs, false)),
         LocalResult::None => None,
@@ -112,7 +113,7 @@ pub fn parse(field: &str, s: &str) -> Result<DateTime<Utc>, String> {
 fn no_offset(field: &str, s: &str, n: NaiveDateTime) -> String {
     let tz = tz_name();
     let as_utc = utc(Utc.from_utc_datetime(&n));
-    match Local.from_local_datetime(&n) {
+    match Zone::computer().from_local_datetime(&n) {
         LocalResult::Single(t) => format!(
             "{field} {s:?} has no timezone offset, so it is ambiguous. If the user means this computer's local time ({tz}), send {}; if they mean UTC, send {as_utc}.",
             t.to_rfc3339_opts(SecondsFormat::Secs, false)
