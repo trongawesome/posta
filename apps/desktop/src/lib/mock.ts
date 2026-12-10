@@ -56,6 +56,7 @@ import type {
   ThreadEdit,
 } from "./types";
 import { nextSlot, repeatProblem, upcomingSlots } from "./repeat";
+import { makeAutomationMock } from "./automationMock";
 
 const uuid = () => crypto.randomUUID();
 const iso = (d: Date) => d.toISOString();
@@ -1841,6 +1842,21 @@ export const mock = {
     changed();
     return structuredClone(ch);
   },
+
+  // Automation (0.11), kept in its own file.
+  ...makeAutomationMock({
+    channelIds: () => channels.map((c) => c.id),
+    addMedia: (m) => {
+      media = [m, ...media];
+    },
+    addDraft: (channelId, content) => {
+      const p = seedPost(Math.max(0, channels.findIndex((c) => c.id === channelId)), content, new Date(), "draft");
+      p.publishAt = null;
+      posts = [...posts, p];
+      return structuredClone(p);
+    },
+    changed: () => changed(),
+  }),
 };
 
 // Seed the library and one recurring post so the screens have something to show.

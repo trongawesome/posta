@@ -1,5 +1,6 @@
 //! Posta desktop app: a thin Tauri shell over `posta-core`.
 
+pub mod automation_commands;
 pub mod changes;
 pub mod channel_commands;
 pub mod commands;
@@ -64,6 +65,11 @@ pub fn run() {
                 })
             };
 
+            let local_api = tauri::async_runtime::spawn(automation_commands::run_local_api(
+                posta.clone(),
+                stop_rx.clone(),
+            ));
+
             let watcher = {
                 let posta = posta.clone();
                 let handle = app.handle().clone();
@@ -82,7 +88,7 @@ pub fn run() {
             app.manage(posta);
             app.manage(Background {
                 stop,
-                tasks: Mutex::new(vec![scheduler, watcher]),
+                tasks: Mutex::new(vec![scheduler, watcher, local_api]),
             });
             Ok(())
         })
@@ -154,6 +160,19 @@ pub fn run() {
             channel_commands::rename_customer,
             channel_commands::delete_customer,
             channel_commands::set_channel_customer,
+            automation_commands::feeds,
+            automation_commands::save_feed,
+            automation_commands::remove_feed,
+            automation_commands::check_feed,
+            automation_commands::webhooks,
+            automation_commands::save_webhook,
+            automation_commands::remove_webhook,
+            automation_commands::test_webhook,
+            automation_commands::webhook_deliveries,
+            automation_commands::local_api_status,
+            automation_commands::set_local_api,
+            automation_commands::regenerate_local_api_token,
+            automation_commands::upload_media_from_url,
         ])
         .build(tauri::generate_context!())
         .expect("error while building Posta");

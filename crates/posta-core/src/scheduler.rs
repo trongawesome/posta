@@ -54,6 +54,7 @@ use tokio::sync::Semaphore;
 use tokio::task::JoinHandle;
 
 use crate::Posta;
+use crate::automation::WebhookEvent;
 use crate::db::{self, ts};
 use crate::error::{Error, Result};
 use crate::providers::{
@@ -349,12 +350,15 @@ impl Posta {
                     &now,
                 )?;
             }
-            Ok(rows.len())
+            Ok(rows.into_iter().map(|(id, _)| id).collect::<Vec<_>>())
         })?;
-        if n > 0 {
+        for id in &n {
+            self.post_event(id, WebhookEvent::PostNeedsAttention);
+        }
+        if !n.is_empty() {
             self.changed();
         }
-        Ok(n)
+        Ok(n.len())
     }
 
     /// Starts every due post and waits for all of them to finish. Tests and
@@ -392,6 +396,11 @@ impl Posta {
     {
         self.recover_interrupted().await?;
         self.cleanup_hosted(None).await;
+        // Feeds are read while the scheduler runs (`automation::feeds`).
+        let feeds = {
+            let this = self.clone();
+            tokio::spawn(async move { this.run_feeds(std::future::pending::<()>()).await })
+        };
         tokio::pin!(shutdown);
         let mut running: Vec<JoinHandle<()>> = Vec::new();
         loop {
@@ -408,6 +417,7 @@ impl Posta {
                 _ = self.inner.notify.notified() => {}
             }
         }
+        feeds.abort();
         // Let sends in progress finish so they are not left unconfirmed.
         let _ = tokio::time::timeout(Duration::from_secs(30), async {
             for h in running {
@@ -509,15 +519,29 @@ impl Posta {
         }
         let now = self.now();
         let window = chrono::Duration::minutes(self.late_window_minutes().await?);
-        let n = self.db(|c| {
-            Ok(c.execute(
-                "UPDATE posts SET status = 'published', published_at = publish_at, updated_at = ?1 \
-                 WHERE status = 'scheduled' AND handed_off = 1 AND publish_at <= ?1",
-                params![ts(now)],
-            )?)
+        let went_out: Vec<String> = self.db(|c| {
+            let ids: Vec<String> = {
+                let mut st = c.prepare(
+                    "SELECT id FROM posts WHERE status = 'scheduled' AND handed_off = 1 \
+                     AND publish_at <= ?1",
+                )?;
+                let rows = st.query_map(params![ts(now)], |r| r.get(0))?;
+                rows.collect::<rusqlite::Result<_>>()?
+            };
+            for id in &ids {
+                c.execute(
+                    "UPDATE posts SET status = 'published', published_at = publish_at, \
+                     updated_at = ?2 WHERE id = ?1 AND status = 'scheduled' AND handed_off = 1",
+                    params![id, ts(now)],
+                )?;
+            }
+            Ok(ids)
         })?;
-        if n > 0 {
+        if !went_out.is_empty() {
             self.changed();
+        }
+        for id in &went_out {
+            self.post_event(id, WebhookEvent::PostPublished);
         }
         let mut handles = Vec::new();
         for c in self.candidates(Some(now))? {
@@ -1137,6 +1161,14 @@ impl Posta {
         let now = ts(now_t);
         let max = self.inner.config.max_attempts as i64;
         let backoff = self.inner.config.retry_backoff;
+        // Webhooks hear about the outcome once it is saved.
+        let event = match &outcome {
+            Outcome::Published(_) => Some(WebhookEvent::PostPublished),
+            Outcome::Failed(_) | Outcome::Disconnected(_) => Some(WebhookEvent::PostFailed),
+            Outcome::Retry(_) if attempt >= max => Some(WebhookEvent::PostFailed),
+            Outcome::NeedsReview(_) => Some(WebhookEvent::PostNeedsAttention),
+            _ => None,
+        };
         self.db(|c| {
             let tx = c.unchecked_transaction()?;
             let (job_outcome, msg): (&str, Option<String>) = match outcome {
@@ -1251,6 +1283,9 @@ impl Posta {
         })?;
         self.changed();
         self.inner.notify.notify_one();
+        if let Some(e) = event {
+            self.post_event(id, e);
+        }
         Ok(())
     }
 }

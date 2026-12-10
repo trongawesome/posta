@@ -4,6 +4,7 @@ import * as api from "../lib/api";
 import { routeHref, useStore, type SettingsTab as Tab } from "../lib/store";
 import type { StorageSettings } from "../lib/types";
 import { Library, RecurringPosts } from "./LibrarySettings";
+import { Automation } from "./AutomationSettings";
 import { Button, ErrorNote, IconButton, PageHeader, Spinner, TextField, Toggle, useToast } from "../components/ui";
 
 const TABS: { id: Tab; label: string }[] = [
@@ -11,6 +12,7 @@ const TABS: { id: Tab; label: string }[] = [
   { id: "recurring", label: "Recurring posts" },
   { id: "library", label: "Library" },
   { id: "media-hosting", label: "Media hosting" },
+  { id: "automation", label: "Automation" },
   { id: "assistants", label: "Assistants" },
   { id: "about", label: "About" },
 ];
@@ -38,6 +40,7 @@ export function Settings({ tab }: { tab: Tab }) {
             {tab === "recurring" && <RecurringPosts />}
             {tab === "library" && <Library />}
             {tab === "media-hosting" && <MediaHosting />}
+            {tab === "automation" && <Automation />}
             {tab === "assistants" && <Assistants />}
             {tab === "about" && <About />}
           </div>

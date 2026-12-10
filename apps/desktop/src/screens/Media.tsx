@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
 import { format, isToday, isYesterday, startOfDay } from "date-fns";
-import { Film, ImagePlus, Trash2, Upload } from "lucide-react";
+import { Film, ImagePlus, Link2, Trash2, Upload } from "lucide-react";
 import * as api from "../lib/api";
 import type { Media as MediaItem } from "../lib/types";
 import { Button, EmptyState, ErrorNote, IconButton, MediaThumb, PageHeader, Segmented, Spinner, useToast } from "../components/ui";
+import { MediaFromUrl } from "../components/MediaFromUrl";
 
 type Kind = "all" | "image" | "video";
 
@@ -36,6 +37,7 @@ export function Media() {
   const [dragging, setDragging] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [confirmId, setConfirmId] = useState<string | null>(null);
+  const [fromUrl, setFromUrl] = useState(false);
 
   const load = () => {
     setError(null);
@@ -153,6 +155,10 @@ export function Media() {
             { value: "video", label: "Videos" },
           ]}
         />
+        <Button onClick={() => setFromUrl(true)} disabled={fromUrl}>
+          <Link2 size={14} aria-hidden />
+          From a web address
+        </Button>
         <Button variant="primary" busy={uploading} onClick={() => void pick()}>
           <Upload size={14} aria-hidden />
           Upload
@@ -160,6 +166,7 @@ export function Media() {
       </PageHeader>
 
       <div className="scroll-quiet min-h-0 flex-1 overflow-y-auto px-6 py-6">
+        {fromUrl && <MediaFromUrl onAdded={load} onClose={() => setFromUrl(false)} />}
         {error && (
           <div className="mb-4">
             <ErrorNote message={error} onRetry={load} />

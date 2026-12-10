@@ -1,0 +1,205 @@
+# Posta local HTTP API
+
+A small JSON API for scripts and programs on the same computer as Posta.
+It is **off by default**. Turn it on in **Settings → Automation → Local API**.
+
+- It listens on `127.0.0.1` only (never `0.0.0.0` or another address), on
+  port 8765 unless you choose another (1024 to 65535).
+- It runs while the Posta desktop app is running. `posta daemon` and the
+  MCP server do not start it.
+- Every request needs the access key Posta made when you turned the API on:
+  `Authorization: Bearer posta_…`. The key is kept in your system keychain
+  and shown once. If you lose it, use **Make a new access key**; the old one
+  stops working at once.
+
+The examples below use a shell variable for the key:
+
+```sh
+export POSTA_KEY='posta_…'          # from Settings → Automation
+export POSTA=http://127.0.0.1:8765  # or your port
+```
+
+## Safety rules
+
+The API is for programs you run yourself. It refuses requests that look like
+they come from somewhere else:
+
+| Check | Refused with |
+| --- | --- |
+| No key, or a wrong key | `401 unauthorized` |
+| `Host` header other than `127.0.0.1` or `localhost` (with this port) | `403 bad_host` (stops DNS rebinding: a web page whose own name points at 127.0.0.1) |
+| Any `Origin` header | `403 origin_not_allowed` (browsers add it to requests from web pages, including CORS preflights; command-line tools and scripts don't) |
+
+Changes follow the same rules as the MCP tools:
+
+- `mode: "now"`, or a `publishAt` less than a minute away, needs
+  `"confirm": true`. Without it: `409 confirm_required`, nothing saved.
+- Moving a scheduled post to less than a minute from now needs
+  `"confirm": true`.
+- Deleting a scheduled, published or needs-attention post needs
+  `?confirm=true` (or `{"confirm": true}` as the body).
+- Posts that will publish are checked against every channel's rules first;
+  every problem is returned (`400 invalid` with `problems`), nothing saved.
+- Published posts and posts being sent can't be changed (`409 cannot_change`).
+- Request bodies are at most 1 MB of JSON (100 MB for media). Unknown fields
+  are refused, not ignored.
+- Media from a web address never fetches this computer or a private network
+  (`localhost`, `10.x`, `192.168.x`, `169.254.x`, `fc00::/7` and so on), also
+  after following redirects.
+
+## Errors
+
+Every error is JSON:
+
+```json
+{ "error": { "code": "confirm_required", "message": "publishAt is less than a minute away, …" } }
+```
+
+| Status | Codes |
+| --- | --- |
+| 400 | `invalid`, `media_host_required`, `data` |
+| 401 | `unauthorized` |
+| 403 | `bad_host`, `origin_not_allowed` |
+| 404 | `not_found` |
+| 409 | `confirm_required`, `cannot_change` |
+| 413 | `too_large` |
+| 500 | anything else (`keychain`, `io`, …) |
+
+## Endpoints
+
+Times are ISO 8601 (RFC 3339), for example `2026-12-24T09:00:00+01:00`.
+Posts, channels and media have the shapes in `docs/CONTRACT.md` (camelCase).
+
+### `GET /v1`
+
+```sh
+curl -H "Authorization: Bearer $POSTA_KEY" $POSTA/v1
+# {"name":"Posta","version":"0.1.0"}
+```
+
+### `GET /v1/channels`
+
+The connected channels, with their ids.
+
+```sh
+curl -H "Authorization: Bearer $POSTA_KEY" $POSTA/v1/channels
+```
+
+### `GET /v1/scheduler`
+
+Whether the scheduler is running, the next post's time and the number of
+late posts.
+
+```sh
+curl -H "Authorization: Bearer $POSTA_KEY" $POSTA/v1/scheduler
+```
+
+### `GET /v1/free-slot?channelId=…`
+
+The next time slot of these channels (repeat `channelId`; none: every channel
+that is on) that no post is at yet.
+
+```sh
+curl -H "Authorization: Bearer $POSTA_KEY" "$POSTA/v1/free-slot?channelId=$CH"
+# {"publishAt":"2026-12-11T09:00:00Z"}
+```
+
+### `GET /v1/posts`
+
+A page of posts, newest first. Query parameters (all optional): `from`, `to`
+(times), `status` (`draft`, `scheduled`, `publishing`, `published`, `failed`,
+`needs_review`), `channelId`, `tag`, `rootsOnly=true`, `limit` (1 to 500,
+default 50), `offset`.
+
+```sh
+curl -H "Authorization: Bearer $POSTA_KEY" "$POSTA/v1/posts?status=scheduled&limit=20"
+# {"items":[…],"total":3}
+```
+
+### `GET /v1/posts/{id}`
+
+```sh
+curl -H "Authorization: Bearer $POSTA_KEY" $POSTA/v1/posts/$ID
+```
+
+### `POST /v1/posts`
+
+Creates one post per channel. Answers `201 {"posts": [...]}`.
+
+| Field | |
+| --- | --- |
+| `channelIds` | required |
+| `content` | required (can be empty for a draft) |
+| `mode` | `"draft"` (default), `"schedule"` or `"now"` |
+| `publishAt` | required for `"schedule"` |
+| `mediaIds` | from `POST /v1/media` |
+| `perChannel` | `{ "<channelId>": { "content": …, "settings": {…} } }` |
+| `thread` | follow-up posts: `[{ "content": …, "media": [ids], "delayMinutes": 0 }]` |
+| `tags` | tag names |
+| `confirm` | see the safety rules |
+
+```sh
+# A draft
+curl -X POST -H "Authorization: Bearer $POSTA_KEY" -H "Content-Type: application/json" \
+  -d '{"channelIds":["'$CH'"],"content":"Notes for Friday","mode":"draft"}' \
+  $POSTA/v1/posts
+
+# Scheduled
+curl -X POST -H "Authorization: Bearer $POSTA_KEY" -H "Content-Type: application/json" \
+  -d '{"channelIds":["'$CH'"],"content":"We open at 10 tomorrow.","mode":"schedule","publishAt":"2026-12-24T09:00:00+01:00","tags":["Hours"]}' \
+  $POSTA/v1/posts
+
+# Right now: needs confirm
+curl -X POST -H "Authorization: Bearer $POSTA_KEY" -H "Content-Type: application/json" \
+  -d '{"channelIds":["'$CH'"],"content":"Live now!","mode":"now","confirm":true}' \
+  $POSTA/v1/posts
+```
+
+### `PATCH /v1/posts/{id}`
+
+Changes a post that has not gone out. Fields (all optional): `content`,
+`settings`, `mediaIds`, `publishAt`, `status` (`"draft"` or `"scheduled"`),
+`confirm`. Answers `{"post": {...}}`.
+
+```sh
+curl -X PATCH -H "Authorization: Bearer $POSTA_KEY" -H "Content-Type: application/json" \
+  -d '{"publishAt":"2026-12-24T10:00:00+01:00"}' $POSTA/v1/posts/$ID
+```
+
+### `DELETE /v1/posts/{id}`
+
+Deletes the post and its follow-ups. A scheduled, published or
+needs-attention post needs `?confirm=true`. Deleting a published post removes
+only Posta's record; it stays on the platform.
+
+```sh
+curl -X DELETE -H "Authorization: Bearer $POSTA_KEY" "$POSTA/v1/posts/$ID?confirm=true"
+```
+
+### `POST /v1/media`
+
+Adds an image or video to the media library. The body is the file's bytes
+(at most 100 MB); the type is read from the file itself.
+
+```sh
+curl -X POST -H "Authorization: Bearer $POSTA_KEY" --data-binary @photo.jpg $POSTA/v1/media
+# {"id":"…","mime":"image/jpeg","size":48213,"width":1200,"height":900,…}
+```
+
+### `POST /v1/media/from-url`
+
+Downloads an image or video from a public `http(s)` address into the
+library. Refused: other schemes, pages that are not an image or video
+(`Content-Type`), files over 100 MB, and addresses on this computer or a
+private network.
+
+```sh
+curl -X POST -H "Authorization: Bearer $POSTA_KEY" -H "Content-Type: application/json" \
+  -d '{"url":"https://example.com/photo.jpg"}' $POSTA/v1/media/from-url
+```
+
+## What the API can't do
+
+It can't connect, reconnect or remove channels, read access tokens or the
+storage bucket's keys, change settings, or change feeds and webhooks. Those
+stay in the Posta app.

@@ -215,3 +215,51 @@ MCP: `list_channels` entries gain `timeSlots` (`"HH:MM"`), `platformName` when r
 CLI: `posta channels rename <id> <name> | --reset`, `posta channels picture <id> <file> | --reset`, `posta channels slots <id> [HH:MM ...] [--reset | --clear]`, `posta channels group <id> <name> | --none`, `posta channels next-slot [--channel <id> ...]`, `posta groups list | rename <id> <name> | delete <id>`.
 
 Desktop: a "…" menu on each channel (rename, reset name, change or reset picture, edit time slots, group); channels listed by group, with a Groups section to rename or delete groups; a group picker at the top of the sidebar that narrows the sidebar, calendar and the composer's channel picker (kept in `localStorage` as `posta.groupFilter`); free time slots in the calendar's week view with the channels' pictures (click one to compose there with those channels); "Next free slot" beside the composer's date. `ComposerRequest.channelIds` starts the composer with given channels.
+
+## Additions 0.11: automation
+
+All additive; existing calls and JSON keep their shape. Code: `crates/posta-core/src/automation/` (`feeds.rs`, `feed_parse.rs`, `webhooks.rs`, `local_api.rs`, `fetch.rs`). Database migration: one self-contained step (`AUTOMATION_MIGRATION`), last in the list, only new tables: `feeds`, `feed_items` (primary key `(feed_id, item_key)`), `webhooks`, `webhook_deliveries`.
+
+Types (camelCase JSON):
+
+- `Feed {id, url, title, channelIds, template, mode: "draft"|"nextSlot", enabled, intervalMinutes, checkedAt?, nextCheckAt?, failures, lastError?, note?, postedCount, lastPostedAt?, createdAt, updatedAt}`. `FeedInput {id?, url, channelIds, template?, mode, enabled?, intervalMinutes?}`. `FeedCheck {feed, notModified, newItems, posts: [Post], skipped}`.
+- `WebhookEvent`: `"post.published"`, `"post.failed"`, `"post.needs_attention"`, `"test"` (test sends only). `Webhook {id, name, url, events, channelIds (empty: every channel), enabled, hasSecret, lastDelivery?, createdAt, updatedAt}`. `WebhookInput {id?, name, url, events, channelIds, enabled?, secret?}`: `secret` absent keeps the saved one, `""` removes it, otherwise at least 16 characters. The secret is never returned. `WebhookDelivery {id, webhookId, deliveryId, event, postId?, outcome: "sending"|"delivered"|"failed", attempts, statusCode?, message?, createdAt, finishedAt?}`.
+- `LocalApiStatus {enabled, port, running, address?, error?, hasToken}`; `LocalApiChange {status, token?}` (`token` only when a new key was made).
+- `Reach::{Any, PublicOnly}`: whether a fetch may reach this computer or a private network.
+
+Core (`Posta`):
+
+- Feeds: `feeds()`, `get_feed(id)`, `save_feed(FeedInput) -> Feed`, `remove_feed(id)`, `check_feed(id) -> FeedCheck` (now; `invalid` when the feed is off), `poll_feeds()` (every enabled feed that is due), `run_feeds(shutdown)` (a loop checking every minute; `run_scheduler` starts it), `feed_item_count(id)`. Adding a feed, changing its address or turning it back on reads it once and marks every item as seen, so the first run posts nothing. An item is never posted twice: its key (`id`, else link, else title and date) and link are remembered per feed in `feed_items`, and the post is created in the same transaction as that row (compare-and-set, as series do). At most `MAX_FEED_POSTS_PER_RUN` (5) items per check, newest first; the rest are marked seen and the feed's `note` says how many. Conditional requests with `If-None-Match` / `If-Modified-Since`. A failed check waits `interval × 2^failures`, at most a day. `nextSlot` mode schedules at `next_free_slot` of the feed's channels; if the post fails validation it is saved as a draft with `error` saying why. Template placeholders: `{title}`, `{link}`, `{summary}` (HTML stripped, at most 500 characters). Feeds: RSS 2.0, RSS 1.0 (RDF) and Atom; no DTDs or external entities; at most 5 MB, 500 items; `http(s)` only.
+- Webhooks: `webhooks()`, `get_webhook(id)`, `save_webhook(WebhookInput)`, `remove_webhook(id)`, `webhook_deliveries(id)` (last 20, newest first), `test_webhook(id) -> WebhookDelivery` (one try, no retries), `flush_webhooks()` (waits for deliveries in progress; the CLI waits up to 20 seconds for them before exiting). The scheduler sends `post.published` (including posts the platform published on its own schedule), `post.failed` (`Failed`, `Disconnected`, and the last retry) and `post.needs_attention` (unknown outcome, or interrupted) after the post's row is saved. Deliveries run in the background: a slow or failing receiver never delays or changes publishing. Retries after 5 s, 30 s and 2 min on network errors, 408, 429 and 5xx; other answers are final. Redirects are not followed. Deliveries in progress when Posta quits are not resumed.
+- Local HTTP API: `local_api_status()`, `set_local_api(enabled, Option<port>) -> LocalApiChange` (port 1024 to 65535, default 8765; makes a key on first enable), `regenerate_local_api_token() -> String`, `apply_local_api()` (start or stop per the settings; errors such as a taken port are kept in `status.error`), `start_local_api_at(addr)` (refuses any address but `127.0.0.1`), `stop_local_api()`. Settings `local_api_enabled`, `local_api_port`; key in the secret store as `local-api-token`, compared by SHA-256 hash in constant time. Endpoints, rules and errors: `docs/HTTP-API.md`.
+- Media: `upload_media_from_url(url, Reach) -> Media` (`http(s)`, `Content-Type` image/* or video/*, at most 100 MB, redirects re-checked; with `PublicOnly`, every resolved address must be public and the connection is pinned to the checked address), `import_media_bytes(&[u8]) -> Media`.
+- `automation::sign(secret, timestamp, body)`: the webhook signature, for receivers written in Rust and for tests.
+
+Webhook request: `POST` with `Content-Type: application/json`, `User-Agent: Posta/<version>`, `X-Posta-Event`, `X-Posta-Delivery` (the same id on every retry; use it to drop duplicates), `X-Posta-Timestamp` (Unix seconds) and, with a secret, `X-Posta-Signature: sha256=<hex>` = HMAC-SHA256(secret, `"<timestamp>.<raw body>"`). Receivers should check the signature over the raw body and refuse old timestamps. Body:
+
+```json
+{
+  "event": "post.published",
+  "deliveryId": "…",
+  "sentAt": "2026-12-10T09:00:03Z",
+  "webhook": { "id": "…", "name": "Zapier" },
+  "post": {
+    "id": "…", "groupId": "…", "parentId": null,
+    "channel": { "id": "…", "name": "Maya", "platform": "bluesky" },
+    "content": "…", "status": "published",
+    "publishAt": "…", "publishedAt": "…", "url": "https://…", "error": null, "tags": ["Launch"]
+  }
+}
+```
+
+`test` events have `"post": null` and a `message`. Each post of a thread is its own event.
+
+Tauri commands added (in `automation_commands.rs`): `feeds {}`, `save_feed {feed}`, `remove_feed {id}`, `check_feed {id}`, `webhooks {}`, `save_webhook {webhook}`, `remove_webhook {id}`, `test_webhook {id}`, `webhook_deliveries {id}`, `local_api_status {}`, `set_local_api {enabled, port?}`, `regenerate_local_api_token {}`, `upload_media_from_url {url}` (`Reach::Any`: the person typed it). The app starts the local API at launch when it is on and stops it on quit.
+
+MCP: new tools `upload_media_from_url {url}` (`PublicOnly`), `list_feeds` and `list_webhooks` (read-only; webhook addresses shown as scheme and host only, secrets never). No tool changes feeds, webhooks or the local API, connects channels or shows a key.
+
+CLI: `posta feeds list | add <url> --channel <id>… [--template T] [--schedule] [--every MIN] | check <id> | pause <id> | resume <id> | remove <id>`; `posta webhooks list | add <url> [--event published|failed|needs-attention]… [--channel <id>]… [--name N] [--secret-from-stdin] | test <id> | log <id> | remove <id>` (the secret also from `POSTA_WEBHOOK_SECRET`; never a flag, never printed); `posta media add-url <url> [--allow-local]`.
+
+Desktop: Settings → Automation (Feeds, Webhooks, Local API); Media → "From a web address".
+
+Differences from Postiz: Postiz checks feeds hourly and posts only the newest item, remembering its last URL; Posta checks at the feed's interval, remembers every item, posts up to 5 per check and marks existing items seen when the feed is added. Postiz webhooks send on publish only, without signing or a delivery log; Posta adds failure and needs-attention events, optional signing, retries and the last 20 deliveries. Postiz's public API is a hosted service with API keys; Posta's is loopback-only, off by default, refuses browser and rebinding requests, and cannot connect channels.

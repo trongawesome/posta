@@ -2,6 +2,7 @@
 //! facade, [`Posta`]. The CLI, MCP server and desktop app are thin fronts
 //! over it (see `docs/CONTRACT.md`).
 
+pub mod automation;
 pub mod channel_org;
 pub mod clock;
 pub mod connect;
@@ -32,6 +33,10 @@ use serde_json::Value;
 use tokio::sync::{Notify, Semaphore};
 use uuid::Uuid;
 
+pub use automation::{
+    Feed, FeedCheck, FeedInput, FeedMode, LocalApiChange, LocalApiStatus, Reach, Webhook,
+    WebhookDelivery, WebhookEvent, WebhookInput,
+};
 pub use channel_org::{Customer, DEFAULT_TIME_SLOTS};
 pub use clock::{Clock, MockClock, RecordingSleeper, Sleeper, SystemClock, TokioSleeper};
 pub use error::{Error, Result};
@@ -102,6 +107,8 @@ pub(crate) struct Inner {
     pub(crate) change_seq: AtomicU64,
     /// `POSTA_OAUTH_BOUNCE_URL`, read once at open.
     pub(crate) sign_in_page_env: Option<String>,
+    /// Feeds, webhooks and the local API (`automation`).
+    pub(crate) automation: automation::State,
 }
 
 /// Secret-store key of the media bucket settings.
@@ -165,6 +172,7 @@ impl Posta {
                 media_host: Mutex::new(HostSlot::default()),
                 change_seq: AtomicU64::new(0),
                 sign_in_page_env: std::env::var(oauth::BOUNCE_URL_ENV).ok(),
+                automation: automation::State::default(),
             }),
         })
     }
@@ -360,6 +368,18 @@ impl Posta {
     pub async fn import_media(&self, path: impl AsRef<Path>) -> Result<Media> {
         let id = Uuid::new_v4().to_string();
         let imp = media::import(path.as_ref(), &self.inner.media_dir, &id)?;
+        self.save_media(&id, imp).await
+    }
+
+    /// Adds a file's bytes to the media library (same checks as
+    /// `import_media`).
+    pub async fn import_media_bytes(&self, bytes: &[u8]) -> Result<Media> {
+        let id = Uuid::new_v4().to_string();
+        let imp = media::import_bytes(bytes, &self.inner.media_dir, &id)?;
+        self.save_media(&id, imp).await
+    }
+
+    async fn save_media(&self, id: &str, imp: media::Imported) -> Result<Media> {
         let now = ts(self.now());
         let stored = imp.stored_path.to_string_lossy().into_owned();
         self.db(|c| {
@@ -379,7 +399,7 @@ impl Posta {
             Ok(())
         })?;
         self.changed();
-        self.get_media(&id).await
+        self.get_media(id).await
     }
 
     pub async fn get_media(&self, id: &str) -> Result<Media> {

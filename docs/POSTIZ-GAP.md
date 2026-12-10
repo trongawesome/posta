@@ -74,12 +74,12 @@ Version 1 scope, decided 2026-12-10: everything that works locally or with a key
 |---|---|---|---|
 | Auto-repost or auto-reply past a like threshold | Queued | Medium | Works by polling while Posta runs |
 | Other accounts comment on or repost your post | Queued | Medium | |
-| Auto-post from RSS | Building | Medium | |
-| Outgoing webhooks on publish | Building | Small | |
-| Local HTTP API | Building | Medium | Loopback only |
+| Auto-post from RSS | Done | Medium | RSS and Atom; drafts or next free slot; never twice; at most 5 per check |
+| Outgoing webhooks on publish | Done | Small | Published, failed, needs attention; optional signing; retries; delivery log |
+| Local HTTP API | Done | Medium | Loopback only, off by default; docs/HTTP-API.md |
 | Open Posta in a browser (local web access) | Later | Medium | User decision 2026-12-10: native app first |
-| More MCP tools (analytics, upload from URL, connect channel) | Building | Small | |
-| Upload media from a URL | Building | Small | |
+| More MCP tools (analytics, upload from URL, connect channel) | Done | Small | upload_media_from_url, list_feeds, list_webhooks. Connecting channels stays in the app on purpose |
+| Upload media from a URL | Done | Small | App, CLI, MCP and HTTP API |
 | Media search by file name | Building | Small | |
 
 ## App

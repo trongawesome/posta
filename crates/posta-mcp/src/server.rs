@@ -99,6 +99,8 @@ macro_rules! check {
     };
 }
 
+mod automation;
+
 fn opt_time(field: &str, s: Option<&str>) -> Result<Option<DateTime<Utc>>, String> {
     s.map(|s| time::parse(field, s)).transpose()
 }
@@ -558,7 +560,7 @@ impl PostaServer {
     pub fn new(posta: Posta) -> Self {
         Self {
             posta: Arc::new(posta),
-            tool_router: Self::tool_router(),
+            tool_router: Self::tool_router() + automation::router(),
         }
     }
 
