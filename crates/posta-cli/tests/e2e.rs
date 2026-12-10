@@ -155,3 +155,15 @@ fn now_media_draft_delete_and_errors() {
     let v: Value = serde_json::from_slice(&out.stdout).unwrap();
     assert!(v["error"].as_str().unwrap().contains("Could not find"));
 }
+
+#[test]
+fn analytics_is_not_available_for_the_mock() {
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path();
+    let ch = posta(d, &["channels", "add", "mock", "--field", "name=Stats"]);
+    let id = ch["id"].as_str().unwrap();
+    let a = posta(d, &["analytics", "channel", id, "--days", "30"]);
+    assert_eq!(a["status"], "notAvailable");
+    assert_eq!(a["days"], 30);
+    assert!(a["reason"].as_str().unwrap().contains("statistics"));
+}

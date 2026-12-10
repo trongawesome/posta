@@ -64,11 +64,13 @@ use serde_json::{Value, json};
 
 use super::facebook::{self, Hosts};
 use super::http::{Classified, HttpClient};
+use super::insights;
 use super::instagram::{self, IgGraph, TokenIn, USER_ID, USERNAME};
 use super::{
     AccountDetails, Connected, Editor, OutgoingPost, PendingCheck, Provider, ProviderContext,
-    ProviderEnv, ProviderError, PublishResult, ReplyTo, Secrets, ValidationContext,
+    ProviderEnv, ProviderError, PublishResult, Release, ReplyTo, Secrets, ValidationContext,
 };
+use crate::analytics::{AnalyticsError, AnalyticsMetric, AnalyticsSupport};
 use crate::oauth::{self, AppCredentials, OAuthSpec, TokenSet};
 use crate::types::{
     AccountOption, ConnectionMethod, FieldKind, FieldSpec, ProviderInfo, ScopeOption, SettingField,
@@ -96,6 +98,12 @@ pub const COMMENT_SCOPE: &str = "instagram_manage_comments";
 /// The sign-in choice that adds [`COMMENT_SCOPE`] (the same key and words as
 /// `facebook` and `instagram`).
 pub const COMMENTS_OPTION: &str = "comments";
+/// The sign-in choice that adds [`INSIGHTS_SCOPE`] (statistics), the same key
+/// as `facebook` and `instagram`.
+pub const ANALYTICS_OPTION: &str = "analytics";
+/// Account and media insights through Facebook Login. Postiz always asks for
+/// it (instagram.provider.ts:55-63); here only with the `analytics` choice.
+pub const INSIGHTS_SCOPE: &str = "instagram_manage_insights";
 /// What every sign-in asks for, in Postiz's order: [`REQUIRED_SCOPES`].
 /// Meta refuses the whole sign-in ("Invalid Scopes: <name>") unless every
 /// one of these is added to the app, so the list is kept short. Live
@@ -165,6 +173,23 @@ impl InstagramFacebook {
             "id,instagram_business_account,username,name,access_token,picture.type(large)",
         )
         .await
+    }
+
+    /// The insights calls for one channel: graph.facebook.com with the Page
+    /// token in the query, as Postiz (`accessToken`).
+    fn insights<'a>(&'a self, secrets: &Secrets) -> Result<insights::IgInsights<'a>, ProviderError> {
+        Ok(insights::IgInsights {
+            http: &self.http,
+            base: format!("{}/{GRAPH_VERSION}", self.hosts.graph),
+            token: oauth::access_token(secrets)?.to_string(),
+            token_in: TokenIn::Query,
+            classify,
+            ig_user: secrets
+                .get(USER_ID)
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string(),
+        })
     }
 
     fn publisher<'a>(&'a self, secrets: &Secrets) -> Result<IgGraph<'a>, ProviderError> {
@@ -275,7 +300,51 @@ impl Provider for InstagramFacebook {
             hint: "Thread replies become comments under your post, such as a first comment. Add instagram_manage_comments to your Meta app's Instagram use case first, or Facebook refuses the sign-in.".into(),
             scopes: vec![COMMENT_SCOPE.into()],
         });
+        spec.optional_scopes.push(ScopeOption {
+            key: ANALYTICS_OPTION.into(),
+            label: "Also read statistics (Analytics)".into(),
+            hint: "Posta reads the account's reach, views and interactions, and each post's statistics. Add instagram_manage_insights to your Meta app's Instagram use case first, or Facebook refuses the sign-in.".into(),
+            scopes: vec![INSIGHTS_SCOPE.into()],
+        });
         Some(spec)
+    }
+
+    /// Postiz `analyticsDays` (instagram.provider.ts:1306-1308).
+    fn analytics(&self) -> Option<AnalyticsSupport> {
+        Some(AnalyticsSupport {
+            days: instagram::ANALYTICS_DAYS.to_vec(),
+            previous_period: false,
+            posts: true,
+            permissions: vec![INSIGHTS_SCOPE.into()],
+            option: Some(ANALYTICS_OPTION.into()),
+        })
+    }
+
+    /// This provider keeps the granted list under its own key.
+    fn analytics_missing(&self, channel: &Secrets, needed: &[String]) -> Vec<String> {
+        crate::analytics::lacking(channel, PERMISSIONS, needed)
+    }
+
+    /// Postiz `analytics` (instagram.provider.ts:1310-1459), with the Page
+    /// token (`token.split('___')[0]`) on graph.facebook.com.
+    async fn channel_analytics(
+        &self,
+        ctx: &ProviderContext,
+        secrets: &Secrets,
+        days: u32,
+        offset: u32,
+    ) -> Result<Vec<AnalyticsMetric>, AnalyticsError> {
+        self.insights(secrets)?.account(ctx.now(), days, offset).await
+    }
+
+    /// Postiz `postAnalytics` (instagram.provider.ts:1529-1735).
+    async fn post_analytics(
+        &self,
+        ctx: &ProviderContext,
+        secrets: &Secrets,
+        release: &Release,
+    ) -> Result<Vec<AnalyticsMetric>, AnalyticsError> {
+        self.insights(secrets)?.media(ctx.now(), &release.id).await
     }
 
     fn needs_media_host(&self) -> bool {

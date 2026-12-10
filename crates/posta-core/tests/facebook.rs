@@ -540,7 +540,10 @@ async fn comments_choice_asks_for_both_comment_permissions() {
     let fb = Fb::new().await;
     let info = fb.posta.providers().await.remove(0);
     let opts = info.oauth.unwrap().optional_scopes;
-    assert_eq!(opts.len(), 1);
+    assert_eq!(opts.len(), 2);
+    // The second choice is statistics (analytics.rs tests cover it).
+    assert_eq!(opts[1].key, "analytics");
+    assert_eq!(opts[1].scopes, ["read_insights"]);
     assert_eq!(opts[0].key, "comments");
     assert_eq!(opts[0].label, "Also post thread replies as comments");
     assert_eq!(

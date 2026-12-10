@@ -7,8 +7,9 @@ use anyhow::{Context, Result, anyhow, bail};
 use chrono::{DateTime, Utc};
 use clap::{Args, Parser, Subcommand};
 use posta_core::{
-    ConnectOutcome, CopyKind, CopyPost, Fields, LateAction, NewPost, PostMode, PostQuery,
-    PostStatus, Posta, Repeat, SeriesPatch, SignatureInput, TemplateInput, default_data_dir,
+    AnalyticsMetric, ConnectOutcome, CopyKind, CopyPost, Fields, LateAction, NewPost, PostMode,
+    PostQuery, PostStatus, Posta, Repeat, SeriesPatch, SignatureInput, TemplateInput,
+    default_data_dir,
 };
 use serde::Serialize;
 
@@ -44,6 +45,10 @@ enum Cmd {
     /// TikTok photos, ...). The secret key is never printed.
     #[command(subcommand)]
     Bucket(BucketCmd),
+    /// Statistics read live from the platform (Facebook, Instagram,
+    /// TikTok). Others answer "not available".
+    #[command(subcommand)]
+    Analytics(AnalyticsCmd),
     /// Recurring posts: list, change or stop them. Create one with
     /// `posta post create --at ... --repeat ...`.
     #[command(subcommand)]
@@ -275,6 +280,26 @@ enum MediaCmd {
 }
 
 #[derive(Subcommand)]
+enum AnalyticsCmd {
+    /// A channel's statistics: `posta analytics channel <id> --days 30`.
+    Channel {
+        id: String,
+        /// One of the platform's ranges (`posta providers`, analytics.days).
+        #[arg(long, default_value_t = 7)]
+        days: u32,
+        /// Ask the platform again instead of using an answer from the last hour.
+        #[arg(long)]
+        refresh: bool,
+    },
+    /// A published post's statistics.
+    Post {
+        id: String,
+        #[arg(long)]
+        refresh: bool,
+    },
+}
+
+#[derive(Subcommand)]
 enum BucketCmd {
     /// Show the saved bucket settings (without the secret key).
     Show,
@@ -441,6 +466,38 @@ impl Out {
         }
         Ok(())
     }
+}
+
+/// One line per metric (its period value, and the previous period's), or
+/// the reason there are none.
+fn analytics_lines(title: &str, reason: Option<&str>, metrics: &[AnalyticsMetric]) -> String {
+    if let Some(r) = reason {
+        return r.to_string();
+    }
+    if metrics.is_empty() {
+        return format!("{title}: the platform reported no statistics.");
+    }
+    let num = |v: f64| {
+        if v.fract() == 0.0 {
+            format!("{v:.0}")
+        } else {
+            format!("{v:.2}")
+        }
+    };
+    let mut lines = vec![format!("{title}:")];
+    for m in metrics {
+        let mut l = format!(
+            "  {}: {}{}",
+            m.label,
+            m.total.map(num).unwrap_or_else(|| "-".into()),
+            if m.percent { "%" } else { "" }
+        );
+        if let Some(p) = &m.previous {
+            l.push_str(&format!(" (previous period: {})", num(p.total)));
+        }
+        lines.push(l);
+    }
+    lines.join("\n")
 }
 
 fn fmt_time(t: Option<DateTime<Utc>>) -> String {
@@ -793,6 +850,24 @@ async fn run(cli: Cli) -> Result<()> {
                 posta.clear_media_bucket().await?;
                 out.print(&serde_json::json!({ "cleared": true }), || {
                     "Forgot the storage bucket settings. The files already in the bucket are not deleted.".into()
+                })?;
+            }
+        },
+        Cmd::Analytics(a) => match a {
+            AnalyticsCmd::Channel { id, days, refresh } => {
+                let a = posta.channel_analytics(&id, days, refresh).await?;
+                out.print(&a, || {
+                    analytics_lines(
+                        &format!("{} to {}", a.from, a.to),
+                        a.reason.as_deref(),
+                        &a.metrics,
+                    )
+                })?;
+            }
+            AnalyticsCmd::Post { id, refresh } => {
+                let a = posta.post_analytics(&id, refresh).await?;
+                out.print(&a, || {
+                    analytics_lines("Post", a.reason.as_deref(), &a.metrics)
                 })?;
             }
         },

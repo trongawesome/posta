@@ -191,7 +191,7 @@ async fn list_filters_page_newest_first_and_find_posts_needing_attention() {
         .into_iter()
         .map(|p| p.id)
         .collect();
-    assert_eq!(late_ids, [late.id.clone()]);
+    assert_eq!(late_ids, std::slice::from_ref(&late.id));
 
     let attention = |offset| PostQuery {
         needs_attention: true,

@@ -2,6 +2,7 @@
 //! facade, [`Posta`]. The CLI, MCP server and desktop app are thin fronts
 //! over it (see `docs/CONTRACT.md`).
 
+pub mod analytics;
 pub mod calendar;
 pub mod channel_org;
 pub mod clock;
@@ -33,6 +34,11 @@ use serde_json::Value;
 use tokio::sync::{Notify, Semaphore};
 use uuid::Uuid;
 
+pub use analytics::{
+    Aggregation, AnalyticsBreakdown, AnalyticsError, AnalyticsMetric, AnalyticsPoint,
+    AnalyticsStatus, AnalyticsSupport, BreakdownPart, ChannelAnalytics, PermissionHint,
+    PostAnalytics, PreviousPeriod,
+};
 pub use channel_org::{Customer, DEFAULT_TIME_SLOTS};
 pub use clock::{Clock, MockClock, RecordingSleeper, Sleeper, SystemClock, TokioSleeper};
 pub use error::{Error, Result};
@@ -103,6 +109,8 @@ pub(crate) struct Inner {
     pub(crate) change_seq: AtomicU64,
     /// `POSTA_OAUTH_BOUNCE_URL`, read once at open.
     pub(crate) sign_in_page_env: Option<String>,
+    /// Analytics results kept for an hour (`analytics.rs`).
+    pub(crate) analytics_cache: analytics::Cache,
 }
 
 /// Secret-store key of the media bucket settings.
@@ -166,6 +174,7 @@ impl Posta {
                 media_host: Mutex::new(HostSlot::default()),
                 change_seq: AtomicU64::new(0),
                 sign_in_page_env: std::env::var(oauth::BOUNCE_URL_ENV).ok(),
+                analytics_cache: analytics::Cache::default(),
             }),
         })
     }
@@ -331,6 +340,8 @@ impl Posta {
             }
         })?;
         self.inner.secrets.set(&id, &connected.secrets)?;
+        // A reconnect may add the statistics permission: ask again.
+        self.forget_analytics(&id);
         self.changed();
         self.get_channel(&id).await
     }
