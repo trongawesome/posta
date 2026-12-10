@@ -3,14 +3,19 @@
 //! Each command is a thin wrapper: the work is in [`ops`], plain async
 //! functions over `&Posta` that tests can call without a window. The frontend
 //! calls every command as `invoke(name, { args })`, so each command takes
-//! exactly one `args` parameter. Errors cross to the UI as plain strings.
+//! exactly one `args` parameter. Errors cross to the UI as `{ code, message }`
+//! ([`CmdError`]): `message` is a sentence to show as is, `code` is the core's
+//! stable error kind (`media_host_required`, `connect`, `not_found`, ...).
+
+use std::collections::HashMap;
 
 use chrono::{DateTime, Utc};
 use posta_core::{
-    Channel, Fields, LateAction, Media, NewPost, Post, PostPatch, PostStatus, Posta, ProviderInfo,
-    SchedulerStatus,
+    AppCredentialStatus, BucketConfig, Channel, ConnectOutcome, ConnectStart, Fields, LateAction,
+    Media, NewPost, Post, PostPatch, PostStatus, Posta, ProviderInfo, SchedulerStatus, SendFrom,
 };
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use tauri::State;
 
 // ------------------------------------------------------------------ arguments
@@ -71,6 +76,65 @@ pub struct SetChannelDisabledArgs {
     pub disabled: bool,
 }
 
+/// `begin_connect`: the provider and the app credentials the user pasted
+/// (empty values fall back to the ones saved from an earlier sign-in).
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BeginConnectArgs {
+    pub provider: String,
+    #[serde(default)]
+    pub app_fields: Fields,
+}
+
+/// A browser sign-in in progress.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionArgs {
+    pub session_id: String,
+}
+
+/// `finish_connect_with_url`: the address the browser ended up on.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FinishWithUrlArgs {
+    pub session_id: String,
+    pub url: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChooseAccountsArgs {
+    pub session_id: String,
+    pub account_ids: Vec<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct ProviderArgs {
+    pub provider: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct BucketArgs {
+    pub config: BucketConfig,
+}
+
+/// `test_media_bucket`: the settings to test, or none for the saved ones.
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct TestBucketArgs {
+    #[serde(default)]
+    pub config: Option<BucketConfig>,
+}
+
+/// `run_provider_tool`: `input` is passed to the tool as its arguments.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RunToolArgs {
+    pub channel_id: String,
+    pub tool: String,
+    #[serde(default)]
+    pub input: Value,
+}
+
 /// One row of a post's attempt log, as the UI shows it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -81,18 +145,32 @@ pub struct Attempt {
     pub message: Option<String>,
 }
 
-/// Error returned to the frontend as a plain string.
-pub type CmdResult<T> = Result<T, String>;
+/// An error as the frontend gets it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct CmdError {
+    /// The core's stable error kind ([`posta_core::Error::code`]).
+    pub code: String,
+    /// A sentence the UI can show as is.
+    pub message: String,
+}
 
-/// Turns a core error into a sentence the UI can show as is.
-pub fn message(e: posta_core::Error) -> String {
+impl std::fmt::Display for CmdError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.message)
+    }
+}
+
+pub type CmdResult<T> = Result<T, CmdError>;
+
+/// Turns a core error into a [`CmdError`].
+pub fn message(e: posta_core::Error) -> CmdError {
     use posta_core::Error;
-    match e {
-        // "invalid input: pick at least one channel" reads better without the prefix.
-        Error::Invalid(m) => capitalize(&m),
+    let code = e.code().to_string();
+    let message = match e {
         Error::NotFound(what) => format!("Could not find {what}. It may have been deleted."),
         other => capitalize(&other.to_string()),
-    }
+    };
+    CmdError { code, message }
 }
 
 fn capitalize(s: &str) -> String {
@@ -196,6 +274,96 @@ pub mod ops {
                 message,
             })
             .collect())
+    }
+
+    // -------------------------------------------------------- browser sign-in
+
+    /// Starts a browser sign-in. The UI opens `authUrl` with the opener
+    /// plugin, then calls `finish_connect`.
+    pub async fn begin_connect(p: &Posta, a: BeginConnectArgs) -> CmdResult<ConnectStart> {
+        p.begin_connect(&a.provider, a.app_fields)
+            .await
+            .map_err(message)
+    }
+
+    /// Waits for the browser to come back (up to the core's timeout). It runs
+    /// on the async runtime, never on the UI thread, and `cancel_connect`
+    /// ends it early with a `connect` error.
+    pub async fn finish_connect(p: &Posta, a: SessionArgs) -> CmdResult<ConnectOutcome> {
+        p.finish_connect(&a.session_id).await.map_err(message)
+    }
+
+    pub async fn finish_connect_with_url(
+        p: &Posta,
+        a: FinishWithUrlArgs,
+    ) -> CmdResult<ConnectOutcome> {
+        p.finish_connect_with_url(&a.session_id, &a.url)
+            .await
+            .map_err(message)
+    }
+
+    /// Ends a sign-in. A session that already ended (finished, timed out or
+    /// cancelled) is not an error: the user only wants it gone.
+    pub async fn cancel_connect(p: &Posta, a: SessionArgs) -> CmdResult<()> {
+        match p.cancel_connect(&a.session_id).await {
+            Err(posta_core::Error::NotFound(_)) => Ok(()),
+            r => r.map_err(message),
+        }
+    }
+
+    pub async fn choose_accounts(p: &Posta, a: ChooseAccountsArgs) -> CmdResult<Vec<Channel>> {
+        p.choose_accounts(&a.session_id, a.account_ids)
+            .await
+            .map_err(message)
+    }
+
+    /// Whether app credentials are saved for an `oauth` provider (secrets
+    /// are never returned).
+    pub async fn oauth_app(p: &Posta, a: ProviderArgs) -> CmdResult<AppCredentialStatus> {
+        p.oauth_app(&a.provider).await.map_err(message)
+    }
+
+    // ------------------------------------------------------------ media host
+
+    pub async fn media_bucket(p: &Posta) -> CmdResult<Option<BucketConfig>> {
+        p.media_bucket().await.map_err(message)
+    }
+
+    pub async fn set_media_bucket(p: &Posta, a: BucketArgs) -> CmdResult<BucketConfig> {
+        p.set_media_bucket(a.config).await.map_err(message)
+    }
+
+    /// Uploads, fetches and deletes a small file; returns the URL it fetched.
+    pub async fn test_media_bucket(p: &Posta, a: TestBucketArgs) -> CmdResult<String> {
+        p.test_media_bucket(a.config).await.map_err(message)
+    }
+
+    pub async fn clear_media_bucket(p: &Posta) -> CmdResult<()> {
+        p.clear_media_bucket().await.map_err(message)
+    }
+
+    // ----------------------------------------------------------------- posts
+
+    /// The checks `create_post` runs, without saving anything.
+    pub async fn validate_post(p: &Posta, a: NewPost) -> CmdResult<()> {
+        p.validate_post(&a).await.map_err(message)
+    }
+
+    /// Where each channel's post would be sent from: `{channelId: sendFrom}`.
+    pub async fn predict_send_from(p: &Posta, a: NewPost) -> CmdResult<HashMap<String, SendFrom>> {
+        p.predict_send_from(&a).await.map_err(message)
+    }
+
+    /// Calls a provider tool for a channel (dynamic setting choices).
+    pub async fn run_provider_tool(p: &Posta, a: RunToolArgs) -> CmdResult<Value> {
+        let input = if a.input.is_null() {
+            Value::Object(Default::default())
+        } else {
+            a.input
+        };
+        p.run_provider_tool(&a.channel_id, &a.tool, input)
+            .await
+            .map_err(message)
     }
 }
 
@@ -306,4 +474,95 @@ pub async fn set_channel_disabled(
 #[tauri::command]
 pub async fn attempts(posta: State<'_, Posta>, args: IdArgs) -> CmdResult<Vec<Attempt>> {
     ops::attempts(&posta, args).await
+}
+
+#[tauri::command]
+pub async fn begin_connect(
+    posta: State<'_, Posta>,
+    args: BeginConnectArgs,
+) -> CmdResult<ConnectStart> {
+    ops::begin_connect(&posta, args).await
+}
+
+#[tauri::command]
+pub async fn finish_connect(
+    posta: State<'_, Posta>,
+    args: SessionArgs,
+) -> CmdResult<ConnectOutcome> {
+    ops::finish_connect(&posta, args).await
+}
+
+#[tauri::command]
+pub async fn finish_connect_with_url(
+    posta: State<'_, Posta>,
+    args: FinishWithUrlArgs,
+) -> CmdResult<ConnectOutcome> {
+    ops::finish_connect_with_url(&posta, args).await
+}
+
+#[tauri::command]
+pub async fn cancel_connect(posta: State<'_, Posta>, args: SessionArgs) -> CmdResult<()> {
+    ops::cancel_connect(&posta, args).await
+}
+
+#[tauri::command]
+pub async fn choose_accounts(
+    posta: State<'_, Posta>,
+    args: ChooseAccountsArgs,
+) -> CmdResult<Vec<Channel>> {
+    ops::choose_accounts(&posta, args).await
+}
+
+#[tauri::command]
+pub async fn oauth_app(
+    posta: State<'_, Posta>,
+    args: ProviderArgs,
+) -> CmdResult<AppCredentialStatus> {
+    ops::oauth_app(&posta, args).await
+}
+
+#[tauri::command]
+pub async fn media_bucket(
+    posta: State<'_, Posta>,
+    args: NoArgs,
+) -> CmdResult<Option<BucketConfig>> {
+    let _ = args;
+    ops::media_bucket(&posta).await
+}
+
+#[tauri::command]
+pub async fn set_media_bucket(
+    posta: State<'_, Posta>,
+    args: BucketArgs,
+) -> CmdResult<BucketConfig> {
+    ops::set_media_bucket(&posta, args).await
+}
+
+#[tauri::command]
+pub async fn test_media_bucket(posta: State<'_, Posta>, args: TestBucketArgs) -> CmdResult<String> {
+    ops::test_media_bucket(&posta, args).await
+}
+
+#[tauri::command]
+pub async fn clear_media_bucket(posta: State<'_, Posta>, args: NoArgs) -> CmdResult<()> {
+    let _ = args;
+    ops::clear_media_bucket(&posta).await
+}
+
+#[tauri::command]
+pub async fn validate_post(posta: State<'_, Posta>, args: NewPost) -> CmdResult<()> {
+    ops::validate_post(&posta, args).await
+}
+
+#[tauri::command]
+pub async fn predict_send_from(
+    posta: State<'_, Posta>,
+    args: NewPost,
+) -> CmdResult<HashMap<String, SendFrom>> {
+    ops::predict_send_from(&posta, args).await
+}
+
+#[tauri::command]
+pub async fn run_provider_tool(posta: State<'_, Posta>, args: RunToolArgs) -> CmdResult<Value> {
+    ops::run_provider_tool(&posta, args).await
 }

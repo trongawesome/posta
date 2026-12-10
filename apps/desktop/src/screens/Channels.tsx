@@ -1,11 +1,13 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { format } from "date-fns";
-import { Check, ChevronRight, Copy, ExternalLink, Info, KeyRound, Loader2, Lock } from "lucide-react";
+import { Check, ChevronDown, ChevronRight, ExternalLink, KeyRound, Loader2, Lock, Sparkles } from "lucide-react";
 import * as api from "../lib/api";
 import { navigate, routeHref, useStore } from "../lib/store";
 import type { Channel, PickableAccount, ProviderInfo, SignInSession } from "../lib/types";
 import { PlatformMark, oauthSteps, platformMeta, setupSteps } from "../lib/platforms";
-import { Avatar, Button, EmptyState, ErrorNote, IconButton, PageHeader, Spinner, TextField, useToast } from "../components/ui";
+import { guideFor, type Guide } from "../lib/guides";
+import { CopyBox, GuideBefore, GuideLimits, GuideSteps, GuideTroubleshooting, StepList, type GuideValues } from "../components/Guide";
+import { Avatar, Button, EmptyState, ErrorNote, PageHeader, Spinner, TextField, useToast } from "../components/ui";
 
 // ---------------------------------------------------------------- list
 
@@ -208,10 +210,14 @@ export function ChannelSetup({ providerId, reconnect }: { providerId: string; re
 
 // ---------------------------------------------------------------- paste-a-token platforms
 
+/** Initial form values: the defaults the provider gives (Bluesky's service address). */
+const initialValues = (info: ProviderInfo) => Object.fromEntries(info.fields.filter((f) => f.defaultValue).map((f) => [f.key, f.defaultValue as string]));
+const isRequired = (f: ProviderInfo["fields"][number]) => f.required !== false;
+
 function FieldsSetup({ info, reconnecting }: { info: ProviderInfo; reconnecting?: Channel }) {
   const { reloadChannels } = useStore();
   const toast = useToast();
-  const [values, setValues] = useState<Record<string, string>>({});
+  const [values, setValues] = useState<Record<string, string>>(() => initialValues(info));
   const [focused, setFocused] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -219,7 +225,8 @@ function FieldsSetup({ info, reconnecting }: { info: ProviderInfo; reconnecting?
 
   const meta = platformMeta(info.id);
   const steps = setupSteps(info);
-  const missing = info.fields.filter((f) => !values[f.key]?.trim());
+  const required = info.fields.filter(isRequired);
+  const missing = required.filter((f) => !values[f.key]?.trim());
 
   const connect = async () => {
     setBusy(true);
@@ -246,7 +253,7 @@ function FieldsSetup({ info, reconnecting }: { info: ProviderInfo; reconnecting?
         {meta.needs && <p className="mt-1 text-muted">You need: {meta.needs}</p>}
         {reconnecting && <p className="mt-1 text-muted">Paste fresh details for {reconnecting.username ?? reconnecting.name}. Its scheduled posts stay as they are.</p>}
         <PortalLink meta={meta} />
-        <Steps
+        <StepList
           items={steps.map((s) => ({
             text: s.text,
             active: !!s.fieldKey && focused === s.fieldKey,
@@ -258,7 +265,7 @@ function FieldsSetup({ info, reconnecting }: { info: ProviderInfo; reconnecting?
       <section aria-labelledby="fields-h" className="self-start">
         <div className="rounded-[8px] border border-line">
           {connected ? (
-            <Connected info={info} channel={connected} reconnected={!!reconnecting} />
+            <Connected info={info} channels={[connected]} reconnected={!!reconnecting} />
           ) : (
             <form
               className="flex flex-col gap-4 p-5"
@@ -273,9 +280,10 @@ function FieldsSetup({ info, reconnecting }: { info: ProviderInfo; reconnecting?
               {info.fields.map((f, i) => (
                 <div key={f.key} onFocus={() => setFocused(f.key)} onBlur={() => setFocused(null)}>
                   <TextField
-                    label={f.label}
+                    label={isRequired(f) ? f.label : `${f.label} (optional)`}
                     kind={f.kind}
                     value={values[f.key] ?? ""}
+                    placeholder={f.defaultValue ?? undefined}
                     onChange={(v) => {
                       setValues((x) => ({ ...x, [f.key]: v }));
                       setError(null);
@@ -290,7 +298,7 @@ function FieldsSetup({ info, reconnecting }: { info: ProviderInfo; reconnecting?
                 <Button type="submit" variant="primary" busy={busy} disabled={missing.length > 0}>
                   {busy ? "Testing" : "Test connection"}
                 </Button>
-                <p className="text-[12px] text-muted">{missing.length ? `${missing.length} of ${info.fields.length} still to fill in` : "Saved only if the test passes"}</p>
+                <p className="text-[12px] text-muted">{missing.length ? `${missing.length} of ${required.length} still to fill in` : "Saved only if the test passes"}</p>
               </div>
             </form>
           )}
@@ -303,25 +311,81 @@ function FieldsSetup({ info, reconnecting }: { info: ProviderInfo; reconnecting?
 
 // ---------------------------------------------------------------- OAuth platforms
 
-type Stage = { name: "keys" } | { name: "waiting"; session: SignInSession } | { name: "choose"; session: SignInSession; accounts: PickableAccount[] } | { name: "done"; channel: Channel };
+type Stage =
+  | { name: "keys" }
+  | { name: "waiting"; session: SignInSession }
+  | { name: "choose"; session: SignInSession; accounts: PickableAccount[] }
+  | { name: "done"; channels: Channel[] };
 
 function OAuthSetup({ info, reconnecting }: { info: ProviderInfo; reconnecting?: Channel }) {
+  const meta = platformMeta(info.id);
+  const guide = guideFor(info.id);
+  // Facebook, Instagram, TikTok: "Connect with Posta" first, own keys under Advanced.
+  const advanced = !!meta.ownKeysAdvanced;
+  const [open, setOpen] = useState(!advanced || !!reconnecting);
+
+  return (
+    <div className="mx-auto flex max-w-[980px] flex-col gap-6 px-6 py-8">
+      {advanced ? <ConnectWithPosta info={info} /> : !reconnecting && <ConnectPaths info={info} />}
+
+      {/* The limits come before any setup step. */}
+      {guide && <GuideLimits guide={guide} />}
+
+      {advanced ? (
+        <section className="rounded-[8px] border border-line">
+          <button
+            type="button"
+            aria-expanded={open}
+            aria-controls="own-keys"
+            onClick={() => setOpen((o) => !o)}
+            className="flex w-full items-start gap-3 rounded-[8px] px-4 py-3.5 text-left hover:bg-[#fcfcfb]"
+          >
+            <KeyRound size={15} className="mt-0.5 shrink-0 text-muted" aria-hidden />
+            <span className="flex-1">
+              <span className="flex items-center gap-2 font-medium">
+                Advanced: use my own developer app
+                <span className="rounded-full bg-hover px-1.5 py-px text-[11px] font-medium text-muted">Free</span>
+              </span>
+              <span className="mt-0.5 block text-muted">
+                You create an app{meta.portal ? ` at ${meta.portal.label}` : ""} and sign in through it. It stays unreviewed, so read the limits above first.
+              </span>
+            </span>
+            <ChevronDown size={16} className={`mt-0.5 shrink-0 text-muted transition-transform ${open ? "rotate-180" : ""}`} aria-hidden />
+          </button>
+          {open && (
+            <div id="own-keys" className="border-t border-line px-4 py-5">
+              <OwnKeys info={info} guide={guide} reconnecting={reconnecting} />
+            </div>
+          )}
+        </section>
+      ) : (
+        <OwnKeys info={info} guide={guide} reconnecting={reconnecting} />
+      )}
+    </div>
+  );
+}
+
+/** The own-keys path: the guide on the left, the keys and sign-in on the right. */
+function OwnKeys({ info, guide, reconnecting }: { info: ProviderInfo; guide?: Guide; reconnecting?: Channel }) {
   const { reloadChannels } = useStore();
   const toast = useToast();
   const meta = platformMeta(info.id);
   const [values, setValues] = useState<Record<string, string>>({});
-  const [redirect, setRedirect] = useState<string | null>(null);
-  const [redirectError, setRedirectError] = useState<string | null>(null);
+  const [saved, setSaved] = useState<{ configured: boolean; fields: Record<string, unknown> } | null>(null);
   const [stage, setStage] = useState<Stage>({ name: "keys" });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const sessionRef = useRef<string | null>(null);
 
+  // Keys saved from an earlier sign-in: pre-fill the non-secret ones; empty secrets reuse the saved ones.
   useEffect(() => {
     api
-      .oauthRedirectUri(info.id)
-      .then(setRedirect)
-      .catch((e: Error) => setRedirectError(e.message));
+      .oauthApp(info.id)
+      .then((st) => {
+        setSaved(st);
+        if (st.configured) setValues((v) => ({ ...Object.fromEntries(Object.entries(st.fields).map(([k, x]) => [k, String(x)])), ...v }));
+      })
+      .catch(() => setSaved({ configured: false, fields: {} }));
   }, [info.id]);
 
   // Leaving the screen ends a sign-in that is still waiting.
@@ -332,18 +396,22 @@ function OAuthSetup({ info, reconnecting }: { info: ProviderInfo; reconnecting?:
     [],
   );
 
-  const missing = info.fields.filter((f) => !values[f.key]?.trim());
-  const steps = oauthSteps(info);
+  const redirect = info.oauth?.redirectUri ?? null;
+  const redirectNote = info.oauth?.anyPort ? `${info.name} accepts any port on this address, so it is shown without one. Posta picks a free port when you sign in.` : null;
+  const values_: GuideValues = { redirect_uri: redirect };
+  const helpFor = (key: string) => guide?.fields.find((f) => f.key === key)?.help;
+  const required = info.fields.filter(isRequired);
+  const missing = required.filter((f) => !values[f.key]?.trim() && !saved?.configured);
 
-  const finish = async (channel: Channel) => {
+  const finish = async (channels: Channel[]) => {
     sessionRef.current = null;
-    setStage({ name: "done", channel });
-    toast(reconnecting ? `${channel.name} reconnected` : `1 ${info.name} account added`);
+    setStage({ name: "done", channels });
+    toast(reconnecting ? `${channels[0]?.name ?? info.name} reconnected` : `${channels.length} ${info.name} account${channels.length === 1 ? "" : "s"} added`);
     await reloadChannels();
   };
 
   const handleResult = async (session: SignInSession, r: Awaited<ReturnType<typeof api.waitForSignIn>>) => {
-    if (r.kind === "connected") await finish(r.channel);
+    if (r.kind === "connected") await finish([r.channel]);
     else setStage({ name: "choose", session, accounts: r.accounts });
   };
 
@@ -352,9 +420,10 @@ function OAuthSetup({ info, reconnecting }: { info: ProviderInfo; reconnecting?:
     setError(null);
     try {
       const fields = Object.fromEntries(info.fields.map((f) => [f.key, (values[f.key] ?? "").trim()]));
-      const session = await api.startSignIn(info.id, fields, reconnecting?.id);
+      const session = await api.startSignIn(info.id, fields);
       sessionRef.current = session.id;
       setStage({ name: "waiting", session });
+      // The wait runs in the backend; the window stays usable and Cancel ends it.
       api
         .waitForSignIn(session.id)
         .then((r) => {
@@ -380,95 +449,95 @@ function OAuthSetup({ info, reconnecting }: { info: ProviderInfo; reconnecting?:
     if (id) await api.cancelSignIn(id).catch(() => {});
   };
 
+  const waiting = stage.name === "waiting" || stage.name === "choose";
+
   return (
-    <div className="mx-auto flex max-w-[980px] flex-col gap-8 px-6 py-8">
-      {!reconnecting && <ConnectPaths info={info} />}
+    <div className="grid grid-cols-[minmax(0,1fr)_400px] gap-10">
+      <section aria-labelledby="steps-h">
+        <h2 id="steps-h" className="font-medium">
+          {reconnecting ? `Sign in to ${info.name} again` : "Set up your own app"}
+        </h2>
+        {reconnecting && <p className="mt-1 text-muted">{info.name} asked Posta to sign in again. Use the same app keys as before. Scheduled posts stay as they are.</p>}
+        {guide ? (
+          <>
+            <GuideBefore guide={guide} />
+            <GuideSteps guide={guide} values={values_} redirectNote={redirectNote} activeIndex={waiting ? guide.steps.length - 1 : null} />
+            <GuideTroubleshooting guide={guide} values={values_} />
+          </>
+        ) : (
+          <>
+            {meta.needs && <p className="mt-1 text-muted">You need: {meta.needs}</p>}
+            <PortalLink meta={meta} />
+            <StepList
+              items={oauthSteps(info).map((s, i, all) => ({
+                text: s.text,
+                extra: s.redirect ? <CopyBox value={redirect} note={redirectNote} label="Copy the redirect address" /> : null,
+                done: stage.name === "done" || (i < all.length - 1 && stage.name !== "keys"),
+                active: waiting && i === all.length - 1,
+              }))}
+            />
+          </>
+        )}
+      </section>
 
-      <div className="grid grid-cols-[minmax(0,1fr)_400px] gap-10">
-        <section aria-labelledby="steps-h">
-          <h2 id="steps-h" className="font-medium">
-            {reconnecting ? `Sign in to ${info.name} again` : "Set up your own app"}
-          </h2>
-          {meta.needs && <p className="mt-1 text-muted">You need: {meta.needs}</p>}
-          {reconnecting && <p className="mt-1 text-muted">{info.name} asked Posta to sign in again. Use the same app keys as before. Scheduled posts stay as they are.</p>}
-          <PortalLink meta={meta} />
-          <Steps
-            items={steps.map((s, i) => ({
-              text: s.redirect ? s.text.split("{redirect}")[0].replace(/[:\s]+$/, ":") : s.text,
-              extra: s.redirect ? <RedirectBox value={redirect} error={redirectError} /> : null,
-              after: s.redirect ? s.text.split("{redirect}")[1]?.replace(/^\.\s*/, "") : undefined,
-              done: stage.name === "done" || (i === steps.length - 1 ? false : stage.name !== "keys"),
-              active: (stage.name === "waiting" || stage.name === "choose") && i === steps.length - 1,
-            }))}
-          />
-          {meta.limits && meta.limits.length > 0 && (
-            <aside aria-labelledby="limits-h" className="mt-7 rounded-[8px] border border-line bg-side px-4 py-3.5">
-              <h3 id="limits-h" className="flex items-center gap-1.5 font-medium">
-                <Info size={14} className="text-muted" aria-hidden />
-                Good to know with your own app
-              </h3>
-              <ul className="mt-2 flex list-disc flex-col gap-1.5 pl-5 text-[#3d3d3b] marker:text-faint">
-                {meta.limits.map((l) => (
-                  <li key={l}>{l}</li>
-                ))}
-              </ul>
-            </aside>
+      <section aria-labelledby="signin-h" className="self-start">
+        <div className="rounded-[8px] border border-line">
+          {stage.name === "done" ? (
+            <Connected info={info} channels={stage.channels} reconnected={!!reconnecting} />
+          ) : stage.name === "waiting" ? (
+            <Waiting info={info} session={stage.session} onCancel={cancel} onResult={(r) => void handleResult(stage.session, r)} />
+          ) : stage.name === "choose" ? (
+            <ChooseAccounts info={info} session={stage.session} accounts={stage.accounts} onDone={finish} onCancel={cancel} />
+          ) : (
+            <form
+              className="flex flex-col gap-4 p-5"
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (!missing.length) void start();
+              }}
+            >
+              <h2 id="signin-h" className="font-medium">
+                Paste your app’s keys
+              </h2>
+              {saved?.configured && <p className="-mt-2 text-[12px] text-muted">Keys from your last sign-in are saved. Leave a field empty to use the saved one.</p>}
+              {info.fields.map((f, i) => (
+                <TextField
+                  key={f.key}
+                  label={isRequired(f) ? f.label : `${f.label} (optional)`}
+                  kind={f.kind}
+                  hint={helpFor(f.key) ?? f.hint}
+                  placeholder={saved?.configured && f.kind === "password" ? "Saved. Paste a new one to replace it" : (f.defaultValue ?? undefined)}
+                  value={values[f.key] ?? ""}
+                  onChange={(v) => {
+                    setValues((x) => ({ ...x, [f.key]: v }));
+                    setError(null);
+                  }}
+                  autoFocus={i === 0}
+                  invalid={!!error}
+                />
+              ))}
+              {error && <ErrorNote message={error} />}
+              <div className="flex flex-col gap-2 pt-1">
+                <Button type="submit" variant="primary" busy={busy} disabled={missing.length > 0} className="w-full">
+                  <PlatformGlyphOnDark provider={info.id} />
+                  Sign in with {info.name}
+                </Button>
+                <p className="text-center text-[12px] text-muted">
+                  {missing.length
+                    ? `${missing.length} of ${required.length} still to fill in`
+                    : info.accountSelection
+                      ? "Opens your browser so you can approve Posta, then you choose the accounts"
+                      : "Opens your browser so you can approve Posta"}
+                </p>
+              </div>
+            </form>
           )}
-        </section>
-
-        <section aria-labelledby="signin-h" className="self-start">
-          <div className="rounded-[8px] border border-line">
-            {stage.name === "done" ? (
-              <Connected info={info} channel={stage.channel} reconnected={!!reconnecting} />
-            ) : stage.name === "waiting" ? (
-              <Waiting info={info} session={stage.session} onCancel={cancel} onResult={(r) => void handleResult(stage.session, r)} />
-            ) : stage.name === "choose" ? (
-              <ChooseAccount info={info} session={stage.session} accounts={stage.accounts} onDone={finish} onCancel={cancel} />
-            ) : (
-              <form
-                className="flex flex-col gap-4 p-5"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  if (!missing.length) void start();
-                }}
-              >
-                <h2 id="signin-h" className="font-medium">
-                  Paste your app’s keys
-                </h2>
-                {info.fields.map((f, i) => (
-                  <TextField
-                    key={f.key}
-                    label={f.label}
-                    kind={f.kind}
-                    hint={f.hint}
-                    value={values[f.key] ?? ""}
-                    onChange={(v) => {
-                      setValues((x) => ({ ...x, [f.key]: v }));
-                      setError(null);
-                    }}
-                    autoFocus={i === 0}
-                    invalid={!!error}
-                  />
-                ))}
-                {error && <ErrorNote message={error} />}
-                <div className="flex flex-col gap-2 pt-1">
-                  <Button type="submit" variant="primary" busy={busy} disabled={missing.length > 0} className="w-full">
-                    <PlatformGlyphOnDark provider={info.id} />
-                    Sign in with {info.name}
-                  </Button>
-                  <p className="text-center text-[12px] text-muted">
-                    {missing.length ? `${missing.length} of ${info.fields.length} still to fill in` : "Opens your browser so you can approve Posta"}
-                  </p>
-                </div>
-              </form>
-            )}
-          </div>
-          <p className="mt-3 flex items-start gap-1.5 px-1 text-[12px] text-muted">
-            <Lock size={12} className="mt-0.5 shrink-0" aria-hidden />
-            Your keys and sign-in stay on this computer and are only sent to {info.name}.
-          </p>
-        </section>
-      </div>
+        </div>
+        <p className="mt-3 flex items-start gap-1.5 px-1 text-[12px] text-muted">
+          <Lock size={12} className="mt-0.5 shrink-0" aria-hidden />
+          Your keys and sign-in stay on this computer and are only sent to {info.name}.
+        </p>
+      </section>
     </div>
   );
 }
@@ -481,7 +550,7 @@ function PlatformGlyphOnDark({ provider }: { provider: string }) {
   );
 }
 
-/** "Use my own keys (free)" next to "Connect with Posta (paid, coming soon)". */
+/** X and LinkedIn: "Use my own keys (free)" next to "Connect with Posta (paid, coming soon)". */
 function ConnectPaths({ info }: { info: ProviderInfo }) {
   const meta = platformMeta(info.id);
   return (
@@ -496,7 +565,7 @@ function ConnectPaths({ info }: { info: ProviderInfo }) {
               Use my own keys
               <span className="rounded-full bg-hover px-1.5 py-px text-[11px] font-medium text-muted">Free</span>
             </span>
-            <span className="mt-0.5 block text-muted">You make your own developer app{meta.portal ? ` at ${meta.portal.label}` : ""} and sign in through it. Takes about 15 minutes, once.</span>
+            <span className="mt-0.5 block text-muted">You make your own developer app{meta.portal ? ` at ${meta.portal.label}` : ""} and sign in through it, once.</span>
           </span>
         </label>
         <label className="flex items-start gap-3 rounded-[8px] border border-line bg-side px-4 py-3.5 text-muted" aria-disabled="true">
@@ -507,12 +576,35 @@ function ConnectPaths({ info }: { info: ProviderInfo }) {
               <span className="rounded-full border border-line-strong px-1.5 py-px text-[11px] font-medium">Paid · coming soon</span>
             </span>
             <span id="paid-why" className="mt-0.5 block">
-              One click through Posta’s reviewed app, so posts can be public. Not available yet.
+              One click through Posta’s reviewed app. Not available yet.
             </span>
           </span>
         </label>
       </div>
     </fieldset>
+  );
+}
+
+/** Facebook, Instagram, TikTok: the one-click path is the main option, though not available yet. */
+function ConnectWithPosta({ info }: { info: ProviderInfo }) {
+  return (
+    <section aria-labelledby="posta-connect-h" className="flex items-start gap-4 rounded-[8px] border border-ink bg-white px-5 py-4">
+      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[8px] border border-line bg-side">
+        <Sparkles size={16} aria-hidden />
+      </span>
+      <div className="min-w-0 flex-1">
+        <h2 id="posta-connect-h" className="flex items-center gap-2 font-medium">
+          Connect with Posta
+          <span className="rounded-full border border-line-strong px-1.5 py-px text-[11px] font-medium text-muted">Paid · coming soon</span>
+        </h2>
+        <p className="mt-0.5 text-muted">
+          One click through Posta’s app, which {info.name === "Facebook Page" ? "Meta" : info.name} has reviewed, so your posts can be public. No developer app to make.
+        </p>
+      </div>
+      <Button variant="primary" disabled title="Not available yet">
+        Connect with Posta
+      </Button>
+    </section>
   );
 }
 
@@ -528,57 +620,6 @@ function PortalLink({ meta }: { meta: ReturnType<typeof platformMeta> }) {
       Open {meta.portal.label}
       <ExternalLink size={13} aria-hidden />
     </a>
-  );
-}
-
-function Steps({ items }: { items: { text: string; extra?: ReactNode; after?: string; active?: boolean; done?: boolean }[] }) {
-  return (
-    <ol className="mt-6 flex flex-col">
-      {items.map((s, i) => (
-        <li key={i} className="relative flex gap-3 pb-5 last:pb-0">
-          {i < items.length - 1 && <span className="absolute top-7 bottom-1 left-[11px] w-px bg-line" aria-hidden />}
-          <span
-            className={`relative flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[12px] font-medium transition-colors ${
-              s.done ? "bg-ink text-white" : s.active ? "border border-ink bg-white text-ink" : "border border-line-strong bg-white text-muted"
-            }`}
-            aria-hidden
-          >
-            {s.done ? <Check size={12} /> : i + 1}
-          </span>
-          <div className="min-w-0 flex-1 pt-0.5">
-            <p className={`transition-colors ${s.active ? "text-ink" : "text-[#3d3d3b]"}`}>{s.text}</p>
-            {s.extra}
-            {s.after && <p className="mt-2 text-[#3d3d3b]">{s.after}</p>}
-          </div>
-        </li>
-      ))}
-    </ol>
-  );
-}
-
-function RedirectBox({ value, error }: { value: string | null; error: string | null }) {
-  const [copied, setCopied] = useState(false);
-  if (error) return <p className="mt-2 text-[12px] text-muted">{error} The address will be shown here once it is.</p>;
-  return (
-    <div className="mt-2 flex items-center gap-2 rounded-[8px] border border-line bg-side py-1 pr-1 pl-3">
-      <code className="min-w-0 flex-1 overflow-x-auto font-mono text-[12px] whitespace-nowrap">{value ?? "…"}</code>
-      <IconButton
-        label={copied ? "Copied" : "Copy the redirect address"}
-        disabled={!value}
-        onClick={async () => {
-          if (!value) return;
-          try {
-            await navigator.clipboard.writeText(value);
-            setCopied(true);
-            setTimeout(() => setCopied(false), 1500);
-          } catch {
-            /* clipboard not available */
-          }
-        }}
-      >
-        {copied ? <Check size={14} /> : <Copy size={14} />}
-      </IconButton>
-    </div>
   );
 }
 
@@ -672,7 +713,8 @@ function Waiting({
   );
 }
 
-function ChooseAccount({
+/** After sign-in, for providers with ProviderInfo.accountSelection: pick one or more accounts. */
+function ChooseAccounts({
   info,
   session,
   accounts,
@@ -682,21 +724,20 @@ function ChooseAccount({
   info: ProviderInfo;
   session: SignInSession;
   accounts: PickableAccount[];
-  onDone: (c: Channel) => void;
+  onDone: (c: Channel[]) => void;
   onCancel: () => void;
 }) {
   const meta = platformMeta(info.id);
-  const [chosen, setChosen] = useState<string | null>(accounts.length === 1 ? accounts[0].id : null);
+  const [chosen, setChosen] = useState<string[]>(accounts.length === 1 ? [accounts[0].id] : []);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const name = useId();
 
   const connect = async () => {
-    if (!chosen) return;
+    if (!chosen.length) return;
     setBusy(true);
     setError(null);
     try {
-      onDone(await api.chooseAccount(session.id, chosen));
+      onDone(await api.chooseAccounts(session.id, chosen));
     } catch (e) {
       setError((e as Error).message);
       setBusy(false);
@@ -712,34 +753,40 @@ function ChooseAccount({
       }}
     >
       <fieldset>
-        <legend className="font-medium">{meta.picker ?? "Choose the account"}</legend>
-        <p className="mt-0.5 text-muted">You’re signed in. Pick where Posta should post.</p>
+        <legend className="font-medium">{meta.picker ?? "Choose the accounts to add"}</legend>
+        <p className="mt-0.5 text-muted">You’re signed in. Pick where Posta should post. Each one becomes a channel.</p>
         {accounts.length === 0 ? (
           <p className="mt-3 rounded-[8px] border border-line px-3 py-3 text-muted">
             {info.name} didn’t list anything you can post to. Check that you are an admin, then sign in again.
           </p>
         ) : (
           <div className="mt-3 flex flex-col gap-1.5">
-            {accounts.map((a) => (
-              <label
-                key={a.id}
-                className={`flex items-center gap-3 rounded-[8px] border px-3 py-2.5 ${chosen === a.id ? "border-ink" : "border-line hover:border-line-strong"}`}
-              >
-                <input type="radio" name={name} value={a.id} checked={chosen === a.id} onChange={() => setChosen(a.id)} className="accent-ink" />
-                <Avatar channel={{ id: a.id, name: a.name, provider: info.id, avatarUrl: null }} size={28} />
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate font-medium">{a.name}</span>
-                  <span className="block truncate text-[12px] text-muted">{[a.username && `@${a.username}`, a.kind].filter(Boolean).join(" · ")}</span>
-                </span>
-              </label>
-            ))}
+            {accounts.map((a) => {
+              const on = chosen.includes(a.id);
+              return (
+                <label key={a.id} className={`flex items-center gap-3 rounded-[8px] border px-3 py-2.5 ${on ? "border-ink" : "border-line hover:border-line-strong"}`}>
+                  <input
+                    type="checkbox"
+                    value={a.id}
+                    checked={on}
+                    onChange={() => setChosen((c) => (on ? c.filter((x) => x !== a.id) : [...c, a.id]))}
+                    className="accent-ink"
+                  />
+                  <Avatar channel={{ id: a.id, name: a.name, provider: info.id, avatarUrl: a.avatarUrl ?? null }} size={28} />
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate font-medium">{a.name}</span>
+                    {a.username && <span className="block truncate text-[12px] text-muted">@{a.username}</span>}
+                  </span>
+                </label>
+              );
+            })}
           </div>
         )}
       </fieldset>
       {error && <ErrorNote message={error} />}
       <div className="flex gap-2">
-        <Button type="submit" variant="primary" busy={busy} disabled={!chosen}>
-          Connect
+        <Button type="submit" variant="primary" busy={busy} disabled={!chosen.length}>
+          {chosen.length > 1 ? `Connect ${chosen.length}` : "Connect"}
         </Button>
         <Button variant="ghost" onClick={onCancel}>
           Cancel
@@ -749,17 +796,19 @@ function ChooseAccount({
   );
 }
 
-function Connected({ info, channel, reconnected }: { info: ProviderInfo; channel: Channel; reconnected: boolean }) {
+function Connected({ info, channels, reconnected }: { info: ProviderInfo; channels: Channel[]; reconnected: boolean }) {
+  const first = channels[0];
   return (
     <div className="flex flex-col items-center gap-3 px-6 py-10 text-center" role="status">
       <span className="flex h-10 w-10 items-center justify-center rounded-full bg-[#e7f5ee] text-st-published">
         <Check size={20} aria-hidden />
       </span>
       <div>
-        <p className="font-medium">{reconnected ? `${channel.name} is connected again` : `${info.name} is connected`}</p>
+        <p className="font-medium">
+          {reconnected && first ? `${first.name} is connected again` : channels.length > 1 ? `${channels.length} ${info.name} accounts are connected` : `${info.name} is connected`}
+        </p>
         <p className="mt-0.5 text-muted">
-          Posting as {channel.name}
-          {channel.username ? ` (${channel.username})` : ""}.
+          Posting as {channels.map((c) => (c.username ? `${c.name} (${c.username})` : c.name)).join(", ")}.
         </p>
       </div>
       <div className="mt-2 flex gap-2">

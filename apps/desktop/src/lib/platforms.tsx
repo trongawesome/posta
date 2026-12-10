@@ -1,6 +1,8 @@
-// Simple platform glyphs (plain inline SVG, no official artwork) and the setup
-// guide copy shown on each platform's connect screen. The facts in the guides
-// come from docs/PLATFORM-RULES.md.
+// Simple platform glyphs (plain inline SVG, no official artwork) and short
+// per-platform notes for the connect screens. The own-keys setup guides
+// (limits, steps, troubleshooting) come from docs/guides/steps.json, see
+// ./guides.ts; what a provider needs (fields, redirect address, account
+// choice, media hosting) comes from the core's ProviderInfo.
 
 import type { ReactNode } from "react";
 import type { ProviderInfo } from "./types";
@@ -13,19 +15,16 @@ interface PlatformMeta {
   needs: string;
   /** Steps shown before the per-field steps (paste-a-token platforms). */
   intro?: string[];
-  /**
-   * Own-keys sign-in steps for OAuth platforms. `{redirect}` is replaced with
-   * the redirect address to register.
-   */
-  oauthSteps?: string[];
-  /** The honest limits of using your own unreviewed app, in plain language. */
-  limits?: string[];
   /** How long setup takes, shown in the platform list. */
   effort: string;
-  /** Label of the account picker step, when the platform needs one. */
+  /** Label of the account picker, when the provider asks for one (ProviderInfo.accountSelection). */
   picker?: string;
-  /** Posts need a public media address (Settings > Media hosting). */
-  needsPublicMedia?: boolean;
+  /**
+   * Own keys are an advanced path: "Connect with Posta" is the main option,
+   * because an unreviewed app of your own can barely post (private or
+   * role-only posts).
+   */
+  ownKeysAdvanced?: boolean;
 }
 
 const META: Record<string, PlatformMeta> = {
@@ -34,89 +33,35 @@ const META: Record<string, PlatformMeta> = {
     portal: { label: "developer.x.com", url: "https://developer.x.com/en/portal/dashboard" },
     needs: "An X developer account and an app of your own.",
     effort: "Needs a developer app",
-    oauthSteps: [
-      "Sign in to the X developer portal and create a project with an app inside it.",
-      "Open the app’s User authentication settings. Turn on OAuth 2.0, choose Native app as the type, and set permissions to Read and write.",
-      "Add this callback address exactly as shown: {redirect}. X wants 127.0.0.1 here, not localhost.",
-      "Open Keys and tokens and copy the OAuth 2.0 Client ID. X doesn’t give native apps a secret, so that is all you need.",
-      "Click Sign in with X and approve Posta in your browser.",
-    ],
-    limits: [
-      "X charges for posting through its API: about $0.015 a post, and $0.20 for a post with a link, billed to your developer account.",
-      "X’s docs don’t say whether new apps still get a free allowance.",
-    ],
   },
   linkedin: {
     color: "#0A66C2",
     portal: { label: "linkedin.com/developers", url: "https://www.linkedin.com/developers/apps" },
     needs: "A LinkedIn developer app. It must be linked to a company page you manage.",
     effort: "Needs a developer app",
-    oauthSteps: [
-      "Create an app on LinkedIn Developers. Pick any company page you manage as the app’s page.",
-      "On the Products tab, add Share on LinkedIn and Sign In with LinkedIn using OpenID Connect.",
-      "On the Auth tab, add this authorized redirect address: {redirect}.",
-      "Copy the Client ID and the Primary client secret from the Auth tab and paste them here.",
-      "Click Sign in with LinkedIn and approve Posta in your browser.",
-    ],
-    limits: [
-      "Posts go to your personal profile.",
-      "Posting as a company page needs LinkedIn’s Community Management API, which LinkedIn only grants to registered businesses.",
-    ],
   },
   facebook: {
     color: "#1877F2",
     portal: { label: "developers.facebook.com", url: "https://developers.facebook.com/apps" },
     needs: "A Meta developer app, and admin access to the Facebook Page you want to post to.",
     effort: "Needs a developer app",
-    picker: "Choose the Page to post to",
-    oauthSteps: [
-      "Create an app on Meta for Developers and choose the Business type.",
-      "Add the Facebook Login for Business product. In its settings, add {redirect} as a valid OAuth redirect address.",
-      "Check that you are an admin of the Page. As the app’s creator you already have a role on the app.",
-      "Open App settings, then Basic, and copy the App ID and App secret.",
-      "Click Sign in with Facebook, approve Posta, then choose the Page.",
-    ],
-    limits: [
-      "While your Meta app is in development mode, Meta says what it posts can only be seen by people with a role on the app. That likely includes Page posts.",
-      "Making posts public needs Meta’s App Review and business verification.",
-      "Local addresses like the one above only work while the app is in development mode.",
-    ],
+    picker: "Choose the Pages to post to",
+    ownKeysAdvanced: true,
   },
   instagram: {
     color: "#D62976",
     portal: { label: "developers.facebook.com", url: "https://developers.facebook.com/apps" },
     needs: "An Instagram professional account linked to a Facebook Page, a Meta developer app, and a storage bucket for photos.",
     effort: "Needs a developer app",
-    picker: "Choose the Instagram account",
-    needsPublicMedia: true,
-    oauthSteps: [
-      "Make sure your Instagram account is a professional (business or creator) account linked to a Facebook Page.",
-      "Create a Business app on Meta for Developers, or reuse your Facebook one, and add the Instagram product.",
-      "Add {redirect} as a valid OAuth redirect address.",
-      "Open App settings, then Basic, and copy the App ID and App secret.",
-      "Click Sign in with Instagram, approve Posta, then choose the account.",
-    ],
-    limits: [
-      "Instagram fetches photos from a public web address. Posta uploads them to your own storage bucket for the moment of posting, so set one up under Settings, Media hosting.",
-      "In development mode, posts may only be visible to people with a role on the app. Meta’s docs don’t say for sure.",
-    ],
+    picker: "Choose the Instagram accounts",
+    ownKeysAdvanced: true,
   },
   tiktok: {
     color: "#111111",
     portal: { label: "developers.tiktok.com", url: "https://developers.tiktok.com/apps" },
     needs: "A TikTok developer app with Login Kit and the Content Posting API.",
     effort: "Needs a developer app",
-    oauthSteps: [
-      "Create an app on TikTok for Developers. Add Login Kit for Desktop and the Content Posting API.",
-      "Add {redirect} as a redirect address. TikTok accepts local addresses for desktop apps.",
-      "Copy the Client key and Client secret from the app’s page.",
-      "Click Sign in with TikTok and approve Posta in your browser.",
-    ],
-    limits: [
-      "Until TikTok reviews your app, everything it posts is private, and your account itself must be set to private when posting. At most 5 people a day can use the app.",
-      "To make a post public later, switch your account to public, then set each post to Everyone in TikTok.",
-      "TikTok doesn’t approve apps made only to post to your own accounts, so expect your app to stay unreviewed.",
-    ],
+    ownKeysAdvanced: true,
   },
   bluesky: {
     color: "#1185FE",
@@ -137,7 +82,7 @@ const META: Record<string, PlatformMeta> = {
     effort: "Instant, for testing",
     intro: ["Pick any account name. Posts to this channel are marked published without leaving your computer."],
   },
-  threads: { color: "#111111", needs: "", effort: "Needs a developer app", needsPublicMedia: true },
+  threads: { color: "#111111", needs: "", effort: "Needs a developer app" },
 };
 
 const FALLBACK: PlatformMeta = { color: "#6b6b6b", intro: [], needs: "", effort: "" };
@@ -157,16 +102,20 @@ export function setupSteps(p: ProviderInfo): { text: string; fieldKey?: string }
   return steps;
 }
 
-/** Numbered own-keys steps for OAuth platforms. Steps with `redirect` contain `{redirect}`. */
+/**
+ * Generic own-keys steps for an OAuth provider that has no guide in
+ * docs/guides/steps.json (for example the mock-oauth test platform).
+ * `redirect` marks the step that shows the redirect address.
+ */
 export function oauthSteps(p: ProviderInfo): { text: string; redirect?: boolean }[] {
-  const meta = platformMeta(p.id);
-  const steps = meta.oauthSteps ?? [
-    `Create a developer app for ${p.name}.`,
-    "Register the redirect address shown here.",
-    "Copy the app’s keys and paste them here.",
-    `Click Sign in with ${p.name}.`,
+  const keys = p.fields.map((f) => f.label.toLowerCase());
+  const keyList = keys.length > 1 ? `${keys.slice(0, -1).join(", ")} and ${keys[keys.length - 1]}` : (keys[0] ?? "keys");
+  return [
+    { text: `Create a developer app for ${p.name}.` },
+    { text: "Register this redirect address in the app:", redirect: true },
+    { text: `Copy the app’s ${keyList} and paste ${keys.length > 1 ? "them" : "it"} here.` },
+    { text: p.accountSelection ? `Click Sign in with ${p.name}, approve Posta, then choose the accounts to add.` : `Click Sign in with ${p.name} and approve Posta.` },
   ];
-  return steps.map((s) => (s.includes("{redirect}") ? { text: s, redirect: true } : { text: s }));
 }
 
 // ---------------------------------------------------------------- glyphs

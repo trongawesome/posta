@@ -105,6 +105,19 @@ pub fn run() {
             commands::set_late_window_minutes,
             commands::set_channel_disabled,
             commands::attempts,
+            commands::begin_connect,
+            commands::finish_connect,
+            commands::finish_connect_with_url,
+            commands::cancel_connect,
+            commands::choose_accounts,
+            commands::oauth_app,
+            commands::media_bucket,
+            commands::set_media_bucket,
+            commands::test_media_bucket,
+            commands::clear_media_bucket,
+            commands::validate_post,
+            commands::predict_send_from,
+            commands::run_provider_tool,
         ])
         .build(tauri::generate_context!())
         .expect("error while building Posta");

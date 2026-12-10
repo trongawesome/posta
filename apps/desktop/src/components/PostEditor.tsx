@@ -28,11 +28,11 @@ import { toEditorHtml } from "../lib/text";
 import { Button, escapeLayer } from "./ui";
 
 /**
- * Store posts with no formatting as plain text. posta-core does not yet turn
- * HTML into each platform's format before sending (posta-text can), so plain
- * posts stay exactly as they were. Formatted posts are stored as HTML.
- * TODO(core): set to false once core sends through posta-text's
- * strip_html_validation.
+ * Store posts with no formatting as plain text; formatted posts are stored as
+ * HTML. posta-core turns stored text into each platform's format before it
+ * checks and sends a post (posta-text's strip_html_validation, through
+ * text::for_provider), and plain text passes through it unchanged, so this
+ * only keeps unformatted posts readable in the database and in exports.
  */
 const STORE_PLAIN_WHEN_UNFORMATTED = true;
 

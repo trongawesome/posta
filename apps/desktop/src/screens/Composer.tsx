@@ -3,8 +3,8 @@ import { addHours, format, isToday, isTomorrow, startOfHour } from "date-fns";
 import { ArrowDown, ArrowUp, ChevronDown, Cloud, ExternalLink, Laptop, Plus, Server, Trash2, TriangleAlert, Upload, X } from "lucide-react";
 import * as api from "../lib/api";
 import { navigate, useStore } from "../lib/store";
-import type { Attempt, Channel, Media, MediaRef, Post, PostMode, ProviderInfo, SendFrom, SettingField, ThreadEdit } from "../lib/types";
-import { PlatformMark, platformMeta } from "../lib/platforms";
+import type { Attempt, Channel, ChannelProblem, Media, MediaRef, NewPost, Post, PostMode, ProviderInfo, SendFrom, SettingField, ThreadEdit } from "../lib/types";
+import { PlatformMark } from "../lib/platforms";
 import { countStored, isBlank } from "../lib/text";
 import { PostEditor } from "../components/PostEditor";
 import { PlatformPreview } from "../components/Previews";
@@ -43,7 +43,7 @@ function whenLabel(d: Date) {
 /** Initial values of a provider's setting fields: only the defaults it gives. */
 function initialSettings(fields: SettingField[]): Settings {
   const out: Settings = {};
-  for (const f of fields) if (f.default !== undefined && f.default !== null) out[f.key] = f.default;
+  for (const f of fields) if (f.defaultValue !== undefined && f.defaultValue !== null) out[f.key] = f.defaultValue;
   return out;
 }
 
@@ -73,6 +73,8 @@ export function Composer({ request, onClose }: { request: ComposerRequest; onClo
   const [previewChannel, setPreviewChannel] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** The last save failed because a storage bucket is needed. */
+  const [hostingRefused, setHostingRefused] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
 
   // Load an existing post, with the rest of its thread.
@@ -163,26 +165,44 @@ export function Composer({ request, onClose }: { request: ComposerRequest; onClo
   const past = mode === "schedule" && when.getTime() < Date.now() - 60_000;
   const empty = isBlank(content) && !media.length && Object.values(overrides).every((v) => isBlank(v));
 
-  // Media hosting: some platforms fetch media from a public address.
-  const hosting = useStorageConfigured();
-  const needsHosting = selectedChannels.filter((c) => platformMeta(c.provider).needsPublicMedia);
+  // The post as the core would get it. Used to check it and to say where it sends from.
+  const asNewPost = (m: PostMode): NewPost => {
+    const perChannel: Record<string, { content?: string; settings?: unknown }> = {};
+    for (const id of selected) {
+      const entry: { content?: string; settings?: unknown } = {};
+      if (overrides[id] !== undefined) entry.content = overrides[id];
+      if (settings[id] && Object.keys(settings[id]).length) entry.settings = settings[id];
+      if (Object.keys(entry).length) perChannel[id] = entry;
+    }
+    return {
+      channelIds: selected,
+      content,
+      perChannel,
+      thread: replies.filter((r) => !isBlank(r.content) || r.media.length).map((r) => ({ content: r.content, media: r.media, delayMinutes: r.delayMinutes })),
+      media: media.map((x) => x.id),
+      publishAt: m === "schedule" ? when.toISOString() : null,
+      mode: m,
+    };
+  };
+  const postKey = JSON.stringify(asNewPost(mode));
 
-  // Platform rules that the settings must meet before posting.
-  const settingProblems: string[] = [];
-  for (const c of selectedChannels) {
-    const f = fields[c.provider];
-    if (!f || mode === "draft") continue;
-    const v = settings[c.id] ?? {};
-    for (const field of f) {
-      if (field.required && (field.showIf ? v[field.showIf] : true) && (v[field.key] === undefined || v[field.key] === "")) {
-        settingProblems.push(`${c.name} on ${infoFor(c)?.name}: choose “${field.label.toLowerCase()}”.`);
-      }
-    }
-    if (c.provider === "tiktok") {
-      if (v.discloseCommercial && !v.yourBrand && !v.brandedContent) settingProblems.push("TikTok: choose Your brand, Branded content, or both.");
-      if (v.brandedContent && v.privacy === "SELF_ONLY") settingProblems.push("TikTok: branded content can’t be private. Choose who can see it.");
-    }
-  }
+  // The core's checks (validate_post), one channel at a time so each problem
+  // shows next to its channel. Drafts aren't checked: they can be saved as they are.
+  const checking = !readOnly && mode !== "draft" && selected.length > 0 && !empty && !past;
+  const problems = useDebounced(checking ? postKey : null, (key) => api.problemsByChannel(JSON.parse(key) as NewPost));
+  // Where each channel's post would be sent from (predict_send_from).
+  const predicted = useDebounced(!readOnly && mode !== "draft" && selected.length > 0 ? postKey : null, (key) => api.predictSendFrom(JSON.parse(key) as NewPost));
+
+  // Media hosting: providers whose media must be at a public address (ProviderInfo.needsMediaHost).
+  const hosting = useStorageConfigured();
+  const hasMedia = media.length > 0 || replies.some((r) => r.media.length > 0);
+  const channelProblem = (c: Channel): ChannelProblem | null => (checking ? (problems?.[c.id] ?? null) : null);
+  const needsHosting = selectedChannels.filter(
+    (c) => channelProblem(c)?.code === "media_host_required" || (hasMedia && hosting === false && (infoFor(c)?.needsMediaHost || hostingRefused)),
+  );
+  const shownProblems = selectedChannels
+    .map((c) => ({ channel: c, problem: channelProblem(c) }))
+    .filter((x): x is { channel: Channel; problem: ChannelProblem } => !!x.problem && x.problem.code !== "media_host_required");
 
   let blocker: string | null = null;
   if (!selected.length) blocker = "Choose at least one channel.";
@@ -191,8 +211,9 @@ export function Composer({ request, onClose }: { request: ComposerRequest; onClo
     blocker = overflowing.map((o) => `${o.channel.name} on ${infoFor(o.channel)?.name ?? o.channel.provider} is ${o.over} over`).join(", ") + ".";
   else if (overReplies.length) blocker = `A thread post is over the ${replyLimit?.toLocaleString()} character limit.`;
   else if (replies.length && !canThread) blocker = `${[...new Set(threadless.map((c) => infoFor(c)?.name ?? c.provider))].join(", ")} can’t take a thread. Remove the extra posts or that channel.`;
-  else if (settingProblems.length) blocker = settingProblems[0];
   else if (past) blocker = "That time has passed. Pick a later time or post now.";
+  else if (mode !== "draft" && needsHosting.length) blocker = "Connect a storage bucket in Settings before posting this media.";
+  else if (shownProblems.length) blocker = shownProblems[0].problem.message.replace(/\.?$/, ".");
 
   const toggleChannel = (id: string) => {
     if (editing) return;
@@ -204,6 +225,7 @@ export function Composer({ request, onClose }: { request: ComposerRequest; onClo
     if (blocker) return;
     setSaving(true);
     setError(null);
+    setHostingRefused(false);
     try {
       if (existing) {
         // The thread first: if a change can't be saved yet, nothing is written.
@@ -222,28 +244,14 @@ export function Composer({ request, onClose }: { request: ComposerRequest; onClo
           status: mode === "draft" ? "draft" : "scheduled",
         });
       } else {
-        const perChannel: Record<string, { content?: string; settings?: unknown }> = {};
-        for (const id of selected) {
-          const entry: { content?: string; settings?: unknown } = {};
-          if (overrides[id] !== undefined) entry.content = overrides[id];
-          if (settings[id] && Object.keys(settings[id]).length) entry.settings = settings[id];
-          if (Object.keys(entry).length) perChannel[id] = entry;
-        }
-        await api.createPost({
-          channelIds: selected,
-          content,
-          perChannel,
-          thread: replies.filter((r) => !isBlank(r.content)).map((r) => ({ content: r.content, media: r.media, delayMinutes: r.delayMinutes })),
-          media: media.map((m) => m.id),
-          publishAt: mode === "schedule" ? when.toISOString() : null,
-          mode,
-        });
+        await api.createPost(asNewPost(mode));
       }
       toast(mode === "draft" ? "Saved as draft" : mode === "now" ? "Sending now" : `Scheduled for ${whenLabel(when)}`);
       postsChanged();
       onClose();
     } catch (e) {
-      setError((e as Error).message);
+      if (api.errorCode(e) === "media_host_required") setHostingRefused(true);
+      else setError((e as Error).message);
     } finally {
       setSaving(false);
     }
@@ -307,6 +315,18 @@ export function Composer({ request, onClose }: { request: ComposerRequest; onClo
               )}
 
               <ChannelPicker channels={channels ?? []} selected={selected} onToggle={toggleChannel} locked={editing} />
+              {shownProblems.length > 0 && (
+                <ul className="-mt-2 flex flex-col gap-1" aria-label="Problems to fix before posting">
+                  {shownProblems.map(({ channel: c, problem }) => (
+                    <li key={c.id} className="flex items-start gap-2 text-[12px] text-st-failed" role="alert">
+                      <PlatformMark provider={c.provider} size={12} className="mt-[3px]" />
+                      <span>
+                        <span className="font-medium">{c.name}</span> · {problem.message}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
 
               <div className="rounded-[8px] border border-line focus-within:border-line-strong">
                 {selectedChannels.length > 1 && (
@@ -377,12 +397,12 @@ export function Composer({ request, onClose }: { request: ComposerRequest; onClo
 
               <MediaSection media={media} onChange={setMedia} disabled={readOnly} />
 
-              {needsHosting.length > 0 && hosting === false && (
+              {needsHosting.length > 0 && (
                 <div className="flex items-start gap-2.5 rounded-[8px] border border-line bg-side px-3 py-2.5" role="note">
                   <TriangleAlert size={14} className="mt-0.5 shrink-0 text-st-review" aria-hidden />
                   <p className="flex-1 text-[#3d3d3b]">
-                    {[...new Set(needsHosting.map((c) => infoFor(c)?.name ?? c.provider))].join(" and ")} fetches media from a public web address, so Posta needs a storage
-                    bucket to put it in.{" "}
+                    {[...new Set(needsHosting.map((c) => infoFor(c)?.name ?? c.provider))].join(" and ")} {needsHosting.length > 1 ? "fetch" : "fetches"} media from a public
+                    web address, so Posta needs a storage bucket to put it in.{" "}
                     <a
                       href="#/settings/media-hosting"
                       className="font-medium text-ink underline underline-offset-2"
@@ -419,6 +439,7 @@ export function Composer({ request, onClose }: { request: ComposerRequest; onClo
                   <ChannelSettings
                     key={c.id}
                     channel={c}
+                    problem={channelProblem(c)}
                     info={infoFor(c)}
                     fields={fields[c.provider]!}
                     value={settings[c.id] ?? {}}
@@ -486,7 +507,7 @@ export function Composer({ request, onClose }: { request: ComposerRequest; onClo
               </Button>
             )}
             <div className="min-w-0 flex-1">
-              <SendFromLine channels={selectedChannels} existing={existing} mode={mode} when={when} />
+              <SendFromLine channels={selectedChannels} existing={existing} predicted={predicted} mode={mode} when={when} />
             </div>
             {!readOnly && (
               <>
@@ -541,6 +562,32 @@ function useProviderSettings(providerIds: string[]): Record<string, SettingField
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key]);
   return fields;
+}
+
+/**
+ * Runs `load(key)` a moment after `key` stops changing and returns its latest
+ * result, or null while there is none. A null key clears the result. Results
+ * of keys that have since changed are dropped; failures count as no result.
+ */
+function useDebounced<T>(key: string | null, load: (key: string) => Promise<T>, wait = 350): T | null {
+  const [state, setState] = useState<{ key: string; value: T } | null>(null);
+  const loadRef = useRef(load);
+  loadRef.current = load;
+  useEffect(() => {
+    if (key === null) return;
+    let live = true;
+    const t = setTimeout(() => {
+      loadRef
+        .current(key)
+        .then((value) => live && setState({ key, value }))
+        .catch(() => live && setState(null));
+    }, wait);
+    return () => {
+      live = false;
+      clearTimeout(t);
+    };
+  }, [key, wait]);
+  return key !== null && state?.key === key ? state.value : null;
 }
 
 /** Whether a storage bucket is set up: true, false, or null while checking. */
@@ -730,6 +777,7 @@ function ChannelSettings({
   value,
   onChange,
   disabled,
+  problem,
 }: {
   channel: Channel;
   info?: ProviderInfo;
@@ -737,11 +785,17 @@ function ChannelSettings({
   value: Settings;
   onChange: (v: Settings) => void;
   disabled?: boolean;
+  /** What the core said is wrong with this channel's post, shown in the box too. */
+  problem?: ChannelProblem | null;
 }) {
   const [open, setOpen] = useState(true);
   const bodyId = useId();
-  const set = (k: string, v: unknown) => onChange({ ...value, [k]: v });
-  const shown = fields.filter((f) => !f.showIf || value[f.showIf]);
+  const set = (k: string, v: unknown) => {
+    const next = { ...value };
+    if (v === undefined) delete next[k];
+    else next[k] = v;
+    onChange(next);
+  };
   const tiktok = channel.provider === "tiktok";
   return (
     <section className="rounded-[8px] border border-line">
@@ -762,9 +816,14 @@ function ChannelSettings({
       </button>
       {open && (
         <div id={bodyId} className="flex flex-col gap-3.5 border-t border-line px-3.5 py-3.5">
-          {shown.map((f) => (
-            <SettingInput key={f.key} field={f} value={value[f.key]} onChange={(v) => set(f.key, v)} disabled={disabled} indent={!!f.showIf} />
+          {fields.map((f) => (
+            <SettingInput key={f.key} field={f} channelId={channel.id} value={value[f.key]} onChange={(v) => set(f.key, v)} disabled={disabled} />
           ))}
+          {problem && problem.code !== "media_host_required" && (
+            <p className="text-[12px] text-st-failed" role="alert">
+              {problem.message}
+            </p>
+          )}
           {tiktok && (
             <p className="text-[12px] text-muted">
               By posting, you agree to TikTok’s{" "}
@@ -791,20 +850,38 @@ function ChannelSettings({
   );
 }
 
-function SettingInput({ field, value, onChange, disabled, indent }: { field: SettingField; value: unknown; onChange: (v: unknown) => void; disabled?: boolean; indent?: boolean }) {
+/** Choices for a select whose list comes from the account (SettingField.optionsTool). */
+function useToolOptions(channelId: string, tool: string | null | undefined) {
+  const [state, setState] = useState<{ options: { value: string; label: string }[] | null; error: string | null }>({ options: null, error: null });
+  useEffect(() => {
+    if (!tool) return;
+    let live = true;
+    api
+      .settingOptions(channelId, tool)
+      .then((options) => live && setState({ options, error: null }))
+      .catch((e: Error) => live && setState({ options: [], error: e.message }));
+    return () => {
+      live = false;
+    };
+  }, [channelId, tool]);
+  return state;
+}
+
+function SettingInput({ field, channelId, value, onChange, disabled }: { field: SettingField; channelId: string; value: unknown; onChange: (v: unknown) => void; disabled?: boolean }) {
   const id = useId();
-  const hint = field.hint ? (
-    <p id={`${id}-hint`} className="mt-0.5 text-[12px] text-muted">
-      {field.hint}
+  const tool = useToolOptions(channelId, field.kind === "select" ? field.optionsTool : null);
+  const hintText = tool.error ? `Couldn’t load the choices. ${tool.error}` : field.hint;
+  const hint = hintText ? (
+    <p id={`${id}-hint`} className={`mt-0.5 text-[12px] ${tool.error ? "text-st-failed" : "text-muted"}`}>
+      {hintText}
     </p>
   ) : null;
-  const describedBy = field.hint ? `${id}-hint` : undefined;
-  const wrap = indent ? "ml-6" : "";
+  const describedBy = hintText ? `${id}-hint` : undefined;
 
-  if (field.kind === "toggle") {
+  if (field.kind === "checkbox") {
     const on = !!value;
     return (
-      <div className={`flex items-start justify-between gap-6 ${wrap}`}>
+      <div className="flex items-start justify-between gap-6">
         <div>
           <label htmlFor={id} className="font-medium">
             {field.label}
@@ -826,61 +903,67 @@ function SettingInput({ field, value, onChange, disabled, indent }: { field: Set
       </div>
     );
   }
-  if (field.kind === "checkbox") {
-    return (
-      <div className={`flex items-start gap-2.5 ${wrap}`}>
-        <input
-          id={id}
-          type="checkbox"
-          checked={!!value}
-          disabled={disabled}
-          aria-describedby={describedBy}
-          onChange={(e) => onChange(e.target.checked)}
-          className="mt-[3px] h-3.5 w-3.5 accent-ink"
-        />
-        <div>
-          <label htmlFor={id} className="font-medium">
-            {field.label}
-          </label>
-          {hint}
-        </div>
-      </div>
-    );
-  }
-  const control =
-    field.kind === "select" ? (
+  const text = value === undefined || value === null ? "" : String(value);
+  const inputCls = "w-full max-w-[320px] rounded-[6px] border border-line-strong bg-white px-2 outline-none focus:border-ink";
+  let control: ReactNode;
+  if (field.kind === "select") {
+    const options = field.optionsTool ? (tool.options ?? []) : field.options;
+    const loading = !!field.optionsTool && tool.options === null;
+    control = (
       <select
         id={id}
-        value={(value as string | undefined) ?? ""}
-        disabled={disabled}
+        value={text}
+        disabled={disabled || loading}
         aria-describedby={describedBy}
         aria-required={field.required || undefined}
         onChange={(e) => onChange(e.target.value || undefined)}
-        className={`h-8 w-full max-w-[320px] rounded-[6px] border bg-white px-2 outline-none focus:border-ink ${field.required && !value ? "border-line-strong text-muted" : "border-line-strong"}`}
+        className={`h-8 ${inputCls} ${field.required && !text ? "text-muted" : ""}`}
       >
-        {(field.placeholder || !field.default) && (
+        {(field.defaultValue === undefined || field.defaultValue === null || !text) && (
           <option value="" disabled={field.required}>
-            {field.placeholder ?? "Choose"}
+            {loading ? "Loading…" : field.required ? "Choose" : "None"}
           </option>
         )}
-        {field.options?.map((o) => (
+        {options.map((o) => (
           <option key={o.value} value={o.value}>
             {o.label}
           </option>
         ))}
       </select>
-    ) : (
-      <input
+    );
+  } else if (field.kind === "textarea") {
+    control = (
+      <textarea
         id={id}
-        value={(value as string | undefined) ?? ""}
+        value={text}
         disabled={disabled}
+        maxLength={field.maxLength ?? undefined}
         aria-describedby={describedBy}
-        onChange={(e) => onChange(e.target.value)}
-        className="h-8 w-full max-w-[320px] rounded-[6px] border border-line-strong bg-white px-2 outline-none focus:border-ink"
+        onChange={(e) => onChange(e.target.value || undefined)}
+        rows={3}
+        className={`${inputCls} py-1.5`}
       />
     );
+  } else {
+    control = (
+      <input
+        id={id}
+        type={field.kind === "number" ? "number" : "text"}
+        value={text}
+        disabled={disabled}
+        maxLength={field.maxLength ?? undefined}
+        aria-describedby={describedBy}
+        onChange={(e) => {
+          const v = e.target.value;
+          if (field.kind === "number") onChange(v === "" || Number.isNaN(Number(v)) ? undefined : Number(v));
+          else onChange(v || undefined);
+        }}
+        className={`h-8 ${inputCls}`}
+      />
+    );
+  }
   return (
-    <div className={wrap}>
+    <div>
       <label htmlFor={id} className="mb-1 block font-medium">
         {field.label}
         {field.required && <span className="text-muted"> (required)</span>}
@@ -1103,12 +1186,25 @@ const SEND_FROM: Record<SendFrom, { icon: ReactNode; label: string }> = {
   cloud: { icon: <Cloud size={14} aria-hidden />, label: "Posta cloud" },
 };
 
-function SendFromLine({ channels, existing, mode, when }: { channels: Channel[]; existing: Post | null; mode: PostMode; when: Date }) {
+function SendFromLine({
+  channels,
+  existing,
+  predicted,
+  mode,
+  when,
+}: {
+  channels: Channel[];
+  existing: Post | null;
+  /** From the core's predict_send_from; null while it is being asked. */
+  predicted: Record<string, SendFrom> | null;
+  mode: PostMode;
+  when: Date;
+}) {
   const { provider } = useStore();
   if (mode === "draft" || !channels.length) return null;
   const groups = new Map<SendFrom, Channel[]>();
   for (const c of channels) {
-    const from = existing ? existing.sendFrom : api.expectedSendFrom(c.provider);
+    const from = predicted?.[c.id] ?? existing?.sendFrom ?? "this_computer";
     groups.set(from, [...(groups.get(from) ?? []), c]);
   }
   const needsComputer = groups.has("this_computer") && mode === "schedule";

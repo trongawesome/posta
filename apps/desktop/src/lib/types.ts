@@ -9,6 +9,36 @@ export interface FieldSpec {
   label: string;
   kind: "text" | "password";
   hint?: string | null;
+  /** Value the form starts with (Bluesky's service address). */
+  defaultValue?: string | null;
+  /** Whether the field must be filled. Core default: true. */
+  required?: boolean;
+}
+
+/** A per-post option a provider asks for, rendered as a form field. */
+export interface SettingField {
+  key: string;
+  label: string;
+  kind: "text" | "textarea" | "number" | "select" | "checkbox";
+  required: boolean;
+  hint?: string | null;
+  /** Fixed choices for select. */
+  options: { value: string; label: string }[];
+  /** A provider tool (run_provider_tool) that returns the choices as [{value, label}]. */
+  optionsTool?: string | null;
+  /** Initial value. Left out where the platform's rules forbid a default. */
+  defaultValue?: unknown;
+  /** Longest text allowed, for text and textarea. */
+  maxLength?: number | null;
+}
+
+/** Sign-in details of an oauth provider. */
+export interface OAuthInfo {
+  /** The redirect (callback) address to register in the developer portal. */
+  redirectUri: string;
+  /** Any port on the loopback address is accepted (the address is shown without one). */
+  anyPort: boolean;
+  scopes: string[];
 }
 
 export interface ProviderInfo {
@@ -19,6 +49,19 @@ export interface ProviderInfo {
   maxLength: number;
   supportsThreads: boolean;
   supportsMedia: boolean;
+  /** How post text is converted before sending: normal, markdown, html or none. */
+  editor: string;
+  /** Per-post settings the composer shows for this platform. */
+  settingsFields: SettingField[];
+  /** Dynamic lists the composer can ask for (run_provider_tool). */
+  tools: { name: string; description: string }[];
+  /** The platform can hold a scheduled post itself, this far ahead. */
+  platformScheduling: { minLeadMinutes: number; maxLeadMinutes: number } | null;
+  /** Media must be at a public address, so a storage bucket is needed. */
+  needsMediaHost: boolean;
+  /** After sign-in the user picks which accounts (Pages) to add. */
+  accountSelection: boolean;
+  oauth: OAuthInfo | null;
 }
 
 export interface Channel {
@@ -126,10 +169,48 @@ export interface SchedulerStatus {
 
 export type LateAction = "send" | "skip";
 
-// ---------------------------------------------------------------- additions
-// The shapes below are what the UI expects from core features that are not
-// built yet (OAuth sign-in, media hosting, per-provider post settings) plus
-// the attempt log. The browser mock implements all of them.
+// ---------------------------------------------------------------- additions (posta-core 0.2)
+
+/** begin_connect: open authUrl in the browser, then call finish_connect. */
+export interface ConnectStart {
+  sessionId: string;
+  authUrl: string;
+  redirectUri: string;
+}
+
+/** An account the signed-in user can add (a Facebook Page, a LinkedIn page). */
+export interface AccountOption {
+  id: string;
+  name: string;
+  username?: string | null;
+  avatarUrl?: string | null;
+}
+
+/** finish_connect: the channel, or the accounts to choose from. */
+export type ConnectOutcome = { status: "connected"; channel: Channel } | { status: "chooseAccount"; sessionId: string; accounts: AccountOption[] };
+
+/** Whether app credentials are saved for an oauth provider. Secrets are never returned. */
+export interface AppCredentialStatus {
+  provider: string;
+  configured: boolean;
+  /** Saved non-secret values (the client id), to pre-fill the form. */
+  fields: Record<string, unknown>;
+}
+
+/** S3-compatible bucket for media the platforms fetch by URL, as the core stores it. */
+export interface BucketConfig {
+  endpoint: string;
+  region: string;
+  bucket: string;
+  accessKeyId: string;
+  /** Write only: empty when read back; empty on save keeps the saved one. */
+  secretAccessKey: string;
+  publicBaseUrl?: string | null;
+  virtualHostStyle?: boolean | null;
+}
+
+// ---------------------------------------------------------------- UI shapes
+// What the screens work with. api.ts maps the core shapes above to these.
 
 /** One try at sending a post, from the core's attempt log. */
 export interface Attempt {
@@ -137,23 +218,6 @@ export interface Attempt {
   /** "ok", "failed", "retry", "running" and so on, as the core records it. */
   outcome: string;
   message?: string | null;
-}
-
-/** A per-post option a provider asks for, rendered as a form field. */
-export interface SettingField {
-  key: string;
-  label: string;
-  kind: "text" | "select" | "toggle" | "checkbox";
-  hint?: string | null;
-  /** For select. */
-  options?: { value: string; label: string }[];
-  /** For select: shown as the first, empty choice. No choice is made for the user. */
-  placeholder?: string | null;
-  /** Initial value. Left out where the platform's rules forbid a default. */
-  default?: string | boolean | null;
-  required?: boolean;
-  /** Show this field only when another field has a truthy value. */
-  showIf?: string | null;
 }
 
 /** Settings for the user's own storage bucket (S3 compatible). */
@@ -165,6 +229,8 @@ export interface StorageSettings {
   /** Write only: the core returns an empty string once saved. */
   secretKey: string;
   publicUrl?: string | null;
+  /** Kept as saved; the form does not show it. */
+  virtualHostStyle?: boolean | null;
 }
 
 /** An OAuth sign-in in progress. */
@@ -181,12 +247,18 @@ export interface PickableAccount {
   id: string;
   name: string;
   username?: string | null;
-  /** For example "Facebook Page" or "Instagram professional account". */
-  kind?: string | null;
+  avatarUrl?: string | null;
 }
 
 /** What a finished sign-in gives back: a channel, or accounts to choose from. */
 export type SignInResult = { kind: "connected"; channel: Channel } | { kind: "choose"; accounts: PickableAccount[] };
+
+/** Why a channel's post can't be scheduled as it is (validate_post). */
+export interface ChannelProblem {
+  /** The core's error code, for example "invalid" or "media_host_required". */
+  code: string;
+  message: string;
+}
 
 /** One post of a thread as the composer edits it. */
 export interface ThreadEdit {

@@ -26,4 +26,9 @@ tokio = { version = "1", features = ["sync", "time"] }
 
 [dev-dependencies]
 tempfile = "3"
+# A fake of the mock-oauth platform, and a "browser" that follows the redirect.
+wiremock = "0.6"
+reqwest = { version = "0.13", default-features = false }
+# Invoke the real commands through Tauri's IPC on the mock runtime.
+tauri = { version = "2", features = ["test"] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time"] }

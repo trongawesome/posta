@@ -7,12 +7,20 @@
 //
 // Platforms: Bluesky, Mastodon and Mock match what posta-core really has
 // today. X, LinkedIn, Facebook, Instagram and TikTok are mocked the way the
-// planned OAuth sign-in will work (see the "not in core yet" part of api.ts).
+// core's browser sign-in (begin_connect / finish_connect) works for them.
+// Commands use the core's names and shapes; api.ts maps them for the screens.
 
 import { addDays, setHours, setMinutes, startOfWeek, subDays, subHours } from "date-fns";
+import { PostaError } from "./errors";
+import { countStored } from "./text";
 import type {
+  AccountOption,
+  AppCredentialStatus,
   Attempt,
+  BucketConfig,
   Channel,
+  ConnectOutcome,
+  ConnectStart,
   LateAction,
   Media,
   MediaRef,
@@ -21,13 +29,9 @@ import type {
   PostPatch,
   PostStatus,
   ProviderInfo,
-  PickableAccount,
   SchedulerStatus,
   SendFrom,
   SettingField,
-  SignInResult,
-  SignInSession,
-  StorageSettings,
   ThreadEdit,
 } from "./types";
 
@@ -37,8 +41,46 @@ const delay = (ms = 120) => new Promise((r) => setTimeout(r, ms));
 
 // ---------------------------------------------------------------- providers
 
+/** A setting field in the core's shape. */
+function sf(key: string, label: string, kind: SettingField["kind"], extra: Partial<SettingField> = {}): SettingField {
+  return { key, label, kind, required: false, hint: null, options: [], optionsTool: null, defaultValue: null, maxLength: null, ...extra };
+}
+const opts = (...pairs: [string, string][]) => pairs.map(([value, label]) => ({ value, label }));
+
+function redirectFor(provider: string): string {
+  switch (provider) {
+    case "x":
+      return "http://127.0.0.1:17321/callback";
+    case "tiktok":
+    case "facebook":
+      return "http://localhost:17321/callback";
+    default:
+      // LinkedIn and Instagram want https: a small bounce page hands the code back to the app.
+      return "https://oauth.posta.example/return";
+  }
+}
+
+/** The 0.2 additions every provider has, with the core's defaults. */
+function base(p: Pick<ProviderInfo, "id" | "name" | "authKind" | "fields" | "maxLength" | "supportsThreads" | "supportsMedia"> & Partial<ProviderInfo>): ProviderInfo {
+  return {
+    editor: "normal",
+    settingsFields: [],
+    tools: [],
+    platformScheduling: null,
+    needsMediaHost: false,
+    accountSelection: false,
+    oauth: p.authKind === "oauth" ? { redirectUri: redirectFor(p.id), anyPort: false, scopes: [] } : null,
+    ...p,
+  };
+}
+
+const app = (idLabel: string, secretLabel?: string): ProviderInfo["fields"] => [
+  { key: "client_id", label: idLabel, kind: "text", hint: null, defaultValue: null, required: true },
+  ...(secretLabel ? [{ key: "client_secret", label: secretLabel, kind: "password" as const, hint: null, defaultValue: null, required: true }] : []),
+];
+
 const providers: ProviderInfo[] = [
-  {
+  base({
     id: "bluesky",
     name: "Bluesky",
     authKind: "fields",
@@ -46,12 +88,12 @@ const providers: ProviderInfo[] = [
     supportsThreads: true,
     supportsMedia: true,
     fields: [
-      { key: "service", label: "Service", kind: "text", hint: "https://bsky.social unless you use another server" },
-      { key: "identifier", label: "Handle or email", kind: "text", hint: "for example you.bsky.social" },
-      { key: "password", label: "App password", kind: "password", hint: "Create one in Bluesky under Settings > Privacy and security > App passwords" },
+      { key: "service", label: "Service", kind: "text", hint: "https://bsky.social unless you use another server", defaultValue: "https://bsky.social", required: false },
+      { key: "identifier", label: "Handle or email", kind: "text", hint: "for example you.bsky.social", required: true },
+      { key: "password", label: "App password", kind: "password", hint: "Create one in Bluesky under Settings > Privacy and security > App passwords", required: true },
     ],
-  },
-  {
+  }),
+  base({
     id: "mastodon",
     name: "Mastodon",
     authKind: "fields",
@@ -59,68 +101,88 @@ const providers: ProviderInfo[] = [
     supportsThreads: true,
     supportsMedia: true,
     fields: [
-      { key: "instanceUrl", label: "Instance address", kind: "text", hint: "for example https://mastodon.social" },
-      { key: "accessToken", label: "Access token", kind: "password", hint: "Preferences > Development > New application, with read and write scopes" },
+      { key: "instanceUrl", label: "Instance address", kind: "text", hint: "for example https://mastodon.social", required: true },
+      { key: "accessToken", label: "Access token", kind: "password", hint: "Preferences > Development > New application, with read and write scopes", required: true },
     ],
-  },
-  {
+    settingsFields: [
+      sf("visibility", "Visibility", "select", { defaultValue: "public", options: opts(["public", "Public"], ["unlisted", "Quiet public"], ["private", "Followers only"]) }),
+      sf("spoiler", "Content warning", "text", { hint: "Optional. Readers see this first and tap to show the post." }),
+    ],
+  }),
+  base({
     id: "x",
     name: "X",
     authKind: "oauth",
     maxLength: 280,
     supportsThreads: true,
     supportsMedia: true,
-    fields: [{ key: "clientId", label: "Client ID", kind: "text", hint: "Keys and tokens > OAuth 2.0 Client ID" }],
-  },
-  {
+    fields: app("Client ID"),
+    settingsFields: [
+      sf("whoCanReply", "Who can reply", "select", {
+        defaultValue: "everyone",
+        options: opts(["everyone", "Everyone"], ["following", "Accounts you follow"], ["mentionedUsers", "Only accounts you mention"]),
+      }),
+    ],
+  }),
+  base({
     id: "linkedin",
     name: "LinkedIn",
     authKind: "oauth",
     maxLength: 3000,
     supportsThreads: false,
     supportsMedia: true,
-    fields: [
-      { key: "clientId", label: "Client ID", kind: "text", hint: "On the Auth tab of your LinkedIn app" },
-      { key: "clientSecret", label: "Primary client secret", kind: "password", hint: "Also on the Auth tab" },
-    ],
-  },
-  {
+    fields: app("Client ID", "Client secret"),
+    settingsFields: [sf("visibility", "Who can see this post", "select", { defaultValue: "PUBLIC", options: opts(["PUBLIC", "Anyone"], ["CONNECTIONS", "Connections only"]) })],
+  }),
+  base({
     id: "facebook",
     name: "Facebook Page",
     authKind: "oauth",
     maxLength: 63206,
     supportsThreads: false,
     supportsMedia: true,
-    fields: [
-      { key: "appId", label: "App ID", kind: "text", hint: "App settings > Basic" },
-      { key: "appSecret", label: "App secret", kind: "password", hint: "App settings > Basic, click Show" },
-    ],
-  },
-  {
+    fields: app("App ID", "App secret"),
+    accountSelection: true,
+    platformScheduling: { minLeadMinutes: 10, maxLeadMinutes: 30 * 24 * 60 },
+  }),
+  base({
     id: "instagram",
     name: "Instagram",
     authKind: "oauth",
     maxLength: 2200,
     supportsThreads: false,
     supportsMedia: true,
-    fields: [
-      { key: "appId", label: "App ID", kind: "text", hint: "App settings > Basic" },
-      { key: "appSecret", label: "App secret", kind: "password", hint: "App settings > Basic, click Show" },
+    fields: app("Instagram App ID", "Instagram app secret"),
+    accountSelection: true,
+    needsMediaHost: true,
+    settingsFields: [
+      sf("postType", "Post as", "select", { defaultValue: "post", options: opts(["post", "Post"], ["reel", "Reel"], ["story", "Story"]) }),
+      sf("collaborators", "Collaborators", "text", { hint: "Up to 3 usernames, separated by commas" }),
     ],
-  },
-  {
+  }),
+  base({
     id: "tiktok",
     name: "TikTok",
     authKind: "oauth",
     maxLength: 2200,
     supportsThreads: false,
     supportsMedia: true,
-    fields: [
-      { key: "clientKey", label: "Client key", kind: "text", hint: "On your app’s page in TikTok for Developers" },
-      { key: "clientSecret", label: "Client secret", kind: "password", hint: "Next to the client key" },
+    fields: app("Client key", "Client secret"),
+    // TikTok's posting-screen rules: no default privacy, everything off.
+    settingsFields: [
+      sf("privacy", "Who can see this video", "select", {
+        required: true,
+        hint: "Until TikTok reviews your app, posts can only be private (Only me).",
+        options: opts(["PUBLIC_TO_EVERYONE", "Everyone"], ["MUTUAL_FOLLOW_FRIENDS", "Friends"], ["FOLLOWER_OF_CREATOR", "Followers"], ["SELF_ONLY", "Only me"]),
+      }),
+      sf("allowComment", "Allow comments", "checkbox", { defaultValue: false }),
+      sf("allowDuet", "Allow Duet", "checkbox", { defaultValue: false }),
+      sf("allowStitch", "Allow Stitch", "checkbox", { defaultValue: false }),
+      sf("board", "Playlist", "select", { optionsTool: "playlists", hint: "Optional. The list comes from your TikTok account." }),
     ],
-  },
-  {
+    tools: [{ name: "playlists", description: "The account's playlists, as {value, label}" }],
+  }),
+  base({
     // The core registers this one only with POSTA_ENABLE_MOCK=1.
     id: "mock",
     name: "Mock (testing)",
@@ -128,8 +190,8 @@ const providers: ProviderInfo[] = [
     maxLength: 500,
     supportsThreads: true,
     supportsMedia: true,
-    fields: [{ key: "name", label: "Account name", kind: "text", hint: "Any name; nothing is sent anywhere" }],
-  },
+    fields: [{ key: "name", label: "Account name", kind: "text", hint: "Any name; nothing is sent anywhere", required: true }],
+  }),
 ];
 
 // ---------------------------------------------------------------- media
@@ -176,9 +238,13 @@ let channels: Channel[] = emptyStart
       { id: uuid(), provider: "tiktok", name: "Lindqvist Studio", username: "lindqvist.studio", avatarUrl: null, disabled: true, needsReconnect: false, createdAt: iso(subDays(now, 5)) },
     ];
 
-export function sendFromFor(provider: string): SendFrom {
-  // Facebook can hold a scheduled post on its side; the rest need this computer awake.
-  return provider === "facebook" ? "platform" : "this_computer";
+const infoOf = (provider: string) => providers.find((p) => p.id === provider);
+
+/** Where a scheduled root post is sent from (the core's plan_send_from). */
+function planSendFrom(provider: string, publishAt: string | null | undefined, hasThread: boolean): SendFrom {
+  const ps = infoOf(provider)?.platformScheduling;
+  if (!publishAt || !ps || hasThread) return "this_computer";
+  return new Date(publishAt).getTime() - Date.now() >= ps.minLeadMinutes * 60_000 ? "platform" : "this_computer";
 }
 
 // ---------------------------------------------------------------- posts
@@ -198,7 +264,7 @@ function seedPost(channelIdx: number, content: string, when: Date, status: PostS
     publishedAt: status === "published" ? iso(when) : null,
     releaseUrl: status === "published" ? "https://example.com/post" : null,
     error: null,
-    sendFrom: sendFromFor(ch.provider),
+    sendFrom: status === "scheduled" ? planSendFrom(ch.provider, iso(when), false) : "this_computer",
     createdAt: iso(subDays(when, 2)),
     updatedAt: iso(subDays(when, 1)),
     ...extra,
@@ -304,6 +370,12 @@ function requirePost(id: string) {
   return p;
 }
 
+function requireChannel(id: string) {
+  const c = channels.find((x) => x.id === id);
+  if (!c) throw new PostaError("not_found", `Could not find channel ${id}. It may have been deleted.`);
+  return c;
+}
+
 function refsFor(ids: string[] = []): MediaRef[] {
   return ids.map((id) => {
     const m = media.find((x) => x.id === id);
@@ -346,31 +418,18 @@ function schedulerTick() {
 
 if (typeof window !== "undefined") setInterval(schedulerTick, 2_000);
 
-// ---------------------------------------------------------------- sign-in, hosting, settings (not in core yet)
+// ---------------------------------------------------------------- sign-in, hosting, validation
 
-function redirectFor(provider: string): string {
-  switch (provider) {
-    case "x":
-      return "http://127.0.0.1:17321/callback";
-    case "tiktok":
-    case "facebook":
-      return "http://localhost:17321/callback";
-    default:
-      // LinkedIn and Instagram want https: a small bounce page hands the code back to the app.
-      return "https://oauth.posta.example/return";
-  }
-}
-
-function accountsFor(provider: string): PickableAccount[] {
+function accountsFor(provider: string): AccountOption[] {
   if (provider === "facebook")
     return [
-      { id: "page-1", name: "Lindqvist Studio", username: null, kind: "Facebook Page" },
-      { id: "page-2", name: "Winter Market Collective", username: null, kind: "Facebook Page" },
+      { id: "page-1", name: "Lindqvist Studio", username: null },
+      { id: "page-2", name: "Winter Market Collective", username: null },
     ];
   if (provider === "instagram")
     return [
-      { id: "ig-1", name: "Lindqvist Studio", username: "lindqvist.studio", kind: "Instagram professional account" },
-      { id: "ig-2", name: "Maya makes", username: "maya.makes", kind: "Instagram professional account" },
+      { id: "ig-1", name: "Lindqvist Studio", username: "lindqvist.studio" },
+      { id: "ig-2", name: "Maya makes", username: "maya.makes" },
     ];
   return [];
 }
@@ -378,23 +437,29 @@ function accountsFor(provider: string): PickableAccount[] {
 interface MockSession {
   id: string;
   provider: string;
-  fields: Record<string, string>;
-  reconnect: string | null;
+  fields: Record<string, unknown>;
+  state: string;
   timer?: ReturnType<typeof setTimeout>;
-  outcome?: { ok: SignInResult } | { error: string };
-  waiters: { resolve: (r: SignInResult) => void; reject: (e: Error) => void }[];
+  outcome?: { ok: ConnectOutcome } | { error: PostaError };
+  waiters: { resolve: (r: ConnectOutcome) => void; reject: (e: Error) => void }[];
 }
 
 const sessions = new Map<string, MockSession>();
+/** App credentials saved per provider after a sign-in (core: oauth-app:<provider>). */
+const savedApps = new Map<string, Record<string, unknown>>();
 
-function settled(o: NonNullable<MockSession["outcome"]>): SignInResult {
-  if ("error" in o) throw new Error(o.error);
+function settled(o: NonNullable<MockSession["outcome"]>): ConnectOutcome {
+  if ("error" in o) throw o.error;
   return structuredClone(o.ok);
 }
 
-/** Adds a channel, or updates the one being reconnected. */
-function connect(provider: string, name: string, username: string | null, reconnect: string | null): Channel {
-  const existing = channels.find((c) => (reconnect ? c.id === reconnect : c.provider === provider && c.name === name && c.username === username));
+function endedSession(): PostaError {
+  return new PostaError("not_found", "Could not find this sign-in session. It may have been deleted.");
+}
+
+/** Adds a channel, or updates the one of the same account (that is how a channel is reconnected). */
+function connect(provider: string, name: string, username: string | null): Channel {
+  const existing = channels.find((c) => c.provider === provider && c.name === name && c.username === username);
   if (existing) {
     existing.needsReconnect = false;
     return existing;
@@ -408,115 +473,80 @@ function connect(provider: string, name: string, username: string | null, reconn
 function settleSession(s: MockSession) {
   if (s.outcome) return;
   clearTimeout(s.timer);
-  const p = providers.find((x) => x.id === s.provider)!;
+  const p = infoOf(s.provider)!;
   const values = Object.values(s.fields).join(" ").toLowerCase();
   if (values.includes("wrong") || values.includes("invalid")) {
-    s.outcome = { error: `${p.name} said the app keys aren’t valid. Check that you copied the whole ${p.fields[0].label.toLowerCase()}, with no spaces at the ends.` };
-  } else if (accountsFor(p.id).length) {
-    s.outcome = { ok: { kind: "choose", accounts: accountsFor(p.id) } };
+    s.outcome = { error: new PostaError("provider_bad_body", `${p.name} said the app keys aren’t valid. Check that you copied the whole ${p.fields[0].label.toLowerCase()}, with no spaces at the ends.`) };
+  } else if (p.accountSelection) {
+    savedApps.set(p.id, s.fields);
+    s.outcome = { ok: { status: "chooseAccount", sessionId: s.id, accounts: accountsFor(p.id) } };
   } else {
+    savedApps.set(p.id, s.fields);
     const names: Record<string, [string, string]> = { x: ["Maya Lindqvist", "maya_builds"], linkedin: ["Maya Lindqvist", "maya-lindqvist"], tiktok: ["Lindqvist Studio", "lindqvist.studio"] };
     const [name, username] = names[p.id] ?? [`${p.name} account`, ""];
-    s.outcome = { ok: { kind: "connected", channel: structuredClone(connect(p.id, name, username || null, s.reconnect)) } };
+    s.outcome = { ok: { status: "connected", channel: structuredClone(connect(p.id, name, username || null)) } };
+    sessions.delete(s.id);
   }
   const o = s.outcome;
-  s.waiters.splice(0).forEach((w) => ("error" in o ? w.reject(new Error(o.error)) : w.resolve(structuredClone(o.ok))));
+  s.waiters.splice(0).forEach((w) => ("error" in o ? w.reject(o.error) : w.resolve(structuredClone(o.ok))));
+  if ("error" in o) sessions.delete(s.id);
 }
 
-let storage: StorageSettings | null = null;
+let bucket: BucketConfig | null = null;
 
-function checkStorage(st: StorageSettings, secretSaved: boolean) {
-  if (!/^https?:\/\//.test(st.endpoint.trim())) throw new Error("The endpoint should be a web address starting with https://");
-  if (!st.bucket.trim()) throw new Error("Bucket name is missing.");
-  if (!st.accessKey.trim()) throw new Error("Access key is missing.");
-  if (!st.secretKey.trim() && !secretSaved) throw new Error("Secret key is missing.");
-  if (st.publicUrl?.trim() && !/^https:\/\//.test(st.publicUrl.trim())) throw new Error("The public address must start with https://, or Instagram won’t fetch from it.");
+function checkBucket(c: BucketConfig) {
+  if (c.endpoint.trim() && !/^https?:\/\//.test(c.endpoint.trim())) throw new PostaError("invalid", "The endpoint should be a web address starting with https://");
+  if (!c.region.trim()) throw new PostaError("invalid", "Enter the region (auto for Cloudflare R2)");
+  if (!c.bucket.trim()) throw new PostaError("invalid", "Enter the bucket name");
+  if (!c.accessKeyId.trim()) throw new PostaError("invalid", "Enter the access key ID");
+  if (!c.secretAccessKey.trim()) throw new PostaError("invalid", "Enter the secret access key");
+  if (c.publicBaseUrl?.trim() && !/^https:\/\//.test(c.publicBaseUrl.trim())) throw new PostaError("invalid", "The public address must start with https://, or Instagram won’t fetch from it");
 }
 
-/** Per-post options each provider asks for. TikTok follows its posting-screen rules: no default privacy, everything off. */
-const POST_SETTINGS: Record<string, SettingField[]> = {
-  tiktok: [
-    {
-      key: "privacy",
-      label: "Who can see this video",
-      kind: "select",
-      required: true,
-      placeholder: "Choose who can see it",
-      hint: "Until TikTok reviews your app, posts can only be private (Only me).",
-      options: [
-        { value: "PUBLIC_TO_EVERYONE", label: "Everyone" },
-        { value: "MUTUAL_FOLLOW_FRIENDS", label: "Friends" },
-        { value: "FOLLOWER_OF_CREATOR", label: "Followers" },
-        { value: "SELF_ONLY", label: "Only me" },
-      ],
-    },
-    { key: "allowComment", label: "Allow comments", kind: "toggle", default: false },
-    { key: "allowDuet", label: "Allow Duet", kind: "toggle", default: false },
-    { key: "allowStitch", label: "Allow Stitch", kind: "toggle", default: false },
-    {
-      key: "discloseCommercial",
-      label: "Disclose commercial content",
-      kind: "toggle",
-      default: false,
-      hint: "Turn on if this video promotes a brand, product or service.",
-    },
-    { key: "yourBrand", label: "Your brand", kind: "checkbox", default: false, showIf: "discloseCommercial", hint: "You are promoting yourself or your own business. TikTok labels it Promotional content." },
-    { key: "brandedContent", label: "Branded content", kind: "checkbox", default: false, showIf: "discloseCommercial", hint: "You are promoting another brand or a third party. TikTok labels it Paid partnership." },
-  ],
-  x: [
-    {
-      key: "whoCanReply",
-      label: "Who can reply",
-      kind: "select",
-      default: "everyone",
-      options: [
-        { value: "everyone", label: "Everyone" },
-        { value: "following", label: "Accounts you follow" },
-        { value: "mentionedUsers", label: "Only accounts you mention" },
-      ],
-    },
-  ],
-  linkedin: [
-    {
-      key: "visibility",
-      label: "Who can see this post",
-      kind: "select",
-      default: "PUBLIC",
-      options: [
-        { value: "PUBLIC", label: "Anyone" },
-        { value: "CONNECTIONS", label: "Connections only" },
-      ],
-    },
-  ],
-  instagram: [
-    {
-      key: "postType",
-      label: "Post as",
-      kind: "select",
-      default: "post",
-      options: [
-        { value: "post", label: "Post" },
-        { value: "reel", label: "Reel" },
-        { value: "story", label: "Story" },
-      ],
-    },
-    { key: "collaborators", label: "Collaborators", kind: "text", hint: "Up to 3 usernames, separated by commas" },
-  ],
-  mastodon: [
-    {
-      key: "visibility",
-      label: "Visibility",
-      kind: "select",
-      default: "public",
-      options: [
-        { value: "public", label: "Public" },
-        { value: "unlisted", label: "Quiet public" },
-        { value: "private", label: "Followers only" },
-      ],
-    },
-    { key: "spoiler", label: "Content warning", kind: "text", hint: "Optional. Readers see this first and tap to show the post." },
-  ],
-};
+/** The core's check_settings: required, number, on/off, known choice, length. */
+function checkSettings(fields: SettingField[], settings: Record<string, unknown>): string | null {
+  for (const f of fields) {
+    const v = settings[f.key];
+    const empty = v === undefined || v === null || (typeof v === "string" && !v.trim()) || (Array.isArray(v) && !v.length);
+    if (empty) {
+      if (f.required) return `${f.label} is required`;
+      continue;
+    }
+    if (f.kind === "number" && typeof v !== "number") return `${f.label} must be a number`;
+    if (f.kind === "checkbox" && typeof v !== "boolean") return `${f.label} must be on or off`;
+    if (f.kind === "select" && f.options.length && !f.options.some((o) => o.value === String(v))) return `${f.label} has an unknown choice \`${String(v)}\``;
+    if (f.maxLength && typeof v === "string" && [...v].length > f.maxLength) return `${f.label} can be at most ${f.maxLength} characters`;
+  }
+  return null;
+}
+
+/** The checks create_post runs for posts that will be sent (the core's plan_posts). */
+function checkPost(args: NewPost, scheduled: boolean) {
+  if (!args.channelIds.length) throw new PostaError("invalid", "Pick at least one channel");
+  const thread = args.thread ?? [];
+  const rootMedia = refsFor(args.media);
+  const threadMedia = thread.map((t) => refsFor(t.media));
+  const hasMedia = rootMedia.length > 0 || threadMedia.some((m) => m.length > 0);
+  for (const channelId of args.channelIds) {
+    const ch = channels.find((c) => c.id === channelId);
+    if (!ch) throw new PostaError("not_found", `Could not find channel ${channelId}. It may have been deleted.`);
+    const info = infoOf(ch.provider);
+    if (!info) throw new PostaError("invalid", `Unknown platform \`${ch.provider}\``);
+    const override = args.perChannel?.[channelId];
+    const content = override?.content ?? args.content;
+    if (thread.length && !info.supportsThreads) throw new PostaError("invalid", `${info.name} does not support threads`);
+    if (hasMedia && !info.supportsMedia) throw new PostaError("invalid", `${info.name} does not support media`);
+    if (!scheduled) continue;
+    if (hasMedia && info.needsMediaHost && !bucket)
+      throw new PostaError("media_host_required", `${info.name} fetches media from a web address. Connect a storage bucket in Settings first`);
+    const problem = checkSettings(info.settingsFields, (override?.settings ?? {}) as Record<string, unknown>);
+    if (problem) throw new PostaError("invalid", `${info.name}: ${problem}`);
+    for (const text of [content, ...thread.map((t) => t.content)]) {
+      const n = countStored(text);
+      if (n > info.maxLength) throw new PostaError("invalid", `${info.name}: posts can be at most ${info.maxLength} characters (this one has ${n})`);
+    }
+  }
+}
 
 // ---------------------------------------------------------------- commands
 
@@ -593,22 +623,12 @@ export const mock = {
     const threadMedia = thread.map((t) => refsFor(t.media));
 
     // Validate everything before writing anything.
-    const plans: { ch: Channel; content: string; settings: unknown }[] = [];
-    for (const channelId of args.channelIds) {
-      const ch = channels.find((c) => c.id === channelId);
-      if (!ch) throw new Error(`Could not find channel ${channelId}. It may have been deleted.`);
-      const info = providers.find((p) => p.id === ch.provider);
-      if (!info) throw new Error(`Unknown provider \`${ch.provider}\``);
+    checkPost(args, status !== "draft");
+    const plans = args.channelIds.map((channelId) => {
+      const ch = channels.find((c) => c.id === channelId)!;
       const override = args.perChannel?.[channelId];
-      const content = override?.content ?? args.content;
-      if (thread.length && !info.supportsThreads) throw new Error(`${info.name} does not support threads`);
-      if (status !== "draft") {
-        for (const text of [content, ...thread.map((t) => t.content)]) {
-          if ([...text].length > info.maxLength) throw new Error(`${info.name}: posts can be at most ${info.maxLength} characters`);
-        }
-      }
-      plans.push({ ch, content, settings: override?.settings ?? {} });
-    }
+      return { ch, content: override?.content ?? args.content, settings: override?.settings ?? {} };
+    });
 
     const groupId = uuid();
     const stamp = iso(now);
@@ -627,7 +647,7 @@ export const mock = {
         publishedAt: null,
         releaseUrl: null,
         error: null,
-        sendFrom: sendFromFor(ch.provider),
+        sendFrom: status === "scheduled" && args.mode !== "now" ? planSendFrom(ch.provider, publishAt, thread.length > 0) : "this_computer",
         createdAt: stamp,
         updatedAt: stamp,
       };
@@ -644,6 +664,7 @@ export const mock = {
           media: threadMedia[i],
           settings: {},
           publishAt: at === null ? null : iso(new Date(at)),
+          sendFrom: "this_computer",
         };
         created.push(child);
         parent = child;
@@ -670,6 +691,21 @@ export const mock = {
       publishAt,
       updatedAt: iso(new Date()),
     };
+    // Like the core: a post set to be sent is checked again, and gets its sendFrom.
+    if ((patch.status ?? p.status) === "scheduled" && !p.parentId) {
+      checkPost(
+        {
+          channelIds: [p.channelId],
+          content: next.content,
+          media: next.media.map((m) => m.id),
+          perChannel: { [p.channelId]: { settings: next.settings } },
+          publishAt,
+          mode: "schedule",
+        },
+        true,
+      );
+      next.sendFrom = planSendFrom(requireChannel(p.channelId).provider, publishAt, descendants(p.id).length > 0);
+    }
     if (patch.publishAt) lateOk.delete(p.id);
     posts = posts.map((x) => (x.id === p.id ? next : x));
     // Replies keep their wait after the post before them.
@@ -793,91 +829,151 @@ export const mock = {
     return structuredClone(attemptLog.get(args.id) ?? []);
   },
 
-  // -------------------------------------------------------------- not in core yet
+  // -------------------------------------------------------------- posta-core 0.2
 
-  async oauth_redirect_uri(args: { provider: string }): Promise<string> {
-    await delay(60);
-    return redirectFor(args.provider);
-  },
-
-  async start_sign_in(args: { provider: string; fields: Record<string, string>; reconnectChannelId?: string | null }): Promise<SignInSession> {
+  async begin_connect(args: { provider: string; appFields: Record<string, unknown> }): Promise<ConnectStart> {
     await delay(300);
-    const p = providers.find((x) => x.id === args.provider);
-    if (!p || p.authKind !== "oauth") throw new Error(`${args.provider} doesn’t use browser sign-in`);
-    for (const f of p.fields) if (!args.fields[f.key]?.trim()) throw new Error(`${f.label} is missing.`);
+    const p = infoOf(args.provider);
+    if (!p) throw new PostaError("invalid", `Unknown platform \`${args.provider}\``);
+    if (p.authKind !== "oauth") throw new PostaError("invalid", `${p.name} connects with fields, not through the browser`);
+    // Empty values fall back to the ones saved from an earlier sign-in.
+    const fields: Record<string, unknown> = { ...(savedApps.get(p.id) ?? {}) };
+    for (const [k, v] of Object.entries(args.appFields ?? {})) if (typeof v === "string" && v.trim()) fields[k] = v;
+    for (const f of p.fields) {
+      const v = fields[f.key];
+      if (f.required !== false && !(typeof v === "string" && v.trim())) throw new PostaError("invalid", `Enter the ${f.label.toLowerCase()} of your ${p.name} app`);
+    }
     const id = uuid();
+    const state = uuid().replace(/-/g, "");
     const redirectUri = redirectFor(p.id);
-    const session: MockSession = { id, provider: p.id, fields: args.fields, reconnect: args.reconnectChannelId ?? null, waiters: [] };
+    const session: MockSession = { id, provider: p.id, fields, state, waiters: [] };
     sessions.set(id, session);
     // The mock "browser" comes back on its own after a few seconds.
     session.timer = setTimeout(() => settleSession(session), 6_000);
-    return { id, redirectUri, authorizeUrl: `https://auth.example/${p.id}/authorize?client_id=${encodeURIComponent(Object.values(args.fields)[0])}&redirect_uri=${encodeURIComponent(redirectUri)}` };
+    return {
+      sessionId: id,
+      redirectUri,
+      authUrl: `https://auth.example/${p.id}/authorize?client_id=${encodeURIComponent(String(fields.client_id ?? ""))}&redirect_uri=${encodeURIComponent(redirectUri)}&state=${state}`,
+    };
   },
 
-  async wait_for_sign_in(args: { sessionId: string }): Promise<SignInResult> {
+  async finish_connect(args: { sessionId: string }): Promise<ConnectOutcome> {
     const s = sessions.get(args.sessionId);
-    if (!s) throw new Error("This sign-in has ended. Start again.");
+    if (!s) throw endedSession();
     if (s.outcome) return settled(s.outcome);
-    return new Promise<SignInResult>((resolve, reject) => s.waiters.push({ resolve, reject }));
+    return new Promise<ConnectOutcome>((resolve, reject) => s.waiters.push({ resolve, reject }));
   },
 
-  async finish_sign_in_from_url(args: { sessionId: string; url: string }): Promise<SignInResult> {
+  async finish_connect_with_url(args: { sessionId: string; url: string }): Promise<ConnectOutcome> {
     await delay(400);
     const s = sessions.get(args.sessionId);
-    if (!s) throw new Error("This sign-in has ended. Start again.");
-    if (!/[?&]code=/.test(args.url)) {
-      throw new Error("That address has no sign-in code in it. After you approve Posta, copy the whole address from the browser’s address bar.");
-    }
+    if (!s) throw endedSession();
+    const state = /[?&]state=([^&#]*)/.exec(args.url)?.[1];
+    if (state !== s.state) throw new PostaError("connect", "That address is not from this sign-in (the state does not match)");
+    if (!/[?&]code=/.test(args.url)) throw new PostaError("connect", "The platform sent no sign-in code");
     settleSession(s);
     return settled(s.outcome!);
   },
 
-  async cancel_sign_in(args: { sessionId: string }): Promise<void> {
+  async cancel_connect(args: { sessionId: string }): Promise<void> {
     const s = sessions.get(args.sessionId);
     if (!s) return;
     clearTimeout(s.timer);
     sessions.delete(s.id);
-    s.waiters.forEach((w) => w.reject(new Error("Sign-in cancelled.")));
+    s.waiters.forEach((w) => w.reject(new PostaError("connect", "The sign-in was cancelled")));
   },
 
-  async choose_account(args: { sessionId: string; accountId: string }): Promise<Channel> {
+  async choose_accounts(args: { sessionId: string; accountIds: string[] }): Promise<Channel[]> {
     await delay(500);
+    if (!args.accountIds.length) throw new PostaError("invalid", "Pick at least one account");
     const s = sessions.get(args.sessionId);
-    if (!s) throw new Error("This sign-in has ended. Start again.");
-    const acct = accountsFor(s.provider).find((a) => a.id === args.accountId);
-    if (!acct) throw new Error("That account is no longer available. Sign in again.");
-    sessions.delete(s.id);
-    return structuredClone(connect(s.provider, acct.name, acct.username ?? null, s.reconnect));
-  },
-
-  async storage_settings(): Promise<StorageSettings | null> {
-    await delay();
-    return storage ? { ...storage, secretKey: "" } : null;
-  },
-
-  async save_storage_settings(args: { settings: StorageSettings }): Promise<void> {
-    await delay(300);
-    checkStorage(args.settings, !!storage);
-    storage = { ...args.settings, secretKey: args.settings.secretKey || storage?.secretKey || "" };
-  },
-
-  async test_storage(args: { settings: StorageSettings }): Promise<{ message: string }> {
-    await delay(1_200);
-    const st = { ...args.settings, secretKey: args.settings.secretKey || storage?.secretKey || "" };
-    checkStorage(st, false);
-    const all = Object.values(st).join(" ").toLowerCase();
-    if (all.includes("wrong") || all.includes("denied")) {
-      throw new Error(`The bucket refused the test upload: access denied (403). Check that the access key can write to ${st.bucket}.`);
+    if (!s) throw endedSession();
+    if (!s.outcome || "error" in s.outcome) throw new PostaError("invalid", "This sign-in has not finished yet");
+    const out: Channel[] = [];
+    for (const id of args.accountIds) {
+      const acct = accountsFor(s.provider).find((a) => a.id === id);
+      if (!acct) throw new PostaError("invalid", `Account ${id} is not one of the choices`);
+      out.push(structuredClone(connect(s.provider, acct.name, acct.username ?? null)));
     }
-    const base = st.publicUrl?.trim() || `${st.endpoint.replace(/\/$/, "")}/${st.bucket}`;
-    return { message: `Uploaded a test file, fetched it from ${base}/posta-test.jpg and deleted it.` };
+    sessions.delete(s.id);
+    return out;
   },
 
-  async post_settings_fields(args: { provider: string }): Promise<SettingField[]> {
+  async oauth_app(args: { provider: string }): Promise<AppCredentialStatus> {
     await delay(60);
-    return structuredClone(POST_SETTINGS[args.provider] ?? []);
+    const p = infoOf(args.provider);
+    if (!p) throw new PostaError("invalid", `Unknown platform \`${args.provider}\``);
+    const saved = savedApps.get(p.id);
+    const fields: Record<string, unknown> = {};
+    for (const f of p.fields) if (saved && f.kind !== "password" && saved[f.key] !== undefined) fields[f.key] = saved[f.key];
+    return { provider: p.id, configured: !!saved, fields };
   },
 
+  async media_bucket(): Promise<BucketConfig | null> {
+    await delay();
+    return bucket ? { ...bucket, secretAccessKey: "" } : null;
+  },
+
+  async set_media_bucket(args: { config: BucketConfig }): Promise<BucketConfig> {
+    await delay(300);
+    const c = { ...args.config, secretAccessKey: args.config.secretAccessKey || bucket?.secretAccessKey || "" };
+    checkBucket(c);
+    bucket = c;
+    return { ...c, secretAccessKey: "" };
+  },
+
+  async test_media_bucket(args: { config?: BucketConfig | null }): Promise<string> {
+    await delay(1_200);
+    if (!args.config && !bucket) throw new PostaError("media_host_required", "No storage bucket is set up");
+    const c = args.config ? { ...args.config, secretAccessKey: args.config.secretAccessKey || bucket?.secretAccessKey || "" } : bucket!;
+    checkBucket(c);
+    const all = Object.values(c).join(" ").toLowerCase();
+    if (all.includes("wrong") || all.includes("denied")) {
+      throw new PostaError("invalid", `The bucket refused the test upload: access denied (403). Check that the access key can write to ${c.bucket}`);
+    }
+    const root = c.publicBaseUrl?.trim() || `${(c.endpoint || "https://s3.amazonaws.com").replace(/\/$/, "")}/${c.bucket}`;
+    return `${root}/posta-check-${uuid().slice(0, 8)}.txt`;
+  },
+
+  async clear_media_bucket(): Promise<void> {
+    await delay();
+    bucket = null;
+  },
+
+  async validate_post(args: NewPost): Promise<void> {
+    await delay(80);
+    // Like the core: a draft is checked as if it were being scheduled.
+    const schedule = args.mode === "schedule" || (args.mode === "draft" && !!args.publishAt);
+    if (schedule && !args.publishAt) throw new PostaError("invalid", "A scheduled post needs publishAt");
+    if (schedule && new Date(args.publishAt!).getTime() < Date.now() - lateWindowMinutes * 60_000) throw new PostaError("invalid", "PublishAt is in the past");
+    checkPost(args, true);
+  },
+
+  async predict_send_from(args: NewPost): Promise<Record<string, SendFrom>> {
+    await delay(60);
+    const out: Record<string, SendFrom> = {};
+    for (const id of args.channelIds) {
+      const ch = channels.find((c) => c.id === id);
+      if (!ch) throw new PostaError("not_found", `Could not find channel ${id}. It may have been deleted.`);
+      const scheduled = args.mode !== "now" && !!args.publishAt;
+      out[id] = planSendFrom(ch.provider, scheduled ? args.publishAt : null, (args.thread ?? []).length > 0);
+    }
+    return out;
+  },
+
+  async run_provider_tool(args: { channelId: string; tool: string; input?: unknown }): Promise<unknown> {
+    await delay(300);
+    const ch = channels.find((c) => c.id === args.channelId);
+    if (!ch) throw new PostaError("not_found", `Could not find channel ${args.channelId}. It may have been deleted.`);
+    const info = infoOf(ch.provider)!;
+    if (!info.tools.some((t) => t.name === args.tool)) throw new PostaError("invalid", `${info.name} has no tool \`${args.tool}\``);
+    return [
+      { value: "pl-1", label: "Studio process" },
+      { value: "pl-2", label: "Finished pieces" },
+    ];
+  },
+
+  /** Mock only: the core has no command to add replies to a saved thread or change their wait. */
   async save_thread(args: { rootId: string; items: ThreadEdit[] }): Promise<void> {
     await delay(200);
     const root = requirePost(args.rootId);

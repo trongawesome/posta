@@ -174,9 +174,11 @@ function MediaHosting() {
     accessKey: form.accessKey.trim(),
     secretKey: form.secretKey.trim(),
     publicUrl: form.publicUrl?.trim() || null,
+    // Not on the form: keep what was saved.
+    virtualHostStyle: form.virtualHostStyle ?? null,
   });
   const secretMissing = !form.secretKey.trim() && !saved;
-  const missing = !form.endpoint.trim() || !form.bucket.trim() || !form.accessKey.trim() || secretMissing;
+  const missing = !form.endpoint.trim() || !form.region.trim() || !form.bucket.trim() || !form.accessKey.trim() || secretMissing;
 
   const runTest = async () => {
     setBusy("test");
@@ -261,7 +263,7 @@ function MediaHosting() {
             <Button type="submit" variant="primary" busy={busy === "save"} disabled={missing}>
               Save
             </Button>
-            <p className="ml-1 text-[12px] text-muted">{missing ? "Fill in the endpoint, bucket and both keys." : "The test uploads a tiny file, fetches it and deletes it."}</p>
+            <p className="ml-1 text-[12px] text-muted">{missing ? "Fill in the endpoint, region, bucket and both keys." : "The test uploads a tiny file, fetches it and deletes it."}</p>
           </div>
           <p className="text-[12px] text-muted">The keys are stored on this computer. Posta only uses them to upload and delete files in this bucket.</p>
         </form>
