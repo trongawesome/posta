@@ -2,6 +2,8 @@
 
 Posta can help you write: improve or shorten a post, fix spelling, change its tone, translate it, write a draft for each platform, or split long text into a thread. For this it uses an AI service with your own account. Posta does not sell AI and takes no cut: you pay the AI company directly for what you use.
 
+No key? A model app on your computer, or Apple Intelligence on a Mac, can write too: see [ai-local.md](ai-local.md).
+
 Written on 2026-12-10 from Anthropic's public pages, without access to a real account. Screen labels may differ slightly.
 
 ## What you need

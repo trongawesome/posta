@@ -149,6 +149,16 @@ impl TikTok {
             label: "Also read statistics (Analytics)".into(),
             hint: "Posta reads follower, like and video counts, and the views, likes, comments and shares of your videos. Add the user.info.stats and video.list scopes to your TikTok app first.".into(),
             scopes: ANALYTICS_SCOPES.iter().map(|s| s.to_string()).collect(),
+            app: "TikTok app".into(),
+            // Worded by what to look for: TikTok's portal changes its
+            // layout (docs/guides/tiktok.md marks the unverified labels).
+            steps: vec![
+                "On developers.tiktok.com, open Manage apps and choose the app you use with Posta.".into(),
+                "Find the app's list of scopes (next to Login Kit and Content Posting API).".into(),
+                "Add user.info.stats and video.list. If video.list is not offered, add the product that lists it (Display API) first.".into(),
+                "Click Apply changes (or Save) so TikTok keeps them.".into(),
+            ],
+            guide_anchor: "tiktok.md#optional-statistics".into(),
         });
         s
     }

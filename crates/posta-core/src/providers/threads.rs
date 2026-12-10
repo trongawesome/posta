@@ -174,6 +174,12 @@ impl Threads {
             label: "Also read statistics (Analytics)".into(),
             hint: "Posta reads your profile's views, likes, replies, reposts and quotes, and those of each post. Add the threads_manage_insights permission to your Threads app first.".into(),
             scopes: ANALYTICS_SCOPES.iter().map(|s| s.to_string()).collect(),
+            app: "Meta app".into(),
+            steps: super::facebook::meta_use_case_steps(
+                super::facebook::THREADS_USE_CASE,
+                ANALYTICS_SCOPES,
+            ),
+            guide_anchor: "threads.md#optional-statistics".into(),
         });
         spec
     }

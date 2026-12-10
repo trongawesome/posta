@@ -21,6 +21,8 @@ Version 1 scope, decided 2026-12-10: everything that works locally or with a key
 | Update a published post's details | Partly | Small | Done (0.18) where the platform's API allows it: the text on Mastodon (3.5+, replies too), LinkedIn (the first post) and Facebook Page feed posts. Refused, with the reason, on X, Bluesky, Instagram, Threads and TikTok, whose APIs have no edit. Text only (not media or settings); always confirmed; sent once. Not run live |
 | Connect a post published outside Posta | Done | Small | 0.18. The latest posts on the platform, with the matching one suggested for a post needing review; the person says yes, then Posta marks it published with that address (nothing sent). "It didn't go out" turns it back into a draft or schedules it again. Not LinkedIn (reading posts needs a partner-only permission); X only when asked (billed reads); TikTok with the "analytics" sign-in choice. Not run live |
 | AI writing assistant | Done | Medium | Your own Anthropic key, or any OpenAI-compatible service (OpenAI, Ollama). Settings → AI; guide in docs/guides/ai-key.md |
+| AI writing with no key | Done (Posta only) | Medium | Postiz has none. A model app on this computer (Ollama, LM Studio, Jan, llama.cpp, found automatically) or Apple Intelligence on a Mac; guide in docs/guides/ai-local.md. Apple not run live (the test Mac's model was still downloading) |
+| AI writing with your own Claude Code or Codex | Done (Posta only) | Medium | Postiz has none. Runs the person's signed-in CLI (Claude Code, Codex; Gemini CLI untested) with tools off, in an empty folder; shows plan usage. Vendor terms for third-party use of subscription sign-ins: open question |
 | AI post generator | Done | Medium | One draft per platform, sized to its limit |
 | AI "split into a thread" | Done | Small | Keeps the exact wording; Posta re-splits locally when the AI changes words or overshoots |
 | AI image generation | Done | Small | OpenAI-compatible images endpoint only (Anthropic has none); the picture goes into the media library |
@@ -120,7 +122,7 @@ All **Cloud**.
 | Teams, roles and invites | Several people cannot share one local database |
 | "Share with a client" preview links with comments | Needs a public address |
 | Keyword auto-replies and messages on Facebook and Instagram comments | Meta delivers comments to a public address |
-| Posting while the computer is off | Except where the platform holds the schedule, as Facebook does |
+| Posting while the computer is off | Partly solved without one in 0.19: the platform holds the schedule (Facebook, single Mastodon posts), or the person's own relay in their Cloudflare account sends it (see above). Other posts still need the computer on |
 | Billing | |
 | Third-party apps signing in to Posta, HubSpot | |
 | Video clipping | Rented GPU in Postiz |

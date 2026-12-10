@@ -661,6 +661,7 @@ async fn waiting_sign_in_can_be_cancelled_and_pasted_address_works() {
         .unwrap_err();
     assert_eq!(err.code, "connect");
     assert_eq!(err.message, "The sign-in was cancelled");
+    assert_eq!(err.coded.unwrap().code, "sign_in_cancelled");
 
     // Pasting the address the browser ended on: a wrong state is refused,
     // the right one connects.
@@ -696,6 +697,65 @@ async fn waiting_sign_in_can_be_cancelled_and_pasted_address_works() {
     )
     .await
     .unwrap_err();
+    assert_eq!(err.code, "not_found");
+}
+
+/// A sign-in choice the developer app lacks: the platform comes back with
+/// an error about scopes, and the app gets `sign_in_scope_refused` with the
+/// permission (never the platform's words to match). A reconnect starts
+/// with only the granted choices.
+#[tokio::test(flavor = "multi_thread")]
+async fn refused_choice_has_a_code_and_reconnect_starts_with_granted_choices() {
+    let platform = fake_platform().await;
+    let dir = tempfile::tempdir().unwrap();
+    let posta = open_oauth(dir.path(), &platform.uri());
+
+    let info = ops::providers(&posta).await.unwrap();
+    let mock = info.iter().find(|p| p.id == "mock-oauth").unwrap();
+    let opts = serde_json::to_value(&mock.oauth.as_ref().unwrap().optional_scopes).unwrap();
+    assert_eq!(opts[0]["key"], "analytics");
+    assert_eq!(opts[0]["app"], "Mock app");
+    assert_eq!(opts[0]["steps"][1], "Find stats.read and add it.");
+    assert_eq!(opts[0]["guideAnchor"], "");
+
+    let args: BeginConnectArgs = serde_json::from_value(json!({
+        "provider": "mock-oauth",
+        "appFields": {"client_id": "cid"},
+        "options": ["analytics"],
+    }))
+    .unwrap();
+    let start = ops::begin_connect(&posta, args).await.unwrap();
+    assert_eq!(
+        query_param(&start.auth_url, "scope"),
+        "posts.write+offline+stats.read"
+    );
+    let p = posta.clone();
+    let sid = start.session_id.clone();
+    let waiting =
+        tokio::spawn(async move { ops::finish_connect(&p, SessionArgs { session_id: sid }).await });
+    let state = query_param(&start.auth_url, "state");
+    reqwest::get(format!(
+        "{}?error=invalid_scope&error_description=Invalid%20Scopes%3A%20stats.read&state={state}",
+        start.redirect_uri
+    ))
+    .await
+    .unwrap();
+    let err = waiting.await.unwrap().unwrap_err();
+    assert_eq!(err.code, "connect");
+    let coded = err.coded.unwrap();
+    assert_eq!(coded.code, "sign_in_scope_refused");
+    assert_eq!(coded.params["permission"], "stats.read");
+    assert_eq!(coded.params["app"], "Mock app");
+
+    // The fake platform does not say what it granted: nothing is ticked.
+    let ch = connect_mock_oauth(&posta).await;
+    assert!(ops::granted_options(&posta, IdArgs { id: ch.id })
+        .await
+        .unwrap()
+        .is_empty());
+    let err = ops::granted_options(&posta, IdArgs { id: "nope".into() })
+        .await
+        .unwrap_err();
     assert_eq!(err.code, "not_found");
 }
 

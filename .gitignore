@@ -9,3 +9,6 @@ dist
 
 # Browser-test scratch files
 .playwright-mcp/
+
+# The Apple Intelligence helper, built by apps/desktop/src-tauri/build.rs
+apps/desktop/src-tauri/binaries/

@@ -400,7 +400,7 @@ impl XEnv {
         let status = redirect(&q, &[("state", &q["state"]), ("code", code)]).await;
         assert_eq!(status, 200);
         match waiting.await.unwrap().unwrap() {
-            ConnectOutcome::Connected { channel } => (channel, q),
+            ConnectOutcome::Connected { channel, .. } => (channel, q),
             other => panic!("{other:?}"),
         }
     }

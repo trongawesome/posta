@@ -21,12 +21,14 @@ use tokio::sync::{Notify, oneshot};
 
 use crate::Posta;
 use crate::error::{Error, Result};
+use crate::messages::Msg;
 use crate::oauth::{
     self, APP, AppCredentials, AuthorizeRequest, CallbackParams, OAuthSpec, RedirectStyle,
 };
 use crate::providers::{Provider, ProviderContext, ProviderError, Secrets};
 use crate::types::{
-    AccountOption, AppCredentialStatus, Channel, ConnectOutcome, ConnectStart, FieldKind, Fields,
+    AccountOption, AppCredentialStatus, Channel, ConnectOutcome, ConnectStart, DeclinedOption,
+    FieldKind, Fields, ScopeOption,
 };
 
 /// Default time to wait for the browser.
@@ -68,6 +70,12 @@ pub(crate) struct Session {
     /// Started with `begin_server_connect`: a registration the server no
     /// longer knows is forgotten, so the next sign-in registers again.
     per_server: bool,
+    /// The sign-in choices turned on (`begin_connect_with`), to report
+    /// those the platform did not grant and to read a refused sign-in.
+    options: Vec<ScopeOption>,
+    /// After sign-in, while the user picks accounts: the choices that were
+    /// not granted.
+    declined: Vec<DeclinedOption>,
 }
 
 impl Drop for Session {
@@ -149,6 +157,7 @@ impl Posta {
                 )
             })
         })?;
+        let mut chosen: Vec<ScopeOption> = Vec::new();
         for key in options {
             let opt = spec
                 .optional_scopes
@@ -158,10 +167,13 @@ impl Posta {
                 .ok_or_else(|| {
                     Error::Invalid(format!("{} has no sign-in choice `{key}`", info.name))
                 })?;
-            for scope in opt.scopes {
-                if !spec.scopes.contains(&scope) {
-                    spec.scopes.push(scope);
+            for scope in &opt.scopes {
+                if !spec.scopes.contains(scope) {
+                    spec.scopes.push(scope.clone());
                 }
+            }
+            if !chosen.iter().any(|o| o.key == opt.key) {
+                chosen.push(opt);
             }
         }
         if spec.redirect.uses_sign_in_page() {
@@ -201,8 +213,16 @@ impl Posta {
             }
         }
         let app = AppCredentials { fields };
-        self.start_session(provider, p.as_ref(), spec, app, app_key(provider), false)
-            .await
+        self.start_session(
+            provider,
+            p.as_ref(),
+            spec,
+            app,
+            app_key(provider),
+            false,
+            chosen,
+        )
+        .await
     }
 
     /// Starts a browser sign-in on a server the person names (Mastodon and
@@ -232,12 +252,22 @@ impl Posta {
         if saved.as_ref() != Some(&prepared.app.fields) {
             self.inner.secrets.set(&key, &prepared.app.fields)?;
         }
-        self.start_session(provider, p.as_ref(), prepared.spec, prepared.app, key, true)
-            .await
+        self.start_session(
+            provider,
+            p.as_ref(),
+            prepared.spec,
+            prepared.app,
+            key,
+            true,
+            Vec::new(),
+        )
+        .await
     }
 
     /// Listens for the browser and records the sign-in. `app_key` is where
-    /// the app credentials are saved once the sign-in works.
+    /// the app credentials are saved once the sign-in works; `options` are
+    /// the sign-in choices turned on.
+    #[allow(clippy::too_many_arguments)]
     async fn start_session(
         &self,
         provider: &str,
@@ -246,6 +276,7 @@ impl Posta {
         app: AppCredentials,
         app_key: String,
         per_server: bool,
+        options: Vec<ScopeOption>,
     ) -> Result<ConnectStart> {
         // Before listening: sign-ins whose time ran out stop listening and
         // are forgotten (kept 10 minutes more only after the sign-in, while
@@ -348,6 +379,8 @@ impl Posta {
                 accounts: Vec::new(),
                 app_key,
                 per_server,
+                options,
+                declined: Vec::new(),
             },
         );
         Ok(ConnectStart {
@@ -371,13 +404,8 @@ impl Posta {
                 .ok_or_else(|| Error::Invalid("this sign-in is already being finished".into()))?;
             (rx, s.cancel.clone(), s.cancelled.clone(), s.deadline)
         };
-        let cancelled_err = || Error::Connect("the sign-in was cancelled".into());
-        let timed_out = || {
-            Error::Connect(
-                "the sign-in timed out. Start again, or paste the address the browser ended on"
-                    .into(),
-            )
-        };
+        let cancelled_err = || Error::Connect(Msg::SignInCancelled.to_string());
+        let timed_out = || Error::Connect(Msg::SignInTimedOut.to_string());
         // A cancel drops the listener too (the answer channel closes) and a
         // deadline stops it: the closed channel is reported as what closed it.
         let params = tokio::select! {
@@ -462,7 +490,7 @@ impl Posta {
         session_id: &str,
         params: CallbackParams,
     ) -> Result<ConnectOutcome> {
-        let (provider, spec, app, verifier, redirect_uri, key, per_server) = {
+        let (provider, spec, app, verifier, redirect_uri, key, per_server, options) = {
             let sessions = self.inner.oauth_sessions.lock().unwrap();
             let s = sessions
                 .get(session_id)
@@ -478,15 +506,15 @@ impl Posta {
                 s.redirect_uri.clone(),
                 s.app_key.clone(),
                 s.per_server,
+                s.options.clone(),
             )
         };
         if let Some(err) = params.get("error") {
-            let detail = params.get("error_description").unwrap_or(err);
-            return Err(Error::Connect(if err == "access_denied" {
-                "the sign-in was declined in the browser".into()
-            } else {
-                format!("the platform did not sign you in: {detail}")
-            }));
+            return Err(callback_error(
+                err,
+                params.get("error_description"),
+                &options,
+            ));
         }
         let code = params
             .get("code")
@@ -512,6 +540,7 @@ impl Posta {
             .entry(APP)
             .or_insert_with(|| Value::Object(app.fields.clone()));
         self.inner.secrets.set(&key, &app.fields)?;
+        let declined = declined_options(p.as_ref(), &options, &connected.secrets);
 
         if p.needs_account_selection() {
             let accounts = p.list_accounts(&ctx, &connected.secrets).await?;
@@ -525,15 +554,17 @@ impl Posta {
             if let Some(s) = sessions.get_mut(session_id) {
                 s.signed_in = Some(connected.secrets);
                 s.accounts = accounts.clone();
+                s.declined = declined.clone();
                 s.deadline = tokio::time::Instant::now() + DEFAULT_CONNECT_TIMEOUT;
             }
             return Ok(ConnectOutcome::ChooseAccount {
                 session_id: session_id.into(),
                 accounts,
+                declined,
             });
         }
         let channel = self.save_connected(&provider, connected).await?;
-        Ok(ConnectOutcome::Connected { channel })
+        Ok(ConnectOutcome::Connected { channel, declined })
     }
 
     /// After `ChooseAccount`: adds one channel per picked account id.
@@ -578,6 +609,31 @@ impl Posta {
         }
         self.inner.oauth_sessions.lock().unwrap().remove(session_id);
         Ok(out)
+    }
+
+    /// The sign-in choices (`OAuthInfo.optionalScopes` keys) whose
+    /// permissions the channel was granted at its last sign-in, for a
+    /// reconnect to start with them turned on. What was only asked for does
+    /// not count; a provider that does not record what was granted, or a
+    /// channel connected before Posta recorded it, gives none.
+    pub async fn granted_options(&self, channel_id: &str) -> Result<Vec<String>> {
+        let ch = self.get_channel(channel_id).await?;
+        let p = self.provider(&ch.provider)?;
+        let Some(spec) = p.oauth() else {
+            return Ok(Vec::new());
+        };
+        let Some(secrets) = self.inner.secrets.get(channel_id)? else {
+            return Ok(Vec::new());
+        };
+        let Some(granted) = p.granted_scopes(&secrets) else {
+            return Ok(Vec::new());
+        };
+        Ok(spec
+            .optional_scopes
+            .iter()
+            .filter(|o| o.scopes.iter().all(|s| granted.contains(s)))
+            .map(|o| o.key.clone())
+            .collect())
     }
 
     /// Whether app credentials are saved for `provider`. Password fields are
@@ -830,6 +886,94 @@ impl Posta {
         })?;
         self.changed();
         Ok(())
+    }
+}
+
+/// What a sign-in that came back with `error=...` reports. When choices
+/// were turned on and the platform's words are about permissions
+/// (`invalid_scope`, "Invalid Scopes: ..."), the app most likely lacks one
+/// of their permissions: `sign_in_scope_refused`, naming the ones the
+/// platform named (or all of the choices' permissions). Facebook's own
+/// "Permissions error" for a person who said no is still a decline.
+pub fn callback_error(error: &str, description: Option<&str>, chosen: &[ScopeOption]) -> Error {
+    let detail = description.unwrap_or(error);
+    let d = detail.to_lowercase();
+    let e = error.to_lowercase();
+    let declined = e == "access_denied";
+    let about_scopes =
+        e.contains("scope") || d.contains("scope") || (!declined && d.contains("permission"));
+    if about_scopes && !chosen.is_empty() {
+        let all: Vec<&String> = chosen.iter().flat_map(|o| o.scopes.iter()).collect();
+        let named: Vec<&String> = all
+            .iter()
+            .copied()
+            .filter(|s| d.contains(&s.to_lowercase()))
+            .collect();
+        let list = if named.is_empty() { all } else { named };
+        let permission = list
+            .iter()
+            .map(|s| s.as_str())
+            .collect::<Vec<_>>()
+            .join(" and ");
+        let app = chosen
+            .iter()
+            .find(|o| list.iter().any(|s| o.scopes.contains(s)))
+            .map(app_words)
+            .unwrap_or_else(|| "developer app".into());
+        return Error::Connect(Msg::SignInScopeRefused { app, permission }.to_string());
+    }
+    Error::Connect(if declined {
+        "the sign-in was declined in the browser".into()
+    } else {
+        format!("the platform did not sign you in: {detail}")
+    })
+}
+
+/// The chosen sign-in choices whose permissions the platform did not grant,
+/// from what the provider recorded (`Provider::granted_scopes`). Nothing
+/// recorded: none (the platform decides later).
+pub fn declined_options(
+    p: &dyn Provider,
+    chosen: &[ScopeOption],
+    secrets: &Secrets,
+) -> Vec<DeclinedOption> {
+    let Some(granted) = p.granted_scopes(secrets) else {
+        return Vec::new();
+    };
+    chosen
+        .iter()
+        .filter_map(|o| {
+            let missing: Vec<String> = o
+                .scopes
+                .iter()
+                .filter(|s| !granted.contains(s))
+                .cloned()
+                .collect();
+            if missing.is_empty() {
+                return None;
+            }
+            let msg = Msg::OptionNotGranted {
+                option: o.label.clone(),
+                permission: missing.join(" and "),
+                app: app_words(o),
+            };
+            Some(DeclinedOption {
+                key: o.key.clone(),
+                label: o.label.clone(),
+                permissions: missing,
+                message: msg.to_string(),
+                message_coded: Some(msg.coded()),
+            })
+        })
+        .collect()
+}
+
+/// Where a choice's permissions are added (`Meta app`), or `developer app`.
+fn app_words(o: &ScopeOption) -> String {
+    if o.app.trim().is_empty() {
+        "developer app".into()
+    } else {
+        o.app.clone()
     }
 }
 

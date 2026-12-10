@@ -605,6 +605,7 @@ async fn sign_in_lists_the_linked_instagram_accounts_and_keeps_both_tokens() {
         ConnectOutcome::ChooseAccount {
             session_id,
             accounts,
+            ..
         } => (session_id, accounts),
         other => panic!("{other:?}"),
     };
@@ -800,6 +801,7 @@ async fn empty_page_list_falls_back_to_the_pages_the_sign_in_covers() {
         ConnectOutcome::ChooseAccount {
             session_id,
             accounts,
+            ..
         } => {
             assert_eq!(accounts.len(), 1, "{accounts:?}");
             assert_eq!(accounts[0].id, IG);
@@ -918,27 +920,43 @@ async fn comments_choice_adds_the_comment_permission() {
             .unwrap()
             .contains(&json!(COMMENT_SCOPE))
     );
+    // A reconnect starts with comments ticked (granted), not statistics
+    // (never granted).
+    assert_eq!(e.posta.granted_options(&ch.id).await.unwrap(), ["comments"]);
 }
 
+/// The choice's permission was not granted: the channel is connected
+/// without it, and the outcome says which choice is off.
 #[tokio::test]
-async fn comments_choice_not_granted_stops_the_sign_in() {
+async fn choice_not_granted_connects_without_it() {
     let e = E::new().await;
     e.fake.set(|s| s.permissions = SCOPES.to_vec());
-    let err = e
-        .sign_in_choosing(app(), &["comments"])
+    let (session_id, declined) = match e
+        .sign_in_choosing(app(), &["comments", "analytics"])
         .await
-        .unwrap_err()
-        .to_string();
-    assert!(
-        err.contains("Facebook did not grant instagram_manage_comments"),
-        "{err}"
+        .unwrap()
+    {
+        ConnectOutcome::ChooseAccount {
+            session_id,
+            declined,
+            ..
+        } => (session_id, declined),
+        other => panic!("{other:?}"),
+    };
+    let keys: Vec<&str> = declined.iter().map(|d| d.key.as_str()).collect();
+    assert_eq!(keys, ["comments", "analytics"]);
+    assert_eq!(declined[1].permissions, ["instagram_manage_insights"]);
+    assert_eq!(
+        declined[1].message,
+        "Connected without “Also read statistics (Analytics)”: instagram_manage_insights was not granted at sign-in. To turn it on later, add instagram_manage_insights to your Meta app, then reconnect the channel in Channels with that choice ticked."
     );
-    assert!(e.posta.channels().await.unwrap().is_empty());
-    // Without the choice the same grant connects.
-    assert!(matches!(
-        e.sign_in().await.unwrap(),
-        ConnectOutcome::ChooseAccount { .. }
-    ));
+    let ch = e
+        .posta
+        .choose_accounts(&session_id, vec![IG.into()])
+        .await
+        .unwrap()
+        .remove(0);
+    assert!(e.posta.granted_options(&ch.id).await.unwrap().is_empty());
 }
 
 /// Channels connected before the choice existed keep the permissions under

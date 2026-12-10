@@ -204,6 +204,7 @@ impl Fb {
             ConnectOutcome::ChooseAccount {
                 session_id,
                 accounts,
+                ..
             } => {
                 assert_eq!(accounts.len(), 2);
                 self.posta
@@ -551,7 +552,8 @@ async fn comments_choice_asks_for_both_comment_permissions() {
         ["pages_manage_engagement", "pages_read_user_content"]
     );
 
-    // pages_read_user_content was not granted: the sign-in stops.
+    // pages_read_user_content was not granted: connected anyway, without
+    // the choice, and the outcome says so.
     fb.mount_sign_in(&[
         "pages_show_list",
         "pages_manage_posts",
@@ -564,11 +566,34 @@ async fn comments_choice_asks_for_both_comment_permissions() {
         auth["scope"],
         "pages_show_list,pages_manage_posts,pages_read_engagement,pages_manage_engagement,pages_read_user_content"
     );
-    let err = out.unwrap_err().to_string();
-    assert!(
-        err.contains("did not grant pages_read_user_content"),
-        "{err}"
+    let ConnectOutcome::ChooseAccount {
+        session_id,
+        declined,
+        ..
+    } = out.unwrap()
+    else {
+        panic!("expected a Page choice");
+    };
+    assert_eq!(declined.len(), 1);
+    assert_eq!(declined[0].key, "comments");
+    assert_eq!(declined[0].permissions, ["pages_read_user_content"]);
+    assert_eq!(
+        declined[0].message,
+        "Connected without “Also post thread replies as comments”: pages_read_user_content was not granted at sign-in. To turn it on later, add pages_read_user_content to your Meta app, then reconnect the channel in Channels with that choice ticked."
     );
+    assert_eq!(
+        declined[0].message_coded.as_ref().unwrap().code,
+        "option_not_granted"
+    );
+    let ch = fb
+        .posta
+        .choose_accounts(&session_id, vec!["p1".into()])
+        .await
+        .unwrap()
+        .remove(0);
+    // A reconnect starts with no choice ticked: comments were asked for,
+    // not granted.
+    assert!(fb.posta.granted_options(&ch.id).await.unwrap().is_empty());
 
     // An unknown choice is refused before anything is opened.
     let err = fb
@@ -577,6 +602,51 @@ async fn comments_choice_asks_for_both_comment_permissions() {
         .await
         .unwrap_err();
     assert_eq!(err.code(), "invalid");
+}
+
+/// A reconnect starts with the choices whose permissions were all granted
+/// last time: comments needs both of its permissions.
+#[tokio::test]
+async fn reconnect_starts_with_the_granted_choices() {
+    let fb = Fb::new().await;
+    let partly = fb.connect().await;
+    assert!(
+        fb.posta
+            .granted_options(&partly.id)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+
+    let fb = Fb::new().await;
+    let ch = fb
+        .connect_granting(&[
+            "pages_show_list",
+            "pages_manage_posts",
+            "pages_read_engagement",
+            "read_insights",
+        ])
+        .await;
+    assert_eq!(
+        fb.posta.granted_options(&ch.id).await.unwrap(),
+        ["analytics"]
+    );
+
+    let fb = Fb::new().await;
+    let ch = fb
+        .connect_granting(&[
+            "pages_show_list",
+            "pages_manage_posts",
+            "pages_read_engagement",
+            "pages_manage_engagement",
+            "pages_read_user_content",
+            "read_insights",
+        ])
+        .await;
+    assert_eq!(
+        fb.posta.granted_options(&ch.id).await.unwrap(),
+        ["comments", "analytics"]
+    );
 }
 
 #[tokio::test]
@@ -751,6 +821,7 @@ async fn empty_page_list_falls_back_to_the_pages_the_sign_in_covers() {
         ConnectOutcome::ChooseAccount {
             session_id,
             accounts,
+            ..
         } => {
             assert_eq!(
                 accounts

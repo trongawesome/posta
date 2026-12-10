@@ -1,7 +1,47 @@
 // Shapes of the AI commands (posta-core 0.10, crates/posta-core/src/ai.rs).
 // Kept apart from types.ts so the AI work stays in its own files.
 
-export type AiProvider = "anthropic" | "openai";
+export type AiProvider = "anthropic" | "openai" | "local" | "apple" | "claudeCode" | "codex" | "geminiCli";
+
+/** The choices that run on this computer: no key, nothing sent anywhere. */
+export const onThisComputer = (p: AiProvider): boolean => p === "local" || p === "apple";
+
+export type CliTool = "claude" | "codex" | "gemini";
+
+/** The signed-in tool a choice runs (no key; the text goes to the tool's company). */
+export const toolOf = (p: AiProvider): CliTool | null => (p === "claudeCode" ? "claude" : p === "codex" ? "codex" : p === "geminiCli" ? "gemini" : null);
+export const providerOf = (t: CliTool): AiProvider => (t === "claude" ? "claudeCode" : t === "codex" ? "codex" : "geminiCli");
+/** Who the text goes to through each tool. */
+export const TOOL_VENDOR: Record<CliTool, string> = { claude: "Anthropic", codex: "OpenAI", gemini: "Google" };
+// i18n-ignore: product names
+export const TOOL_NAME: Record<CliTool, string> = { claude: "Claude Code", codex: "Codex", gemini: "Gemini CLI" };
+
+export interface ToolUsage {
+  usedPercent: number;
+  windowMinutes: number | null;
+  resetsAt: string | null;
+}
+
+/** A signed-in AI tool found on this computer (`detect_ai_tools`). */
+export interface FoundTool {
+  tool: CliTool;
+  name: string;
+  vendor: string;
+  path: string;
+  /** Short: `~/.local/bin`, `ChatGPT.app`. */
+  place: string;
+  version: string | null;
+  /** null: unknown (press Test). */
+  signedIn: boolean | null;
+  account: string | null;
+  plan: string | null;
+  usage: ToolUsage | null;
+}
+
+export interface ToolDetection {
+  tools: FoundTool[];
+  missing: string[];
+}
 
 export interface AiModelChoice {
   id: string;
@@ -88,6 +128,40 @@ export interface AiThread {
   maxLength: number;
   /** Posta split some of it itself so that every post fits and no words changed. */
   adjusted: boolean;
+}
+
+// ---------------------------------------------------------------- AI on this computer
+
+export type LocalApp = "ollama" | "lmstudio" | "jan" | "llamacpp" | "other";
+
+export interface LocalModelInfo {
+  id: string;
+  /** In memory now, when the app says (LM Studio). */
+  loaded: boolean | null;
+}
+
+/** A model app found on this computer (`detect_local_ai`). */
+export interface LocalServer {
+  app: LocalApp;
+  name: string;
+  baseUrl: string;
+  models: LocalModelInfo[];
+  /** It asks for an API key. */
+  needsKey: boolean;
+}
+
+export interface LocalDetection {
+  servers: LocalServer[];
+}
+
+export type AppleUnavailable = "notMac" | "notInBuild" | "osTooOld" | "deviceNotEligible" | "appleIntelligenceNotEnabled" | "modelNotReady" | "unknown";
+
+/** Whether Apple Intelligence can be used here (`apple_ai_status`). */
+export interface AppleStatus {
+  available: boolean;
+  reason: AppleUnavailable | null;
+  message: string | null;
+  contextSize: number | null;
 }
 
 export interface AiImageRequest {

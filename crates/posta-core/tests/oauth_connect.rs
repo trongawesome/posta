@@ -80,6 +80,7 @@ async fn sign_in_with_pkce_state_check_and_account_choice() {
     let ConnectOutcome::ChooseAccount {
         session_id,
         accounts,
+        ..
     } = outcome
     else {
         panic!("expected account choice");
@@ -371,4 +372,205 @@ async fn fields_providers_refuse_browser_sign_in_and_vice_versa() {
         .await
         .unwrap_err();
     assert_eq!(err.to_string(), "Unknown platform `nope`");
+}
+
+/// Starts a sign-in with `options` and waits for it in the background.
+async fn start_with(
+    e: &OEnv,
+    options: &[&str],
+) -> (
+    std::collections::HashMap<String, String>,
+    tokio::task::JoinHandle<Result<ConnectOutcome>>,
+) {
+    let options: Vec<String> = options.iter().map(|o| o.to_string()).collect();
+    let start = e
+        .posta
+        .begin_connect_with("mock-oauth", app("cid"), &options)
+        .await
+        .unwrap();
+    let q = query_of(&start.auth_url);
+    let p = e.posta.clone();
+    let sid = start.session_id.clone();
+    (q, tokio::spawn(async move { p.finish_connect(&sid).await }))
+}
+
+/// The platform sends the browser back with an error about permissions
+/// while a choice was on: the core names the permission with its own code,
+/// so the app never reads the platform's words.
+#[tokio::test]
+async fn a_refused_permission_comes_back_as_its_own_message() {
+    let e = OEnv::new().await;
+    let (q, waiting) = start_with(&e, &["analytics"]).await;
+    assert_eq!(q["scope"], "posts.write offline stats.read");
+    redirect(
+        &q,
+        &[
+            ("error", "invalid_scope"),
+            ("error_description", "Invalid Scopes: stats.read"),
+            ("state", &q["state"]),
+        ],
+    )
+    .await;
+    let err = waiting.await.unwrap().unwrap_err();
+    assert_eq!(err.code(), "connect");
+    assert_eq!(
+        err.to_string(),
+        "The sign-in was refused because your Mock app doesn't have stats.read yet. Add it there first, or connect again without that choice"
+    );
+    let coded = messages::recognise(&err.to_string()).unwrap();
+    assert_eq!(coded.code, "sign_in_scope_refused");
+    assert_eq!(coded.params["permission"], "stats.read");
+
+    // Words about permissions without naming one: every chosen permission.
+    let (q, waiting) = start_with(&e, &["analytics"]).await;
+    redirect(
+        &q,
+        &[
+            ("error", "server_error"),
+            ("error_description", "This app has no permission for that"),
+            ("state", &q["state"]),
+        ],
+    )
+    .await;
+    let err = waiting.await.unwrap().unwrap_err().to_string();
+    assert!(err.contains("doesn't have stats.read yet"), "{err}");
+
+    // Facebook's "Permissions error" for a person who said no is a decline.
+    let (q, waiting) = start_with(&e, &["analytics"]).await;
+    redirect(
+        &q,
+        &[
+            ("error", "access_denied"),
+            ("error_description", "Permissions error"),
+            ("state", &q["state"]),
+        ],
+    )
+    .await;
+    let err = waiting.await.unwrap().unwrap_err().to_string();
+    assert_eq!(err, "The sign-in was declined in the browser");
+
+    // Without a choice turned on, the platform's words are kept.
+    let (q, waiting) = start_with(&e, &[]).await;
+    redirect(
+        &q,
+        &[
+            ("error", "invalid_scope"),
+            ("error_description", "Invalid Scopes: posts.write"),
+            ("state", &q["state"]),
+        ],
+    )
+    .await;
+    let err = waiting.await.unwrap().unwrap_err().to_string();
+    assert_eq!(
+        err,
+        "The platform did not sign you in: Invalid Scopes: posts.write"
+    );
+}
+
+#[tokio::test]
+async fn cancelled_and_timed_out_sign_ins_have_codes() {
+    let e = OEnv::new().await;
+    e.posta.set_connect_timeout(Duration::from_millis(1));
+    let start = e
+        .posta
+        .begin_connect("mock-oauth", app("cid"))
+        .await
+        .unwrap();
+    let err = e.posta.finish_connect(&start.session_id).await.unwrap_err();
+    assert_eq!(
+        messages::recognise(&err.to_string()).unwrap().code,
+        "sign_in_timed_out"
+    );
+    assert_eq!(
+        messages::recognise("The sign-in was cancelled")
+            .unwrap()
+            .code,
+        "sign_in_cancelled"
+    );
+}
+
+/// An optional permission asked for but not granted: connected anyway,
+/// and the outcome names the choice that is off.
+#[tokio::test]
+async fn a_choice_not_granted_connects_without_it() {
+    let e = OEnv::new().await;
+    e.platform.state.lock().unwrap().granted_scope = Some("posts.write offline".into());
+    let start = e
+        .posta
+        .begin_connect_with("mock-oauth", app("cid"), &["analytics".into()])
+        .await
+        .unwrap();
+    let p = e.posta.clone();
+    let sid = start.session_id.clone();
+    let waiting = tokio::spawn(async move { p.finish_connect(&sid).await });
+    e.platform.browse(&start.auth_url).await;
+    let ConnectOutcome::ChooseAccount {
+        session_id,
+        declined,
+        ..
+    } = waiting.await.unwrap().unwrap()
+    else {
+        panic!("expected account choice");
+    };
+    assert_eq!(declined.len(), 1);
+    assert_eq!(declined[0].key, "analytics");
+    assert_eq!(declined[0].permissions, ["stats.read"]);
+    let coded = declined[0].message_coded.clone().unwrap();
+    assert_eq!(coded.code, "option_not_granted");
+    assert_eq!(coded.params["option"], "Also read statistics (Analytics)");
+    // JSON: `declined` travels with the outcome.
+    let v = serde_json::to_value(ConnectOutcome::ChooseAccount {
+        session_id: session_id.clone(),
+        accounts: vec![],
+        declined: declined.clone(),
+    })
+    .unwrap();
+    assert_eq!(v["declined"][0]["key"], "analytics");
+    assert_eq!(
+        v["declined"][0]["messageCoded"]["code"],
+        "option_not_granted"
+    );
+
+    let ch = e
+        .posta
+        .choose_accounts(&session_id, vec!["a1".into()])
+        .await
+        .unwrap()
+        .remove(0);
+    // Asked for, not granted: a reconnect starts with it off.
+    assert!(e.posta.granted_options(&ch.id).await.unwrap().is_empty());
+
+    // Granted this time: no notice, and a reconnect starts with it on.
+    e.platform.state.lock().unwrap().granted_scope = Some("posts.write offline stats.read".into());
+    let start = e
+        .posta
+        .begin_connect_with("mock-oauth", app("cid"), &["analytics".into()])
+        .await
+        .unwrap();
+    let p = e.posta.clone();
+    let sid = start.session_id.clone();
+    let waiting = tokio::spawn(async move { p.finish_connect(&sid).await });
+    e.platform.browse(&start.auth_url).await;
+    let ConnectOutcome::ChooseAccount {
+        session_id,
+        declined,
+        ..
+    } = waiting.await.unwrap().unwrap()
+    else {
+        panic!("expected account choice");
+    };
+    assert!(declined.is_empty());
+    let again = e
+        .posta
+        .choose_accounts(&session_id, vec!["a1".into()])
+        .await
+        .unwrap()
+        .remove(0);
+    assert_eq!(again.id, ch.id);
+    assert_eq!(
+        e.posta.granted_options(&ch.id).await.unwrap(),
+        ["analytics"]
+    );
+    // No choice outcome without a channel's record.
+    assert!(e.posta.granted_options("nope").await.is_err());
 }

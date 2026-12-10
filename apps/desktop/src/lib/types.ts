@@ -54,6 +54,21 @@ export interface ScopeOption {
   label: string;
   hint: string;
   scopes: string[];
+  /** Where the permissions are added, in words ("Meta app"); may be empty. */
+  app?: string;
+  /** What to do in the developer app first, one sentence per step (English, from the core). */
+  steps?: string[];
+  /** The guide section with the same steps, `<file>#<anchor>` under docs/guides; may be empty. */
+  guideAnchor?: string;
+}
+
+/** A sign-in choice whose permissions were not granted: the channel was connected without it. */
+export interface DeclinedOption {
+  key: string;
+  label: string;
+  permissions: string[];
+  message: string;
+  messageCoded?: Coded | null;
 }
 
 export interface ProviderInfo {
@@ -564,7 +579,9 @@ export interface AccountOption {
 }
 
 /** finish_connect: the channel, or the accounts to choose from. */
-export type ConnectOutcome = { status: "connected"; channel: Channel } | { status: "chooseAccount"; sessionId: string; accounts: AccountOption[] };
+export type ConnectOutcome =
+  | { status: "connected"; channel: Channel; declined?: DeclinedOption[] }
+  | { status: "chooseAccount"; sessionId: string; accounts: AccountOption[]; declined?: DeclinedOption[] };
 
 /** Whether app credentials are saved for an oauth provider. Secrets are never returned. */
 export interface AppCredentialStatus {
@@ -631,7 +648,10 @@ export interface PickableAccount {
 }
 
 /** What a finished sign-in gives back: a channel, or accounts to choose from. */
-export type SignInResult = { kind: "connected"; channel: Channel } | { kind: "choose"; accounts: PickableAccount[] };
+export type SignInResult = ({ kind: "connected"; channel: Channel } | { kind: "choose"; accounts: PickableAccount[] }) & {
+  /** Choices connected without, because their permissions were not granted. */
+  declined: DeclinedOption[];
+};
 
 /** Why a channel's post can't be scheduled as it is (validate_post). */
 export interface ChannelProblem {

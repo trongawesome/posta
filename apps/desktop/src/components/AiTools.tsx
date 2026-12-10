@@ -11,6 +11,7 @@ import type { AiDraft, AiSettings, AiThread, AiTone, RewriteAction } from "../li
 import type { Media } from "../lib/types";
 import { isBlank, plainToHtml, toPlainText } from "../lib/text";
 import { aiProviderName } from "../screens/AiSettings";
+import { onThisComputer, toolOf, TOOL_VENDOR } from "../lib/aiTypes";
 import { Button, ErrorNote, IconButton, Segmented } from "./ui";
 import { errorText, t, tr } from "../i18n";
 
@@ -108,7 +109,15 @@ export function AiTools(props: AiToolsProps) {
         <section aria-label={tools.find((tool) => tool.id === open)?.label} className="anim-pop rounded-[8px] border border-line bg-side/60 p-3">
           <div className="mb-2 flex items-start gap-2">
             <p className="flex-1 text-[12px] text-muted">
-              {settings?.ready ? t("aiTools.sentOnlyHere", { provider: aiProviderName(settings) }) : ""}
+              {!settings?.ready
+                ? ""
+                : open === "picture"
+                  ? t("aiTools.sentOnlyHere", { provider: settings.image.baseUrl ? hostOf(settings.image.baseUrl) : t("ai.theAiService") })
+                  : onThisComputer(settings.provider)
+                    ? t("aiTools.writtenHere", { provider: aiProviderName(settings) })
+                    : toolOf(settings.provider)
+                      ? t("aiTools.sentThroughTool", { tool: aiProviderName(settings), vendor: TOOL_VENDOR[toolOf(settings.provider)!] })
+                    : t("aiTools.sentOnlyHere", { provider: aiProviderName(settings) })}
             </p>
             <IconButton label={t("aiTools.close")} onClick={() => setOpen(null)}>
               <X size={14} />
@@ -151,38 +160,66 @@ function NeedsSetup({ picture, postIsEmpty, onOpenSettings }: { picture: boolean
   );
 }
 
-/** Runs one request at a time; a result that arrives after "Stop waiting" is ignored. */
+const hostOf = (url: string) => {
+  try {
+    return new URL(url).host;
+  } catch {
+    return url;
+  }
+};
+
+let jobCount = 0;
+
+/**
+ * Runs one request at a time. "Stop" cancels it in the core (the request is
+ * dropped, so a model on this computer stops working on it) and ignores a
+ * result that still arrives.
+ */
 function useRequest() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const seq = useRef(0);
-  const run = async <T,>(f: () => Promise<T>, done: (v: T) => void) => {
+  const job = useRef<string | null>(null);
+  const run = async <T,>(f: (jobId: string) => Promise<T>, done: (v: T) => void) => {
     const n = ++seq.current;
+    const id = `ai-${Date.now()}-${++jobCount}`;
+    job.current = id;
     setBusy(true);
     setError(null);
     try {
-      const v = await f();
+      const v = await f(id);
       if (n === seq.current) done(v);
     } catch (e) {
       if (n === seq.current) setError(errorText(e));
     } finally {
       if (n === seq.current) setBusy(false);
+      if (job.current === id) job.current = null;
     }
   };
   const stop = () => {
     seq.current++;
+    if (job.current) void api.aiCancel(job.current).catch(() => undefined);
+    job.current = null;
     setBusy(false);
   };
   return { busy, error, setError, run, stop };
 }
 
+/** Seconds since it started, shown after a few: a model on this computer can take a minute. */
 function Waiting({ onStop, what }: { onStop: () => void; what: string }) {
+  const [seconds, setSeconds] = useState(0);
+  useEffect(() => {
+    const started = Date.now();
+    const id = window.setInterval(() => setSeconds(Math.floor((Date.now() - started) / 1000)), 1000);
+    return () => window.clearInterval(id);
+  }, []);
   return (
     <div className="flex items-center gap-2 text-[12px] text-muted" role="status">
       <span className="inline-block h-3 w-3 animate-spin rounded-full border-2 border-line-strong border-t-ink" aria-hidden />
       {what}
+      {seconds >= 5 && <span className="tabular-nums">{t("aiTools.elapsed", { seconds })}</span>}
       <button type="button" className="text-ink underline underline-offset-2" onClick={onStop}>
-        {t("aiTools.stopWaiting")}
+        {t("aiTools.stop")}
       </button>
     </div>
   );
@@ -219,7 +256,7 @@ function Rewrite({ editor, text, textKey, limit, platforms }: AiToolsProps) {
     const range = partial && sel ? { from: sel.from, to: sel.to } : undefined;
     const original = source;
     void req.run(
-      () =>
+      (jobId) =>
         api.aiRewrite({
           text: original,
           action,
@@ -228,7 +265,7 @@ function Rewrite({ editor, text, textKey, limit, platforms }: AiToolsProps) {
           maxLength: limit ?? null,
           platforms,
           partial,
-        }),
+        }, jobId),
       (out) => setSuggestion({ original, text: out, range, what }),
     );
   };
@@ -346,7 +383,7 @@ function Write({ channelIds, text, hasOwnTexts, onUseDraft }: AiToolsProps) {
 
   const go = () =>
     void req.run(
-      () => api.aiGenerate({ topic: topic.trim(), tone: tone === "any" ? null : tone, audience: audience.trim() || null, channelIds }),
+      (jobId) => api.aiGenerate({ topic: topic.trim(), tone: tone === "any" ? null : tone, audience: audience.trim() || null, channelIds }, jobId),
       (d) => {
         setDrafts(d);
         setUsed([]);
@@ -463,7 +500,7 @@ function Thread({ text, shared, canThread, threadNote, hasReplies, hasOwnTexts, 
         <p className="text-[12px] text-muted">{blocker}</p>
       ) : (
         <div className="flex items-center gap-2">
-          <Button size="sm" variant="primary" disabled={req.busy} onClick={() => void req.run(() => api.aiSplit({ text: plain, channelIds }), setThread)}>
+          <Button size="sm" variant="primary" disabled={req.busy} onClick={() => void req.run((jobId) => api.aiSplit({ text: plain, channelIds }, jobId), setThread)}>
             {thread ? t("aiTools.splitAgain") : t("aiTools.split")}
           </Button>
           {(hasReplies || hasOwnTexts) && (

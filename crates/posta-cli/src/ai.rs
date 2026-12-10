@@ -18,8 +18,21 @@ use crate::Out;
 pub enum ProviderArg {
     /// Anthropic (Claude).
     Anthropic,
-    /// Any OpenAI-compatible service (OpenAI, Ollama, LM Studio...).
+    /// Any OpenAI-compatible service at an address you give.
     Openai,
+    /// A model app on this computer (Ollama, LM Studio, Jan, llama.cpp):
+    /// no key, nothing sent off the computer. `--base-url` defaults to
+    /// Ollama's http://127.0.0.1:11434/v1; `posta ai detect` lists what runs.
+    Local,
+    /// Apple Intelligence, on a Mac that has it.
+    Apple,
+    /// Your own Claude Code, with its sign-in: the text goes to Anthropic
+    /// through it and counts against your plan. `--model` optional.
+    ClaudeCode,
+    /// Your own Codex, with its sign-in (text goes to OpenAI through it).
+    Codex,
+    /// Your own Gemini CLI (text goes to Google through it).
+    GeminiCli,
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -54,6 +67,10 @@ pub enum AiCmd {
     },
     /// Send a tiny request to check the saved settings.
     Test,
+    /// Look for model apps on this computer (Ollama, LM Studio, Jan,
+    /// llama.cpp) and Apple Intelligence. Asks 127.0.0.1 and ::1 on their
+    /// usual ports only, and sends no text.
+    Detect,
     /// Forget the AI settings and keys.
     Clear,
     /// Rewrite text: `posta ai write shorten "text"` (stdin when no text).
@@ -140,6 +157,20 @@ fn settings_lines(s: &AiSettings) -> String {
     let mut lines = vec![match s.provider {
         AiProvider::Anthropic => "Provider: Anthropic (Claude)".to_string(),
         AiProvider::Openai => "Provider: OpenAI-compatible".to_string(),
+        AiProvider::Local => {
+            "Provider: a model on this computer (nothing is sent anywhere)".to_string()
+        }
+        AiProvider::Apple => {
+            "Provider: Apple Intelligence on this Mac (nothing is sent anywhere)".to_string()
+        }
+        p => {
+            let t = p.tool().expect("a tool");
+            format!(
+                "Provider: {} on this computer, with your own sign-in (text goes to {})",
+                t.name(),
+                t.vendor()
+            )
+        }
     }];
     lines.push(format!(
         "Model:    {}",
@@ -148,14 +179,16 @@ fn settings_lines(s: &AiSettings) -> String {
     if let Some(b) = &s.base_url {
         lines.push(format!("Address:  {b}"));
     }
-    lines.push(format!(
-        "Key:      {}",
-        if s.has_key {
-            "saved, not shown"
-        } else {
-            "none"
-        }
-    ));
+    if !s.provider.on_this_computer() && s.provider.tool().is_none() {
+        lines.push(format!(
+            "Key:      {}",
+            if s.has_key {
+                "saved, not shown"
+            } else {
+                "none"
+            }
+        ));
+    }
     if s.image.ready {
         lines.push(format!(
             "Images:   {} at {}",
@@ -186,6 +219,11 @@ pub async fn run(posta: &Posta, out: &Out, cmd: AiCmd) -> Result<()> {
                     provider: match provider {
                         ProviderArg::Anthropic => AiProvider::Anthropic,
                         ProviderArg::Openai => AiProvider::Openai,
+                        ProviderArg::Local => AiProvider::Local,
+                        ProviderArg::Apple => AiProvider::Apple,
+                        ProviderArg::ClaudeCode => AiProvider::ClaudeCode,
+                        ProviderArg::Codex => AiProvider::Codex,
+                        ProviderArg::GeminiCli => AiProvider::GeminiCli,
                     },
                     model,
                     base_url,
@@ -202,6 +240,66 @@ pub async fn run(posta: &Posta, out: &Out, cmd: AiCmd) -> Result<()> {
         AiCmd::Test => {
             let r = posta.test_ai(None).await?;
             out.print(&r, || r.message.clone())?;
+        }
+        AiCmd::Detect => {
+            let (tools, found, apple) = tokio::join!(
+                posta.detect_ai_tools(),
+                posta.detect_local_ai(),
+                posta.apple_ai_status()
+            );
+            let v = serde_json::json!({ "tools": tools, "local": found, "apple": apple });
+            out.print(&v, || {
+                let mut lines = Vec::new();
+                for t in &tools.tools {
+                    let mut l = format!(
+                        "{} {} ({})",
+                        t.name,
+                        t.version.as_deref().unwrap_or(""),
+                        t.place
+                    );
+                    l.push_str(match t.signed_in {
+                        Some(true) => ": signed in",
+                        Some(false) => ": not signed in",
+                        None => ": sign-in unknown (run `posta ai test`)",
+                    });
+                    if let Some(p) = &t.plan {
+                        l.push_str(&format!(", plan {p}"));
+                    }
+                    if let Some(u) = &t.usage {
+                        l.push_str(&format!(", {:.0}% used", u.used_percent));
+                    }
+                    lines.push(l);
+                }
+                if !tools.missing.is_empty() {
+                    lines.push(format!("Not installed: {}", tools.missing.join(", ")));
+                }
+                for s in &found.servers {
+                    let models = if s.needs_key {
+                        "asks for an API key".to_string()
+                    } else if s.models.is_empty() {
+                        "no models installed".to_string()
+                    } else {
+                        s.models
+                            .iter()
+                            .map(|m| m.id.as_str())
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    };
+                    lines.push(format!("{} at {}: {models}", s.name, s.base_url));
+                }
+                if found.servers.is_empty() {
+                    lines.push("No model app is running on this computer (looked for Ollama, LM Studio, Jan and llama.cpp).".into());
+                }
+                match (&apple.available, &apple.message) {
+                    (true, _) => lines.push("Apple Intelligence: available on this Mac.".into()),
+                    (false, Some(m)) if apple.reason != Some(posta_core::ai_apple::AppleUnavailable::NotMac) => {
+                        lines.push(format!("Apple Intelligence: {m}"))
+                    }
+                    _ => {}
+                }
+                lines.push("Use one: `posta ai set --provider claude-code|codex|gemini-cli [--model <name>]`, `posta ai set --provider local --model <name> [--base-url <address>]` or `posta ai set --provider apple`.".into());
+                lines.join("\n")
+            })?;
         }
         AiCmd::Clear => {
             posta.clear_ai_settings().await?;

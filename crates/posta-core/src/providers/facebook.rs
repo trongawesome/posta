@@ -105,6 +105,53 @@ pub const ANALYTICS_OPTION: &str = "analytics";
 /// Meta refuses the whole sign-in when a requested permission is not added
 /// to the app.
 pub const INSIGHTS_SCOPES: &[&str] = &["read_insights"];
+/// The Page use case, as a Meta app's dashboard names it.
+const PAGE_USE_CASE: &str = "Manage everything on your Page";
+/// The Instagram use case (both Instagram methods).
+pub(crate) const INSTAGRAM_USE_CASE: &str = "Manage messaging and content on Instagram";
+/// The Threads use case.
+pub(crate) const THREADS_USE_CASE: &str = "Access the Threads API";
+
+/// The steps for adding permissions to one use case of a Meta app
+/// (`ScopeOption.steps`), worded by what to look for: Meta renames its
+/// dashboard pages often. `use_case` is the use case's name as the
+/// dashboard shows it.
+pub(crate) fn meta_use_case_steps(use_case: &str, permissions: &[&str]) -> Vec<String> {
+    let names = match permissions {
+        [one] => one.to_string(),
+        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
+        [] => String::new(),
+    };
+    let (add, check) = if permissions.len() > 1 {
+        (
+            format!("Find {names} in that list and click Add next to each one."),
+            "Check that the list now shows them as added.",
+        )
+    } else {
+        (
+            format!("Find {names} in that list and click Add next to it."),
+            "Check that the list now shows it as added.",
+        )
+    };
+    vec![
+        "On developers.facebook.com, open the app you use with Posta.".into(),
+        format!(
+            "Open the use case named “{use_case}” (look in the left menu, or under Use cases on the dashboard)."
+        ),
+        "Open its list of permissions: look for Permissions and features, or a Customize button.".into(),
+        add,
+        check.into(),
+    ]
+}
+
+/// Every permission a sign-in choice of `spec` can add.
+pub(crate) fn optional_scope_names(spec: &OAuthSpec) -> Vec<String> {
+    spec.optional_scopes
+        .iter()
+        .flat_map(|o| o.scopes.iter().cloned())
+        .collect()
+}
+
 /// Postiz `analyticsDays` (facebook.provider.ts:1243-1245).
 pub const ANALYTICS_DAYS: &[u32] = &[7, 30, 90];
 const PHOTO_TYPES: &[&str] = &[
@@ -286,12 +333,18 @@ impl Facebook {
             label: "Also post thread replies as comments".into(),
             hint: "Thread replies become comments from the Page. Add pages_manage_engagement and pages_read_user_content to your app first, or Facebook refuses the sign-in.".into(),
             scopes: COMMENT_SCOPES.iter().map(|s| s.to_string()).collect(),
+            app: "Meta app".into(),
+            steps: meta_use_case_steps(PAGE_USE_CASE, COMMENT_SCOPES),
+            guide_anchor: "facebook.md#optional-comments".into(),
         });
         spec.optional_scopes.push(ScopeOption {
             key: ANALYTICS_OPTION.into(),
             label: "Also read statistics (Analytics)".into(),
             hint: "Posta reads the Page's views, engagement and follows, and each post's statistics. Add read_insights to your app first, or Facebook refuses the sign-in.".into(),
             scopes: INSIGHTS_SCOPES.iter().map(|s| s.to_string()).collect(),
+            app: "Meta app".into(),
+            steps: meta_use_case_steps(PAGE_USE_CASE, INSIGHTS_SCOPES),
+            guide_anchor: "facebook.md#optional-statistics".into(),
         });
         spec
     }
@@ -1395,10 +1448,14 @@ impl Provider for Facebook {
                 .collect(),
             None => SCOPES.iter().map(|s| s.to_string()).collect(),
         };
+        // A permission of a sign-in choice that was not granted does not
+        // stop the sign-in: the channel is connected without that choice
+        // (the core reports it, `ConnectOutcome.declined`).
+        let optional = optional_scope_names(&self.spec());
         let missing: Vec<&str> = requested
             .iter()
             .map(String::as_str)
-            .filter(|s| !granted.iter().any(|g| g == s))
+            .filter(|s| !granted.iter().any(|g| g == s) && !optional.iter().any(|o| o == s))
             .collect();
         if !missing.is_empty() {
             return Err(ProviderError::BadBody(format!(

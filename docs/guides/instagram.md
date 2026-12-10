@@ -54,6 +54,34 @@ You will create a developer app: a registration that lets Posta post for you. It
 16. On the same screen, copy the **Instagram App ID** and the **Instagram app secret**. Do not use the App ID from App settings: it is a different number.
 17. In Posta, paste both values and click the button to sign in. Your browser opens Instagram. Approve access.
 
+## Optional permissions
+
+Posta's setup screen has two choices that ask Instagram for more. Both start unticked. Tick one only after you add its permission to your app: if Posta asks for a permission your app doesn't have, the sign-in can stop on Instagram's page (for example "Invalid Scopes") without coming back to Posta. *Unverified: the exact words Instagram shows; Facebook's are "Invalid Scopes" or "This content isn't available at the moment".*
+
+When you tick a choice, Posta shows the same steps as below and asks you to tick **I've added it** before it signs in. If the sign-in seems stuck, Posta offers **Connect without** that choice after about 20 seconds. If you approve the sign-in but don't grant the permission, Posta connects the account anyway and tells you which choice is off. You can turn a choice on later: add the permission, then reconnect the channel with the choice ticked. A reconnect starts with only the choices Instagram granted last time.
+
+The labels on Meta's screens change. Look for the words below rather than an exact place. Labels marked *unverified* were not yet seen on a real Meta dashboard.
+
+### Optional: comments
+
+For **Also post thread replies as comments** (CLI: `--option comments`). Posta posts each reply in a thread as a comment under your post. Needs `instagram_business_manage_comments`.
+
+1. On developers.facebook.com, open the app you use with Posta.
+2. Open the use case named "Manage messaging and content on Instagram" (look in the left menu, or under Use cases on the dashboard). *Unverified.*
+3. Open its list of permissions: look for **Permissions and features**, or a **Customize** button. *Unverified.*
+4. Find `instagram_business_manage_comments` in that list and click **Add** next to it.
+5. Check that the list now shows it as added.
+
+### Optional: statistics
+
+For **Also read statistics (Analytics)** (CLI: `--option analytics`). Posta reads the account's reach, views and interactions, and each post's statistics, on the Analytics screen. Needs `instagram_business_manage_insights`.
+
+1. On developers.facebook.com, open the app you use with Posta.
+2. Open the use case named "Manage messaging and content on Instagram" (look in the left menu, or under Use cases on the dashboard). *Unverified.*
+3. Open its list of permissions: look for **Permissions and features**, or a **Customize** button. *Unverified.*
+4. Find `instagram_business_manage_insights` in that list and click **Add** next to it.
+5. Check that the list now shows it as added.
+
 ## Copy these into Posta
 
 | On Meta's screen (Business login settings) | Posta field |

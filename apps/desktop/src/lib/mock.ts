@@ -27,6 +27,7 @@ import type {
   ConnectOutcome,
   ConnectStart,
   CopyPost,
+  DeclinedOption,
   Customer,
   LateAction,
   Media,
@@ -180,6 +181,40 @@ const OPTIONAL_SCOPES: Record<string, NonNullable<ProviderInfo["oauth"]>["option
     },
   ],
 };
+
+/** The core's `meta_use_case_steps` (facebook.rs). */
+function metaSteps(useCase: string, permissions: string[]): string[] {
+  const names = permissions.length > 1 ? `${permissions.slice(0, -1).join(", ")} and ${permissions[permissions.length - 1]}` : permissions[0];
+  const many = permissions.length > 1;
+  return [
+    "On developers.facebook.com, open the app you use with Posta.",
+    `Open the use case named “${useCase}” (look in the left menu, or under Use cases on the dashboard).`,
+    "Open its list of permissions: look for Permissions and features, or a Customize button.",
+    many ? `Find ${names} in that list and click Add next to each one.` : `Find ${names} in that list and click Add next to it.`,
+    many ? "Check that the list now shows them as added." : "Check that the list now shows it as added.",
+  ];
+}
+
+// The core's `app`, `steps` and `guideAnchor` of each choice.
+for (const [provider, options] of Object.entries(OPTIONAL_SCOPES)) {
+  for (const o of options ?? []) {
+    const file = provider === "facebook" ? "facebook.md" : provider === "instagram" ? "instagram.md" : provider === "instagram-facebook" ? "instagram-facebook.md" : `${provider}.md`;
+    o.guideAnchor = `${file}#${o.key === "comments" ? "optional-comments" : "optional-statistics"}`;
+    if (provider === "tiktok") {
+      o.app = "TikTok app";
+      o.steps = [
+        "On developers.tiktok.com, open Manage apps and choose the app you use with Posta.",
+        "Find the app's list of scopes (next to Login Kit and Content Posting API).",
+        "Add user.info.stats and video.list. If video.list is not offered, add the product that lists it (Display API) first.",
+        "Click Apply changes (or Save) so TikTok keeps them.",
+      ];
+    } else {
+      o.app = "Meta app";
+      const useCase = provider === "facebook" ? "Manage everything on your Page" : provider === "threads" ? "Access the Threads API" : "Manage messaging and content on Instagram";
+      o.steps = metaSteps(useCase, o.scopes);
+    }
+  }
+}
 
 /** What the core reports in ProviderInfo.oauth (RedirectStyle::public_info, then Posta::providers). */
 function oauthFor(provider: string): ProviderInfo["oauth"] {
@@ -950,6 +985,10 @@ interface MockSession {
   provider: string;
   fields: Record<string, unknown>;
   state: string;
+  /** Sign-in choices asked for (`optionalScopes` keys). */
+  options?: string[];
+  /** Choices the "platform" did not grant (App ID with "decline" in it), kept for the choose step. */
+  declined?: DeclinedOption[];
   timer?: ReturnType<typeof setTimeout>;
   outcome?: { ok: ConnectOutcome } | { error: PostaError };
   waiters: { resolve: (r: ConnectOutcome) => void; reject: (e: Error) => void }[];
@@ -958,6 +997,8 @@ interface MockSession {
 const sessions = new Map<string, MockSession>();
 /** App credentials saved per provider after a sign-in (core: oauth-app:<provider>). */
 const savedApps = new Map<string, Record<string, unknown>>();
+/** The sign-in choices each channel was granted (core granted_options); Threads and unknown channels have none. */
+const grantedByChannel = new Map<string, string[]>();
 
 function settled(o: NonNullable<MockSession["outcome"]>): ConnectOutcome {
   if ("error" in o) throw o.error;
@@ -998,15 +1039,49 @@ function settleSession(s: MockSession) {
         "Facebook shared no Pages with Posta. Your Instagram account must be linked to a Facebook Page you manage, and that Page must be shared with your app. On Facebook, open Settings & privacy > Settings > Business integrations, choose your app, View and edit, tick the Page and the Instagram account, then sign in again",
       ),
     };
-  } else if (p.accountSelection) {
-    savedApps.set(p.id, s.fields);
-    s.outcome = { ok: { status: "chooseAccount", sessionId: s.id, accounts: accountsFor(p.id) } };
+  } else if (values.includes("badscope") && s.options?.length) {
+    // An App ID with "badscope" in it: the platform comes back refusing the
+    // chosen permissions (core connect.rs callback_error, `sign_in_scope_refused`).
+    const chosen = (OPTIONAL_SCOPES[p.id] ?? []).filter((o) => s.options!.includes(o.key));
+    const permission = chosen.flatMap((o) => o.scopes).join(" and ");
+    const app = chosen[0]?.app || "developer app";
+    s.outcome = {
+      error: new PostaError("connect", `The sign-in was refused because your ${app} doesn't have ${permission} yet. Add it there first, or connect again without that choice`, {
+        code: "sign_in_scope_refused",
+        params: { app, permission },
+      }),
+    };
   } else {
     savedApps.set(p.id, s.fields);
-    const names: Record<string, [string, string]> = { x: ["Maya Lindqvist", "maya_builds"], linkedin: ["Maya Lindqvist", "maya-lindqvist"], tiktok: ["Lindqvist Studio", "lindqvist.studio"] };
-    const [name, username] = names[p.id] ?? [`${p.name} account`, ""];
-    s.outcome = { ok: { status: "connected", channel: structuredClone(connect(p.id, name, username || null)) } };
-    sessions.delete(s.id);
+    // An App ID with "decline" in it: the sign-in works, but the chosen
+    // permissions are not granted (core connect.rs declined_options).
+    const chosen = (OPTIONAL_SCOPES[p.id] ?? []).filter((o) => s.options?.includes(o.key));
+    const declined: DeclinedOption[] = values.includes("decline")
+      ? chosen.map((o) => {
+          const permission = o.scopes.join(" and ");
+          const app = o.app || "developer app";
+          return {
+            key: o.key,
+            label: o.label,
+            permissions: o.scopes,
+            message: `Connected without “${o.label}”: ${permission} was not granted at sign-in. To turn it on later, add ${permission} to your ${app}, then reconnect the channel in Channels with that choice ticked.`,
+            messageCoded: { code: "option_not_granted", params: { option: o.label, permission, app } },
+          };
+        })
+      : [];
+    s.declined = declined;
+    const granted = chosen.map((o) => o.key).filter((k) => !declined.some((d) => d.key === k));
+    if (p.accountSelection) {
+      s.outcome = { ok: { status: "chooseAccount", sessionId: s.id, accounts: accountsFor(p.id), ...(declined.length ? { declined } : {}) } };
+      s.options = granted;
+    } else {
+      const names: Record<string, [string, string]> = { x: ["Maya Lindqvist", "maya_builds"], linkedin: ["Maya Lindqvist", "maya-lindqvist"], tiktok: ["Lindqvist Studio", "lindqvist.studio"] };
+      const [name, username] = names[p.id] ?? [`${p.name} account`, ""];
+      const ch = connect(p.id, name, username || null);
+      grantedByChannel.set(ch.id, granted);
+      s.outcome = { ok: { status: "connected", channel: structuredClone(ch), ...(declined.length ? { declined } : {}) } };
+      sessions.delete(s.id);
+    }
   }
   const o = s.outcome;
   s.waiters.splice(0).forEach((w) => ("error" in o ? w.reject(o.error) : w.resolve(structuredClone(o.ok))));
@@ -1684,10 +1759,13 @@ export const mock = {
     const id = uuid();
     const state = uuid().replace(/-/g, "");
     const redirectUri = oauthFor(p.id)!.redirectUri.replace(":*", ":53682");
-    const session: MockSession = { id, provider: p.id, fields, state, waiters: [] };
+    const session: MockSession = { id, provider: p.id, fields, state, options: args.options ?? [], waiters: [] };
     sessions.set(id, session);
-    // The mock "browser" comes back on its own after a few seconds.
-    session.timer = setTimeout(() => settleSession(session), 6_000);
+    // The mock "browser" comes back on its own after a few seconds, unless
+    // the App ID has "stuck" in it: then it stays on the platform's page, as
+    // when Facebook shows "Invalid Scopes" and never returns.
+    const stuck = Object.values(fields).join(" ").toLowerCase().includes("stuck");
+    if (!stuck) session.timer = setTimeout(() => settleSession(session), 6_000);
     return {
       sessionId: id,
       redirectUri,
@@ -1749,7 +1827,13 @@ export const mock = {
     if (!s) return;
     clearTimeout(s.timer);
     sessions.delete(s.id);
-    s.waiters.forEach((w) => w.reject(new PostaError("connect", "The sign-in was cancelled")));
+    s.waiters.forEach((w) => w.reject(new PostaError("connect", "The sign-in was cancelled", { code: "sign_in_cancelled", params: {} })));
+  },
+
+  async granted_options(args: { id: string }): Promise<string[]> {
+    await delay(60);
+    if (!channels.some((c) => c.id === args.id)) throw new PostaError("not_found", `channel ${args.id} not found`);
+    return [...(grantedByChannel.get(args.id) ?? [])];
   },
 
   async choose_accounts(args: { sessionId: string; accountIds: string[] }): Promise<Channel[]> {
@@ -1762,7 +1846,9 @@ export const mock = {
     for (const id of args.accountIds) {
       const acct = accountsFor(s.provider).find((a) => a.id === id);
       if (!acct) throw new PostaError("invalid", `Account ${id} is not one of the choices`);
-      out.push(structuredClone(connect(s.provider, acct.name, acct.username ?? null)));
+      const ch = connect(s.provider, acct.name, acct.username ?? null);
+      grantedByChannel.set(ch.id, s.options ?? []);
+      out.push(structuredClone(ch));
     }
     sessions.delete(s.id);
     return out;
