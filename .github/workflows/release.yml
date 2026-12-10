@@ -1,0 +1,301 @@
+# Builds a release when a version tag (v0.1.0, v0.2.0-beta.1, ...) is pushed.
+#
+# 1. `create-release` makes a draft GitHub release for the tag.
+# 2. `desktop` builds the Tauri app for macOS arm64, macOS x64, Windows x64 and
+#    Linux x64 with tauri-action and uploads the installers to that draft.
+#    `posta` and `posta-mcp` are bundled inside the app as Tauri external
+#    binaries (scripts/prepare-sidecars.mjs, scripts/tauri.sidecars.conf.json).
+# 3. `binaries` builds the standalone `posta` and `posta-mcp` command-line
+#    programs for the same four targets and uploads them as archives.
+#
+# The release stays a draft until someone publishes it by hand.
+#
+# Signing is optional. Each signing secret is only exported when it is set, so
+# a fork or a repository without the secrets still produces unsigned builds:
+#
+#   macOS code signing:  APPLE_CERTIFICATE (base64 .p12), APPLE_CERTIFICATE_PASSWORD,
+#                        APPLE_SIGNING_IDENTITY
+#   macOS notarisation:  APPLE_ID, APPLE_PASSWORD (app-specific password), APPLE_TEAM_ID
+#                        (or APPLE_API_ISSUER, APPLE_API_KEY, APPLE_API_KEY_P8 for an
+#                        App Store Connect API key)
+#   Windows signing:     WINDOWS_CERTIFICATE (base64 .pfx), WINDOWS_CERTIFICATE_PASSWORD
+#   Updater signatures:  TAURI_SIGNING_PRIVATE_KEY, TAURI_SIGNING_PRIVATE_KEY_PASSWORD
+#
+# See docs/RELEASING.md.
+#
+# Actions are pinned to full commit SHAs; the comment after each SHA is the
+# release tag it was resolved from (2026-12-10).
+
+name: Release
+
+on:
+  push:
+    tags:
+      - "v[0-9]+.[0-9]+.[0-9]+*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing tag to build (for example v0.1.0)"
+        required: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.event.inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  TAG: ${{ github.event.inputs.tag || github.ref_name }}
+
+jobs:
+  create-release:
+    name: Create draft release
+    runs-on: ubuntu-24.04
+    outputs:
+      release_id: ${{ steps.release.outputs.release_id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.TAG }}
+      - name: Create the draft (or reuse an existing one for this tag)
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" --draft --verify-tag --title "Posta $TAG" --generate-notes
+          fi
+          id=$(gh api "repos/${GITHUB_REPOSITORY}/releases" --jq ".[] | select(.tag_name == \"$TAG\") | .id" | head -n1)
+          if [ -z "$id" ]; then
+            echo "Could not find the release for $TAG" >&2
+            exit 1
+          fi
+          echo "release_id=$id" >> "$GITHUB_OUTPUT"
+
+  desktop:
+    name: Desktop app (${{ matrix.name }})
+    needs: create-release
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: macOS arm64
+            os: macos-latest
+            target: aarch64-apple-darwin
+          - name: macOS x64
+            os: macos-latest
+            target: x86_64-apple-darwin
+          - name: Windows x64
+            os: windows-latest
+            target: x86_64-pc-windows-msvc
+          - name: Linux x64
+            # The oldest supported Ubuntu, so the AppImage and .deb run on as
+            # many distributions as possible (glibc is the limit).
+            os: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.TAG }}
+
+      - name: Install Tauri system packages (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential curl wget file pkg-config libssl-dev libxdo-dev \
+            libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf
+
+      - name: Add the Rust target
+        shell: bash
+        run: rustup target add "${{ matrix.target }}"
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: release-${{ matrix.target }}
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 12.28.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: apps/desktop/pnpm-lock.yaml
+      - name: Install frontend dependencies
+        working-directory: apps/desktop
+        run: pnpm install --frozen-lockfile
+
+      # Exports each signing variable only when its secret is set. Tauri
+      # treats a present-but-empty APPLE_CERTIFICATE or signing key as an
+      # error, so empty values must not reach the build.
+      - name: Prepare macOS signing (skipped without secrets)
+        if: runner.os == 'macOS'
+        shell: bash
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+        run: |
+          export_var() {
+            local name="$1" value="$2" delim
+            delim="EOF_$(openssl rand -hex 8)"
+            { echo "$name<<$delim"; echo "$value"; echo "$delim"; } >> "$GITHUB_ENV"
+          }
+          if [ -n "$APPLE_CERTIFICATE" ] && [ -n "$APPLE_SIGNING_IDENTITY" ]; then
+            echo "macOS code signing: enabled"
+            export_var APPLE_CERTIFICATE "$APPLE_CERTIFICATE"
+            export_var APPLE_CERTIFICATE_PASSWORD "$APPLE_CERTIFICATE_PASSWORD"
+            export_var APPLE_SIGNING_IDENTITY "$APPLE_SIGNING_IDENTITY"
+            if [ -n "$APPLE_API_ISSUER" ] && [ -n "$APPLE_API_KEY" ] && [ -n "$APPLE_API_KEY_P8" ]; then
+              echo "macOS notarisation: App Store Connect API key"
+              key_path="$RUNNER_TEMP/AuthKey_${APPLE_API_KEY}.p8"
+              printf '%s' "$APPLE_API_KEY_P8" > "$key_path"
+              export_var APPLE_API_ISSUER "$APPLE_API_ISSUER"
+              export_var APPLE_API_KEY "$APPLE_API_KEY"
+              export_var APPLE_API_KEY_PATH "$key_path"
+            elif [ -n "$APPLE_ID" ] && [ -n "$APPLE_PASSWORD" ] && [ -n "$APPLE_TEAM_ID" ]; then
+              echo "macOS notarisation: Apple ID"
+              export_var APPLE_ID "$APPLE_ID"
+              export_var APPLE_PASSWORD "$APPLE_PASSWORD"
+              export_var APPLE_TEAM_ID "$APPLE_TEAM_ID"
+            else
+              echo "macOS notarisation: skipped (no credentials)"
+            fi
+          else
+            echo "macOS code signing: skipped (no APPLE_CERTIFICATE / APPLE_SIGNING_IDENTITY)"
+          fi
+
+      # Imports the certificate into the runner's store and hands its
+      # thumbprint to the Tauri CLI as a config override, so tauri.conf.json
+      # needs no machine-specific value.
+      - name: Prepare Windows signing (skipped without secrets)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
+          WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+        run: |
+          if ([string]::IsNullOrEmpty($env:WINDOWS_CERTIFICATE)) {
+            Write-Output "Windows code signing: skipped (no WINDOWS_CERTIFICATE)"
+            exit 0
+          }
+          $pfx = Join-Path $env:RUNNER_TEMP "cert.pfx"
+          [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:WINDOWS_CERTIFICATE))
+          $password = ConvertTo-SecureString -String $env:WINDOWS_CERTIFICATE_PASSWORD -Force -AsPlainText
+          $cert = Import-PfxCertificate -FilePath $pfx -CertStoreLocation Cert:\CurrentUser\My -Password $password
+          Remove-Item $pfx
+          $override = @{ bundle = @{ windows = @{
+            certificateThumbprint = $cert.Thumbprint
+            digestAlgorithm = "sha256"
+            timestampUrl = "http://timestamp.digicert.com"
+          } } } | ConvertTo-Json -Compress -Depth 5
+          $overridePath = Join-Path $env:RUNNER_TEMP "tauri.windows-signing.json"
+          Set-Content -Path $overridePath -Value $override -Encoding utf8
+          "TAURI_EXTRA_ARGS=--config $overridePath" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          Write-Output "Windows code signing: enabled"
+
+      - name: Prepare updater signing (skipped without secrets)
+        shell: bash
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          if [ -n "$TAURI_SIGNING_PRIVATE_KEY" ]; then
+            delim="EOF_$(openssl rand -hex 8)"
+            { echo "TAURI_SIGNING_PRIVATE_KEY<<$delim"; echo "$TAURI_SIGNING_PRIVATE_KEY"; echo "$delim"; } >> "$GITHUB_ENV"
+            delim="EOF_$(openssl rand -hex 8)"
+            { echo "TAURI_SIGNING_PRIVATE_KEY_PASSWORD<<$delim"; echo "$TAURI_SIGNING_PRIVATE_KEY_PASSWORD"; echo "$delim"; } >> "$GITHUB_ENV"
+            echo "Updater signing: enabled"
+          else
+            echo "Updater signing: skipped (no TAURI_SIGNING_PRIVATE_KEY)"
+          fi
+
+      # Builds posta and posta-mcp into target/sidecars/, which
+      # scripts/tauri.sidecars.conf.json adds to the bundle as externalBin,
+      # so the installers ship both programs next to the app.
+      - name: Build the CLI and MCP sidecars
+        run: node scripts/prepare-sidecars.mjs ${{ matrix.target }}
+
+      - name: Build and upload the app
+        uses: tauri-apps/tauri-action@1deb371b0cd8bd54025b384f1cd735e725c4060f # v1.0.0
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        with:
+          projectPath: apps/desktop
+          tauriScript: pnpm tauri
+          releaseId: ${{ needs.create-release.outputs.release_id }}
+          args: --target ${{ matrix.target }} --config ${{ github.workspace }}/scripts/tauri.sidecars.conf.json ${{ env.TAURI_EXTRA_ARGS }}
+          retryAttempts: 1
+
+  binaries:
+    name: CLI and MCP binaries (${{ matrix.target }})
+    needs: create-release
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            target: aarch64-apple-darwin
+          - os: macos-latest
+            target: x86_64-apple-darwin
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+          - os: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.TAG }}
+      - name: Add the Rust target
+        shell: bash
+        run: rustup target add "${{ matrix.target }}"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: binaries-${{ matrix.target }}
+      - name: Build posta and posta-mcp
+        run: cargo build --release --locked -p posta-cli -p posta-mcp --target ${{ matrix.target }}
+
+      # The standalone binaries are not code-signed here. On macOS that means
+      # Gatekeeper blocks them when downloaded with a browser; see
+      # docs/RELEASING.md.
+      - name: Package and upload
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          out="target/${{ matrix.target }}/release"
+          name="posta-cli-${TAG}-${{ matrix.target }}"
+          mkdir -p "dist/$name"
+          if [ "${{ runner.os }}" = "Windows" ]; then
+            cp "$out/posta.exe" "$out/posta-mcp.exe" "dist/$name/"
+          else
+            cp "$out/posta" "$out/posta-mcp" "dist/$name/"
+          fi
+          cp LICENSE NOTICE README.md "dist/$name/"
+          cd dist
+          if [ "${{ runner.os }}" = "Windows" ]; then
+            7z a -tzip "$name.zip" "$name" > /dev/null
+            archive="$name.zip"
+          else
+            tar czf "$name.tar.gz" "$name"
+            archive="$name.tar.gz"
+          fi
+          if command -v sha256sum > /dev/null; then
+            sha256sum "$archive" > "$archive.sha256"
+          else
+            shasum -a 256 "$archive" > "$archive.sha256"
+          fi
+          gh release upload "$TAG" "$archive" "$archive.sha256" --clobber

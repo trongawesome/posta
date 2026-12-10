@@ -1,0 +1,449 @@
+import { createContext, useCallback, useContext, useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from "react";
+import { Check, Eye, EyeOff, Film, Loader2, X } from "lucide-react";
+import type { Channel, PostStatus } from "../lib/types";
+import { PlatformMark } from "../lib/platforms";
+import { mediaUrl } from "../lib/api";
+
+// ---------------------------------------------------------------- buttons
+
+type Variant = "primary" | "secondary" | "ghost" | "danger";
+
+const variants: Record<Variant, string> = {
+  primary: "bg-ink text-white hover:bg-[#2a2a2a] disabled:bg-[#bdbdbb]",
+  secondary: "bg-white text-ink border border-line-strong hover:bg-hover disabled:text-faint",
+  ghost: "text-ink hover:bg-hover disabled:text-faint",
+  danger: "bg-white text-st-failed border border-line-strong hover:bg-[#fdf2f2]",
+};
+
+export function Button({
+  variant = "secondary",
+  size = "md",
+  busy,
+  className = "",
+  children,
+  ...rest
+}: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: Variant; size?: "sm" | "md"; busy?: boolean }) {
+  const sizing = size === "sm" ? "h-7 px-2.5 text-[12px]" : "h-8 px-3 text-[13px]";
+  return (
+    <button
+      type="button"
+      {...rest}
+      disabled={rest.disabled || busy}
+      className={`inline-flex items-center justify-center gap-1.5 rounded-[6px] font-medium whitespace-nowrap transition-colors ${sizing} ${variants[variant]} ${className}`}
+    >
+      {busy && <Loader2 size={14} className="animate-spin" aria-hidden />}
+      {children}
+    </button>
+  );
+}
+
+export function IconButton({ label, children, className = "", ...rest }: ButtonHTMLAttributes<HTMLButtonElement> & { label: string }) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      title={label}
+      {...rest}
+      className={`inline-flex h-7 w-7 items-center justify-center rounded-[6px] text-muted transition-colors hover:bg-hover hover:text-ink disabled:opacity-40 ${className}`}
+    >
+      {children}
+    </button>
+  );
+}
+
+// ---------------------------------------------------------------- status
+
+export const STATUS_LABEL: Record<PostStatus, string> = {
+  draft: "Draft",
+  scheduled: "Scheduled",
+  publishing: "Sending",
+  published: "Published",
+  failed: "Failed",
+  needs_review: "Needs review",
+};
+
+const STATUS_COLOR: Record<PostStatus, string> = {
+  draft: "bg-st-draft",
+  scheduled: "bg-st-scheduled",
+  publishing: "bg-st-publishing",
+  published: "bg-st-published",
+  failed: "bg-st-failed",
+  needs_review: "bg-st-review",
+};
+
+export function StatusDot({ status, className = "" }: { status: PostStatus; className?: string }) {
+  return <span className={`inline-block h-[7px] w-[7px] shrink-0 rounded-full ${STATUS_COLOR[status]} ${className}`} aria-hidden />;
+}
+
+// ---------------------------------------------------------------- avatar
+
+const AVATAR_TINTS = ["#F1E6DA", "#E2ECF5", "#E6F0E1", "#EFE6F3", "#F5EFD9", "#E4EEEE"];
+
+export function Avatar({ channel, size = 24, badge = true }: { channel: Pick<Channel, "name" | "provider" | "avatarUrl" | "id">; size?: number; badge?: boolean }) {
+  const initials = channel.name
+    .split(/\s+/)
+    .map((s) => s[0])
+    .join("")
+    .slice(0, 2)
+    .toUpperCase();
+  const tint = AVATAR_TINTS[[...channel.id].reduce((a, c) => a + c.charCodeAt(0), 0) % AVATAR_TINTS.length];
+  const badgeSize = Math.max(10, Math.round(size * 0.5));
+  return (
+    <span className="relative inline-flex shrink-0" style={{ width: size, height: size }}>
+      {channel.avatarUrl ? (
+        <img src={channel.avatarUrl} alt="" className="h-full w-full rounded-full object-cover" />
+      ) : (
+        <span
+          className="flex h-full w-full items-center justify-center rounded-full font-medium text-[#3d3d3b]"
+          style={{ background: tint, fontSize: size * (badge ? 0.34 : 0.38), paddingRight: badge ? size * 0.14 : 0, paddingBottom: badge ? size * 0.1 : 0 }}
+          aria-hidden
+        >
+          {initials}
+        </span>
+      )}
+      {badge && (
+        <span className="absolute -right-[3px] -bottom-[3px] rounded-full bg-white p-px shadow-[0_0_0_1px_rgba(0,0,0,0.06)]" style={{ lineHeight: 0 }}>
+          <PlatformMark provider={channel.provider} size={badgeSize} />
+        </span>
+      )}
+    </span>
+  );
+}
+
+// ---------------------------------------------------------------- modal
+
+/**
+ * Popovers inside a modal (emoji picker, link field, mention list) register
+ * here while open, so Esc closes them first and leaves the modal open.
+ */
+export const escapeLayer = {
+  count: 0,
+  open() {
+    this.count += 1;
+  },
+  close() {
+    this.count = Math.max(0, this.count - 1);
+  },
+};
+
+export function Modal({
+  label,
+  onClose,
+  children,
+  className = "",
+}: {
+  label: string;
+  onClose: () => void;
+  children: ReactNode;
+  className?: string;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
+
+  useEffect(() => {
+    const prev = document.activeElement as HTMLElement | null;
+    const node = ref.current;
+    // Focus the first field, or the dialog itself.
+    const first = node?.querySelector<HTMLElement>("[data-autofocus]") ?? node;
+    first?.focus();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        if (escapeLayer.count > 0 || e.defaultPrevented) return;
+        e.stopPropagation();
+        closeRef.current();
+      }
+      if (e.key === "Tab" && node) {
+        const items = [...node.querySelectorAll<HTMLElement>('button, [href], input, select, textarea, [contenteditable="true"], [tabindex]:not([tabindex="-1"])')].filter(
+          (el) => !el.hasAttribute("disabled") && el.offsetParent !== null,
+        );
+        if (!items.length) return;
+        const firstEl = items[0];
+        const lastEl = items[items.length - 1];
+        if (e.shiftKey && document.activeElement === firstEl) {
+          e.preventDefault();
+          lastEl.focus();
+        } else if (!e.shiftKey && document.activeElement === lastEl) {
+          e.preventDefault();
+          firstEl.focus();
+        }
+      }
+    };
+    document.addEventListener("keydown", onKey, true);
+    return () => {
+      document.removeEventListener("keydown", onKey, true);
+      prev?.focus?.();
+    };
+  }, []);
+
+  return (
+    <div
+      className="anim-fade fixed inset-0 z-40 flex items-center justify-center bg-black/20 p-6"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div
+        ref={ref}
+        role="dialog"
+        aria-modal="true"
+        aria-label={label}
+        tabIndex={-1}
+        className={`anim-pop flex max-h-full flex-col overflow-hidden rounded-[12px] bg-white shadow-[0_24px_64px_-12px_rgba(0,0,0,0.25),0_0_0_1px_rgba(0,0,0,0.06)] outline-none ${className}`}
+      >
+        {children}
+      </div>
+    </div>
+  );
+}
+
+export function ModalHeader({ title, onClose, children }: { title: string; onClose: () => void; children?: ReactNode }) {
+  return (
+    <div className="flex h-12 shrink-0 items-center gap-3 border-b border-line px-4">
+      <h2 className="text-[14px] font-medium">{title}</h2>
+      <div className="flex flex-1 items-center gap-2">{children}</div>
+      <IconButton label="Close" onClick={onClose}>
+        <X size={16} />
+      </IconButton>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- fields
+
+export function TextField({
+  label,
+  value,
+  onChange,
+  kind = "text",
+  hint,
+  placeholder,
+  autoFocus,
+  invalid,
+}: {
+  label: string;
+  value: string;
+  onChange: (v: string) => void;
+  kind?: "text" | "password";
+  hint?: ReactNode;
+  placeholder?: string;
+  autoFocus?: boolean;
+  invalid?: boolean;
+}) {
+  const id = useId();
+  const [shown, setShown] = useState(false);
+  const masked = kind === "password" && !shown;
+  return (
+    <div className="flex flex-col gap-1.5">
+      <label htmlFor={id} className="text-[13px] font-medium">
+        {label}
+      </label>
+      <div
+        className={`flex h-9 items-center rounded-[8px] border bg-white pr-1 transition-colors focus-within:border-ink ${invalid ? "border-st-failed" : "border-line-strong"}`}
+      >
+        <input
+          id={id}
+          type={masked ? "password" : "text"}
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          placeholder={placeholder}
+          spellCheck={false}
+          autoComplete="off"
+          data-autofocus={autoFocus ? "" : undefined}
+          aria-invalid={invalid || undefined}
+          className={`h-full min-w-0 flex-1 bg-transparent px-3 outline-none placeholder:text-faint ${kind === "password" ? "font-mono text-[12px]" : ""}`}
+        />
+        {kind === "password" && (
+          <IconButton label={shown ? `Hide ${label.toLowerCase()}` : `Show ${label.toLowerCase()}`} onClick={() => setShown((s) => !s)}>
+            {shown ? <EyeOff size={15} /> : <Eye size={15} />}
+          </IconButton>
+        )}
+      </div>
+      {hint && <p className="text-[12px] text-muted">{hint}</p>}
+    </div>
+  );
+}
+
+export function Toggle({ checked, onChange, label, description }: { checked: boolean; onChange: (v: boolean) => void; label: string; description?: string }) {
+  const id = useId();
+  return (
+    <div className="flex items-start justify-between gap-6">
+      <div>
+        <label htmlFor={id} className="font-medium">
+          {label}
+        </label>
+        {description && <p className="mt-0.5 text-muted">{description}</p>}
+      </div>
+      <button
+        id={id}
+        type="button"
+        role="switch"
+        aria-checked={checked}
+        onClick={() => onChange(!checked)}
+        className={`relative mt-0.5 h-5 w-9 shrink-0 rounded-full transition-colors ${checked ? "bg-ink" : "bg-[#d6d6d4]"}`}
+      >
+        <span className={`absolute top-0.5 left-0.5 h-4 w-4 rounded-full bg-white shadow-sm transition-transform ${checked ? "translate-x-4" : ""}`} />
+      </button>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- states
+
+export function Spinner({ label = "Loading" }: { label?: string }) {
+  return (
+    <div className="flex items-center gap-2 text-muted" role="status">
+      <Loader2 size={14} className="animate-spin" aria-hidden />
+      <span>{label}…</span>
+    </div>
+  );
+}
+
+export function EmptyState({ title, body, action, icon }: { title: string; body?: ReactNode; action?: ReactNode; icon?: ReactNode }) {
+  return (
+    <div className="flex flex-col items-center justify-center gap-2 px-6 py-16 text-center">
+      {icon && <div className="mb-2 text-faint">{icon}</div>}
+      <p className="font-medium">{title}</p>
+      {body && <p className="max-w-sm text-muted">{body}</p>}
+      {action && <div className="mt-3">{action}</div>}
+    </div>
+  );
+}
+
+export function ErrorNote({ message, onRetry }: { message: string; onRetry?: () => void }) {
+  return (
+    <div role="alert" className="flex items-start gap-3 rounded-[8px] border border-[#f3d0d1] bg-[#fdf6f6] px-3 py-2.5">
+      <span className="mt-[5px] h-[7px] w-[7px] shrink-0 rounded-full bg-st-failed" aria-hidden />
+      <p className="flex-1 text-[#8a2a2d]">{message}</p>
+      {onRetry && (
+        <Button size="sm" variant="ghost" onClick={onRetry}>
+          Try again
+        </Button>
+      )}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- toasts
+
+interface Toast {
+  id: number;
+  text: string;
+}
+const ToastCtx = createContext<(text: string) => void>(() => {});
+
+export function ToastProvider({ children }: { children: ReactNode }) {
+  const [toasts, setToasts] = useState<Toast[]>([]);
+  const push = useCallback((text: string) => {
+    const id = Date.now() + Math.random();
+    setToasts((t) => [...t, { id, text }]);
+    setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 3200);
+  }, []);
+  return (
+    <ToastCtx.Provider value={push}>
+      {children}
+      <div className="pointer-events-none fixed right-5 bottom-5 z-50 flex flex-col items-end gap-2" aria-live="polite">
+        {toasts.map((t) => (
+          <div
+            key={t.id}
+            className="anim-pop flex items-center gap-2 rounded-[8px] bg-ink px-3 py-2 text-white shadow-[0_8px_24px_-6px_rgba(0,0,0,0.3)]"
+          >
+            <Check size={14} aria-hidden />
+            {t.text}
+          </div>
+        ))}
+      </div>
+    </ToastCtx.Provider>
+  );
+}
+
+export const useToast = () => useContext(ToastCtx);
+
+// ---------------------------------------------------------------- media
+
+/**
+ * A thumbnail for a photo or a video. Videos use a <video> element showing
+ * their first frame; if the file can't be played, a quiet tile says "Video".
+ */
+export function MediaThumb({
+  media,
+  className = "",
+  controls = false,
+  alt = "",
+}: {
+  media: { path: string; mime: string };
+  className?: string;
+  controls?: boolean;
+  alt?: string;
+}) {
+  const [broken, setBroken] = useState(false);
+  const isVideo = media.mime.startsWith("video/");
+  if (isVideo && broken) {
+    return (
+      <span className={`flex flex-col items-center justify-center gap-1 bg-[#2b2b2b] text-[11px] text-white/80 ${className}`} role="img" aria-label={alt || "Video"}>
+        <Film size={16} aria-hidden />
+        Video
+      </span>
+    );
+  }
+  if (isVideo) {
+    // "#t=0.1" asks for an early frame so the poster isn't black.
+    const src = mediaUrl(media);
+    return (
+      <video
+        src={src.startsWith("data:") ? src : `${src}#t=0.1`}
+        className={`bg-[#2b2b2b] ${className}`}
+        muted
+        playsInline
+        preload="metadata"
+        controls={controls}
+        aria-label={alt || "Video"}
+        onError={() => setBroken(true)}
+      />
+    );
+  }
+  return <img src={mediaUrl(media)} alt={alt} className={className} />;
+}
+
+// ---------------------------------------------------------------- misc
+
+export function Segmented<T extends string>({
+  value,
+  onChange,
+  options,
+  label,
+}: {
+  value: T;
+  onChange: (v: T) => void;
+  options: { value: T; label: string }[];
+  label: string;
+}) {
+  return (
+    <div role="radiogroup" aria-label={label} className="inline-flex h-8 items-center rounded-[7px] border border-line-strong p-0.5">
+      {options.map((o) => (
+        <button
+          key={o.value}
+          type="button"
+          role="radio"
+          aria-checked={value === o.value}
+          onClick={() => onChange(o.value)}
+          className={`h-full rounded-[5px] px-2.5 text-[12px] font-medium transition-colors ${value === o.value ? "bg-hover text-ink" : "text-muted hover:text-ink"}`}
+        >
+          {o.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+export function PageHeader({ title, description, children }: { title: string; description?: ReactNode; children?: ReactNode }) {
+  return (
+    <header className="flex min-h-14 shrink-0 items-center gap-4 border-b border-line px-6">
+      <div className="flex-1 py-3">
+        <h1 className="text-[15px] font-medium">{title}</h1>
+        {description && <p className="text-muted">{description}</p>}
+      </div>
+      {children}
+    </header>
+  );
+}

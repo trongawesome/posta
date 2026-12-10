@@ -1,0 +1,228 @@
+import { useEffect, useMemo, useState } from "react";
+import { format, isToday, isYesterday, startOfDay } from "date-fns";
+import { Film, ImagePlus, Trash2, Upload } from "lucide-react";
+import * as api from "../lib/api";
+import type { Media as MediaItem } from "../lib/types";
+import { Button, EmptyState, ErrorNote, IconButton, PageHeader, Segmented, Spinner, useToast } from "../components/ui";
+
+type Kind = "all" | "image" | "video";
+
+function dayLabel(d: Date) {
+  if (isToday(d)) return "Today";
+  if (isYesterday(d)) return "Yesterday";
+  return format(d, "EEEE d MMMM yyyy");
+}
+
+function sizeLabel(bytes: number) {
+  if (!bytes) return "";
+  if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+  return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+}
+
+function fileName(path: string, mime: string) {
+  if (path.startsWith("data:") || path.startsWith("blob:")) {
+    // Mock data URLs carry the name inside the SVG text.
+    const m = decodeURIComponent(path).match(/>([\w.-]+\.(?:jpg|png|mp4|gif|webp|mov))</);
+    return m?.[1] ?? (mime.startsWith("video/") ? "Video" : "Image");
+  }
+  return path.split(/[\\/]/).pop() ?? path;
+}
+
+export function Media() {
+  const toast = useToast();
+  const [items, setItems] = useState<MediaItem[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [kind, setKind] = useState<Kind>("all");
+  const [dragging, setDragging] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const [confirmId, setConfirmId] = useState<string | null>(null);
+
+  const load = () => {
+    setError(null);
+    api.listMedia().then(setItems).catch((e: Error) => setError(e.message));
+  };
+  useEffect(load, []);
+
+  // Inside Tauri, files dropped from Finder arrive as paths.
+  useEffect(() => {
+    if (!api.inTauri) return;
+    let unlisten: (() => void) | undefined;
+    import("@tauri-apps/api/webview").then(({ getCurrentWebview }) =>
+      getCurrentWebview()
+        .onDragDropEvent(async (e) => {
+          if (e.payload.type === "over" || e.payload.type === "enter") setDragging(true);
+          else if (e.payload.type === "leave") setDragging(false);
+          else if (e.payload.type === "drop") {
+            setDragging(false);
+            setUploading(true);
+            try {
+              for (const p of e.payload.paths) await api.importMedia(p);
+              load();
+            } catch (err) {
+              setError((err as Error).message);
+            } finally {
+              setUploading(false);
+            }
+          }
+        })
+        .then((u) => (unlisten = u)),
+    );
+    return () => unlisten?.();
+  }, []);
+
+  const upload = async (files: File[]) => {
+    if (!files.length) return;
+    setUploading(true);
+    setError(null);
+    try {
+      const added = await api.importBrowserFiles(files);
+      toast(added.length === 1 ? "1 file added" : `${added.length} files added`);
+      load();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  // The Upload button: the system file dialog in Tauri, a file input in the browser.
+  const pick = async () => {
+    setError(null);
+    try {
+      setUploading(true);
+      const added = await api.pickAndImportMedia();
+      if (added.length) {
+        toast(added.length === 1 ? "1 file added" : `${added.length} files added`);
+        load();
+      }
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  const remove = async (m: MediaItem) => {
+    if (confirmId !== m.id) return setConfirmId(m.id);
+    try {
+      await api.deleteMedia(m.id);
+      setItems((xs) => xs?.filter((x) => x.id !== m.id) ?? null);
+      toast("Deleted");
+    } catch (e) {
+      setError((e as Error).message);
+    }
+    setConfirmId(null);
+  };
+
+  const groups = useMemo(() => {
+    const list = (items ?? []).filter((m) => kind === "all" || m.mime.startsWith(`${kind}/`));
+    const map = new Map<number, MediaItem[]>();
+    for (const m of [...list].sort((a, b) => b.createdAt.localeCompare(a.createdAt))) {
+      const k = startOfDay(new Date(m.createdAt)).getTime();
+      map.set(k, [...(map.get(k) ?? []), m]);
+    }
+    return [...map.entries()];
+  }, [items, kind]);
+
+  return (
+    <div
+      className="relative flex min-h-0 flex-1 flex-col"
+      onDragOver={(e) => {
+        if (api.inTauri) return;
+        e.preventDefault();
+        setDragging(true);
+      }}
+      onDragLeave={(e) => {
+        if (e.currentTarget === e.target) setDragging(false);
+      }}
+      onDrop={(e) => {
+        if (api.inTauri) return;
+        e.preventDefault();
+        setDragging(false);
+        void upload([...e.dataTransfer.files]);
+      }}
+    >
+      <PageHeader title="Media" description="Photos and videos you can attach to posts.">
+        <Segmented
+          label="Type"
+          value={kind}
+          onChange={setKind}
+          options={[
+            { value: "all", label: "All" },
+            { value: "image", label: "Images" },
+            { value: "video", label: "Videos" },
+          ]}
+        />
+        <Button variant="primary" busy={uploading} onClick={() => void pick()}>
+          <Upload size={14} aria-hidden />
+          Upload
+        </Button>
+      </PageHeader>
+
+      <div className="scroll-quiet min-h-0 flex-1 overflow-y-auto px-6 py-6">
+        {error && (
+          <div className="mb-4">
+            <ErrorNote message={error} onRetry={load} />
+          </div>
+        )}
+        {!items ? (
+          <Spinner />
+        ) : groups.length === 0 ? (
+          <div className="rounded-[8px] border border-dashed border-line-strong">
+            <EmptyState
+              icon={<ImagePlus size={28} />}
+              title={items.length ? `No ${kind === "image" ? "images" : "videos"} yet` : "Your library is empty"}
+              body="Drag photos or videos here, or click Upload."
+            />
+          </div>
+        ) : (
+          <div className="flex flex-col gap-8">
+            {groups.map(([day, list]) => (
+              <section key={day} aria-label={dayLabel(new Date(day))}>
+                <h2 className="mb-3 text-[12px] font-medium text-muted">{dayLabel(new Date(day))}</h2>
+                <ul className="grid grid-cols-[repeat(auto-fill,minmax(160px,1fr))] gap-4">
+                  {list.map((m) => {
+                    const name = fileName(m.path, m.mime);
+                    return (
+                      <li key={m.id} className="group">
+                        <div className="relative aspect-[4/3] overflow-hidden rounded-[8px] border border-line bg-hover">
+                          <img src={api.mediaUrl(m)} alt={m.alt ?? ""} className="h-full w-full object-cover" />
+                          {m.mime.startsWith("video/") && (
+                            <span className="absolute bottom-2 left-2 flex items-center gap-1 rounded-[4px] bg-black/60 px-1.5 py-0.5 text-[11px] text-white">
+                              <Film size={11} aria-hidden /> Video
+                            </span>
+                          )}
+                          <div className="absolute top-1.5 right-1.5 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100">
+                            {confirmId === m.id ? (
+                              <Button size="sm" variant="danger" onClick={() => remove(m)} onBlur={() => setConfirmId(null)} autoFocus>
+                                Delete
+                              </Button>
+                            ) : (
+                              <IconButton label={`Delete ${name}`} onClick={() => remove(m)} className="bg-white/90 text-ink hover:bg-white">
+                                <Trash2 size={14} />
+                              </IconButton>
+                            )}
+                          </div>
+                        </div>
+                        <p className="mt-1.5 truncate text-[12px]">{name}</p>
+                        <p className="text-[12px] text-muted">
+                          {[m.width && m.height ? `${m.width}×${m.height}` : null, sizeLabel(m.size)].filter(Boolean).join(" · ")}
+                        </p>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </section>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {dragging && (
+        <div className="anim-fade pointer-events-none absolute inset-3 flex items-center justify-center rounded-[12px] border-2 border-dashed border-ink bg-white/85">
+          <p className="font-medium">Drop to add to your library</p>
+        </div>
+      )}
+    </div>
+  );
+}

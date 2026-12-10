@@ -1,0 +1,425 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  addDays,
+  addMonths,
+  addWeeks,
+  endOfMonth,
+  endOfWeek,
+  format,
+  isSameDay,
+  isSameMonth,
+  isToday,
+  setHours,
+  startOfDay,
+  startOfHour,
+  startOfMonth,
+  startOfWeek,
+  subMonths,
+  subWeeks,
+} from "date-fns";
+import { Check, ChevronDown, ChevronLeft, ChevronRight, Plus } from "lucide-react";
+import * as api from "../lib/api";
+import { useStore } from "../lib/store";
+import type { Post, PostStatus } from "../lib/types";
+import { PlatformMark } from "../lib/platforms";
+import { Button, ErrorNote, IconButton, STATUS_LABEL, Segmented, StatusDot, useToast } from "../components/ui";
+
+type View = "week" | "month";
+const WEEK = { weekStartsOn: 1 as const };
+const HOURS = Array.from({ length: 24 }, (_, i) => i);
+
+export interface ComposerRequest {
+  postId?: string;
+  at?: Date;
+}
+
+export function Calendar({ channelFilter, onCompose }: { channelFilter: string | null; onCompose: (r: ComposerRequest) => void }) {
+  const { postsVersion, channel, status: schedStatus } = useStore();
+  const [view, setView] = useState<View>("week");
+  const [cursor, setCursor] = useState(() => new Date());
+  const [statusFilter, setStatusFilter] = useState<PostStatus | null>(null);
+  const [posts, setPosts] = useState<Post[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [reload, setReload] = useState(0);
+
+  const range = useMemo(() => {
+    if (view === "week") {
+      const from = startOfWeek(cursor, WEEK);
+      return { from, to: addDays(from, 7) };
+    }
+    const from = startOfWeek(startOfMonth(cursor), WEEK);
+    return { from, to: startOfDay(addDays(endOfWeek(endOfMonth(cursor), WEEK), 1)) };
+  }, [view, cursor]);
+
+  useEffect(() => {
+    let live = true;
+    setError(null);
+    api
+      .listPosts(range.from, range.to, statusFilter)
+      .then((p) => live && setPosts(p))
+      .catch((e: Error) => live && setError(e.message));
+    return () => {
+      live = false;
+    };
+  }, [range, statusFilter, postsVersion, reload]);
+
+  const visible = useMemo(
+    () =>
+      (posts ?? [])
+        .filter((p) => !p.parentId && (!channelFilter || p.channelId === channelFilter))
+        .sort((a, b) => (a.publishAt ?? a.createdAt).localeCompare(b.publishAt ?? b.createdAt)),
+    [posts, channelFilter],
+  );
+
+  const title =
+    view === "week"
+      ? isSameMonth(range.from, addDays(range.from, 6))
+        ? format(range.from, "MMMM yyyy")
+        : `${format(range.from, "MMM")} – ${format(addDays(range.from, 6), "MMM yyyy")}`
+      : format(cursor, "MMMM yyyy");
+
+  const step = (dir: 1 | -1) =>
+    setCursor((c) => (view === "week" ? (dir > 0 ? addWeeks(c, 1) : subWeeks(c, 1)) : dir > 0 ? addMonths(c, 1) : subMonths(c, 1)));
+
+  const filtered = channelFilter ? channel(channelFilter) : undefined;
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <header className="flex h-14 shrink-0 items-center gap-3 border-b border-line px-6">
+        <h1 className="min-w-[150px] text-[15px] font-medium">{title}</h1>
+        <div className="flex items-center gap-1">
+          <Button size="sm" onClick={() => setCursor(new Date())}>
+            Today
+          </Button>
+          <IconButton label={view === "week" ? "Previous week" : "Previous month"} onClick={() => step(-1)}>
+            <ChevronLeft size={16} />
+          </IconButton>
+          <IconButton label={view === "week" ? "Next week" : "Next month"} onClick={() => step(1)}>
+            <ChevronRight size={16} />
+          </IconButton>
+        </div>
+        {filtered && <span className="truncate text-muted">Showing {filtered.name} only</span>}
+        <div className="flex-1" />
+        <StatusFilter value={statusFilter} onChange={setStatusFilter} />
+        <Segmented
+          label="Calendar view"
+          value={view}
+          onChange={setView}
+          options={[
+            { value: "week", label: "Week" },
+            { value: "month", label: "Month" },
+          ]}
+        />
+        <Button variant="primary" onClick={() => onCompose({})}>
+          <Plus size={14} aria-hidden />
+          New post
+        </Button>
+      </header>
+
+      {(schedStatus?.lateCount ?? 0) > 0 && <LateNotice />}
+      {error && (
+        <div className="px-6 pt-4">
+          <ErrorNote message={`Couldn’t load posts. ${error}`} onRetry={() => setReload((r) => r + 1)} />
+        </div>
+      )}
+
+      {view === "week" ? (
+        <WeekGrid from={range.from} posts={visible} loading={posts === null} onCompose={onCompose} />
+      ) : (
+        <MonthGrid from={range.from} to={range.to} month={cursor} posts={visible} onCompose={onCompose} />
+      )}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- status filter
+
+function StatusFilter({ value, onChange }: { value: PostStatus | null; onChange: (v: PostStatus | null) => void }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent) => !ref.current?.contains(e.target as Node) && setOpen(false);
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+
+  const options: (PostStatus | null)[] = [null, "draft", "scheduled", "published", "failed", "needs_review"];
+  return (
+    <div ref={ref} className="relative">
+      <Button size="sm" onClick={() => setOpen((o) => !o)} aria-haspopup="menu" aria-expanded={open} className="h-8">
+        {value && <StatusDot status={value} />}
+        {value ? STATUS_LABEL[value] : "All statuses"}
+        <ChevronDown size={14} className="text-muted" aria-hidden />
+      </Button>
+      {open && (
+        <div role="menu" aria-label="Filter by status" className="anim-pop absolute right-0 z-30 mt-1 w-48 rounded-[8px] border border-line bg-white p-1 shadow-[0_12px_32px_-8px_rgba(0,0,0,0.18)]">
+          {options.map((o) => (
+            <button
+              key={o ?? "all"}
+              type="button"
+              role="menuitemradio"
+              aria-checked={value === o}
+              autoFocus={value === o}
+              onClick={() => {
+                onChange(o);
+                setOpen(false);
+              }}
+              className="flex h-8 w-full items-center gap-2 rounded-[5px] px-2 text-left hover:bg-hover focus:bg-hover focus:outline-none"
+            >
+              {o ? <StatusDot status={o} /> : <span className="w-[7px]" />}
+              <span className="flex-1">{o ? STATUS_LABEL[o] : "All statuses"}</span>
+              {value === o && <Check size={14} aria-hidden />}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- late posts
+
+function LateNotice() {
+  const { channel, postsChanged } = useStore();
+  const toast = useToast();
+  const [late, setLate] = useState<Post[]>([]);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const { postsVersion } = useStore();
+
+  useEffect(() => {
+    api.latePosts().then(setLate).catch((e: Error) => setError(e.message));
+  }, [postsVersion]);
+
+  if (!late.length && !error) return null;
+
+  const resolve = async (p: Post, action: "send" | "skip") => {
+    setBusy(p.id + action);
+    try {
+      await api.resolveLate(p.id, action);
+      toast(action === "send" ? "Sent" : "Moved to drafts");
+      postsChanged();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  return (
+    <section aria-label="Late posts" className="mx-6 mt-4 rounded-[8px] border border-line">
+      <div className="flex items-center gap-2 border-b border-line px-4 py-2.5">
+        <StatusDot status="needs_review" />
+        <p className="font-medium">
+          {late.length === 1 ? "1 post was due while Posta wasn’t running" : `${late.length} posts were due while Posta wasn’t running`}
+        </p>
+        <p className="text-muted">Send it now, or skip it and keep it as a draft.</p>
+      </div>
+      {error && <p className="px-4 py-2 text-st-failed">{error}</p>}
+      <ul>
+        {late.map((p) => {
+          const ch = channel(p.channelId);
+          return (
+            <li key={p.id} className="flex items-center gap-3 px-4 py-2">
+              {ch && <PlatformMark provider={ch.provider} size={16} />}
+              <span className="shrink-0 text-muted">Due {p.publishAt && format(new Date(p.publishAt), "EEE HH:mm")}</span>
+              <span className="min-w-0 flex-1 truncate">{p.content}</span>
+              <Button size="sm" variant="primary" busy={busy === p.id + "send"} onClick={() => resolve(p, "send")}>
+                Send now
+              </Button>
+              <Button size="sm" variant="ghost" busy={busy === p.id + "skip"} onClick={() => resolve(p, "skip")}>
+                Skip
+              </Button>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
+
+// ---------------------------------------------------------------- week
+
+function WeekGrid({ from, posts, loading, onCompose }: { from: Date; posts: Post[]; loading: boolean; onCompose: (r: ComposerRequest) => void }) {
+  const days = Array.from({ length: 7 }, (_, i) => addDays(from, i));
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const nowHour = startOfHour(new Date());
+
+  useEffect(() => {
+    // Start the view at 7:00, where the working day begins.
+    const el = scrollRef.current?.querySelector<HTMLElement>('[data-hour="7"]');
+    if (el && scrollRef.current) scrollRef.current.scrollTop = el.offsetTop - 8;
+  }, []);
+
+  const byCell = useMemo(() => {
+    const m = new Map<string, Post[]>();
+    for (const p of posts) {
+      const d = new Date(p.publishAt ?? p.createdAt);
+      const key = `${format(d, "yyyy-MM-dd")}:${d.getHours()}`;
+      m.set(key, [...(m.get(key) ?? []), p]);
+    }
+    return m;
+  }, [posts]);
+
+  const cols = "grid-cols-[56px_repeat(7,minmax(0,1fr))]";
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div className={`grid ${cols} shrink-0 overflow-hidden border-b border-line [scrollbar-gutter:stable]`}>
+        <div />
+        {days.map((d) => (
+          <div key={d.toISOString()} className="flex items-center gap-1.5 border-l border-line px-2.5 py-2">
+            <span className="text-[12px] text-muted">{format(d, "EEE")}</span>
+            <span
+              className={`flex h-6 min-w-6 items-center justify-center rounded-full px-1 text-[13px] font-medium ${isToday(d) ? "bg-ink text-white" : "text-ink"}`}
+              aria-current={isToday(d) ? "date" : undefined}
+            >
+              {format(d, "d")}
+            </span>
+          </div>
+        ))}
+      </div>
+
+      <div ref={scrollRef} className="scroll-quiet relative min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]" aria-busy={loading}>
+        {HOURS.map((h) => (
+          <div key={h} data-hour={h} className={`grid ${cols} border-b border-line`}>
+            <div className="pt-1.5 pr-2 text-right text-[11px] text-faint">{format(setHours(startOfDay(from), h), "HH:mm")}</div>
+            {days.map((d) => {
+              const slot = setHours(startOfDay(d), h);
+              const cell = byCell.get(`${format(d, "yyyy-MM-dd")}:${h}`) ?? [];
+              const past = slot < nowHour;
+              return (
+                <div
+                  key={d.toISOString()}
+                  className={`group relative flex min-h-[52px] flex-col gap-1 border-l border-line p-1 ${past ? "bg-[#fcfcfb]" : ""}`}
+                >
+                  {cell.map((p) => (
+                    <PostCard key={p.id} post={p} onOpen={() => onCompose({ postId: p.id })} />
+                  ))}
+                  {!past && (
+                    <button
+                      type="button"
+                      onClick={() => onCompose({ at: slot })}
+                      // 168 empty slots would swamp Tab order; keyboard users use "New post" or N.
+                      tabIndex={-1}
+                      aria-label={`New post on ${format(slot, "EEEE d MMMM 'at' HH:mm")}`}
+                      className={`flex min-h-[20px] flex-1 items-center justify-center gap-1 rounded-[5px] text-[12px] text-faint opacity-0 transition-opacity group-hover:opacity-100 hover:bg-hover hover:text-muted focus-visible:opacity-100 ${cell.length ? "" : "min-h-[42px]"}`}
+                    >
+                      <Plus size={12} aria-hidden />
+                      {cell.length ? "" : format(slot, "HH:mm")}
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function PostCard({ post, onOpen, compact }: { post: Post; onOpen: () => void; compact?: boolean }) {
+  const { channel } = useStore();
+  const ch = channel(post.channelId);
+  const when = new Date(post.publishAt ?? post.createdAt);
+  const thumb = post.media[0];
+  const label = `${STATUS_LABEL[post.status]} post${ch ? ` for ${ch.name}` : ""} at ${format(when, "HH:mm")}: ${post.content}`;
+
+  if (compact) {
+    return (
+      <button
+        type="button"
+        onClick={(e) => {
+          e.stopPropagation();
+          onOpen();
+        }}
+        aria-label={label}
+        className="flex h-6 w-full items-center gap-1.5 rounded-[5px] px-1.5 text-left text-[12px] hover:bg-hover"
+      >
+        <StatusDot status={post.status} />
+        {ch && <PlatformMark provider={ch.provider} size={12} />}
+        <span className="shrink-0 text-muted tabular-nums">{format(when, "HH:mm")}</span>
+        <span className="min-w-0 flex-1 truncate">{post.content}</span>
+      </button>
+    );
+  }
+
+  return (
+    <button
+      type="button"
+      onClick={onOpen}
+      aria-label={label}
+      className={`flex w-full items-start gap-1.5 rounded-[6px] border bg-white p-1.5 text-left transition-colors hover:border-line-strong hover:bg-[#fcfcfb] ${post.status === "failed" ? "border-[#f3d0d1]" : "border-line"} ${post.status === "draft" ? "border-dashed" : ""}`}
+    >
+      <div className="min-w-0 flex-1">
+        <div className="flex items-center gap-1.5">
+          {ch && <PlatformMark provider={ch.provider} size={13} />}
+          <span className="text-[11px] text-muted tabular-nums">{format(when, "HH:mm")}</span>
+          <span className="flex-1" />
+          <StatusDot status={post.status} />
+        </div>
+        <p className="mt-1 truncate text-[12px] leading-[1.35]">{post.content}</p>
+      </div>
+      {thumb && <img src={api.mediaUrl(thumb)} alt="" className="h-[34px] w-[34px] shrink-0 rounded-[4px] object-cover" />}
+    </button>
+  );
+}
+
+// ---------------------------------------------------------------- month
+
+function MonthGrid({ from, to, month, posts, onCompose }: { from: Date; to: Date; month: Date; posts: Post[]; onCompose: (r: ComposerRequest) => void }) {
+  const days: Date[] = [];
+  for (let d = from; d < to; d = addDays(d, 1)) days.push(d);
+  const rows = days.length / 7;
+  const MAX = 3;
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div className="grid shrink-0 grid-cols-7 border-b border-line">
+        {days.slice(0, 7).map((d) => (
+          <div key={d.toISOString()} className="border-l border-line px-2.5 py-2 text-[12px] text-muted first:border-l-0">
+            {format(d, "EEE")}
+          </div>
+        ))}
+      </div>
+      <div className="grid min-h-0 flex-1 grid-cols-7" style={{ gridTemplateRows: `repeat(${rows}, minmax(0, 1fr))` }}>
+        {days.map((d) => {
+          const list = posts.filter((p) => isSameDay(new Date(p.publishAt ?? p.createdAt), d));
+          const past = startOfDay(d) < startOfDay(new Date());
+          const slot = isToday(d) ? addDays(startOfHour(new Date()), 0) : setHours(startOfDay(d), 9);
+          if (isToday(d)) slot.setHours(slot.getHours() + 1);
+          return (
+            <div
+              key={d.toISOString()}
+              className={`group flex min-h-0 flex-col gap-0.5 overflow-hidden border-b border-l border-line p-1 [&:nth-child(7n+1)]:border-l-0 ${isSameMonth(d, month) ? "" : "bg-[#fcfcfb]"}`}
+            >
+              <div className="flex items-center justify-between px-1">
+                <span
+                  className={`flex h-6 min-w-6 items-center justify-center rounded-full px-1 text-[12px] font-medium ${isToday(d) ? "bg-ink text-white" : isSameMonth(d, month) ? "text-ink" : "text-faint"}`}
+                >
+                  {format(d, "d")}
+                </span>
+                {!past && (
+                  <IconButton label={`New post on ${format(d, "EEEE d MMMM")}`} onClick={() => onCompose({ at: slot })} className="h-6 w-6 opacity-0 group-hover:opacity-100 focus-visible:opacity-100">
+                    <Plus size={13} />
+                  </IconButton>
+                )}
+              </div>
+              {list.slice(0, MAX).map((p) => (
+                <PostCard key={p.id} post={p} compact onOpen={() => onCompose({ postId: p.id })} />
+              ))}
+              {list.length > MAX && <span className="px-1.5 text-[12px] text-muted">{list.length - MAX} more</span>}
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}

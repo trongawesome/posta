@@ -1,0 +1,241 @@
+//! Shared HTTP helper with Postiz's retry and error classification rule
+//! (`SocialAbstract.fetch`):
+//!
+//! * 2xx: success.
+//! * After 3 retries (4 requests in total), any further failure is `BadBody`.
+//! * 429, a 500 the provider does not classify, or a body mentioning
+//!   `rate_limit_exceeded` / `Rate limit`: wait (5 s by default) and retry.
+//! * Provider classification `Retry`: wait and retry.
+//! * Provider classification `Disconnect`: `Disconnected`.
+//! * 401 (unless the provider classifies it otherwise) or classification
+//!   `RefreshToken`: `RefreshToken`.
+//! * Anything else: `BadBody` with the provider's message or the platform's.
+//!
+//! Transport failures (no HTTP status) are classified by whether the request
+//! could have reached the platform; see [`Effect`].
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use serde::de::DeserializeOwned;
+use serde_json::Value;
+
+use super::ProviderError;
+use crate::clock::{Sleeper, TokioSleeper};
+
+/// What a provider's own classifier decided about an error response.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Classified {
+    RefreshToken(String),
+    BadBody(String),
+    Retry(String),
+    Disconnect(String),
+}
+
+/// Provider hook, like Postiz's `handleErrors(body, status)`.
+pub type Classifier = fn(body: &str, status: u16) -> Option<Classified>;
+
+pub fn no_classifier(_: &str, _: u16) -> Option<Classified> {
+    None
+}
+
+/// Whether a request changes anything on the platform.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Effect {
+    /// Reads, sign-ins, media uploads: safe to repeat, so a transport failure
+    /// is `Retryable`.
+    Safe,
+    /// The publish itself. A transport failure after the connection was made
+    /// (timeout, reset, unreadable response) is `Unknown`: the platform may
+    /// have published the post.
+    Publish,
+}
+
+#[derive(Debug, Clone)]
+pub struct HttpResponse {
+    pub status: u16,
+    pub body: Vec<u8>,
+}
+
+impl HttpResponse {
+    pub fn text(&self) -> String {
+        String::from_utf8_lossy(&self.body).into_owned()
+    }
+    pub fn json<T: DeserializeOwned>(&self) -> Result<T, serde_json::Error> {
+        serde_json::from_slice(&self.body)
+    }
+}
+
+#[derive(Clone)]
+pub struct HttpClient {
+    client: reqwest::Client,
+    sleeper: Arc<dyn Sleeper>,
+    retry_wait: Duration,
+    max_retries: u32,
+}
+
+impl Default for HttpClient {
+    fn default() -> Self {
+        Self::new(Arc::new(TokioSleeper))
+    }
+}
+
+impl HttpClient {
+    pub fn new(sleeper: Arc<dyn Sleeper>) -> Self {
+        let client = reqwest::Client::builder()
+            .user_agent(concat!("Posta/", env!("CARGO_PKG_VERSION")))
+            .connect_timeout(Duration::from_secs(30))
+            .timeout(Duration::from_secs(300))
+            .build()
+            .expect("http client");
+        Self {
+            client,
+            sleeper,
+            retry_wait: Duration::from_secs(5),
+            max_retries: 3,
+        }
+    }
+
+    pub fn with_retry_wait(mut self, d: Duration) -> Self {
+        self.retry_wait = d;
+        self
+    }
+
+    pub fn with_timeout(mut self, d: Duration) -> Self {
+        self.client = reqwest::Client::builder()
+            .user_agent(concat!("Posta/", env!("CARGO_PKG_VERSION")))
+            .connect_timeout(d)
+            .timeout(d)
+            .build()
+            .expect("http client");
+        self
+    }
+
+    /// Sends a request built by `build` (called again for each retry, so
+    /// bodies such as multipart forms can be rebuilt).
+    pub async fn send<F>(
+        &self,
+        effect: Effect,
+        classify: Classifier,
+        build: F,
+    ) -> Result<HttpResponse, ProviderError>
+    where
+        F: Fn(&reqwest::Client) -> reqwest::RequestBuilder,
+    {
+        let mut retries = 0u32;
+        let mut last_message = String::from("Unknown Error");
+        loop {
+            let resp = build(&self.client)
+                .send()
+                .await
+                .map_err(|e| transport_error(&e, effect))?;
+            let status = resp.status().as_u16();
+            let body = match resp.bytes().await {
+                Ok(b) => b.to_vec(),
+                Err(e) if (200..300).contains(&status) => {
+                    return Err(match effect {
+                        Effect::Safe => {
+                            ProviderError::Retryable(format!("could not read the response: {e}"))
+                        }
+                        Effect::Publish => ProviderError::Unknown(format!(
+                            "the platform accepted the request but the response could not be read: {e}"
+                        )),
+                    });
+                }
+                Err(_) => Vec::new(),
+            };
+            if (200..300).contains(&status) {
+                return Ok(HttpResponse { status, body });
+            }
+
+            let text = String::from_utf8_lossy(&body).into_owned();
+            if retries >= self.max_retries {
+                return Err(ProviderError::BadBody(format!(
+                    "{last_message} (HTTP {status}: {})",
+                    platform_message(&text)
+                )));
+            }
+
+            let classified = classify(if text.is_empty() { "{}" } else { &text }, status);
+            let rate_limited = status == 429
+                || (status == 500 && classified.is_none())
+                || text.contains("rate_limit_exceeded")
+                || text.contains("Rate limit");
+            if rate_limited || matches!(classified, Some(Classified::Retry(_))) {
+                if let Some(Classified::Retry(m)) = &classified {
+                    last_message = m.clone();
+                } else {
+                    last_message = format!("Rate limited or server error (HTTP {status})");
+                }
+                self.sleeper.sleep(self.retry_wait).await;
+                retries += 1;
+                continue;
+            }
+
+            return Err(match classified {
+                Some(Classified::Disconnect(m)) => ProviderError::Disconnected(m),
+                Some(Classified::RefreshToken(_)) => ProviderError::RefreshToken,
+                None if status == 401 => ProviderError::RefreshToken,
+                Some(Classified::BadBody(m)) => ProviderError::BadBody(m),
+                _ => ProviderError::BadBody(format!("HTTP {status}: {}", platform_message(&text))),
+            });
+        }
+    }
+
+    /// Like [`send`](Self::send) and then parses the JSON body. For a publish,
+    /// an unparseable success body is `Unknown` (the post may be live).
+    pub async fn send_json<T, F>(
+        &self,
+        effect: Effect,
+        classify: Classifier,
+        build: F,
+    ) -> Result<T, ProviderError>
+    where
+        T: DeserializeOwned,
+        F: Fn(&reqwest::Client) -> reqwest::RequestBuilder,
+    {
+        let resp = self.send(effect, classify, build).await?;
+        resp.json::<T>().map_err(|e| match effect {
+            Effect::Safe => {
+                ProviderError::BadBody(format!("unexpected response from the platform: {e}"))
+            }
+            Effect::Publish => ProviderError::Unknown(format!(
+                "the platform accepted the post but returned an unexpected response: {e}"
+            )),
+        })
+    }
+}
+
+fn transport_error(e: &reqwest::Error, effect: Effect) -> ProviderError {
+    if e.is_builder() {
+        return ProviderError::BadBody(format!("invalid request: {e}"));
+    }
+    if e.is_connect() || effect == Effect::Safe {
+        // The connection was never made (or the call is safe to repeat).
+        return ProviderError::Retryable(format!("could not reach the platform: {e}"));
+    }
+    ProviderError::Unknown(format!("the connection failed while sending the post: {e}"))
+}
+
+/// Pulls a readable message out of a platform error body.
+pub fn platform_message(body: &str) -> String {
+    if let Ok(v) = serde_json::from_str::<Value>(body) {
+        for key in ["message", "error_description", "error", "detail"] {
+            if let Some(s) = v.get(key).and_then(Value::as_str) {
+                return s.to_string();
+            }
+        }
+    }
+    let mut s: String = body.chars().take(300).collect();
+    if s.is_empty() {
+        s = "no details".into();
+    }
+    s
+}
+
+impl HttpClient {
+    /// Waits using the injected sleeper (for provider polling loops).
+    pub async fn pause(&self, d: Duration) {
+        self.sleeper.sleep(d).await;
+    }
+}

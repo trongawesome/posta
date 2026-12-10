@@ -1,0 +1,18 @@
+[workspace]
+resolver = "2"
+members = ["crates/posta-core", "crates/posta-cli", "crates/posta-mcp", "crates/posta-text", "apps/desktop/src-tauri"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "AGPL-3.0-only"
+
+[workspace.dependencies]
+posta-core = { path = "crates/posta-core" }
+
+# Smaller, faster release binaries for the app and the standalone CLI/MCP
+# programs, at the cost of longer release builds. Debug builds are unchanged.
+[profile.release]
+codegen-units = 1
+lto = true
+strip = true

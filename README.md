@@ -1,0 +1,224 @@
+# Posta
+
+Posta is a desktop app for writing social media posts and scheduling them to be published later. It runs on your own computer for a single person: your posts, media and account sign-ins stay on your machine, and there is no Posta account or server.
+
+Posta also has a command-line program (`posta`) and an MCP server (`posta-mcp`) so that AI assistants such as Claude Code, Codex and Cursor can draft and schedule posts for you.
+
+## Status
+
+Posta is in early development. There is no released version and no installer to download yet; to try it you have to build it from source (below). Expect missing features and breaking changes.
+
+Platforms that can be connected and posted to today:
+
+| Platform | How you connect it | Notes |
+|---|---|---|
+| Bluesky | Your handle and an app password | Text, images, threads. No video yet. Limit 300 characters |
+| Mastodon | Your server's address and an access token | Text, media, threads. Limit 500 characters |
+
+That is the complete list. Instagram, TikTok, X, LinkedIn and Facebook are planned (see `docs/PLAN.md`) but are **not** implemented. Both working platforms are covered by automated tests against a simulated server; they have not yet been through a regular test run against the live services.
+
+Other things to know:
+
+- Posts are only published while something on your computer is running Posta's scheduler: the desktop app, or `posta daemon`. If your computer is off or asleep at the scheduled time, the post goes out when Posta next runs; a post more than 10 minutes late waits for you to send or skip it.
+- On Linux, account sign-ins are currently kept in the kernel keyring, which is emptied on reboot, so you need to reconnect your channels after restarting. This is a known issue.
+
+## Build and run from source
+
+You need:
+
+- **Rust** (1.85 or newer), installed with [rustup](https://rustup.rs). The repository's `rust-toolchain.toml` picks the right toolchain and installs `rustfmt` and `clippy`.
+- **Node.js 22** and **pnpm** (`npm install -g pnpm`, or see [pnpm.io](https://pnpm.io/installation)).
+- The system packages Tauri needs on your operating system:
+
+**macOS**
+
+```sh
+xcode-select --install
+```
+
+**Windows**
+
+- Microsoft C++ Build Tools, with the "Desktop development with C++" workload ([download](https://visualstudio.microsoft.com/visual-cpp-build-tools/)).
+- Microsoft Edge WebView2. It is already part of Windows 10 (version 1803 and later) and Windows 11.
+- When rustup asks, use the default MSVC toolchain (`x86_64-pc-windows-msvc`).
+
+**Linux (Debian, Ubuntu)**
+
+```sh
+sudo apt update
+sudo apt install libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev \
+  libssl-dev libayatana-appindicator3-dev librsvg2-dev
+```
+
+**Linux (Fedora)**
+
+```sh
+sudo dnf check-update
+sudo dnf install webkit2gtk4.1-devel openssl-devel curl wget file libappindicator-gtk3-devel \
+  librsvg2-devel libxdo-devel
+sudo dnf group install "c-development"
+```
+
+**Linux (Arch)**
+
+```sh
+sudo pacman -Syu
+sudo pacman -S --needed webkit2gtk-4.1 base-devel curl wget file openssl appmenu-gtk-module \
+  libappindicator-gtk3 librsvg xdotool
+```
+
+For other distributions see Tauri's [prerequisites page](https://v2.tauri.app/start/prerequisites/).
+
+### Run the desktop app
+
+```sh
+git clone <this repository>
+cd postiz-native/apps/desktop
+pnpm install
+pnpm tauri dev
+```
+
+The first build takes several minutes. To make installers for your own system instead (a `.app` and `.dmg` on macOS, `.msi` and `.exe` on Windows, `.deb`, `.rpm` and `.AppImage` on Linux):
+
+```sh
+cd apps/desktop
+pnpm tauri build
+```
+
+The installers are written to `target/release/bundle/`. They are not code-signed, so macOS and Windows will warn when you open them on another computer.
+
+If you have `make`, the same commands are available from the repository root: `make dev`, `make package`, `make build`, `make test`, `make lint` (run `make help` for the list).
+
+### Build the command-line programs
+
+```sh
+cargo build --release -p posta-cli -p posta-mcp
+```
+
+This produces `target/release/posta` and `target/release/posta-mcp` (with `.exe` on Windows). Copy them somewhere on your `PATH` if you want to run them by name.
+
+## Using the command line
+
+`posta` works on the same data as the desktop app.
+
+```sh
+# Which platforms are available, and what each needs to connect
+posta providers
+
+# Connect a Bluesky account (create an app password in Bluesky under
+# Settings > Privacy and security > App passwords)
+posta channels add bluesky \
+  --field service=https://bsky.social \
+  --field identifier=you.bsky.social \
+  --field password=xxxx-xxxx-xxxx-xxxx
+
+# Connect a Mastodon account
+posta channels add mastodon \
+  --field instanceUrl=https://mastodon.social \
+  --field accessToken=...
+
+# List channels and their ids
+posta channels list
+
+# Schedule a post (time in RFC 3339 format), publish one now, or save a draft
+posta post create --channel <channel-id> --text "Hello" --at 2026-12-24T09:00:00+01:00
+posta post create --channel <channel-id> --text "Hello" --media photo.jpg --now
+posta post create --channel <channel-id> --text "Hello" --draft
+
+# See what is scheduled, and the scheduler's state
+posta post list --status scheduled
+posta status
+
+# Posts that were missed by more than the catch-up window
+posta post late
+posta post resolve <post-id> send     # or: skip (turns it back into a draft)
+
+# Publish scheduled posts without the desktop app, until Ctrl-C
+posta daemon
+```
+
+Every command accepts `--json` for machine-readable output and `--data-dir <folder>` to use a different data folder. Run `posta <command> --help` for details.
+
+## Connecting an AI assistant (MCP)
+
+`posta-mcp` is a [Model Context Protocol](https://modelcontextprotocol.io) server that talks to the assistant over standard input and output. It gives the assistant tools to list channels and platforms, create, list, update and delete posts, import and list media, and check the scheduler and late posts. The assistant can schedule posts, but they are only published while the desktop app or `posta daemon` is running.
+
+Build it (see above), then ask it for the exact setup for your assistant. It prints commands that contain the full path to the program you ran:
+
+```sh
+posta-mcp --print-config claude    # Claude Code
+posta-mcp --print-config codex     # Codex
+posta-mcp --print-config cursor    # Cursor
+```
+
+Example output, for a copy at `/usr/local/bin/posta-mcp`:
+
+**Claude Code**
+
+```text
+# Register Posta with Claude Code (available in every project):
+claude mcp add --scope user posta -- /usr/local/bin/posta-mcp
+
+# Or, for one project only, put this in .mcp.json at the project root:
+{
+  "mcpServers": {
+    "posta": {
+      "args": [],
+      "command": "/usr/local/bin/posta-mcp"
+    }
+  }
+}
+```
+
+**Codex**
+
+```text
+# Register Posta with Codex:
+codex mcp add posta -- /usr/local/bin/posta-mcp
+
+# Or add this to ~/.codex/config.toml:
+[mcp_servers.posta]
+command = "/usr/local/bin/posta-mcp"
+args = []
+```
+
+**Cursor**
+
+```text
+# Add this to ~/.cursor/mcp.json (all projects) or .cursor/mcp.json (one project).
+# If the file already has an "mcpServers" object, add the "posta" entry to it.
+{
+  "mcpServers": {
+    "posta": {
+      "args": [],
+      "command": "/usr/local/bin/posta-mcp"
+    }
+  }
+}
+```
+
+If you set `POSTA_DATA_DIR` before running `--print-config`, the printed setup passes the same folder to the server.
+
+## Where your data is stored
+
+Everything is kept in one folder on your computer:
+
+| System | Folder |
+|---|---|
+| macOS | `~/Library/Application Support/posta` |
+| Windows | `%APPDATA%\posta` |
+| Linux | `$XDG_DATA_HOME/posta`, usually `~/.local/share/posta` |
+
+It holds `posta.db` (an SQLite database with your channels, posts and schedule) and `media/` (copies of the images you attach). To use another folder, set the environment variable `POSTA_DATA_DIR` or pass `--data-dir` to `posta`.
+
+Passwords and tokens for your accounts are not in that folder. They are stored in the operating system's credential store under the service name `posta`: the Keychain on macOS, Credential Manager on Windows, and the kernel keyring on Linux (see the known issue above). For testing or headless machines, `POSTA_SECRETS=file` stores them in `secrets.json` in the data folder instead (readable only by your user on macOS and Linux), and `POSTA_SECRETS=memory` keeps them only until the program exits.
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md). How the project is tested is described in [docs/TESTING.md](docs/TESTING.md), and how releases are made in [docs/RELEASING.md](docs/RELEASING.md).
+
+## Licence
+
+Posta is free software, licensed under the GNU Affero General Public License version 3 only (AGPL-3.0-only). See [LICENSE](LICENSE).
+
+Parts of Posta's behaviour are derived from [Postiz](https://github.com/gitroomhq/postiz-app), which is also AGPL-3.0. Posta is an independent project and is not affiliated with or endorsed by Postiz. See [NOTICE](NOTICE).

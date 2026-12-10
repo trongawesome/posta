@@ -1,0 +1,229 @@
+//! SQLite storage with embedded, versioned migrations (`PRAGMA user_version`).
+
+use std::path::Path;
+
+use chrono::{DateTime, SecondsFormat, Utc};
+use rusqlite::{Connection, OptionalExtension, Row, params};
+use serde_json::Value;
+
+use crate::error::Result;
+use crate::types::{Channel, Media, MediaRef, Post, PostStatus, SendFrom};
+
+/// Each entry moves the schema up one version. Never edit a shipped entry.
+const MIGRATIONS: &[&str] = &[r#"
+CREATE TABLE channels (
+    id              TEXT PRIMARY KEY,
+    provider        TEXT NOT NULL,
+    external_id     TEXT NOT NULL,
+    name            TEXT NOT NULL,
+    username        TEXT,
+    avatar_url      TEXT,
+    disabled        INTEGER NOT NULL DEFAULT 0,
+    needs_reconnect INTEGER NOT NULL DEFAULT 0,
+    created_at      TEXT NOT NULL,
+    UNIQUE (provider, external_id)
+);
+
+CREATE TABLE media (
+    id         TEXT PRIMARY KEY,
+    path       TEXT NOT NULL,
+    mime       TEXT NOT NULL,
+    size       INTEGER NOT NULL,
+    width      INTEGER,
+    height     INTEGER,
+    alt        TEXT,
+    created_at TEXT NOT NULL
+);
+
+CREATE TABLE posts (
+    id            TEXT PRIMARY KEY,
+    group_id      TEXT NOT NULL,
+    channel_id    TEXT NOT NULL REFERENCES channels(id) ON DELETE CASCADE,
+    parent_id     TEXT REFERENCES posts(id) ON DELETE CASCADE,
+    thread_index  INTEGER NOT NULL DEFAULT 0,
+    delay_minutes INTEGER NOT NULL DEFAULT 0,
+    content       TEXT NOT NULL,
+    media         TEXT NOT NULL DEFAULT '[]',
+    settings      TEXT NOT NULL DEFAULT '{}',
+    status        TEXT NOT NULL,
+    publish_at    TEXT,
+    published_at  TEXT,
+    release_id    TEXT,
+    release_url   TEXT,
+    release_meta  TEXT,
+    error         TEXT,
+    send_from     TEXT NOT NULL DEFAULT 'this_computer',
+    attempts      INTEGER NOT NULL DEFAULT 0,
+    retry_at      TEXT,
+    late_ok       INTEGER NOT NULL DEFAULT 0,
+    created_at    TEXT NOT NULL,
+    updated_at    TEXT NOT NULL
+);
+CREATE INDEX posts_due ON posts(status, publish_at);
+CREATE INDEX posts_parent ON posts(parent_id);
+CREATE INDEX posts_group ON posts(group_id);
+
+-- One row per publish attempt: the scheduler's audit log.
+CREATE TABLE jobs (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    post_id     TEXT NOT NULL,
+    attempt     INTEGER NOT NULL,
+    started_at  TEXT NOT NULL,
+    finished_at TEXT,
+    outcome     TEXT,
+    message     TEXT
+);
+CREATE INDEX jobs_post ON jobs(post_id);
+
+CREATE TABLE settings (
+    key   TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
+"#];
+
+pub fn open(path: &Path) -> Result<Connection> {
+    let conn = Connection::open(path)?;
+    conn.busy_timeout(std::time::Duration::from_secs(10))?;
+    conn.pragma_update(None, "journal_mode", "WAL")?;
+    conn.pragma_update(None, "foreign_keys", "ON")?;
+    migrate(&conn)?;
+    Ok(conn)
+}
+
+pub fn migrate(conn: &Connection) -> Result<()> {
+    let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+    for (i, sql) in MIGRATIONS.iter().enumerate().skip(version as usize) {
+        let tx = conn.unchecked_transaction()?;
+        tx.execute_batch(sql)?;
+        tx.pragma_update(None, "user_version", (i + 1) as i64)?;
+        tx.commit()?;
+    }
+    Ok(())
+}
+
+pub fn schema_version(conn: &Connection) -> Result<i64> {
+    Ok(conn.query_row("PRAGMA user_version", [], |r| r.get(0))?)
+}
+
+/// Fixed-width RFC 3339 so stored times sort as text.
+pub fn ts(t: DateTime<Utc>) -> String {
+    t.to_rfc3339_opts(SecondsFormat::Millis, true)
+}
+
+fn parse_ts(s: &str) -> rusqlite::Result<DateTime<Utc>> {
+    DateTime::parse_from_rfc3339(s)
+        .map(|t| t.with_timezone(&Utc))
+        .map_err(|e| {
+            rusqlite::Error::FromSqlConversionFailure(0, rusqlite::types::Type::Text, Box::new(e))
+        })
+}
+
+fn opt_ts(s: Option<String>) -> rusqlite::Result<Option<DateTime<Utc>>> {
+    s.as_deref().map(parse_ts).transpose()
+}
+
+pub const CHANNEL_COLS: &str =
+    "id, provider, name, username, avatar_url, disabled, needs_reconnect, created_at";
+
+pub fn channel_row(r: &Row) -> rusqlite::Result<Channel> {
+    Ok(Channel {
+        id: r.get(0)?,
+        provider: r.get(1)?,
+        name: r.get(2)?,
+        username: r.get(3)?,
+        avatar_url: r.get(4)?,
+        disabled: r.get(5)?,
+        needs_reconnect: r.get(6)?,
+        created_at: parse_ts(&r.get::<_, String>(7)?)?,
+    })
+}
+
+pub const MEDIA_COLS: &str = "id, path, mime, size, width, height, alt, created_at";
+
+pub fn media_row(r: &Row) -> rusqlite::Result<Media> {
+    Ok(Media {
+        id: r.get(0)?,
+        path: r.get(1)?,
+        mime: r.get(2)?,
+        size: r.get::<_, i64>(3)? as u64,
+        width: r.get(4)?,
+        height: r.get(5)?,
+        alt: r.get(6)?,
+        created_at: parse_ts(&r.get::<_, String>(7)?)?,
+    })
+}
+
+pub const POST_COLS: &str = "id, group_id, channel_id, parent_id, content, media, settings, status, \
+     publish_at, published_at, release_url, error, send_from, created_at, updated_at";
+
+pub fn post_row(r: &Row) -> rusqlite::Result<Post> {
+    let media: String = r.get(5)?;
+    let settings: String = r.get(6)?;
+    let status: String = r.get(7)?;
+    Ok(Post {
+        id: r.get(0)?,
+        group_id: r.get(1)?,
+        channel_id: r.get(2)?,
+        parent_id: r.get(3)?,
+        content: r.get(4)?,
+        media: serde_json::from_str::<Vec<MediaRef>>(&media).unwrap_or_default(),
+        settings: serde_json::from_str::<Value>(&settings)
+            .unwrap_or(Value::Object(Default::default())),
+        status: PostStatus::parse(&status).unwrap_or(PostStatus::Failed),
+        publish_at: opt_ts(r.get(8)?)?,
+        published_at: opt_ts(r.get(9)?)?,
+        release_url: r.get(10)?,
+        error: r.get(11)?,
+        send_from: SendFrom::parse(&r.get::<_, String>(12)?),
+        created_at: parse_ts(&r.get::<_, String>(13)?)?,
+        updated_at: parse_ts(&r.get::<_, String>(14)?)?,
+    })
+}
+
+pub fn get_post(conn: &Connection, id: &str) -> Result<Option<Post>> {
+    Ok(conn
+        .query_row(
+            &format!("SELECT {POST_COLS} FROM posts WHERE id = ?1"),
+            params![id],
+            post_row,
+        )
+        .optional()?)
+}
+
+pub fn get_setting(conn: &Connection, key: &str) -> Result<Option<String>> {
+    Ok(conn
+        .query_row(
+            "SELECT value FROM settings WHERE key = ?1",
+            params![key],
+            |r| r.get(0),
+        )
+        .optional()?)
+}
+
+pub fn set_setting(conn: &Connection, key: &str, value: &str) -> Result<()> {
+    conn.execute(
+        "INSERT INTO settings(key, value) VALUES (?1, ?2) \
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        params![key, value],
+    )?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn migrations_apply_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("t.db");
+        let c = open(&p).unwrap();
+        assert_eq!(schema_version(&c).unwrap(), MIGRATIONS.len() as i64);
+        drop(c);
+        let c = open(&p).unwrap();
+        assert_eq!(schema_version(&c).unwrap(), MIGRATIONS.len() as i64);
+        set_setting(&c, "a", "1").unwrap();
+        set_setting(&c, "a", "2").unwrap();
+        assert_eq!(get_setting(&c, "a").unwrap().as_deref(), Some("2"));
+    }
+}

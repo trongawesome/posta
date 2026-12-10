@@ -1,0 +1,157 @@
+//! End to end: a scheduled post created with the CLI is published by
+//! `posta daemon`, using the mock provider in a temp data dir.
+
+use std::path::Path;
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
+
+use serde_json::Value;
+
+fn posta(dir: &Path, args: &[&str]) -> Value {
+    let out = Command::new(env!("CARGO_BIN_EXE_posta"))
+        .args(["--json"])
+        .args(args)
+        .env("POSTA_DATA_DIR", dir)
+        .env("POSTA_ENABLE_MOCK", "1")
+        .env("POSTA_SECRETS", "file")
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "posta {args:?} failed: {}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    serde_json::from_slice(&out.stdout).unwrap()
+}
+
+#[test]
+fn daemon_publishes_scheduled_post() {
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path();
+
+    let providers = posta(d, &["providers"]);
+    assert!(
+        providers
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|p| p["id"] == "mock")
+    );
+
+    let ch = posta(d, &["channels", "add", "mock", "--field", "name=Tester"]);
+    let ch_id = ch["id"].as_str().unwrap().to_string();
+    assert_eq!(posta(d, &["channels", "list"]).as_array().unwrap().len(), 1);
+
+    let at = (chrono::Utc::now() + chrono::Duration::seconds(2)).to_rfc3339();
+    let created = posta(
+        d,
+        &[
+            "post",
+            "create",
+            "--channel",
+            &ch_id,
+            "--text",
+            "hello from the CLI",
+            "--at",
+            &at,
+        ],
+    );
+    let post_id = created[0]["id"].as_str().unwrap().to_string();
+    assert_eq!(created[0]["status"], "scheduled");
+
+    let status = posta(d, &["status"]);
+    assert_eq!(status["running"], false);
+    assert!(status["nextPostAt"].is_string());
+
+    let mut daemon = Command::new(env!("CARGO_BIN_EXE_posta"))
+        .args(["daemon"])
+        .env("POSTA_DATA_DIR", d)
+        .env("POSTA_ENABLE_MOCK", "1")
+        .env("POSTA_SECRETS", "file")
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+
+    let deadline = Instant::now() + Duration::from_secs(30);
+    let mut last = Value::Null;
+    let mut saw_running = false;
+    while Instant::now() < deadline {
+        saw_running |= posta(d, &["status"])["running"] == true;
+        last = posta(d, &["post", "list"]);
+        if last[0]["status"] == "published" {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(250));
+    }
+    let _ = daemon.kill();
+    let _ = daemon.wait();
+
+    assert_eq!(last[0]["id"], post_id.as_str());
+    assert_eq!(last[0]["status"], "published", "{last}");
+    assert!(
+        last[0]["releaseUrl"]
+            .as_str()
+            .unwrap()
+            .starts_with("https://mock.invalid/")
+    );
+    assert!(saw_running, "status reported the daemon as running");
+
+    let published = posta(d, &["post", "list", "--status", "published"]);
+    assert_eq!(published.as_array().unwrap().len(), 1);
+}
+
+#[test]
+fn now_media_draft_delete_and_errors() {
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path();
+    let ch = posta(d, &["channels", "add", "mock", "--field", "name=T"]);
+    let ch_id = ch["id"].as_str().unwrap();
+
+    // A tiny valid GIF.
+    let gif = d.join("a.gif");
+    std::fs::write(
+        &gif,
+        b"GIF89a\x01\x00\x01\x00\x80\x00\x00\x00\x00\x00\xff\xff\xff!\xf9\x04\x01\x00\x00\x00\x00,\x00\x00\x00\x00\x01\x00\x01\x00\x00\x02\x02D\x01\x00;",
+    )
+    .unwrap();
+    let m = posta(d, &["media", "add", gif.to_str().unwrap()]);
+    assert_eq!(m["mime"], "image/gif");
+    assert_eq!(m["width"], 1);
+
+    let now = posta(
+        d,
+        &[
+            "post",
+            "create",
+            "--channel",
+            ch_id,
+            "--text",
+            "now",
+            "--now",
+            "--media",
+            gif.to_str().unwrap(),
+        ],
+    );
+    assert_eq!(now[0]["status"], "published");
+
+    let draft = posta(
+        d,
+        &["post", "create", "--channel", ch_id, "--text", "later"],
+    );
+    assert_eq!(draft[0]["status"], "draft");
+    let id = draft[0]["id"].as_str().unwrap();
+    posta(d, &["post", "delete", id]);
+    assert_eq!(posta(d, &["post", "list"]).as_array().unwrap().len(), 1);
+
+    let out = Command::new(env!("CARGO_BIN_EXE_posta"))
+        .args(["--json", "post", "delete", "nope"])
+        .env("POSTA_DATA_DIR", d)
+        .env("POSTA_SECRETS", "file")
+        .output()
+        .unwrap();
+    assert!(!out.status.success());
+    let v: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert!(v["error"].as_str().unwrap().contains("not found"));
+}

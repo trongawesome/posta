@@ -1,0 +1,503 @@
+//! Public data types. All serialize as camelCase JSON; ids are UUID strings
+//! and times are RFC 3339 UTC.
+
+use std::collections::HashMap;
+
+use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
+
+pub type Fields = Map<String, Value>;
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Channel {
+    pub id: String,
+    pub provider: String,
+    pub name: String,
+    pub username: Option<String>,
+    pub avatar_url: Option<String>,
+    pub disabled: bool,
+    pub needs_reconnect: bool,
+    pub created_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum AuthKind {
+    #[default]
+    Fields,
+    Oauth,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum FieldKind {
+    Text,
+    Password,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct FieldSpec {
+    pub key: String,
+    pub label: String,
+    pub kind: FieldKind,
+    pub hint: Option<String>,
+    /// Value to pre-fill (for example Bluesky's service URL). Addition.
+    #[serde(default)]
+    pub default_value: Option<String>,
+    /// Whether the field must be filled. Addition; defaults to true.
+    #[serde(default = "yes")]
+    pub required: bool,
+}
+
+fn yes() -> bool {
+    true
+}
+
+impl FieldSpec {
+    pub fn new(key: &str, label: &str, kind: FieldKind, hint: Option<&str>) -> Self {
+        Self {
+            key: key.into(),
+            label: label.into(),
+            kind,
+            hint: hint.map(Into::into),
+            default_value: None,
+            required: true,
+        }
+    }
+
+    /// Sets the value the form starts with.
+    pub fn with_default(mut self, value: &str) -> Self {
+        self.default_value = Some(value.into());
+        self
+    }
+
+    /// Marks the field as optional.
+    pub fn optional(mut self) -> Self {
+        self.required = false;
+        self
+    }
+}
+
+/// What a platform is and what it needs. For `oauth` providers, `fields` are
+/// the app credentials the user pastes (client id, client secret).
+///
+/// The fields after `supports_media` are additions. A provider leaves them at
+/// their default (`..Default::default()`); [`crate::Posta::providers`] fills
+/// them from the provider's trait methods.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct ProviderInfo {
+    pub id: String,
+    pub name: String,
+    pub auth_kind: AuthKind,
+    pub fields: Vec<FieldSpec>,
+    pub max_length: usize,
+    pub supports_threads: bool,
+    pub supports_media: bool,
+    /// How post text is converted before sending: `normal`, `markdown`,
+    /// `html` or `none` (Postiz's `editor`).
+    #[serde(default)]
+    pub editor: String,
+    /// Per-post settings the composer shows for this platform.
+    #[serde(default)]
+    pub settings_fields: Vec<SettingField>,
+    /// Dynamic lists the composer can ask for (`run_provider_tool`).
+    #[serde(default)]
+    pub tools: Vec<ToolSpec>,
+    /// The platform can hold a scheduled post itself (`sendFrom: platform`).
+    #[serde(default)]
+    pub platform_scheduling: Option<PlatformScheduling>,
+    /// Media must be at a public address (a storage bucket is needed).
+    #[serde(default)]
+    pub needs_media_host: bool,
+    /// After sign-in the user picks which account(s) to add (pages).
+    #[serde(default)]
+    pub account_selection: bool,
+    /// Sign-in details for `oauth` providers.
+    #[serde(default)]
+    pub oauth: Option<OAuthInfo>,
+}
+
+/// What the user needs to know to create their developer app.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct OAuthInfo {
+    /// The redirect (callback) URL to register in the platform's developer
+    /// portal. For "any port" loopback it shows the address without a port.
+    pub redirect_uri: String,
+    /// `true` when any port on the loopback address is accepted.
+    pub any_port: bool,
+    pub scopes: Vec<String>,
+}
+
+/// Lead times a platform accepts for a post it holds (Facebook: 10 minutes to
+/// 30 days).
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct PlatformScheduling {
+    pub min_lead_minutes: i64,
+    pub max_lead_minutes: i64,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum SettingKind {
+    #[default]
+    Text,
+    Textarea,
+    Number,
+    Select,
+    Checkbox,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct SelectOption {
+    pub value: String,
+    pub label: String,
+}
+
+/// One per-post setting the composer renders (Postiz's provider DTOs).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct SettingField {
+    pub key: String,
+    pub label: String,
+    pub kind: SettingKind,
+    #[serde(default)]
+    pub required: bool,
+    #[serde(default)]
+    pub hint: Option<String>,
+    /// Fixed choices for `select`.
+    #[serde(default)]
+    pub options: Vec<SelectOption>,
+    /// The name of a provider tool that returns the choices
+    /// (`[{value, label}]`), for lists that depend on the account.
+    #[serde(default)]
+    pub options_tool: Option<String>,
+    #[serde(default)]
+    pub default_value: Option<Value>,
+    /// Longest text allowed (characters), for `text` and `textarea`.
+    #[serde(default)]
+    pub max_length: Option<usize>,
+}
+
+impl SettingField {
+    pub fn new(key: &str, label: &str, kind: SettingKind) -> Self {
+        Self {
+            key: key.into(),
+            label: label.into(),
+            kind,
+            ..Default::default()
+        }
+    }
+    pub fn required(mut self) -> Self {
+        self.required = true;
+        self
+    }
+    pub fn hint(mut self, h: &str) -> Self {
+        self.hint = Some(h.into());
+        self
+    }
+    pub fn option(mut self, value: &str, label: &str) -> Self {
+        self.options.push(SelectOption {
+            value: value.into(),
+            label: label.into(),
+        });
+        self
+    }
+    pub fn options_tool(mut self, tool: &str) -> Self {
+        self.options_tool = Some(tool.into());
+        self
+    }
+    pub fn default_value(mut self, v: Value) -> Self {
+        self.default_value = Some(v);
+        self
+    }
+    pub fn max_length(mut self, n: usize) -> Self {
+        self.max_length = Some(n);
+        self
+    }
+}
+
+/// A provider function the UI can call for dynamic data (Postiz's
+/// integration functions, such as Pinterest boards).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct ToolSpec {
+    pub name: String,
+    pub description: String,
+}
+
+impl ToolSpec {
+    pub fn new(name: &str, description: &str) -> Self {
+        Self {
+            name: name.into(),
+            description: description.into(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Hash)]
+#[serde(rename_all = "snake_case")]
+pub enum PostStatus {
+    Draft,
+    Scheduled,
+    Publishing,
+    Published,
+    Failed,
+    NeedsReview,
+}
+
+impl PostStatus {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Draft => "draft",
+            Self::Scheduled => "scheduled",
+            Self::Publishing => "publishing",
+            Self::Published => "published",
+            Self::Failed => "failed",
+            Self::NeedsReview => "needs_review",
+        }
+    }
+    pub fn parse(s: &str) -> Option<Self> {
+        Some(match s {
+            "draft" => Self::Draft,
+            "scheduled" => Self::Scheduled,
+            "publishing" => Self::Publishing,
+            "published" => Self::Published,
+            "failed" => Self::Failed,
+            "needs_review" => Self::NeedsReview,
+            _ => return None,
+        })
+    }
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum SendFrom {
+    ThisComputer,
+    Platform,
+    Cloud,
+}
+
+impl SendFrom {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::ThisComputer => "this_computer",
+            Self::Platform => "platform",
+            Self::Cloud => "cloud",
+        }
+    }
+    pub fn parse(s: &str) -> Self {
+        match s {
+            "platform" => Self::Platform,
+            "cloud" => Self::Cloud,
+            _ => Self::ThisComputer,
+        }
+    }
+}
+
+/// A media item attached to a post (a snapshot of the media library entry).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct MediaRef {
+    pub id: String,
+    pub path: String,
+    pub mime: String,
+    pub alt: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Post {
+    pub id: String,
+    pub group_id: String,
+    pub channel_id: String,
+    pub parent_id: Option<String>,
+    pub content: String,
+    pub media: Vec<MediaRef>,
+    pub settings: Value,
+    pub status: PostStatus,
+    pub publish_at: Option<DateTime<Utc>>,
+    pub published_at: Option<DateTime<Utc>>,
+    pub release_url: Option<String>,
+    pub error: Option<String>,
+    pub send_from: SendFrom,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Media {
+    pub id: String,
+    pub path: String,
+    pub mime: String,
+    pub size: u64,
+    pub width: Option<u32>,
+    pub height: Option<u32>,
+    pub alt: Option<String>,
+    pub created_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ChannelOverride {
+    #[serde(default)]
+    pub content: Option<String>,
+    #[serde(default)]
+    pub settings: Option<Value>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ThreadItem {
+    pub content: String,
+    /// Media library ids.
+    #[serde(default)]
+    pub media: Vec<String>,
+    /// Wait this many minutes after the previous post in the thread was
+    /// published. Extension to the contract; defaults to 0.
+    #[serde(default)]
+    pub delay_minutes: Option<u32>,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum PostMode {
+    #[default]
+    Draft,
+    Schedule,
+    Now,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct NewPost {
+    pub channel_ids: Vec<String>,
+    pub content: String,
+    #[serde(default)]
+    pub per_channel: HashMap<String, ChannelOverride>,
+    #[serde(default)]
+    pub thread: Vec<ThreadItem>,
+    /// Media library ids for the root post.
+    #[serde(default)]
+    pub media: Vec<String>,
+    #[serde(default)]
+    pub publish_at: Option<DateTime<Utc>>,
+    #[serde(default)]
+    pub mode: PostMode,
+}
+
+/// Changes for `update_post`. Missing fields are left unchanged.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct PostPatch {
+    #[serde(default)]
+    pub content: Option<String>,
+    #[serde(default)]
+    pub settings: Option<Value>,
+    /// Media library ids; replaces the post's media.
+    #[serde(default)]
+    pub media: Option<Vec<String>>,
+    #[serde(default)]
+    pub publish_at: Option<DateTime<Utc>>,
+    /// Only `draft` or `scheduled` may be set by hand.
+    #[serde(default)]
+    pub status: Option<PostStatus>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct SchedulerStatus {
+    pub running: bool,
+    pub next_post_at: Option<DateTime<Utc>>,
+    pub late_count: usize,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum LateAction {
+    Send,
+    Skip,
+}
+
+/// Result of `begin_connect`: open `authUrl` in the browser, then call
+/// `finish_connect(sessionId)`.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ConnectStart {
+    pub session_id: String,
+    pub auth_url: String,
+    /// The redirect URL used for this sign-in.
+    pub redirect_uri: String,
+}
+
+/// An account the signed-in user can add (a Facebook Page, an Instagram
+/// business account, a LinkedIn page).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct AccountOption {
+    pub id: String,
+    pub name: String,
+    #[serde(default)]
+    pub username: Option<String>,
+    #[serde(default)]
+    pub avatar_url: Option<String>,
+}
+
+/// Result of `finish_connect`.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase", tag = "status")]
+pub enum ConnectOutcome {
+    /// The channel was created (or reconnected).
+    Connected { channel: Channel },
+    /// Pick one or more accounts, then call `choose_accounts`.
+    #[serde(rename = "chooseAccount")]
+    ChooseAccount {
+        #[serde(rename = "sessionId")]
+        session_id: String,
+        accounts: Vec<AccountOption>,
+    },
+}
+
+/// Whether app credentials are saved for an `oauth` provider (secrets are
+/// never returned).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct AppCredentialStatus {
+    pub provider: String,
+    pub configured: bool,
+    /// Saved non-secret values (the client id), to pre-fill the form.
+    pub fields: Fields,
+}
+
+/// S3-compatible bucket for media the platforms fetch by URL (Cloudflare R2,
+/// AWS S3, MinIO...).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct BucketConfig {
+    /// `https://<account>.r2.cloudflarestorage.com` for R2. Empty for AWS
+    /// (`https://s3.<region>.amazonaws.com`).
+    #[serde(default)]
+    pub endpoint: String,
+    /// `auto` for R2.
+    pub region: String,
+    pub bucket: String,
+    pub access_key_id: String,
+    /// Write-only: never returned by `media_bucket()`.
+    #[serde(default)]
+    pub secret_access_key: String,
+    /// Public base URL of the bucket (an R2 custom domain or `r2.dev` URL).
+    /// Without it Posta hands out presigned links valid for 15 minutes.
+    #[serde(default)]
+    pub public_base_url: Option<String>,
+    /// `bucket.endpoint/key` instead of `endpoint/bucket/key`. Defaults to
+    /// path style when an endpoint is given, virtual-host style for AWS.
+    #[serde(default)]
+    pub virtual_host_style: Option<bool>,
+}

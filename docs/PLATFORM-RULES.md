@@ -1,0 +1,47 @@
+# Platform rules, checked against official docs on 2026-12-10
+
+Research by a subagent reading official developer documentation. Not tested against live accounts. "Not documented" means the official docs do not settle it.
+
+## Sign-in from a desktop app
+
+| Platform | Loopback redirect | Client secret needed | Source |
+|---|---|---|---|
+| X | Yes: `http://127.0.0.1` on a fixed, pre-registered port (not `localhost`) | No (PKCE public client) | https://docs.x.com/resources/fundamentals/developer-apps |
+| LinkedIn | Standard flow documents HTTPS only. Loopback + PKCE exists but LinkedIn must enable it per app | Yes on the standard flow | https://learn.microsoft.com/en-us/linkedin/shared/authentication/authorization-code-flow-native |
+| Facebook Login | HTTP localhost only while the app is in development mode; HTTPS once Live | Yes | https://developers.facebook.com/docs/facebook-login/guides/advanced/manual-flow |
+| Instagram Login, Threads | Not documented; developers report HTTPS is enforced. Plan an HTTPS bounce page | Yes | https://developers.facebook.com/docs/threads/get-started/get-access-tokens-and-permissions |
+| TikTok (Login Kit for Desktop) | Yes: `localhost` or `127.0.0.1`, wildcard port allowed | Yes, plus PKCE (hex-encoded SHA256 challenge) | https://developers.tiktok.com/doc/login-kit-desktop |
+
+## Media
+
+- **Instagram**: images by public URL only, JPEG only. Resumable upload exists for video (Reels, video Stories, carousel video) but only for apps using Facebook Login for Business. https://developers.facebook.com/docs/instagram-platform/content-publishing
+- **Threads**: all media by public URL only. https://developers.facebook.com/docs/threads/posts
+- **Facebook Pages**: binary upload works for photos (multipart) and videos (resumable). https://developers.facebook.com/docs/graph-api/reference/page/photos/
+- **TikTok**: video by direct file upload; photos by URL only, from a verified HTTPS domain, no redirects. https://developers.tiktok.com/doc/content-posting-api-media-transfer-guide
+- **Meta URL hosts**: no documented restriction. Community reports: use a raw file URL with no redirect and a correct content type; signed bucket URLs valid for several minutes usually work; tunnel domains are an undocumented risk.
+
+## Scheduling on the platform side
+
+Only Facebook Pages (`scheduled_publish_time`, 10 minutes to 30 days ahead). Instagram, Threads, TikTok, X and LinkedIn have none.
+
+## Review and limits
+
+- **TikTok, unreviewed app**: posts are private only, the account itself must be set to private at posting time, and at most 5 users per 24 hours. To make a post public afterwards the owner must switch the account to public, then set each post to "Everyone". https://developers.tiktok.com/doc/content-sharing-guidelines
+- **TikTok drafts (inbox upload)**: the private-only rule is documented for Direct Post only; whether it applies to drafts is not documented. Up to 5 pending drafts per 24 hours.
+- **TikTok audit**: rejects "a utility tool to help upload contents to the account(s) you or your team manages". Reviewed apps: about 15 posts per day per creator, plus a per-app active-creator cap. Strict posting-screen rules (no default privacy, toggles off by default, disclosure, consent, preview).
+- **TikTok API**: no library music on videos, no edit, no delete.
+- **Meta, development mode**: works for people with a role on the app, but "any data generated while an app is in Development mode, such as test posts, can only be seen by role users". Public posting needs a Live app with Advanced access: App Review per permission plus Business Verification. Whether this hides Instagram posts too is not documented. https://developers.facebook.com/docs/development/build-and-test/app-modes
+- **LinkedIn**: personal profile posting is self-serve. Company pages need the vetted Community Management API: registered legal organisation, commercial use, verified business email.
+- **X**: pay-per-use, about $0.015 per post and $0.20 per post containing a link; whether a free tier still exists for new apps is not settled by the official docs. https://docs.x.com/x-api/getting-started/pricing
+
+## What one user with their own unreviewed app can do
+
+| Platform | Outcome |
+|---|---|
+| X | Works fully; costs per post |
+| LinkedIn profile | Works; needs a client secret and probably an HTTPS bounce page |
+| LinkedIn company page | Not realistic |
+| Facebook Page | Posts are probably visible only to the app's own role users until the app is reviewed |
+| Instagram | Works for role users; images need a public URL; public visibility in development mode not documented |
+| Threads | Same as Instagram |
+| TikTok | Private posts only, on a private account; drafts possibly usable |

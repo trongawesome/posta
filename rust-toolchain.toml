@@ -1,0 +1,7 @@
+# The crates use Rust edition 2024, so Rust 1.85 or newer is required.
+# Development and the first release builds used Rust 1.100.1.
+# To pin an exact version for reproducible releases, replace "stable" with it.
+[toolchain]
+channel = "stable"
+components = ["rustfmt", "clippy"]
+profile = "minimal"

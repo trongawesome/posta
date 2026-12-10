@@ -1,0 +1,8 @@
+{
+  "bundle": {
+    "externalBin": [
+      "../../../target/sidecars/posta",
+      "../../../target/sidecars/posta-mcp"
+    ]
+  }
+}

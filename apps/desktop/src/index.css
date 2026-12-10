@@ -1,0 +1,75 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "Segoe UI", system-ui, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", Menlo, monospace;
+
+  --color-ink: #111111;
+  --color-muted: #6b6b6b;
+  --color-faint: #9b9b9a;
+  --color-line: #ebebea;
+  --color-line-strong: #dcdcda;
+  --color-side: #fafaf9;
+  --color-hover: #f4f4f3;
+
+  --color-st-draft: #a3a3a1;
+  --color-st-scheduled: #3b82f6;
+  --color-st-publishing: #f5a524;
+  --color-st-published: #22a06b;
+  --color-st-failed: #e5484d;
+  --color-st-review: #f76b15;
+
+  --radius-card: 8px;
+  --radius-btn: 6px;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+  body {
+    @apply bg-white font-sans text-[13px] leading-[1.45] text-ink antialiased;
+    font-feature-settings: "cv11", "ss01";
+  }
+  ::selection {
+    background: #dbe7fd;
+  }
+  :focus-visible {
+    outline: 2px solid #111;
+    outline-offset: 2px;
+    border-radius: 4px;
+  }
+  button {
+    cursor: default;
+  }
+  input,
+  textarea,
+  select {
+    font: inherit;
+  }
+}
+
+@utility hairline {
+  border-color: var(--color-line);
+}
+
+.scroll-quiet {
+  scrollbar-width: thin;
+  scrollbar-color: #dcdcda transparent;
+}
+
+@keyframes fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes pop-in {
+  from { opacity: 0; transform: translateY(6px) scale(0.99); }
+  to { opacity: 1; transform: none; }
+}
+.anim-fade { animation: fade-in 120ms ease-out; }
+.anim-pop { animation: pop-in 160ms cubic-bezier(0.2, 0.8, 0.2, 1); }
+@media (prefers-reduced-motion: reduce) {
+  .anim-fade, .anim-pop { animation: none; }
+}
