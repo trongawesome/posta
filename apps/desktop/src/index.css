@@ -41,6 +41,7 @@
   --color-mention-bg: #eef3fd;
   --color-selection: #dbe7fd;
   --color-over-limit: #fbd5d6;
+  --color-drop: #f3f6fd;
 
   --color-st-draft: #a3a3a1;
   --color-st-scheduled: #3b82f6;
@@ -90,6 +91,7 @@
   --color-mention-bg: #1d2a44;
   --color-selection: #2b4373;
   --color-over-limit: #5c2326;
+  --color-drop: #1b2438;
 
   --color-st-draft: #8f8f8c;
   --color-st-failed: #ee5f63;

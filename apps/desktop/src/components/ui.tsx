@@ -126,6 +126,9 @@ export const escapeLayer = {
   },
 };
 
+/** Open dialogs, oldest first. */
+const openModals: object[] = [];
+
 export function Modal({
   label,
   onClose,
@@ -144,10 +147,15 @@ export function Modal({
   useEffect(() => {
     const prev = document.activeElement as HTMLElement | null;
     const node = ref.current;
+    // A dialog opened over another (post statistics over the composer):
+    // only the top one answers Escape and keeps Tab inside.
+    const layer = {};
+    openModals.push(layer);
     // Focus the first field, or the dialog itself.
     const first = node?.querySelector<HTMLElement>("[data-autofocus]") ?? node;
     first?.focus();
     const onKey = (e: KeyboardEvent) => {
+      if (openModals[openModals.length - 1] !== layer) return;
       if (e.key === "Escape") {
         if (escapeLayer.count > 0 || e.defaultPrevented) return;
         e.stopPropagation();
@@ -172,6 +180,7 @@ export function Modal({
     document.addEventListener("keydown", onKey, true);
     return () => {
       document.removeEventListener("keydown", onKey, true);
+      openModals.splice(openModals.indexOf(layer), 1);
       prev?.focus?.();
     };
   }, []);
@@ -339,18 +348,24 @@ export function ErrorNote({ message, onRetry }: { message: string; onRetry?: () 
 
 // ---------------------------------------------------------------- toasts
 
+/** A button in a toast, such as Undo. The toast stays longer and closes when it is clicked. */
+export interface ToastAction {
+  label: string;
+  onClick: () => void;
+}
 interface Toast {
   id: number;
   text: string;
+  action?: ToastAction;
 }
-const ToastCtx = createContext<(text: string) => void>(() => {});
+const ToastCtx = createContext<(text: string, action?: ToastAction) => void>(() => {});
 
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [toasts, setToasts] = useState<Toast[]>([]);
-  const push = useCallback((text: string) => {
+  const push = useCallback((text: string, action?: ToastAction) => {
     const id = Date.now() + Math.random();
-    setToasts((t) => [...t, { id, text }]);
-    setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 3200);
+    setToasts((t) => [...t, { id, text, action }]);
+    setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), action ? 8000 : 3200);
   }, []);
   return (
     <ToastCtx.Provider value={push}>
@@ -363,6 +378,18 @@ export function ToastProvider({ children }: { children: ReactNode }) {
           >
             <Check size={14} aria-hidden />
             {t.text}
+            {t.action && (
+              <button
+                type="button"
+                onClick={() => {
+                  setToasts((all) => all.filter((x) => x.id !== t.id));
+                  t.action!.onClick();
+                }}
+                className="pointer-events-auto -my-1 ml-1 rounded-[5px] px-2 py-1 font-medium text-on-ink underline-offset-2 hover:bg-on-ink/15 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-white"
+              >
+                {t.action.label}
+              </button>
+            )}
           </div>
         ))}
       </div>

@@ -2,7 +2,9 @@
 //! facade, [`Posta`]. The CLI, MCP server and desktop app are thin fronts
 //! over it (see `docs/CONTRACT.md`).
 
+pub mod analytics;
 pub mod appearance;
+pub mod calendar;
 pub mod channel_org;
 pub mod clock;
 pub mod connect;
@@ -36,6 +38,11 @@ use serde_json::Value;
 use tokio::sync::{Notify, Semaphore};
 use uuid::Uuid;
 
+pub use analytics::{
+    Aggregation, AnalyticsBreakdown, AnalyticsError, AnalyticsMetric, AnalyticsPoint,
+    AnalyticsStatus, AnalyticsSupport, BreakdownPart, ChannelAnalytics, PermissionHint,
+    PostAnalytics, PreviousPeriod,
+};
 pub use appearance::Theme;
 pub use channel_org::{Customer, DEFAULT_TIME_SLOTS};
 pub use clock::{Clock, MockClock, RecordingSleeper, Sleeper, SystemClock, TokioSleeper};
@@ -114,6 +121,8 @@ pub(crate) struct Inner {
     pub(crate) sign_in_page_env: Option<String>,
     /// Replaces SMTP for email notifications (tests).
     pub(crate) mail_sender: Mutex<Option<Arc<dyn email::MailSender>>>,
+    /// Analytics results kept for an hour (`analytics.rs`).
+    pub(crate) analytics_cache: analytics::Cache,
 }
 
 /// Secret-store key of the media bucket settings.
@@ -178,6 +187,7 @@ impl Posta {
                 change_seq: AtomicU64::new(0),
                 sign_in_page_env: std::env::var(oauth::BOUNCE_URL_ENV).ok(),
                 mail_sender: Mutex::new(None),
+                analytics_cache: analytics::Cache::default(),
             }),
         })
     }
@@ -343,6 +353,8 @@ impl Posta {
             }
         })?;
         self.inner.secrets.set(&id, &connected.secrets)?;
+        // A reconnect may add the statistics permission: ask again.
+        self.forget_analytics(&id);
         self.changed();
         self.get_channel(&id).await
     }
@@ -375,10 +387,11 @@ impl Posta {
         let imp = media::import(path.as_ref(), &self.inner.media_dir, &id)?;
         let now = ts(self.now());
         let stored = imp.stored_path.to_string_lossy().into_owned();
+        let name = calendar::media_file_name(path.as_ref());
         self.db(|c| {
             c.execute(
-                "INSERT INTO media (id, path, mime, size, width, height, created_at) \
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                "INSERT INTO media (id, path, mime, size, width, height, created_at, name) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
                 params![
                     id,
                     stored,
@@ -386,7 +399,8 @@ impl Posta {
                     imp.size as i64,
                     imp.width,
                     imp.height,
-                    now
+                    now,
+                    name
                 ],
             )?;
             Ok(())

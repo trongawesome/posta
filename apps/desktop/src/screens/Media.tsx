@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { format, isToday, isYesterday, startOfDay } from "date-fns";
-import { Film, ImagePlus, Trash2, Upload } from "lucide-react";
+import { Film, ImagePlus, Search, Trash2, Upload, X } from "lucide-react";
 import * as api from "../lib/api";
 import type { Media as MediaItem } from "../lib/types";
 import { Button, EmptyState, ErrorNote, IconButton, MediaThumb, PageHeader, Segmented, Spinner, useToast } from "../components/ui";
@@ -36,12 +36,23 @@ export function Media() {
   const [dragging, setDragging] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [confirmId, setConfirmId] = useState<string | null>(null);
+  const [searchInput, setSearchInput] = useState("");
+  const [search, setSearch] = useState("");
+
+  // Search by file name as the person types, after a short pause.
+  useEffect(() => {
+    const t = setTimeout(() => setSearch(searchInput.trim()), 250);
+    return () => clearTimeout(t);
+  }, [searchInput]);
 
   const load = () => {
     setError(null);
-    api.listMedia().then(setItems).catch((e: Error) => setError(e.message));
+    api
+      .searchMedia(search || null)
+      .then((p) => setItems(p.items))
+      .catch((e: Error) => setError(e.message));
   };
-  useEffect(load, []);
+  useEffect(load, [search]);
 
   // Inside Tauri, files dropped from Finder arrive as paths.
   useEffect(() => {
@@ -143,6 +154,34 @@ export function Media() {
       }}
     >
       <PageHeader title="Media" description="Photos and videos you can attach to posts.">
+        <div className="relative flex h-8 w-[200px] items-center rounded-[6px] border border-line-strong bg-surface focus-within:border-ink">
+          <Search size={14} className="pointer-events-none absolute left-2.5 text-faint" aria-hidden />
+          <input
+            type="search"
+            value={searchInput}
+            onChange={(e) => setSearchInput(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Escape" && searchInput) {
+                e.preventDefault();
+                setSearchInput("");
+              }
+            }}
+            placeholder="Search by file name"
+            aria-label="Search by file name"
+            spellCheck={false}
+            className="h-full min-w-0 flex-1 bg-transparent pr-7 pl-8 text-[13px] outline-none placeholder:text-faint [&::-webkit-search-cancel-button]:hidden"
+          />
+          {searchInput && (
+            <button
+              type="button"
+              aria-label="Clear search"
+              onClick={() => setSearchInput("")}
+              className="absolute right-1 flex h-6 w-6 items-center justify-center rounded-[4px] text-muted hover:bg-hover hover:text-ink"
+            >
+              <X size={13} />
+            </button>
+          )}
+        </div>
         <Segmented
           label="Type"
           value={kind}
@@ -167,6 +206,15 @@ export function Media() {
         )}
         {!items ? (
           <Spinner />
+        ) : groups.length === 0 && search ? (
+          <div className="rounded-[8px] border border-dashed border-line-strong">
+            <EmptyState
+              icon={<Search size={28} />}
+              title={`No files named like “${search}”`}
+              body="Search looks in file names and descriptions. Files added before this version have no name to search."
+              action={<Button onClick={() => setSearchInput("")}>Clear search</Button>}
+            />
+          </div>
         ) : groups.length === 0 ? (
           <div className="rounded-[8px] border border-dashed border-line-strong">
             <EmptyState
@@ -182,7 +230,7 @@ export function Media() {
                 <h2 className="mb-3 text-[12px] font-medium text-muted">{dayLabel(new Date(day))}</h2>
                 <ul className="grid grid-cols-[repeat(auto-fill,minmax(160px,1fr))] gap-4">
                   {list.map((m) => {
-                    const name = fileName(m.path, m.mime);
+                    const name = m.name || fileName(m.path, m.mime);
                     return (
                       <li key={m.id} className="group">
                         <div className="relative aspect-[4/3] overflow-hidden rounded-[8px] border border-line bg-hover">

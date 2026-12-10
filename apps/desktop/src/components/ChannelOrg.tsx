@@ -579,7 +579,7 @@ export function SlotChip({ slot, onCompose }: { slot: FreeSlot; onCompose: (s: F
       <span className="tabular-nums">{format(slot.at, "HH:mm")}</span>
       <span className="flex min-w-0 flex-1 items-center -space-x-1 overflow-hidden">
         {slot.channels.slice(0, 4).map((c) => (
-          <span key={c.id} className="rounded-full ring-1 ring-white">
+          <span key={c.id} className="rounded-full ring-1 ring-surface">
             <Avatar channel={c} size={14} badge={false} />
           </span>
         ))}

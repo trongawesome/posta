@@ -14,9 +14,10 @@ use posta_core::{
 };
 use posta_desktop_lib::changes;
 use posta_desktop_lib::commands::{
-    ops, AddChannelArgs, BeginConnectArgs, BucketArgs, ChooseAccountsArgs, FinishWithUrlArgs,
-    IdArgs, ImportMediaArgs, ListPostsArgs, ProviderArgs, RunToolArgs, SearchMentionsArgs,
-    SessionArgs, SetChannelDisabledArgs, SetLateWindowArgs, TestBucketArgs, UpdatePostArgs,
+    ops, AddChannelArgs, BeginConnectArgs, BucketArgs, ChannelAnalyticsArgs, ChooseAccountsArgs,
+    FinishWithUrlArgs, IdArgs, ImportMediaArgs, ListPostsArgs, PostAnalyticsArgs, ProviderArgs,
+    RunToolArgs, SearchMentionsArgs, SessionArgs, SetChannelDisabledArgs, SetLateWindowArgs,
+    TestBucketArgs, UpdatePostArgs,
 };
 use serde_json::{json, Value};
 use wiremock::matchers::{method, path, path_regex};
@@ -866,6 +867,8 @@ fn sign_in_through_tauri_ipc() {
             commands::cancel_connect,
             commands::choose_accounts,
             commands::oauth_app,
+            commands::channel_analytics,
+            commands::post_analytics,
         ])
         .build(mock_context(noop_assets()))
         .unwrap();
@@ -951,6 +954,23 @@ fn sign_in_through_tauri_ipc() {
     assert_eq!(chans[0]["provider"], "mock-oauth");
     let all = invoke(&webview, "channels", json!({})).unwrap();
     assert_eq!(all.as_array().unwrap().len(), 1);
+
+    // Statistics through IPC, with the camelCase args the frontend sends.
+    let stats = invoke(
+        &webview,
+        "channel_analytics",
+        json!({ "channelId": chans[0]["id"], "days": 7 }),
+    )
+    .unwrap();
+    assert_eq!(stats["status"], "notAvailable");
+    assert_eq!(stats["channelId"], chans[0]["id"]);
+    let err = invoke(
+        &webview,
+        "post_analytics",
+        json!({ "postId": "nope", "refresh": true }),
+    )
+    .unwrap_err();
+    assert_eq!(err["code"], "not_found");
 
     // Cancel a waiting sign-in through IPC.
     let start = invoke(
@@ -1245,4 +1265,69 @@ async fn series_copies_and_library_through_commands() {
         .await
         .unwrap();
     assert!(ops::list_sets(&posta).await.unwrap().is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn analytics_commands_answer_not_available_for_the_mock() {
+    let dir = tempfile::tempdir().unwrap();
+    let posta = open(dir.path());
+    let fields = json!({ "name": "Stats" }).as_object().unwrap().clone();
+    let ch = ops::add_channel(
+        &posta,
+        AddChannelArgs {
+            provider: "mock".into(),
+            fields,
+        },
+    )
+    .await
+    .unwrap();
+    let a = ops::channel_analytics(
+        &posta,
+        ChannelAnalyticsArgs {
+            channel_id: ch.id.clone(),
+            days: 7,
+            refresh: false,
+        },
+    )
+    .await
+    .unwrap();
+    let v = serde_json::to_value(&a).unwrap();
+    assert_eq!(v["status"], json!("notAvailable"));
+    assert_eq!(v["channelId"], json!(ch.id));
+    assert!(v["reason"].as_str().unwrap().contains("statistics"));
+
+    let post = posta
+        .create_post(NewPost {
+            channel_ids: vec![ch.id.clone()],
+            content: "Hi".into(),
+            ..Default::default()
+        })
+        .await
+        .unwrap()
+        .remove(0);
+    let p = ops::post_analytics(
+        &posta,
+        PostAnalyticsArgs {
+            post_id: post.id,
+            refresh: true,
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        serde_json::to_value(&p).unwrap()["status"],
+        json!("notAvailable")
+    );
+
+    let err = ops::channel_analytics(
+        &posta,
+        ChannelAnalyticsArgs {
+            channel_id: "nope".into(),
+            days: 7,
+            refresh: false,
+        },
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(err.code, "not_found");
 }

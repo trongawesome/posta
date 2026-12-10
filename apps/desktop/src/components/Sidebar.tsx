@@ -1,4 +1,4 @@
-import { CalendarDays, Image, Plus, Settings, TriangleAlert } from "lucide-react";
+import { ChartLine, CalendarDays, Image, Plus, Settings, TriangleAlert } from "lucide-react";
 import { format } from "date-fns";
 import { isTodayZoned, isTomorrowZoned, zoned } from "../lib/zone";
 import type { ReactNode } from "react";
@@ -52,6 +52,9 @@ export function Sidebar({
         </NavItem>
         <NavItem href={routeHref({ name: "media" })} active={route.name === "media"} icon={<Image size={16} />}>
           Media
+        </NavItem>
+        <NavItem href={routeHref({ name: "analytics" })} active={route.name === "analytics"} icon={<ChartLine size={16} />}>
+          Analytics
         </NavItem>
       </div>
 

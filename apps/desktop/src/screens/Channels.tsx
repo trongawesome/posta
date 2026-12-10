@@ -221,7 +221,8 @@ export function PlatformList({ providers }: { providers: ProviderInfo[] }) {
 
 // ---------------------------------------------------------------- guided setup
 
-export function ChannelSetup({ providerId, reconnect }: { providerId: string; reconnect?: string }) {
+/** `options`: sign-in choices to turn on at the start (from the Analytics screen's Reconnect button). */
+export function ChannelSetup({ providerId, reconnect, options }: { providerId: string; reconnect?: string; options?: string[] }) {
   const { provider, providers, channel } = useStore();
   const info = provider(providerId);
   const reconnecting = reconnect ? channel(reconnect) : undefined;
@@ -268,7 +269,7 @@ export function ChannelSetup({ providerId, reconnect }: { providerId: string; re
         {methods.length > 1 && !reconnecting && chosen && <MethodChoice name={info.name} methods={methods} chosen={chosen.id} onChoose={setMethodId} />}
         {chosen &&
           (chosen.authKind === "oauth" ? (
-            <OAuthSetup key={chosen.id} info={chosen} reconnecting={reconnecting} />
+            <OAuthSetup key={chosen.id} info={chosen} reconnecting={reconnecting} options={options} />
           ) : (
             <FieldsSetup key={chosen.id} info={chosen} reconnecting={reconnecting} />
           ))}
@@ -430,7 +431,7 @@ type Stage =
   | { name: "choose"; session: SignInSession; accounts: PickableAccount[] }
   | { name: "done"; channels: Channel[] };
 
-function OAuthSetup({ info, reconnecting }: { info: ProviderInfo; reconnecting?: Channel }) {
+function OAuthSetup({ info, reconnecting, options }: { info: ProviderInfo; reconnecting?: Channel; options?: string[] }) {
   const meta = platformMeta(info.id);
   const guide = guideFor(info.id);
   // Facebook, Instagram, TikTok: "Connect with Posta" first, own keys under Advanced.
@@ -467,19 +468,30 @@ function OAuthSetup({ info, reconnecting }: { info: ProviderInfo; reconnecting?:
           </button>
           {open && (
             <div id="own-keys" className="border-t border-line px-4 py-5">
-              <OwnKeys info={info} guide={guide} reconnecting={reconnecting} />
+              <OwnKeys info={info} guide={guide} reconnecting={reconnecting} initialOptions={options} />
             </div>
           )}
         </section>
       ) : (
-        <OwnKeys info={info} guide={guide} reconnecting={reconnecting} />
+        <OwnKeys info={info} guide={guide} reconnecting={reconnecting} initialOptions={options} />
       )}
     </div>
   );
 }
 
 /** The own-keys path: the guide on the left, the keys and sign-in on the right. */
-function OwnKeys({ info, guide, reconnecting }: { info: ProviderInfo; guide?: Guide; reconnecting?: Channel }) {
+function OwnKeys({
+  info,
+  guide,
+  reconnecting,
+  initialOptions,
+}: {
+  info: ProviderInfo;
+  guide?: Guide;
+  reconnecting?: Channel;
+  /** Choices to turn on at the start; unknown keys are ignored. */
+  initialOptions?: string[];
+}) {
   const { reloadChannels } = useStore();
   const toast = useToast();
   const meta = platformMeta(info.id);
@@ -491,9 +503,10 @@ function OwnKeys({ info, guide, reconnecting }: { info: ProviderInfo; guide?: Gu
   const [errorCode, setErrorCode] = useState<string | null>(null);
   const keyError = !!error && isKeyError(error, errorCode);
   // Sign-in choices that ask for more permissions (off by default: a
-  // permission the app lacks makes the platform refuse the whole sign-in).
-  const [options, setOptions] = useState<string[]>([]);
+  // permission the app lacks makes the platform refuse the whole sign-in),
+  // unless the screen was opened to add one (Analytics' Reconnect button).
   const scopeOptions = info.oauth?.optionalScopes ?? [];
+  const [options, setOptions] = useState<string[]>(() => (initialOptions ?? []).filter((k) => scopeOptions.some((o) => o.key === k)));
   const sessionRef = useRef<string | null>(null);
 
   // Keys saved from an earlier sign-in: pre-fill the non-secret ones; empty secrets reuse the saved ones.
