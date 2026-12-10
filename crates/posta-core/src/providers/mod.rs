@@ -42,6 +42,7 @@ macro_rules! providers {
 
 providers! {
     bluesky,
+    instagram,
     mastodon,
     mock,
     mock_oauth,
