@@ -310,6 +310,10 @@ pub struct ListPostsArgs {
     /// Only posts with this tag (name, case ignored).
     #[serde(default)]
     pub tag: Option<String>,
+    /// Words to find, case ignored: each must be in the post's text (or a reply's), its
+    /// channel's name or one of its tags. Omit the window to search every post.
+    #[serde(default)]
+    pub search: Option<String>,
     /// Include thread replies as separate items (default false: each first post shows a
     /// replies count instead).
     #[serde(default)]
@@ -414,6 +418,9 @@ fn default_media_limit() -> usize {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ListMediaArgs {
+    /// Words to find in the file name or alt text, case ignored (each must match).
+    #[serde(default)]
+    pub search: Option<String>,
     /// Most items to return (1-100, default 20), newest first.
     #[serde(default = "default_media_limit")]
     #[schemars(range(min = 1, max = 100))]
@@ -473,6 +480,30 @@ pub struct SearchMentionsArgs {
     pub channel_id: String,
     /// A name or handle, at least 2 characters. On X it must be the exact username.
     pub query: String,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ChannelAnalyticsArgs {
+    /// Channel id from list_channels.
+    pub channel_id: String,
+    /// The period in days, ending today. One of the platform's analyticsDays from
+    /// list_platforms (Facebook: 7, 30 or 90; Instagram and TikTok: 7 or 30). Default 7.
+    #[serde(default)]
+    pub days: Option<u32>,
+    /// Ask the platform again instead of using an answer from the last hour.
+    #[serde(default)]
+    pub refresh: bool,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct PostAnalyticsArgs {
+    /// Post id (from list_posts). Only published posts have statistics.
+    pub id: String,
+    /// Ask the platform again instead of using an answer from the last hour.
+    #[serde(default)]
+    pub refresh: bool,
 }
 
 // ---------- channel organization (posta-core 0.5) ----------
@@ -871,14 +902,20 @@ impl PostaServer {
         let out: Vec<Value> = list
             .into_iter()
             .map(|p| {
-                json!({
+                let mut v = json!({
                     "platform": p.id,
                     "name": p.name,
                     "maxLength": p.max_length,
                     "supportsThreads": p.supports_threads,
                     "supportsMedia": p.supports_media,
                     "connectedChannels": look.channels.values().filter(|c| c.provider == p.id).count(),
-                })
+                });
+                // Statistics (get_channel_analytics): the ranges offered.
+                if let Some(a) = &p.analytics {
+                    v["analyticsDays"] = json!(a.days);
+                    v["postAnalytics"] = json!(a.posts);
+                }
+                v
             })
             .collect();
         json_result(&json!({
@@ -1297,8 +1334,9 @@ impl PostaServer {
 
     /// List posts in a time window, oldest first, with short previews; paginated (limit,
     /// offset, nextOffset). Filter by status (e.g. scheduled for "what's coming up", failed for
-    /// problems) and channel. Times: ISO 8601 with an explicit offset; prefer a window such as
-    /// from now to 30 days ahead. Use get_post for a post's full text, thread and attempt log.
+    /// problems), channel and tag, or find posts by words with search. Times: ISO 8601 with an
+    /// explicit offset; prefer a window such as from now to 30 days ahead. Use get_post for a
+    /// post's full text, thread and attempt log.
     #[tool(annotations(title = "List posts", read_only_hint = true, open_world_hint = false))]
     async fn list_posts(&self, Parameters(args): Parameters<ListPostsArgs>) -> ToolResult {
         let from = check!(opt_time("from", args.from.as_deref()));
@@ -1326,6 +1364,8 @@ impl PostaServer {
                     limit: Some(limit),
                     offset: args.offset,
                     tag: args.tag.clone(),
+                    search: args.search.clone(),
+                    ..Default::default()
                 })
                 .await
         );
@@ -1594,16 +1634,22 @@ impl PostaServer {
     }
 
     /// List the media library (images and videos already imported), newest first, paginated.
+    /// search finds files by name (or alt text).
     #[tool(annotations(title = "List media", read_only_hint = true, open_world_hint = false))]
     async fn list_media(&self, Parameters(args): Parameters<ListMediaArgs>) -> ToolResult {
         let limit = args.limit.clamp(1, 100);
-        let page = core!(self.posta.list_media_page(Some(limit), args.offset).await);
+        let page = core!(
+            self.posta
+                .search_media(args.search.as_deref(), Some(limit), args.offset)
+                .await
+        );
         let items: Vec<Value> = page
             .items
             .iter()
             .map(|m| {
                 json!({
                     "id": m.id,
+                    "name": m.name,
                     "mime": m.mime,
                     "size": m.size,
                     "width": m.width,
@@ -1704,6 +1750,54 @@ impl PostaServer {
             out["scheduler"] = self.scheduler_note().await;
         }
         json_result(&out)
+    }
+
+    /// A channel's statistics over the last days (views, reach, engagement, followers...),
+    /// read live from the platform: named metrics, each with daily points or one value, its
+    /// total for the period and, where the platform gives it (Facebook), the previous period.
+    /// status says what the answer means: ok, notAvailable (the platform has no statistics in
+    /// Posta yet), needsPermission (the channel was connected without the statistics
+    /// permission; permission says which sign-in choice to turn on when reconnecting),
+    /// needsReconnect, or tryLater (rate limit). reason explains it in a sentence to pass on.
+    #[tool(annotations(
+        title = "Get channel statistics",
+        read_only_hint = true,
+        open_world_hint = true
+    ))]
+    async fn get_channel_analytics(
+        &self,
+        Parameters(args): Parameters<ChannelAnalyticsArgs>,
+    ) -> ToolResult {
+        let look = core!(self.lookup().await);
+        if look.channels.is_empty() {
+            return tool_error(NO_CHANNELS);
+        }
+        if look.info(&args.channel_id).is_none() {
+            return tool_error(look.unknown_channel(&args.channel_id));
+        }
+        let a = core!(
+            self.posta
+                .channel_analytics(&args.channel_id, args.days.unwrap_or(7), args.refresh)
+                .await
+        );
+        json_result(&a)
+    }
+
+    /// One published post's statistics (views, reach, likes, comments, shares, clicks...),
+    /// read live from the platform. Same status and reason as get_channel_analytics; posts
+    /// that are not published, thread replies and platforms without post statistics answer
+    /// notAvailable with the reason.
+    #[tool(annotations(
+        title = "Get post statistics",
+        read_only_hint = true,
+        open_world_hint = true
+    ))]
+    async fn get_post_analytics(
+        &self,
+        Parameters(args): Parameters<PostAnalyticsArgs>,
+    ) -> ToolResult {
+        let a = core!(self.posta.post_analytics(&args.id, args.refresh).await);
+        json_result(&a)
     }
 
     /// Find the next free time slot of channels: the first of their preferred posting times

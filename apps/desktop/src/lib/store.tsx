@@ -131,7 +131,9 @@ export type Route =
   | { name: "calendar" }
   | { name: "media" }
   | { name: "channels" }
-  | { name: "channel-setup"; provider: string; reconnect?: string }
+  | { name: "analytics"; channel?: string; post?: string }
+  /** `options`: sign-in choices to turn on at the start (`OAuthInfo.optionalScopes` keys). */
+  | { name: "channel-setup"; provider: string; reconnect?: string; options?: string[] }
   | { name: "settings"; tab: SettingsTab };
 
 export type SettingsTab = "general" | "recurring" | "library" | "media-hosting" | "ai" | "assistants" | "about";
@@ -142,8 +144,17 @@ export function parseHash(hash: string): Route {
   switch (parts[0]) {
     case "media":
       return { name: "media" };
+    case "analytics":
+      return { name: "analytics", channel: parts[1], post: parts[2] === "post" ? parts[3] : undefined };
     case "channels":
-      if (parts[1] === "add" && parts[2]) return { name: "channel-setup", provider: parts[2], reconnect: parts[3] };
+      if (parts[1] === "add" && parts[2]) {
+        // #/channels/add/<provider>[/<channel to reconnect>][/with/<choice,choice>]
+        const rest = parts.slice(3);
+        const w = rest.indexOf("with");
+        const options = w >= 0 && rest[w + 1] ? rest[w + 1].split(",").filter(Boolean) : undefined;
+        const reconnect = w === 0 ? undefined : rest[0];
+        return { name: "channel-setup", provider: parts[2], reconnect, options };
+      }
       return { name: "channels" };
     case "settings": {
       const tab = SETTINGS_TABS.find((t) => t === parts[1]) ?? "general";
@@ -162,8 +173,10 @@ export function routeHref(r: Route): string {
       return "#/media";
     case "channels":
       return "#/channels";
+    case "analytics":
+      return `#/analytics${r.channel ? `/${r.channel}` : ""}${r.channel && r.post ? `/post/${r.post}` : ""}`;
     case "channel-setup":
-      return `#/channels/add/${r.provider}${r.reconnect ? `/${r.reconnect}` : ""}`;
+      return `#/channels/add/${r.provider}${r.reconnect ? `/${r.reconnect}` : ""}${r.options?.length ? `/with/${r.options.join(",")}` : ""}`;
     case "settings":
       return `#/settings/${r.tab}`;
   }

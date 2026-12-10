@@ -3,6 +3,8 @@
 //! over it (see `docs/CONTRACT.md`).
 
 pub mod ai;
+pub mod analytics;
+pub mod calendar;
 pub mod channel_org;
 pub mod clock;
 pub mod connect;
@@ -36,6 +38,11 @@ use uuid::Uuid;
 pub use ai::{
     AiDraft, AiGenerate, AiImageRequest, AiProvider, AiRewrite, AiSettings, AiSettingsInput,
     AiSplit, AiTestResult, AiThread, ImageAiInput, ImageAiSettings, RewriteAction,
+};
+pub use analytics::{
+    Aggregation, AnalyticsBreakdown, AnalyticsError, AnalyticsMetric, AnalyticsPoint,
+    AnalyticsStatus, AnalyticsSupport, BreakdownPart, ChannelAnalytics, PermissionHint,
+    PostAnalytics, PreviousPeriod,
 };
 pub use channel_org::{Customer, DEFAULT_TIME_SLOTS};
 pub use clock::{Clock, MockClock, RecordingSleeper, Sleeper, SystemClock, TokioSleeper};
@@ -107,6 +114,8 @@ pub(crate) struct Inner {
     pub(crate) change_seq: AtomicU64,
     /// `POSTA_OAUTH_BOUNCE_URL`, read once at open.
     pub(crate) sign_in_page_env: Option<String>,
+    /// Analytics results kept for an hour (`analytics.rs`).
+    pub(crate) analytics_cache: analytics::Cache,
 }
 
 /// Secret-store key of the media bucket settings.
@@ -170,6 +179,7 @@ impl Posta {
                 media_host: Mutex::new(HostSlot::default()),
                 change_seq: AtomicU64::new(0),
                 sign_in_page_env: std::env::var(oauth::BOUNCE_URL_ENV).ok(),
+                analytics_cache: analytics::Cache::default(),
             }),
         })
     }
@@ -335,6 +345,8 @@ impl Posta {
             }
         })?;
         self.inner.secrets.set(&id, &connected.secrets)?;
+        // A reconnect may add the statistics permission: ask again.
+        self.forget_analytics(&id);
         self.changed();
         self.get_channel(&id).await
     }
@@ -367,10 +379,11 @@ impl Posta {
         let imp = media::import(path.as_ref(), &self.inner.media_dir, &id)?;
         let now = ts(self.now());
         let stored = imp.stored_path.to_string_lossy().into_owned();
+        let name = calendar::media_file_name(path.as_ref());
         self.db(|c| {
             c.execute(
-                "INSERT INTO media (id, path, mime, size, width, height, created_at) \
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                "INSERT INTO media (id, path, mime, size, width, height, created_at, name) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
                 params![
                     id,
                     stored,
@@ -378,7 +391,8 @@ impl Posta {
                     imp.size as i64,
                     imp.width,
                     imp.height,
-                    now
+                    now,
+                    name
                 ],
             )?;
             Ok(())

@@ -15,10 +15,13 @@ import { PostaError } from "./errors";
 import { countStored } from "./text";
 import type {
   AccountOption,
+  AnalyticsMetric,
+  AnalyticsSupport,
   AppCredentialStatus,
   Attempt,
   BucketConfig,
   Channel,
+  ChannelAnalytics,
   ChannelCheck,
   ChannelRemoval,
   ConnectOutcome,
@@ -31,10 +34,13 @@ import type {
   MentionCandidate,
   MentionSearch,
   NewPost,
+  Page,
   Post,
+  PostAnalytics,
   PostFamily,
   PostPatch,
   PostProblem,
+  PostQuery,
   PostSet,
   PostSetInput,
   PostStatus,
@@ -98,6 +104,12 @@ const OPTIONAL_SCOPES: Record<string, NonNullable<ProviderInfo["oauth"]>["option
       hint: "Thread replies become comments from the Page. Add pages_manage_engagement and pages_read_user_content to your app first, or Facebook refuses the sign-in.",
       scopes: ["pages_manage_engagement", "pages_read_user_content"],
     },
+    {
+      key: "analytics",
+      label: "Also read statistics (Analytics)",
+      hint: "Posta reads the Page's views, engagement and follows, and each post's statistics. Add read_insights to your app first, or Facebook refuses the sign-in.",
+      scopes: ["read_insights"],
+    },
   ],
   instagram: [
     {
@@ -105,6 +117,12 @@ const OPTIONAL_SCOPES: Record<string, NonNullable<ProviderInfo["oauth"]>["option
       label: "Also post thread replies as comments",
       hint: "Thread replies become comments under your post, such as a first comment. Add instagram_business_manage_comments to your app first.",
       scopes: ["instagram_business_manage_comments"],
+    },
+    {
+      key: "analytics",
+      label: "Also read statistics (Analytics)",
+      hint: "Posta reads the account's reach, views and interactions, and each post's statistics. Add instagram_business_manage_insights to your app first.",
+      scopes: ["instagram_business_manage_insights"],
     },
   ],
   "instagram-facebook": [
@@ -114,13 +132,27 @@ const OPTIONAL_SCOPES: Record<string, NonNullable<ProviderInfo["oauth"]>["option
       hint: "Thread replies become comments under your post, such as a first comment. Add instagram_manage_comments to your Meta app's Instagram use case first, or Facebook refuses the sign-in.",
       scopes: ["instagram_manage_comments"],
     },
+    {
+      key: "analytics",
+      label: "Also read statistics (Analytics)",
+      hint: "Posta reads the account's reach, views and interactions, and each post's statistics. Add instagram_manage_insights to your Meta app's Instagram use case first, or Facebook refuses the sign-in.",
+      scopes: ["instagram_manage_insights"],
+    },
+  ],
+  tiktok: [
+    {
+      key: "analytics",
+      label: "Also read statistics (Analytics)",
+      hint: "Posta reads follower, like and video counts, and the views, likes, comments and shares of your videos. Add the user.info.stats and video.list scopes to your TikTok app first.",
+      scopes: ["user.info.stats", "video.list"],
+    },
   ],
 };
 
 /** What the core reports in ProviderInfo.oauth (RedirectStyle::public_info, then Posta::providers). */
 function oauthFor(provider: string): ProviderInfo["oauth"] {
   if (provider === "x") return { redirectUri: "http://127.0.0.1:8723/callback", anyPort: false, scopes: [], usesSignInPage: false };
-  if (provider === "tiktok") return { redirectUri: "http://127.0.0.1:*/callback/", anyPort: true, scopes: [], usesSignInPage: false };
+  if (provider === "tiktok") return { redirectUri: "http://127.0.0.1:*/callback/", anyPort: true, scopes: [], usesSignInPage: false, optionalScopes: OPTIONAL_SCOPES.tiktok };
   const page = signInPage();
   const name = infoOf(provider)?.name ?? provider;
   const optionalScopes = OPTIONAL_SCOPES[provider] ?? [];
@@ -357,6 +389,15 @@ const providers: ProviderInfo[] = [
   }),
 ];
 
+/** The core's `ProviderInfo.analytics` (each provider's `analytics()`). */
+const ANALYTICS_SUPPORT: Record<string, AnalyticsSupport> = {
+  facebook: { days: [7, 30, 90], previousPeriod: true, posts: true, permissions: ["read_insights"], option: "analytics" },
+  instagram: { days: [7, 30], previousPeriod: false, posts: true, permissions: ["instagram_business_manage_insights"], option: "analytics" },
+  "instagram-facebook": { days: [7, 30], previousPeriod: false, posts: true, permissions: ["instagram_manage_insights"], option: "analytics" },
+  tiktok: { days: [7, 30], previousPeriod: false, posts: true, permissions: ["user.info.stats", "video.list"], option: "analytics" },
+};
+for (const p of providers) if (ANALYTICS_SUPPORT[p.id]) p.analytics = ANALYTICS_SUPPORT[p.id];
+
 // ---------------------------------------------------------------- media
 
 function swatch(a: string, b: string, label: string, w = 1200, h = 900) {
@@ -375,13 +416,13 @@ const weekStart = startOfWeek(now, { weekStartsOn: 1 });
 const at = (dayOffset: number, h: number, m = 0) => setMinutes(setHours(addDays(weekStart, dayOffset), h), m);
 
 let media: Media[] = [
-  { id: uuid(), path: swatch("#F4C9A8", "#D98E73", "studio-morning.jpg"), mime: "image/jpeg", size: 482_113, width: 1200, height: 900, alt: "Morning light in the studio", createdAt: iso(subDays(now, 0)) },
-  { id: uuid(), path: swatch("#B9D3E8", "#6C93B8", "launch-teaser.png"), mime: "image/png", size: 1_204_551, width: 1200, height: 900, alt: null, createdAt: iso(subDays(now, 0)) },
-  { id: uuid(), path: swatch("#CFE3C4", "#7FA66E", "workshop-1.jpg"), mime: "image/jpeg", size: 655_020, width: 1200, height: 900, alt: "Workshop table with prototypes", createdAt: iso(subDays(now, 2)) },
-  { id: uuid(), path: swatch("#E5D4F0", "#9A7DB8", "team-photo.jpg"), mime: "image/jpeg", size: 903_774, width: 1200, height: 900, alt: null, createdAt: iso(subDays(now, 2)) },
-  { id: uuid(), path: "/sample/demo-clip.mp4", mime: "video/mp4", size: 7_529, width: 640, height: 360, alt: null, createdAt: iso(subDays(now, 9)) },
-  { id: uuid(), path: "/sample/vertical-clip.mp4", mime: "video/mp4", size: 17_968, width: 360, height: 640, alt: null, createdAt: iso(subDays(now, 9)) },
-  { id: uuid(), path: swatch("#F6E7A6", "#D9B75B", "newsletter-cover.png"), mime: "image/png", size: 342_600, width: 1200, height: 900, alt: null, createdAt: iso(subDays(now, 9)) },
+  { id: uuid(), path: swatch("#F4C9A8", "#D98E73", "studio-morning.jpg"), name: "studio-morning.jpg", mime: "image/jpeg", size: 482_113, width: 1200, height: 900, alt: "Morning light in the studio", createdAt: iso(subDays(now, 0)) },
+  { id: uuid(), path: swatch("#B9D3E8", "#6C93B8", "launch-teaser.png"), name: "launch-teaser.png", mime: "image/png", size: 1_204_551, width: 1200, height: 900, alt: null, createdAt: iso(subDays(now, 0)) },
+  { id: uuid(), path: swatch("#CFE3C4", "#7FA66E", "workshop-1.jpg"), name: "workshop-1.jpg", mime: "image/jpeg", size: 655_020, width: 1200, height: 900, alt: "Workshop table with prototypes", createdAt: iso(subDays(now, 2)) },
+  { id: uuid(), path: swatch("#E5D4F0", "#9A7DB8", "team-photo.jpg"), name: "team-photo.jpg", mime: "image/jpeg", size: 903_774, width: 1200, height: 900, alt: null, createdAt: iso(subDays(now, 2)) },
+  { id: uuid(), path: "/sample/demo-clip.mp4", name: "demo-clip.mp4", mime: "video/mp4", size: 7_529, width: 640, height: 360, alt: null, createdAt: iso(subDays(now, 9)) },
+  { id: uuid(), path: "/sample/vertical-clip.mp4", name: "vertical-clip.mp4", mime: "video/mp4", size: 17_968, width: 360, height: 640, alt: null, createdAt: iso(subDays(now, 9)) },
+  { id: uuid(), path: swatch("#F6E7A6", "#D9B75B", "newsletter-cover.png"), name: "newsletter-cover.png", mime: "image/png", size: 342_600, width: 1200, height: 900, alt: null, createdAt: iso(subDays(now, 9)) },
 ];
 
 const toRef = (m: Media): MediaRef => ({ id: m.id, path: m.path, mime: m.mime, alt: m.alt ?? null });
@@ -911,6 +952,115 @@ function checkPost(args: NewPost, scheduled: boolean) {
 
 // ---------------------------------------------------------------- commands
 
+// ---------------------------------------------------------------- analytics
+//
+// Add `?analyticsEmpty` to the URL to see platforms answering with no data.
+// Facebook answers with daily series and the previous period, Instagram
+// (Lindqvist Studio) was connected without the statistics permission, TikTok
+// gives snapshot counts, the others have no statistics in Posta yet.
+
+const analyticsEmpty = typeof window !== "undefined" && new URLSearchParams(window.location.search).has("analyticsEmpty");
+
+/** A repeatable wobble from a string, 0..1. */
+function noise(seed: string, i: number) {
+  let h = 2166136261;
+  for (const c of `${seed}:${i}`) h = Math.imul(h ^ c.charCodeAt(0), 16777619);
+  return ((h >>> 0) % 1000) / 1000;
+}
+
+const ymd = (d: Date) => d.toISOString().slice(0, 10);
+
+function series(seed: string, days: number, offset: number, base: number, spread: number) {
+  return Array.from({ length: days }, (_, i) => {
+    const day = subDays(now, offset + days - i);
+    const weekly = 1 + 0.25 * Math.sin((day.getTime() / 86_400_000) * ((2 * Math.PI) / 7));
+    return { date: ymd(day), value: Math.round(base * weekly + spread * noise(seed, offset + days - i)) };
+  });
+}
+
+function totalOf(m: Pick<AnalyticsMetric, "data" | "aggregation" | "percent">): number | null {
+  const v = m.data.map((p) => p.value);
+  if (!v.length) return null;
+  const sum = v.reduce((a, b) => a + b, 0);
+  if (m.aggregation === "latest") return v[v.length - 1];
+  if (m.aggregation === "average" || m.percent) return Math.round((sum / v.length) * 100) / 100;
+  return sum;
+}
+
+function metricOf(label: string, aggregation: AnalyticsMetric["aggregation"], data: AnalyticsMetric["data"], extra: Partial<AnalyticsMetric> = {}): AnalyticsMetric {
+  const m = { label, aggregation, data, percent: false, total: null as number | null, ...extra };
+  m.total = totalOf(m);
+  return m;
+}
+
+const single = (label: string, value: number, extra: Partial<AnalyticsMetric> = {}) => metricOf(label, "sum", [{ date: ymd(now), value }], extra);
+
+function facebookPage(channelId: string, days: number): AnalyticsMetric[] {
+  const make = (offset: number) => [
+    metricOf("Page Impressions", "average", series(`${channelId}imp`, days, offset, 420, 260)),
+    metricOf("Media views", "sum", series(`${channelId}views`, days, offset, 900, 700)),
+    metricOf("Posts Engagement", "sum", series(`${channelId}eng`, days, offset, 60, 55)),
+    metricOf("Page followers", "sum", series(`${channelId}fol`, days, offset, 4, 7)),
+  ];
+  const cur = make(0);
+  const prev = make(days);
+  return cur.map((m, i) => ({
+    ...m,
+    previous: { total: prev[i].total ?? 0, from: ymd(subDays(now, 2 * days)), to: ymd(subDays(now, days)) },
+  }));
+}
+
+function tiktokAccount(channelId: string): AnalyticsMetric[] {
+  const latest = (label: string, value: number) => metricOf(label, "latest", [{ date: ymd(now), value }]);
+  const n = (i: number) => noise(channelId, i);
+  return [
+    latest("Followers", 12_480 + Math.round(n(1) * 300)),
+    latest("Following", 182),
+    latest("Total Likes", 241_300 + Math.round(n(2) * 2000)),
+    latest("Videos", 64),
+    latest("Views", 88_420 + Math.round(n(3) * 5000)),
+    latest("Recent Likes", 6_310),
+    latest("Recent Comments", 412),
+    latest("Recent Shares", 287),
+  ];
+}
+
+function postStats(post: Post, provider: string): AnalyticsMetric[] {
+  const n = (i: number) => noise(post.id, i);
+  if (provider === "facebook") {
+    const like = 20 + Math.round(n(1) * 60);
+    const love = Math.round(n(2) * 20);
+    const haha = Math.round(n(3) * 6);
+    return [
+      single("Impressions", 900 + Math.round(n(4) * 2400)),
+      single("Reactions", like + love + haha, {
+        breakdowns: [{ label: "Reaction", values: [{ label: "Like", value: like }, { label: "Love", value: love }, { label: "Haha", value: haha }, { label: "Wow", value: 0 }, { label: "Sad", value: 0 }, { label: "Angry", value: 0 }] }],
+      }),
+      single("Clicks", 40 + Math.round(n(5) * 90)),
+      single("Clicks by Type", 40 + Math.round(n(5) * 90), {
+        breakdowns: [{ label: "Click type", values: [{ label: "Link clicks", value: 22 }, { label: "Photo views", value: 18 + Math.round(n(5) * 90) }, { label: "Video plays", value: 0 }, { label: "Other clicks", value: 0 }] }],
+      }),
+    ];
+  }
+  if (provider === "tiktok")
+    return [single("Views", 3000 + Math.round(n(1) * 9000)), single("Likes", 200 + Math.round(n(2) * 700)), single("Comments", Math.round(n(3) * 60)), single("Shares", Math.round(n(4) * 40))];
+  return [single("Views", 1200 + Math.round(n(1) * 3000)), single("Reach", 900 + Math.round(n(2) * 2000)), single("Likes", 80 + Math.round(n(3) * 200)), single("Comments", Math.round(n(4) * 30)), single("Saves", Math.round(n(5) * 40))];
+}
+
+function analyticsGate(ch: Channel): Pick<ChannelAnalytics, "status" | "reason" | "permission"> | null {
+  const p = infoOf(ch.provider);
+  const name = p?.name ?? ch.provider;
+  const support = ANALYTICS_SUPPORT[ch.provider];
+  if (!support) return { status: "notAvailable", reason: `Posta can't read statistics from ${name} yet. They are planned for a later version.`, permission: null };
+  if (ch.provider === "instagram")
+    return {
+      status: "needsPermission",
+      reason: `Statistics need the ${support.permissions.join(" and ")} permission, which this channel was connected without. Add it to your ${name} developer app, then reconnect the channel in Channels with "Also read statistics (Analytics)" turned on.`,
+      permission: { option: "analytics", label: "Also read statistics (Analytics)", permissions: support.permissions },
+    };
+  return null;
+}
+
 export const mock = {
   // AI writing (./aiMock.ts): canned answers.
   ...makeAiMock({
@@ -1125,20 +1275,21 @@ export const mock = {
     return structuredClone(requirePost(args.id));
   },
 
-  async list_posts(args: { from?: string | null; to?: string | null; status?: PostStatus | null; tag?: string | null }): Promise<Post[]> {
+  async list_posts(args: { from?: string | null; to?: string | null; status?: PostStatus | null; tag?: string | null; search?: string | null }): Promise<Post[]> {
     await delay();
     const from = args.from ? new Date(args.from).getTime() : -Infinity;
     const to = args.to ? new Date(args.to).getTime() : Infinity;
     const tag = args.tag?.trim().toLowerCase();
+    const words = searchWords(args.search);
     return structuredClone(
       posts.filter((p) => {
         const t = new Date(p.publishAt ?? p.createdAt).getTime();
-        return t >= from && t <= to && (!args.status || p.status === args.status) && (!tag || (p.tags ?? []).some((x) => x.toLowerCase() === tag));
+        return t >= from && t <= to && (!args.status || p.status === args.status) && (!tag || (p.tags ?? []).some((x) => x.toLowerCase() === tag)) && matchesSearch(p, words);
       }),
     );
   },
 
-  async import_media(args: { path: string; mime?: string; size?: number }): Promise<Media> {
+  async import_media(args: { path: string; mime?: string; size?: number; name?: string }): Promise<Media> {
     await delay(250);
     const m: Media = {
       id: uuid(),
@@ -1149,6 +1300,7 @@ export const mock = {
       height: null,
       alt: null,
       createdAt: iso(new Date()),
+      name: args.name ?? (/^(data|blob):/.test(args.path) ? null : (args.path.split(/[\\/]/).pop() ?? null)),
     };
     media = [m, ...media];
     return structuredClone(m);
@@ -1506,6 +1658,50 @@ export const mock = {
     return signInPage();
   },
 
+  async channel_analytics(args: { channelId: string; days: number; refresh?: boolean }): Promise<ChannelAnalytics> {
+    await delay(args.refresh ? 500 : 250);
+    const ch = channels.find((c) => c.id === args.channelId);
+    if (!ch) throw new PostaError("not_found", "That channel no longer exists");
+    const support = ANALYTICS_SUPPORT[ch.provider];
+    if (support && !support.days.includes(args.days))
+      throw new PostaError("invalid", `${infoOf(ch.provider)?.name} statistics are available for the last ${support.days.join(", ")} days`);
+    const out: ChannelAnalytics = {
+      channelId: ch.id,
+      provider: ch.provider,
+      days: args.days,
+      status: "ok",
+      reason: null,
+      permission: null,
+      metrics: [],
+      from: ymd(subDays(now, args.days)),
+      to: ymd(now),
+      fetchedAt: iso(new Date()),
+      comparesPrevious: support?.previousPeriod ?? false,
+    };
+    const gate = analyticsGate(ch);
+    if (gate) return { ...out, ...gate, fetchedAt: null };
+    if (analyticsEmpty) return out;
+    out.metrics = ch.provider === "tiktok" ? tiktokAccount(ch.id) : facebookPage(ch.id, args.days);
+    return out;
+  },
+
+  async post_analytics(args: { postId: string; refresh?: boolean }): Promise<PostAnalytics> {
+    await delay(args.refresh ? 450 : 200);
+    const post = posts.find((p) => p.id === args.postId);
+    if (!post) throw new PostaError("not_found", "That post no longer exists");
+    const ch = channels.find((c) => c.id === post.channelId);
+    if (!ch) throw new PostaError("not_found", "That channel no longer exists");
+    const name = infoOf(ch.provider)?.name ?? ch.provider;
+    const out: PostAnalytics = { postId: post.id, channelId: ch.id, provider: ch.provider, status: "notAvailable", reason: null, permission: null, metrics: [], fetchedAt: null };
+    const gate = analyticsGate(ch);
+    if (gate?.status === "notAvailable") return { ...out, reason: `Posta can't read post statistics from ${name} yet. They are planned for a later version.` };
+    if (post.status !== "published") return { ...out, reason: "Statistics appear once the post is published." };
+    if (post.parentId) return { ...out, reason: "Statistics are shown for the first post of a thread." };
+    if (gate) return { ...out, ...gate };
+    if (analyticsEmpty) return { ...out, status: "ok", fetchedAt: iso(new Date()) };
+    return { ...out, status: "ok", metrics: postStats(post, ch.provider), fetchedAt: iso(new Date()) };
+  },
+
   async set_late_window_minutes(args: { minutes: number }): Promise<void> {
     await delay(60);
     if (args.minutes < 0) throw new Error("The window can't be negative");
@@ -1853,7 +2049,94 @@ export const mock = {
     changed();
     return structuredClone(ch);
   },
+
+  // ------------------------------------------------------------ calendar views and search (0.9)
+
+  async query_posts(args: { query: PostQuery }): Promise<Page<Post>> {
+    await delay();
+    const q = args.query ?? {};
+    const from = q.from ? new Date(q.from).getTime() : -Infinity;
+    const to = q.to ? new Date(q.to).getTime() : Infinity;
+    const tag = q.tag?.trim().toLowerCase();
+    const words = searchWords(q.search);
+    const time = (p: Post) => new Date(p.publishAt ?? p.createdAt).getTime();
+    const list = posts
+      .filter((p) => {
+        const t = time(p);
+        return (
+          t >= from &&
+          t <= to &&
+          (!q.status || p.status === q.status) &&
+          (!q.channelId || p.channelId === q.channelId) &&
+          (!q.rootsOnly || !p.parentId) &&
+          (!tag || (p.tags ?? []).some((x) => x.toLowerCase() === tag)) &&
+          (!q.needsAttention || p.status === "failed" || p.status === "needs_review" || isLate(p)) &&
+          matchesSearch(p, words)
+        );
+      })
+      .sort((a, b) => (q.newestFirst ? time(b) - time(a) : time(a) - time(b)) || a.groupId.localeCompare(b.groupId));
+    const offset = q.offset ?? 0;
+    const items = q.limit == null ? list.slice(offset) : list.slice(offset, offset + q.limit);
+    return structuredClone({ items, total: list.length });
+  },
+
+  async move_post(args: { id: string; at: string | null }): Promise<Post> {
+    const p = requirePost(args.id);
+    if (p.parentId) throw new PostaError("invalid", "A reply moves with its thread. Move the first post of the thread.");
+    if (p.status === "publishing") throw new PostaError("invalid", "The post is being sent right now, so it can't move.");
+    if (p.status === "published") throw new PostaError("invalid", "A published post can't move. Use “Publish again” to post it at another time.");
+    if (p.status !== "draft" && p.status !== "scheduled")
+      throw new PostaError("invalid", `Only scheduled posts and drafts can move; this one is ${p.status.replace("_", " ")}. Open it to send it again.`);
+    if (p.status === "scheduled" && !args.at) throw new PostaError("invalid", "A scheduled post needs a time.");
+    if (p.status === "scheduled" && args.at && new Date(args.at).getTime() < Date.now())
+      throw new PostaError("invalid", "That time has passed. Choose a later time.");
+    if (!args.at) {
+      await mock.update_post({ id: p.id, patch: {} });
+      for (const id of [p.id, ...descendants(p.id)]) requirePost(id).publishAt = null;
+      changed();
+      return structuredClone(requirePost(p.id));
+    }
+    const moved = await mock.update_post({ id: p.id, patch: { publishAt: args.at } });
+    changed();
+    return moved;
+  },
+
+  async search_media(args: { search?: string | null; limit?: number | null; offset?: number }): Promise<Page<Media>> {
+    await delay();
+    const words = searchWords(args.search);
+    const list = media.filter((m) => words.every((w) => (m.name ?? "").toLowerCase().includes(w) || (m.alt ?? "").toLowerCase().includes(w)));
+    const offset = args.offset ?? 0;
+    const items = args.limit == null ? list.slice(offset) : list.slice(offset, offset + args.limit);
+    return structuredClone({ items, total: list.length });
+  },
 };
+
+/** The words of a search, lower-cased (the core's calendar::search_words). */
+function searchWords(search: string | null | undefined): string[] {
+  return (search ?? "").toLowerCase().split(/\s+/).filter(Boolean);
+}
+
+/** A post's text as shown, lower-cased: tags removed, common entities decoded (the core's posta_text). */
+function plainText(html: string): string {
+  return html
+    .replace(/<[^>]*>/g, " ")
+    .replace(/&nbsp;/g, " ")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&amp;/g, "&")
+    .toLowerCase();
+}
+
+/** Like the core: every word in the thread's text on the channel, the channel's name or a tag. */
+function matchesSearch(p: Post, words: string[]): boolean {
+  if (!words.length) return true;
+  const thread = posts.filter((x) => x.groupId === p.groupId && x.channelId === p.channelId).map((x) => plainText(x.content));
+  const name = (channels.find((c) => c.id === p.channelId)?.name ?? "").toLowerCase();
+  const tags = (p.tags ?? []).map((t) => t.toLowerCase());
+  return words.every((w) => thread.some((t) => t.includes(w)) || name.includes(w) || tags.some((t) => t.includes(w)));
+}
 
 // Seed the library and one recurring post so the screens have something to show.
 (function seedLibrary() {

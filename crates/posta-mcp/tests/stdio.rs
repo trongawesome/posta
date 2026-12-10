@@ -291,7 +291,9 @@ async fn every_tool_over_stdio() {
             "create_post",
             "delete_post",
             "find_free_slot",
+            "get_channel_analytics",
             "get_post",
+            "get_post_analytics",
             "get_setting_options",
             "import_media",
             "list_channels",
@@ -325,6 +327,8 @@ async fn every_tool_over_stdio() {
         "list_media",
         "scheduler_status",
         "list_posts_needing_attention",
+        "get_channel_analytics",
+        "get_post_analytics",
         "list_recurring_posts",
         "list_library",
         "find_free_slot",
@@ -687,7 +691,12 @@ async fn every_tool_over_stdio() {
     let lm = c.call("list_media", json!({ "limit": 5 })).await;
     assert_eq!(lm["total"], 1);
     assert_eq!(lm["media"][0]["id"], json!(media_id));
+    assert_eq!(lm["media"][0]["name"], "photo.png");
     assert!(lm.get("nextOffset").is_none());
+    let found = c.call("list_media", json!({ "search": "PHOTO" })).await;
+    assert_eq!(found["total"], 1, "{found}");
+    let none = c.call("list_media", json!({ "search": "zebra" })).await;
+    assert_eq!(none["total"], 0, "{none}");
     let with_media = c
         .call(
             "create_post",
@@ -735,6 +744,22 @@ async fn every_tool_over_stdio() {
         )
         .await;
     assert_ne!(page2["posts"][0]["id"], page["posts"][0]["id"]);
+    // Search: words in the text (any case), a reply's text, the channel's name.
+    let found = c
+        .call("list_posts", json!({ "search": "LAUNCH day" }))
+        .await;
+    assert_eq!(found["total"], 2, "{found}");
+    let found = c
+        .call("list_posts", json!({ "search": "bob's version" }))
+        .await;
+    assert_eq!(found["total"], 1, "{found}");
+    let found = c
+        .call("list_posts", json!({ "search": "more details alice" }))
+        .await;
+    assert_eq!(found["total"], 1, "{found}");
+    assert_eq!(found["posts"][0]["id"], json!(launch_alice));
+    let none = c.call("list_posts", json!({ "search": "zebra" })).await;
+    assert_eq!(none["total"], 0, "{none}");
     let bad_status = c
         .raw(
             "tools/call",

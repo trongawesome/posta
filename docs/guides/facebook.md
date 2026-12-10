@@ -40,13 +40,14 @@ You will create a developer app: a registration that lets Posta post for you. It
 9. Click **Add** next to `pages_manage_posts`.
 10. Click **Add** next to `pages_read_engagement`.
 11. Only if you turn on **Also post thread replies as comments** in Posta: click **Add** next to `pages_manage_engagement`, and also next to `pages_read_user_content`. Posta uses the first to post thread replies as comments on your post. Meta will not accept it unless the second is added too. Leave this step out if you won't post threads: Posta then does not ask for either.
-12. In the left menu, click **Facebook Login for Business**, then **Settings**. <!-- unverified label: named in Meta's Pages guide, not confirmed for this use case -->
-13. Under **Client OAuth settings**, paste `{{redirect_uri}}` into **Valid OAuth redirect URIs**, exactly as Posta shows it, with the slash at the end. Unless you changed it in Posta, it is `https://posta.undivided.app/oauth/`.
-14. Click **Save changes**.
-15. In the left menu, open **App settings**, then **Basic**. <!-- unverified label -->
-16. Copy the **App ID**.
-17. Click **Show** next to **App secret**, enter your Facebook password if asked, and copy it. <!-- unverified label -->
-18. In Posta, paste both values and click the button to sign in. Your browser opens Facebook. Choose your Page and approve every permission.
+12. Only if you turn on **Also read statistics (Analytics)** in Posta: click **Add** next to `read_insights`. Posta uses it to read the Page's views, engagement and follows, and the statistics of each post, on the Analytics screen. Leave this step out if you won't use Analytics: Posta then does not ask for it. <!-- unverified label: read_insights is documented for Page insights; not yet checked that this use case lists it -->
+13. In the left menu, click **Facebook Login for Business**, then **Settings**. <!-- unverified label: named in Meta's Pages guide, not confirmed for this use case -->
+14. Under **Client OAuth settings**, paste `{{redirect_uri}}` into **Valid OAuth redirect URIs**, exactly as Posta shows it, with the slash at the end. Unless you changed it in Posta, it is `https://posta.undivided.app/oauth/`.
+15. Click **Save changes**.
+16. In the left menu, open **App settings**, then **Basic**. <!-- unverified label -->
+17. Copy the **App ID**.
+18. Click **Show** next to **App secret**, enter your Facebook password if asked, and copy it. <!-- unverified label -->
+19. In Posta, paste both values and click the button to sign in. Your browser opens Facebook. Choose your Page and approve every permission.
 
 ## Copy these into Posta
 
@@ -69,6 +70,7 @@ Keep the App secret private. If it leaks, reset it on the same Basic page.
 | Posta says thread replies need permission to comment | The channel was connected without "Also post thread replies as comments". Add `pages_manage_engagement` and `pages_read_user_content` to your app, then reconnect the channel in Posta with that choice turned on. Or post without replies. |
 | Friends cannot see your posts | Expected for an unreviewed app: development mode posts are visible to people with a role on the app. Add them under App roles, use "Connect with Posta" when it is available, or submit your app for App Review. |
 | "access_denied" | You cancelled the Facebook screen. Start again and approve. |
+| Analytics says statistics need one more permission | The channel was connected without "Also read statistics (Analytics)". Add `read_insights` to your app, then reconnect the channel in Posta with that choice turned on. |
 
 ## Sources
 

@@ -50,11 +50,12 @@ You will create a developer app: a registration that lets Posta post for you. Yo
 13. In Content Posting API, turn on **Direct Post**. <!-- unverified label: docs call it the "Direct Post configuration" --> Drafts sent to your inbox do not need it.
 14. Only if you will post photos: in Content Posting API, verify the domain or URL prefix of your storage bucket's public address, as TikTok's page explains. <!-- unverified label: docs describe "URL properties" verification, not the button names -->
 15. In the scopes section, check that `user.info.basic`, `video.publish` and `video.upload` are listed. Add any that are missing. `video.upload` is used for inbox drafts. <!-- unverified label -->
-16. Under **Target users**, click **Add account** and log in with your TikTok account.
-17. Click **Apply changes**.
-18. Under **Credentials**, copy the **Client key** and the **Client secret**.
-19. In the TikTok app on your phone, set your account to private. <!-- unverified label: TikTok's app menus are not in the developer docs -->
-20. In Posta, paste both values and click the button to sign in. Your browser opens TikTok. Approve access.
+16. Only if you turn on **Also read statistics (Analytics)** in Posta: in the scopes section, also add `user.info.stats` and `video.list`. Posta uses them to read your follower, like and video counts and the views, likes, comments and shares of your videos, on the Analytics screen. Leave this step out if you won't use Analytics: Posta then does not ask for them. <!-- unverified label: video.list may need the Display API product added first -->
+17. Under **Target users**, click **Add account** and log in with your TikTok account.
+18. Click **Apply changes**.
+19. Under **Credentials**, copy the **Client key** and the **Client secret**.
+20. In the TikTok app on your phone, set your account to private. <!-- unverified label: TikTok's app menus are not in the developer docs -->
+21. In Posta, paste both values and click the button to sign in. Your browser opens TikTok. Approve access.
 
 ## Copy these into Posta
 
@@ -74,7 +75,8 @@ You will create a developer app: a registration that lets Posta post for you. Yo
 | "spam_risk_too_many_posts" | You reached TikTok's daily post limit for your account. Try again tomorrow. |
 | Posta says photo posts need a storage bucket, or TikTok says the URL or domain is not verified | Connect a storage bucket in Posta, then verify its address with TikTok (step 14). |
 | "reached_active_user_cap" | Too many accounts posted through your app today. Try again tomorrow. |
-| You cannot sign in with a TikTok account | A sandbox app is for the accounts listed under Target users (up to 10). Add the account in step 16. |
+| You cannot sign in with a TikTok account | A sandbox app is for the accounts listed under Target users (up to 10). Add the account in step 17. |
+| Analytics says statistics need one more permission, or "scope_not_authorized" on the Analytics screen | The channel was connected without "Also read statistics (Analytics)". Add `user.info.stats` and `video.list` to your app, then reconnect the channel in Posta with that choice turned on. |
 
 ## Sources
 

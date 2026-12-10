@@ -44,16 +44,17 @@ You will use a developer app: a registration that lets Posta post for you. It li
 4. In the left menu, open the Instagram use case. It lists **API setup with Unified login** and **API setup with Facebook login**. You don't need to open either one, and you don't need **Add more to this use case** (it only offers Webhooks).
 5. In the Instagram use case, open **Permissions and features**. Click **Add** next to `instagram_basic` and `instagram_content_publish`. Some may already be added. <!-- unverified label: the name of the Add button -->
 6. Only if you turn on "Also post thread replies as comments" in Posta: on the same **Permissions and features** page, click **Add** next to `instagram_manage_comments` too. Posta uses it to post comments under your post, such as a first comment. Leave this step out if you won't post comments: Posta then does not ask for it.
-7. Check that `pages_show_list` and `pages_read_engagement` are added. If you set up Facebook Pages in Posta with this app, they already are, under the Page use case. If not, add them the same way. You don't need `pages_read_user_content` for Instagram.
-8. Check that every permission in the steps before says it is added. Meta refuses the whole sign-in ("Invalid Scopes") if Posta asks for one that is missing.
-9. In the left menu, click **Facebook Login for Business**, then **Settings**. <!-- unverified label -->
-10. Under **Client OAuth settings**, check **Valid OAuth Redirect URIs**. If `{{redirect_uri}}` is not there yet, paste it exactly as Posta shows it, with the slash at the end, and click **Save changes**. If you set up Facebook Pages in Posta with this app, it is already there.
-11. Leave the app unpublished. It works for you and anyone with a role on it.
-12. In the left menu, open **App settings**, then **Basic**. Copy the **App ID**. <!-- unverified label -->
-13. Click **Show** next to **App secret**, enter your Facebook password if asked, and copy it. <!-- unverified label -->
-14. In Posta, paste both values. If Posta already has them saved for Facebook Pages, it offers to use those: leave the fields empty.
-15. Click **Sign in with Facebook**. Your browser opens Facebook. When it asks which Pages and Instagram accounts Posta may use, tick the Page your Instagram account is linked to and the Instagram account, and approve every permission.
-16. Back in Posta, choose your Instagram account. If Posta says Facebook shared no Pages, see the first row under "If something goes wrong".
+7. Only if you turn on **Also read statistics (Analytics)** in Posta: on the same **Permissions and features** page, click **Add** next to `instagram_manage_insights` too. Posta uses it to read the account's reach, views and interactions, and the statistics of each post, on the Analytics screen. Leave this step out if you won't use Analytics: Posta then does not ask for it, and Facebook won't refuse the sign-in over it.
+8. Check that `pages_show_list` and `pages_read_engagement` are added. If you set up Facebook Pages in Posta with this app, they already are, under the Page use case. If not, add them the same way. You don't need `pages_read_user_content` for Instagram.
+9. Check that every permission in the steps before says it is added. Meta refuses the whole sign-in ("Invalid Scopes") if Posta asks for one that is missing.
+10. In the left menu, click **Facebook Login for Business**, then **Settings**. <!-- unverified label -->
+11. Under **Client OAuth settings**, check **Valid OAuth Redirect URIs**. If `{{redirect_uri}}` is not there yet, paste it exactly as Posta shows it, with the slash at the end, and click **Save changes**. If you set up Facebook Pages in Posta with this app, it is already there.
+12. Leave the app unpublished. It works for you and anyone with a role on it.
+13. In the left menu, open **App settings**, then **Basic**. Copy the **App ID**. <!-- unverified label -->
+14. Click **Show** next to **App secret**, enter your Facebook password if asked, and copy it. <!-- unverified label -->
+15. In Posta, paste both values. If Posta already has them saved for Facebook Pages, it offers to use those: leave the fields empty.
+16. Click **Sign in with Facebook**. Your browser opens Facebook. When it asks which Pages and Instagram accounts Posta may use, tick the Page your Instagram account is linked to and the Instagram account, and approve every permission.
+17. Back in Posta, choose your Instagram account. If Posta says Facebook shared no Pages, see the first row under "If something goes wrong".
 
 ## Copy these into Posta
 
@@ -78,6 +79,7 @@ These are the same values as for Facebook Pages. Do not use an Instagram App ID:
 | Posta cannot post an image | Check your storage bucket in Posta. The image must be reachable at a public address. |
 | Posta asks you to reconnect after about two months | Facebook sign-ins last about 60 days. Reconnect the channel from Posta's Channels screen. |
 | "access_denied" | You cancelled the Facebook screen. Start again and approve. |
+| Analytics says statistics need one more permission | The channel was connected without "Also read statistics (Analytics)". Add `instagram_manage_insights` to your app, then reconnect the channel in Posta with that choice turned on. |
 
 ## Sources
 
