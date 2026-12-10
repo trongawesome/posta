@@ -491,6 +491,46 @@ pub(crate) async fn pages(
             None => break,
         }
     }
+    // Seen live (2026-12-10): with Facebook Login for Business,
+    // `/me/accounts` can come back empty although the sign-in covers a Page.
+    // The token's own description (`debug_token` `granular_scopes`) still
+    // names the Pages it covers, and each can be read by id. Any failure
+    // here leaves the list as Facebook gave it.
+    if !out.is_empty() {
+        return Ok(out);
+    }
+    let debug = graph_get(
+        http,
+        classify,
+        &format!("{}/{GRAPH_VERSION}/debug_token", hosts.graph),
+        &[("input_token", user_token), ("access_token", user_token)],
+    )
+    .await
+    .unwrap_or(Value::Null);
+    let covered: Vec<String> = debug["data"]["granular_scopes"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|g| g["scope"] == "pages_show_list")
+        .flat_map(|g| g["target_ids"].as_array().cloned().unwrap_or_default())
+        .filter_map(|id| id.as_str().map(String::from))
+        .collect();
+    for id in covered {
+        if out.iter().any(|o| o["id"] == id.as_str()) {
+            continue;
+        }
+        let page = graph_get(
+            http,
+            classify,
+            &format!("{}/{GRAPH_VERSION}/{id}", hosts.graph),
+            &[("fields", fields), ("access_token", user_token)],
+        )
+        .await
+        .unwrap_or(Value::Null);
+        if page["id"].is_string() {
+            out.push(page);
+        }
+    }
     Ok(out)
 }
 
