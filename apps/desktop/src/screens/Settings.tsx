@@ -9,6 +9,7 @@ import { AppearanceSettings } from "./AppearanceSettings";
 import { NotificationSettings } from "./NotificationSettings";
 import { Automation } from "./AutomationSettings";
 import { LinkSettings } from "./LinkSettings";
+import { WorkspaceSettings, useWorkspaceScope } from "./WorkspaceSettings";
 import { Button, ErrorNote, IconButton, PageHeader, Spinner, TextField, Toggle, useToast } from "../components/ui";
 
 const TABS: { id: Tab; label: string }[] = [
@@ -22,13 +23,15 @@ const TABS: { id: Tab; label: string }[] = [
   { id: "assistants", label: "Assistants" },
   { id: "appearance", label: "Appearance" },
   { id: "notifications", label: "Notifications" },
+  { id: "workspaces", label: "Workspaces" },
   { id: "about", label: "About" },
 ];
 
 export function Settings({ tab }: { tab: Tab }) {
+  const scope = useWorkspaceScope();
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <PageHeader title="Settings" />
+      <PageHeader title="Settings" description={scope} />
       <div className="flex min-h-0 flex-1">
         <nav aria-label="Settings sections" className="w-[180px] shrink-0 border-r border-line px-2 py-4">
           {TABS.map((t) => (
@@ -54,6 +57,7 @@ export function Settings({ tab }: { tab: Tab }) {
             {tab === "assistants" && <Assistants />}
             {tab === "appearance" && <AppearanceSettings />}
             {tab === "notifications" && <NotificationSettings />}
+            {tab === "workspaces" && <WorkspaceSettings />}
             {tab === "about" && <About />}
           </div>
         </div>

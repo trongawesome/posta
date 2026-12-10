@@ -7,6 +7,10 @@ It is **off by default**. Turn it on in **Settings → Automation → Local API*
   port 8765 unless you choose another (1024 to 65535).
 - It runs while the Posta desktop app is running. `posta daemon` and the
   MCP server do not start it.
+- It serves the **workspace open in the app** only (see Settings →
+  Workspaces). Each workspace has its own on/off setting, port and access
+  key; after switching workspace, the API answers for the new one if it is
+  turned on there. Other workspaces are not reachable through it.
 - Every request needs the access key Posta made when you turned the API on:
   `Authorization: Bearer posta_…`. The key is kept in your system keychain
   and shown once. If you lose it, use **Make a new access key**; the old one

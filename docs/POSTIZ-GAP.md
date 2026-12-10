@@ -91,7 +91,7 @@ Version 1 scope, decided 2026-12-10: everything that works locally or with a key
 | Dark mode | Done | Medium; Light, Dark or Match system; platform previews keep their light look |
 | Time zone override | Done | Small; calendar, time picker, time slots and repeats; the MCP server still uses the computer's zone |
 | Interface languages (Postiz has 15) | Queued | Medium |
-| Separate workspaces | Queued | Small |
+| Separate workspaces | Done | Small; each workspace is its own folder (database, media) under the data folder, with its own keychain entries (`posta.workspace.<id>`); the existing folder is the Default workspace, untouched. Switcher at the top of the sidebar once there are two, Settings → Workspaces (new, edit, switch, delete by typing the name). While the app is open every workspace's scheduler runs; notices name the workspace. CLI `posta workspaces …` and `--workspace`; one MCP server per workspace; the local API serves the open one. Theme is shared; time zone, notifications, AI keys, link shortener and bucket are per workspace. Postiz's organisations are team accounts on a server; Posta's workspaces are local folders. Not tried in the real window yet (switching restarts the app) |
 
 ## Platforms Posta does not have
 

@@ -5,6 +5,7 @@ import type { ReactNode } from "react";
 import { navigate, routeHref, useStore, type Route } from "../lib/store";
 import { Avatar } from "./ui";
 import { GroupFilter, byGroup } from "./ChannelOrg";
+import { WorkspaceSwitcher } from "./WorkspaceSwitcher";
 
 function NavItem({ href, active, icon, children, onClick }: { href: string; active: boolean; icon: ReactNode; children: ReactNode; onClick?: () => void }) {
   return (
@@ -41,10 +42,7 @@ export function Sidebar({
 
   return (
     <nav aria-label="Main" className="flex w-[224px] shrink-0 flex-col border-r border-line bg-side">
-      <div className="flex h-14 items-center gap-2 px-4">
-        <img src="/posta.svg" alt="" className="logo-mark h-5 w-5" />
-        <span className="text-[14px] font-semibold tracking-[-0.01em]">Posta</span>
-      </div>
+      <WorkspaceSwitcher />
 
       <div className="flex flex-col gap-0.5 px-2">
         <NavItem href={routeHref({ name: "calendar" })} active={route.name === "calendar" && !channelFilter} icon={<CalendarDays size={16} />} onClick={() => onChannelFilter(null)}>

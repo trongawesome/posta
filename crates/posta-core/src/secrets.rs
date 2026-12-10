@@ -17,11 +17,25 @@ pub trait SecretStore: Send + Sync {
 }
 
 /// Picks the store from `POSTA_SECRETS` (`file`, `memory`, else keychain).
+/// The keychain service is `posta` for the Default workspace (as before
+/// workspaces) and `posta.workspace.<id>` for the others, whose names are
+/// also recorded in their folder (see [`crate::workspace`]).
 pub fn from_env(data_dir: &Path) -> Box<dyn SecretStore> {
     match std::env::var("POSTA_SECRETS").as_deref() {
         Ok("file") => Box::new(FileSecretStore::new(data_dir.join("secrets.json"))),
         Ok("memory") => Box::new(MemorySecretStore::default()),
-        _ => Box::new(KeyringSecretStore::new("posta")),
+        _ => {
+            let service = crate::workspace::keychain_service(data_dir);
+            let store = Box::new(KeyringSecretStore::new(&service));
+            if service == crate::workspace::DEFAULT_KEYCHAIN_SERVICE {
+                store
+            } else {
+                Box::new(crate::workspace::IndexedSecretStore::new(
+                    store,
+                    data_dir.join(crate::workspace::SECRET_NAMES_FILE),
+                ))
+            }
+        }
     }
 }
 

@@ -29,7 +29,12 @@ struct Client {
 
 impl Client {
     async fn start(data_dir: &Path) -> Self {
+        Self::start_with(data_dir, &[]).await
+    }
+
+    async fn start_with(data_dir: &Path, args: &[&str]) -> Self {
         let mut child = Command::new(env!("CARGO_BIN_EXE_posta-mcp"))
+            .args(args)
             .env("POSTA_DATA_DIR", data_dir)
             .env("POSTA_ENABLE_MOCK", "1")
             .env("POSTA_SECRETS", "file")
@@ -305,6 +310,7 @@ async fn every_tool_over_stdio() {
             "list_posts_needing_attention",
             "list_recurring_posts",
             "list_webhooks",
+            "list_workspaces",
             "rename_channel",
             "resolve_late_post",
             "scheduler_status",
@@ -337,6 +343,7 @@ async fn every_tool_over_stdio() {
         "find_free_slot",
         "list_feeds",
         "list_webhooks",
+        "list_workspaces",
     ] {
         assert_eq!(
             find(&tools, name)["annotations"]["readOnlyHint"],
@@ -1276,4 +1283,83 @@ async fn automation_tools() {
         .await;
     assert!(err.contains("http"), "{err}");
     c.stop().await;
+}
+
+/// One workspace per server process (Additions 0.17): `--workspace` picks
+/// it, otherwise the current one; `list_workspaces` says which is served.
+#[tokio::test(flavor = "multi_thread")]
+async fn one_workspace_per_server() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let ws = posta_core::Workspaces::at(root);
+    let a = ws
+        .create(posta_core::WorkspaceInput {
+            name: "Client A".into(),
+            color: None,
+            emoji: Some("🌿".into()),
+        })
+        .unwrap();
+    // A channel in Client A only.
+    {
+        let mut registry = ProviderRegistry::new();
+        registry.register(Arc::new(MockProvider::new()));
+        let posta = Posta::open_with(
+            &a.path,
+            PostaOptions {
+                clock: Arc::new(posta_core::SystemClock),
+                secrets: Box::new(FileSecretStore::new(a.path.join("secrets.json"))),
+                registry,
+                config: SchedulerConfig::default(),
+            },
+        )
+        .unwrap();
+        let mut f = posta_core::Fields::new();
+        f.insert("name".into(), json!("Shop"));
+        posta.add_channel("mock", f).await.unwrap();
+    }
+
+    // Named on the command line (any case).
+    let mut c = Client::start_with(root, &["--workspace", "client a"]).await;
+    let ch = c.call("list_channels", json!({})).await;
+    assert_eq!(ch["channels"].as_array().unwrap().len(), 1, "{ch}");
+    let list = c.call("list_workspaces", json!({})).await;
+    let items = list["workspaces"].as_array().unwrap();
+    assert_eq!(items.len(), 2);
+    assert_eq!(items[0]["name"], "Default");
+    assert_eq!(items[0]["served"], false);
+    assert_eq!(items[0]["currentInApp"], true);
+    assert_eq!(items[1]["name"], "Client A");
+    assert_eq!(items[1]["served"], true);
+    assert_eq!(items[1]["emoji"], "🌿");
+    assert!(list["note"].as_str().unwrap().contains("--workspace"));
+    assert!(items[1].get("path").is_none(), "no folders are shown");
+    c.stop().await;
+
+    // Otherwise the current one: Default, which has no channels.
+    let mut c = Client::start(root).await;
+    assert_eq!(
+        c.call("list_channels", json!({})).await["channels"],
+        json!([])
+    );
+    let list = c.call("list_workspaces", json!({})).await;
+    assert_eq!(list["workspaces"][0]["served"], true);
+    c.stop().await;
+
+    // After `posta workspaces use`, the current one is Client A.
+    ws.set_current(a.id()).unwrap();
+    let mut c = Client::start(root).await;
+    let ch = c.call("list_channels", json!({})).await;
+    assert_eq!(ch["channels"].as_array().unwrap().len(), 1);
+    c.stop().await;
+
+    // An unknown workspace: the server does not start.
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_posta-mcp"))
+        .args(["--workspace", "Nobody"])
+        .env("POSTA_DATA_DIR", root)
+        .env("POSTA_SECRETS", "file")
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("Client A"));
 }

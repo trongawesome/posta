@@ -17,6 +17,7 @@ mod ai;
 mod automation;
 mod org;
 mod settings;
+mod workspaces;
 
 #[derive(Parser)]
 #[command(name = "posta", version, about = "Local-first social media scheduler")]
@@ -24,9 +25,14 @@ struct Cli {
     /// Print machine-readable JSON.
     #[arg(long, global = true)]
     json: bool,
-    /// Data folder (default: platform app-data dir, or POSTA_DATA_DIR).
+    /// Data folder (default: the current workspace's folder under the
+    /// platform app-data dir, or POSTA_DATA_DIR). Wins over --workspace.
     #[arg(long, global = true)]
     data_dir: Option<PathBuf>,
+    /// Workspace to use, by name or id (default: the current one; see
+    /// `posta workspaces`).
+    #[arg(long, global = true)]
+    workspace: Option<String>,
     #[command(subcommand)]
     cmd: Cmd,
 }
@@ -88,6 +94,9 @@ enum Cmd {
     /// Tell another program when posts are published or fail.
     #[command(subcommand)]
     Webhooks(automation::WebhooksCmd),
+    /// Separate workspaces: list, create, rename, delete, use.
+    #[command(subcommand)]
+    Workspaces(workspaces::WorkspacesCmd),
 }
 
 #[derive(Subcommand)]
@@ -561,9 +570,13 @@ async fn main() {
 }
 
 async fn run(cli: Cli) -> Result<()> {
-    let dir = cli.data_dir.unwrap_or_else(default_data_dir);
-    let posta = Posta::open(&dir).with_context(|| format!("opening {}", dir.display()))?;
     let out = Out { json: cli.json };
+    if let Cmd::Workspaces(cmd) = cli.cmd {
+        let root = cli.data_dir.unwrap_or_else(default_data_dir);
+        return workspaces::run(&root, &out, cmd).await;
+    }
+    let dir = workspaces::data_dir(cli.data_dir, cli.workspace.as_deref())?;
+    let posta = Posta::open(&dir).with_context(|| format!("opening {}", dir.display()))?;
 
     match cli.cmd {
         Cmd::Providers => {
@@ -1081,7 +1094,13 @@ async fn run(cli: Cli) -> Result<()> {
         Cmd::Settings(cmd) => settings::run(&posta, &out, cmd).await?,
         Cmd::Feeds(cmd) => automation::run_feeds(&posta, &out, cmd).await?,
         Cmd::Webhooks(cmd) => automation::run_webhooks(&posta, &out, cmd).await?,
+        Cmd::Workspaces(_) => unreachable!("handled above"),
         Cmd::Daemon => {
+            // One scheduler per workspace: refuse when the app or another
+            // daemon already sends this workspace's posts.
+            let Some(_lock) = posta.scheduler_lock()? else {
+                bail!(posta_core::workspace::SCHEDULER_BUSY);
+            };
             if !out.json {
                 eprintln!(
                     "Posta scheduler running on {}. Ctrl-C to stop.",
