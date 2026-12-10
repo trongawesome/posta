@@ -15,12 +15,24 @@ const T0 = Date.parse("2026-03-01T12:00:00Z");
 let now = T0;
 let nonceN = 0;
 
-/** A fake platform: `routes[path]` answers (a function or a list used in turn). */
+/** A fake platform: `routes[path]` answers (a function or a list used in
+ * turn). `calls.arrived(n)` resolves once `n` requests have arrived (tests
+ * wait on that signal, never on a count of ticks). */
 function platform(routes) {
   const calls = [];
+  const waiters = [];
+  calls.arrived = (n) =>
+    new Promise((resolve) => {
+      if (calls.length >= n) resolve();
+      else waiters.push({ n, resolve });
+    });
   hooks.fetch = async (url, init) => {
     const u = new URL(url);
     calls.push({ path: u.pathname, method: init.method, body: init.body, headers: init.headers });
+    for (const w of waiters.filter((x) => calls.length >= x.n)) {
+      waiters.splice(waiters.indexOf(w), 1);
+      w.resolve();
+    }
     const r = routes[u.pathname];
     const answer = typeof r === "function" ? await r(init, calls) : Array.isArray(r) ? r.shift() : r;
     if (!answer) throw new Error(`no route for ${u.pathname}`);
@@ -86,8 +98,11 @@ beforeEach(() => {
 });
 
 test("worker.js is worker.ts without types", async () => {
-  const { build } = await import(join(here, "..", "build.mjs"));
-  assert.equal(readFileSync(join(here, "..", "worker.js"), "utf8"), build(), "run node crates/posta-core/relay/build.mjs");
+  const { build, lf } = await import(join(here, "..", "build.mjs"));
+  // Compared without regard to line endings (a Windows checkout without
+  // .gitattributes); the Rust test `the_embedded_worker_has_unix_line_endings`
+  // checks the bytes that are deployed.
+  assert.equal(lf(readFileSync(join(here, "..", "worker.js"), "utf8")), build(), "run node crates/posta-core/relay/build.mjs");
   const rs = readFileSync(join(here, "..", "..", "src", "relay", "mod.rs"), "utf8");
   assert.match(rs, new RegExp(`RELAY_VERSION: u32 = ${VERSION};`));
 });
@@ -235,8 +250,9 @@ test("crash during a creating step is unknown", async () => {
   await call("/v1/hold", { plan: plan("a", [{}]) });
   now = T0;
   relay.run(); // never finishes: the instance is gone mid-request
-  for (let i = 0; i < 20; i++) await tick();
-  assert.equal(calls.length, 1);
+  // Waits for the request itself (a count of ticks raced the real
+  // crypto on slower machines, and the run then sent during later tests).
+  await calls.arrived(1);
   const fresh = restart();
   await fresh.run();
   await fresh.run();
@@ -245,14 +261,81 @@ test("crash during a creating step is unknown", async () => {
   assert.equal(r.plans[0].state, "unknown");
 });
 
-test("double cron sends once", async () => {
-  const { call, relay } = setup();
-  const calls = platform({ "/post": async () => { for (let i = 0; i < 5; i++) await tick(); return { json: { id: "1" } }; } });
-  await call("/v1/hold", { plan: plan("a", [{}]) });
-  now = T0;
-  await Promise.all([relay.run(), relay.run(), relay.alarm()]);
-  assert.equal(calls.length, 1);
-  assert.equal((await results(call)).plans[0].state, "done");
+/** Stops the `n`-th storage operation from now. `stopped` is true when
+ * something got there, false when `done` (the work under test) finished
+ * first. */
+function pauseAt(storage, n, done) {
+  const p = storage.pauseAt((_op, _key, i) => i === n);
+  const stopped = Promise.race([p.reached.then(() => true), done.then(() => false, () => false)]).then((hit) => {
+    if (!hit) p.cancel(); // nothing got there: the stop must not catch a later caller
+    return hit;
+  });
+  return { stopped, release: p.release };
+}
+
+test("double cron sends once, at every point a second run can come in", async () => {
+  // A run stopped at each of its storage operations in turn; meanwhile a
+  // second cron run and the alarm arrive. One post, once.
+  for (let n = 0; ; n++) {
+    const { call, relay, storage } = setup();
+    const calls = platform({ "/post": { json: { id: "1" } } });
+    await call("/v1/hold", { plan: plan("a", [{}]) });
+    now = T0;
+    const first = relay.run();
+    const { stopped, release } = pauseAt(storage, n, first);
+    const reached = await stopped;
+    const others = Promise.all([relay.run(), relay.alarm()]);
+    release();
+    await Promise.all([first, others]);
+    assert.equal(calls.length, 1, `stopped at operation ${n}`);
+    assert.equal((await results(call)).plans[0].state, "done");
+    if (!reached) break;
+  }
+});
+
+test("take racing a run: exactly one wins, at every point", async () => {
+  for (let n = 0; ; n++) {
+    const { call, relay, storage } = setup();
+    const calls = platform({ "/post": { json: { id: "1" } } });
+    await call("/v1/hold", { plan: plan("a", [{}]) });
+    now = T0;
+    const run = relay.run();
+    const { stopped, release } = pauseAt(storage, n, run);
+    const reached = await stopped;
+    // The take is answered while the run is stopped (it needs no run).
+    const take = await call("/v1/take", { planIds: ["a"] });
+    release();
+    await run;
+    const answer = take.json.results.a;
+    if (answer === "returned") assert.equal(calls.length, 0, `operation ${n}: given back and sent`);
+    else {
+      assert.ok(["started", "finished"].includes(answer), answer);
+      assert.equal(calls.length, 1);
+    }
+    if (!reached) break;
+  }
+});
+
+test("hold racing a run: the post goes out once, as the relay last accepted it", async () => {
+  for (let n = 0; ; n++) {
+    const { call, relay, storage } = setup();
+    const calls = platform({ "/post": (init) => ({ json: { id: JSON.parse(init.body).text } }) });
+    const v1 = plan("a", [{ steps: [step("post", "publish", "/post", { body: { text: "v1" } })] }]);
+    const v2 = plan("a", [{ steps: [step("post", "publish", "/post", { body: { text: "v2" } })] }]);
+    await call("/v1/hold", { plan: v1 });
+    now = T0;
+    const run = relay.run();
+    const { stopped, release } = pauseAt(storage, n, run);
+    const reached = await stopped;
+    const held = (await call("/v1/hold", { plan: v2 })).json;
+    release();
+    await run;
+    await relay.run(); // a replaced plan goes at the next run
+    assert.equal(calls.length, 1, `operation ${n}`);
+    const sent = JSON.parse(calls[0].body).text;
+    assert.equal(sent, held.result === "held" ? "v2" : "v1", `operation ${n}: ${JSON.stringify(held)}`);
+    if (!reached) break;
+  }
 });
 
 test("late cron sends nothing", async () => {
@@ -267,21 +350,6 @@ test("late cron sends nothing", async () => {
   assert.deepEqual(r.plans[0].segments.map((s) => s.state), ["late", "late"]);
 });
 
-test("take racing a run: exactly one wins", async () => {
-  for (let delay = 0; delay < 6; delay++) {
-    const { call, relay } = setup();
-    const calls = platform({ "/post": { json: { id: "1" } } });
-    await call("/v1/hold", { plan: plan("a", [{}]) });
-    now = T0;
-    const run = relay.run();
-    for (let i = 0; i < delay; i++) await tick();
-    const take = await call("/v1/take", { planIds: ["a"] });
-    await run;
-    const answer = take.json.results.a;
-    if (answer === "returned") assert.equal(calls.length, 0, `delay ${delay}: given back and sent`);
-    else assert.ok(["started", "finished"].includes(answer), answer);
-  }
-});
 
 test("take returns a held plan and refuses one that started", async () => {
   const { call, relay } = setup();
@@ -372,7 +440,7 @@ test("lease take refused while running; a plan without its lease sends nothing",
   await call("/v1/hold", { plan: plan("a", [{}], { auth, secrets: {} }), lease });
   now = T0;
   const run = relay.run();
-  while (calls.length === 0) await tick();
+  await calls.arrived(1);
   assert.equal((await call("/v1/lease/take", { channelId: "ch1" })).json.result, "busy");
   release();
   await run;
@@ -408,4 +476,39 @@ test("one run sends at most the subrequest budget and continues later", async ()
   assert.equal(calls.length, RUN_BUDGET);
   await relay.run();
   assert.equal(calls.length, RUN_BUDGET + 5);
+});
+
+test("a lease handed back while a run starts is never refreshed by the relay too", async () => {
+  // The take is stopped just before it reads the lease, after it looked
+  // for running plans; a run comes in there. Before the fix the run started
+  // refreshing with the very refresh token being handed back (X rotates
+  // it, so one of the two sides was left with a dead one).
+  const { call, relay, storage } = setup();
+  let finishToken;
+  const calls = platform({
+    "/token": () => new Promise((r) => { finishToken = () => r({ json: { a: "new-at", r: "new-rt", e: 7200 } }); }),
+    "/post": { json: { id: "1" } },
+  });
+  const auth = { kind: "lease", refresh: { method: "POST", url: "https://p.test/token", headers: [], body: { kind: "form", fields: [["refresh_token", "{{auth.refreshToken}}"]] } }, map: { accessToken: "/a", refreshToken: "/r", expiresIn: "/e" } };
+  // Runs out within the margin: a run would refresh first.
+  const lease = { channelId: "ch1", gen: 1, tokens: { accessToken: "at", refreshToken: "old-rt", expiresAt: Math.floor(T0 / 1000) + 60 } };
+  await call("/v1/hold", { plan: plan("a", [{}], { auth, secrets: {} }), lease });
+  now = T0;
+  const stop = storage.pauseAt((op, key) => op === "get" && key === "lease:ch1");
+  const take = call("/v1/lease/take", { channelId: "ch1" });
+  await stop.reached;
+  const run = relay.run();
+  // Either the run gets to the platform (it got in) or it ends without.
+  await Promise.race([calls.arrived(1), run]);
+  stop.release();
+  const back = (await take).json;
+  if (finishToken) finishToken();
+  await run;
+  assert.equal(back.result, "returned");
+  assert.equal(back.tokens.refreshToken, "old-rt");
+  assert.equal(calls.filter((c) => c.path === "/token").length, 0, "the relay used the refresh token it was handing back");
+  // The plan comes back to the desktop with nothing sent.
+  await relay.run();
+  assert.equal(calls.length, 0);
+  assert.equal((await results(call)).plans[0].segments[0].error.kind, "lease_back");
 });
