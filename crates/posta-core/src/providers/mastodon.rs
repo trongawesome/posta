@@ -67,6 +67,9 @@ use crate::types::{
 pub const MAX_LENGTH: usize = 500;
 pub const MAX_MEDIA: usize = 4;
 const MEDIA_POLLS: usize = 30;
+/// The largest file the relay sends to Mastodon: a multipart upload is
+/// held in the Worker's memory (128 MB) while it is sent.
+const RELAY_MAX_FILE: u64 = 40 * 1024 * 1024;
 const MEDIA_POLL_WAIT: Duration = Duration::from_secs(2);
 /// Ranges offered: TikTok's, since every value is a count as of now.
 pub const ANALYTICS_DAYS: &[u32] = &[7, 30];
@@ -999,12 +1002,20 @@ impl Provider for Mastodon {
             }
             .into());
         }
-        if input.posts.iter().any(|p| p.media_count > 0) {
-            return Err(crate::messages::Msg::RelayMediaNotYet {
+        input.media_allowed()?;
+        if input
+            .posts
+            .iter()
+            .flat_map(|p| &p.media)
+            .any(|m| m.size > RELAY_MAX_FILE)
+        {
+            return Err(crate::messages::Msg::RelayMediaTooBig {
                 platform: "Mastodon".into(),
+                limit: "40 MB".into(),
             }
             .into());
         }
+        let mut parts = RelayParts::default();
         let base = secret(input.secrets, "instanceUrl").map_err(|e| e.to_string())?;
         let token = secret(input.secrets, "accessToken").map_err(|e| e.to_string())?;
         let mut secrets = std::collections::BTreeMap::new();
@@ -1015,11 +1026,10 @@ impl Provider for Mastodon {
             .and_then(Value::as_str)
             .unwrap_or("public")
             .to_string();
-        let segments = input
-            .posts
-            .iter()
-            .enumerate()
-            .map(|(i, p)| {
+        let mut wait = 0;
+        let mut segments = Vec::new();
+        for (i, p) in input.posts.iter().enumerate() {
+            {
                 // A reply has no settings of its own; `post` reads the
                 // reply's (empty) settings, so replies are public.
                 let vis = if i == 0 { visibility.as_str() } else { "public" };
@@ -1027,10 +1037,64 @@ impl Provider for Mastodon {
                 if i > 0 {
                     body["in_reply_to_id"] = json!(seg_var(i - 1, "id"));
                 }
-                Segment {
-                    post_id: p.post_id.clone(),
-                    delay_minutes: if i == 0 { 0 } else { p.delay_minutes },
-                    steps: vec![Step::new(
+                // Media: uploaded (safe: unattached media is never seen),
+                // then, while Mastodon processes it (202, then 206), asked
+                // for until it has an address.
+                let mut steps = Vec::new();
+                let mut ids = Vec::new();
+                for (k, m) in p.media.iter().enumerate() {
+                    let idx = parts.use_media(i, k, MediaConvert::None);
+                    let mut form = vec![Part {
+                        name: "file".into(),
+                        value: None,
+                        media: Some(idx),
+                        filename: Some("media".into()),
+                    }];
+                    if let Some(alt) = m.alt.as_ref().filter(|a| !a.is_empty()) {
+                        form.push(Part {
+                            name: "description".into(),
+                            value: Some(alt.clone()),
+                            media: None,
+                            filename: None,
+                        });
+                    }
+                    let mut req =
+                        crate::relay::plan::Request::new("POST", format!("{base}/api/v2/media"))
+                            .bearer();
+                    req.body = Body::Multipart { parts: form };
+                    let var = format!("m{k}");
+                    steps.push(
+                        Step::new(&format!("upload {k}"), StepEffect::Safe, req)
+                            .extract(&var, "/id"),
+                    );
+                    let runs = if m.mime.starts_with("video/") { 30 } else { 5 };
+                    wait = wait.max(runs);
+                    steps.push(
+                        Step::new(
+                            &format!("upload {k} ready"),
+                            StepEffect::Safe,
+                            crate::relay::plan::Request::new(
+                                "GET",
+                                format!("{base}/api/v1/media/{{{{v.{var}}}}}"),
+                            )
+                            .bearer(),
+                        )
+                        .poll(poll_runs(
+                            Match {
+                                pointer: "/url".into(),
+                                values: vec![],
+                                present: true,
+                            },
+                            None,
+                            runs,
+                        )),
+                    );
+                    ids.push(format!("{{{{v.{var}}}}}"));
+                }
+                if !ids.is_empty() {
+                    body["media_ids"] = json!(ids);
+                }
+                steps.push(Step::new(
                         "status",
                         StepEffect::PublishDedup,
                         crate::relay::plan::Request::new("POST", format!("{base}/api/v1/statuses"))
@@ -1047,19 +1111,26 @@ impl Provider for Mastodon {
                         message: Some(
                             "Mastodon rejected the access token; reconnect the channel".into(),
                         ),
-                    })],
+                    }));
+                segments.push(Segment {
+                    post_id: p.post_id.clone(),
+                    delay_minutes: if i == 0 { 0 } else { p.delay_minutes },
+                    steps,
                     release: ReleaseTemplate {
                         id: "{{v.id}}".into(),
                         url: "{{v.url}}".into(),
                         meta: Value::Null,
+                        url_fallback: None,
                     },
-                }
-            })
-            .collect();
+                });
+            }
+        }
         Ok(RelayParts {
             auth: Auth::Static,
             segments,
             secrets,
+            media: parts.media,
+            wait_minutes: wait * 2,
         })
     }
 

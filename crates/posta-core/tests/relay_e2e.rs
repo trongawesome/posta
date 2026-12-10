@@ -249,3 +249,294 @@ async fn editing_takes_the_post_back_from_the_real_worker() {
         PostStatus::Published
     );
 }
+
+// ------------------------------------------------- media: Instagram
+
+/// The bucket the Worker has bound, reached the way the desktop reaches R2
+/// (its S3 interface): both write the same objects.
+struct WorkerBucket {
+    url: String,
+}
+
+#[async_trait::async_trait]
+impl media_host::MediaHost for WorkerBucket {
+    async fn upload(
+        &self,
+        key: &str,
+        bytes: Vec<u8>,
+        content_type: &str,
+    ) -> std::result::Result<String, providers::ProviderError> {
+        let r = reqwest::Client::new()
+            .put(format!("{}/__bucket/{key}", self.url))
+            .header("content-type", content_type)
+            .body(bytes)
+            .send()
+            .await
+            .unwrap();
+        assert!(r.status().is_success());
+        Ok(format!("https://r2.test/{key}"))
+    }
+    async fn delete(&self, key: &str) -> std::result::Result<(), providers::ProviderError> {
+        reqwest::Client::new()
+            .delete(format!("{}/__bucket/{key}", self.url))
+            .send()
+            .await
+            .unwrap();
+        Ok(())
+    }
+}
+
+async fn bucket_keys(w: &Worker) -> Vec<String> {
+    reqwest::get(format!("{}/__bucket", w.url))
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap()
+}
+
+/// A plain HTTP GET from a wiremock handler (which can't await): Instagram
+/// fetching the picture from the link in the container request.
+fn fetch(url: &str) -> (u16, Vec<u8>) {
+    use std::io::{Read, Write};
+    let rest = url.strip_prefix("http://").expect("a local link");
+    let (host, path) = rest.split_once('/').unwrap();
+    let mut s = std::net::TcpStream::connect(host).unwrap();
+    write!(
+        s,
+        "GET /{path} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n"
+    )
+    .unwrap();
+    let mut out = Vec::new();
+    s.read_to_end(&mut out).unwrap();
+    let split = out.windows(4).position(|w| w == b"\r\n\r\n").unwrap();
+    let head = String::from_utf8_lossy(&out[..split]).into_owned();
+    let status = head.split(' ').nth(1).unwrap().parse().unwrap();
+    (status, out[split + 4..].to_vec())
+}
+
+#[derive(Default)]
+struct Ig {
+    token: String,
+    /// The bytes Instagram fetched for each container, by container id.
+    fetched: Vec<(u16, Vec<u8>)>,
+    checks: u32,
+    publishes: u32,
+    log: Vec<String>,
+}
+
+const IG_USER: &str = "17841400000000009";
+
+fn instagram(s: &mut Ig, req: &wiremock::Request) -> wiremock::ResponseTemplate {
+    use wiremock::ResponseTemplate as R;
+    let p = req.url.path().to_string();
+    s.log.push(format!("{} {p}", req.method));
+    let ok = |v: serde_json::Value| R::new(200).set_body_json(v);
+    match (req.method.as_str(), p.as_str()) {
+        ("POST", "/oauth/access_token") => {
+            return ok(json!({"access_token": "short", "user_id": 1,
+                "permissions": "instagram_business_basic,instagram_business_content_publish"}));
+        }
+        ("GET", "/access_token") => {
+            s.token = "long".into();
+            return ok(
+                json!({"access_token": "long", "token_type": "bearer", "expires_in": 5_184_000}),
+            );
+        }
+        _ => {}
+    }
+    let auth = req
+        .headers
+        .get("authorization")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or_default();
+    if auth != format!("Bearer {}", s.token) {
+        return R::new(400).set_body_json(
+            json!({"error": {"message": "Invalid OAuth access token", "code": 190}}),
+        );
+    }
+    let parts: Vec<&str> = p.trim_start_matches('/').split('/').skip(1).collect();
+    let body: serde_json::Value = serde_json::from_slice(&req.body).unwrap_or_default();
+    match (req.method.as_str(), parts.as_slice()) {
+        ("GET", ["me"]) => ok(json!({"user_id": IG_USER, "username": "maya", "name": "Maya"})),
+        ("POST", [u, "media"]) if *u == IG_USER => {
+            let link = body["image_url"].as_str().unwrap_or_default().to_string();
+            let got = fetch(&link);
+            let status = got.0;
+            s.fetched.push(got);
+            if status != 200 {
+                return R::new(400)
+                    .set_body_json(json!({"error": {"message": "Media download has failed"}}));
+            }
+            ok(json!({"id": format!("c{}", s.fetched.len())}))
+        }
+        ("POST", [u, "media_publish"]) if *u == IG_USER => {
+            s.publishes += 1;
+            ok(json!({"id": "m1"}))
+        }
+        ("GET", ["m1"]) => ok(json!({"id": "m1", "permalink": "https://www.instagram.com/p/m1/"})),
+        ("GET", [c]) if c.starts_with('c') => {
+            s.checks += 1;
+            // Still processing through the first run's checks.
+            let code = if s.checks <= 2 {
+                "IN_PROGRESS"
+            } else {
+                "FINISHED"
+            };
+            ok(json!({"status_code": code, "status": code}))
+        }
+        _ => R::new(404).set_body_json(json!({"error": {"message": "unknown path"}})),
+    }
+}
+
+#[tokio::test]
+async fn an_instagram_picture_goes_out_from_the_real_worker_through_its_own_link() {
+    if !node_ok() {
+        eprintln!("note: Node 18 or later is not installed; the relay end-to-end test is skipped");
+        return;
+    }
+    let b64 = |b: &[u8]| base64::engine::general_purpose::STANDARD.encode(b);
+    let (auth, data) = (b64(&[7u8; 32]), b64(&[8u8; 32]));
+    let w = start(&auth, &data);
+    let server = wiremock::MockServer::start().await;
+    let ig = std::sync::Arc::new(std::sync::Mutex::new(Ig::default()));
+    let st = ig.clone();
+    wiremock::Mock::given(wiremock::matchers::any())
+        .respond_with(move |req: &wiremock::Request| instagram(&mut st.lock().unwrap(), req))
+        .mount(&server)
+        .await;
+
+    let dir = tempfile::tempdir().unwrap();
+    let clock = MockClock::new(common::t0());
+    let mut registry = ProviderRegistry::new();
+    registry.register(std::sync::Arc::new(
+        providers::instagram::Instagram::new(
+            providers::http::HttpClient::default(),
+            "https://bounce.example/instagram",
+        )
+        .with_base(&server.uri()),
+    ));
+    let posta = Posta::open_with(
+        dir.path(),
+        PostaOptions {
+            clock: std::sync::Arc::new(clock.clone()),
+            secrets: Box::new(MemorySecretStore::default()),
+            registry,
+            config: SchedulerConfig::default(),
+        },
+    )
+    .unwrap();
+    // The media bucket is the R2 bucket bound to the Worker.
+    posta
+        .set_media_bucket(BucketConfig {
+            endpoint: "https://acc.r2.cloudflarestorage.com".into(),
+            region: "auto".into(),
+            bucket: "posta-media".into(),
+            access_key_id: "key".into(),
+            secret_access_key: "secret".into(),
+            public_base_url: None,
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    posta.set_media_host(Some(std::sync::Arc::new(WorkerBucket {
+        url: w.url.clone(),
+    })));
+
+    // Sign in (Instagram's browser step played here).
+    let mut app = Fields::new();
+    app.insert("client_id".into(), json!("ig-app"));
+    app.insert("client_secret".into(), json!("ig-secret"));
+    let begin = posta.begin_connect("instagram", app).await.unwrap();
+    let q = common::platform::query_of(&begin.auth_url);
+    let p2 = posta.clone();
+    let sid = begin.session_id.clone();
+    let waiting = tokio::spawn(async move { p2.finish_connect(&sid).await });
+    common::platform::redirect(&q, &[("code", "code-1"), ("state", &q["state"])]).await;
+    let ch = match waiting.await.unwrap().unwrap() {
+        ConnectOutcome::Connected { channel, .. } => channel,
+        other => panic!("expected a channel, got {other:?}"),
+    };
+
+    posta.relay_attach(&w.url, &auth, &data).await.unwrap();
+    let set_time = |t: chrono::DateTime<chrono::Utc>| {
+        clock.set(t);
+        control(&w, "/__time", json!({ "ms": t.timestamp_millis() }))
+    };
+    set_time(common::t0()).await;
+
+    let png = common::platform::png(dir.path());
+    let media = posta.import_media(png).await.unwrap().id;
+    let at = common::t0() + Duration::hours(1);
+    let posts = posta
+        .create_post(NewPost {
+            channel_ids: vec![ch.id.clone()],
+            content: "from the relay".into(),
+            media: vec![media],
+            per_channel: [(
+                ch.id.clone(),
+                ChannelOverride {
+                    content: None,
+                    settings: Some(json!({"post_type": "post"})),
+                },
+            )]
+            .into(),
+            publish_at: Some(at),
+            mode: PostMode::Schedule,
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    // A relay without the media bucket bound can't serve the picture.
+    let (from, why) = posta.relay_route(&posts[0].id).await.unwrap();
+    assert_eq!(from, SendFrom::ThisComputer);
+    assert!(why.unwrap().contains("R2"));
+    // Deployed with the bucket bound.
+    posta
+        .relay_record_deploy_for_tests(Some("posta-media"))
+        .unwrap();
+    let (_, why) = posta.relay_route(&posts[0].id).await.unwrap();
+    assert_eq!(why, None, "nothing keeps it from the relay now");
+    let r = posta.relay_sync().await.unwrap();
+    assert_eq!(r.handed, 1, "{r:?}");
+    let keys = bucket_keys(&w).await;
+    assert_eq!(keys.len(), 1);
+    assert!(keys[0].starts_with("posta/relay/"), "{keys:?}");
+    assert!(keys[0].ends_with(".jpg"), "converted to JPEG: {keys:?}");
+    // The free-plan estimate counts the platform fetching the file.
+    let status = posta.relay_status().await.unwrap();
+    assert_eq!(status.daily_requests_estimate, 24 * 60 * 3 + 5);
+
+    // The computer is off. At its time: the container is made from the
+    // relay's link, which Instagram fetches; it is still processing.
+    set_time(at + Duration::seconds(30)).await;
+    control(&w, "/__run", json!({})).await;
+    {
+        let s = ig.lock().unwrap();
+        assert_eq!(s.fetched.len(), 1);
+        assert_eq!(s.fetched[0].0, 200);
+        assert_eq!(&s.fetched[0].1[..2], &[0xFF, 0xD8], "a JPEG");
+        assert_eq!(s.publishes, 0);
+    }
+    // A minute later (two cron runs at once): finished, published once.
+    set_time(at + Duration::minutes(2)).await;
+    control(&w, "/__run", json!({})).await;
+    control(&w, "/__run", json!({})).await;
+    assert_eq!(ig.lock().unwrap().publishes, 1);
+    assert!(
+        bucket_keys(&w).await.is_empty(),
+        "the relay deleted the file"
+    );
+
+    // The computer is back: the result comes home.
+    let r = posta.relay_sync().await.unwrap();
+    assert_eq!(r.results, 1, "{r:?}");
+    let got = posta.get_post(&posts[0].id).await.unwrap();
+    assert_eq!(got.status, PostStatus::Published);
+    assert_eq!(
+        got.release_url.as_deref(),
+        Some("https://www.instagram.com/p/m1/")
+    );
+    posta.tick().await.unwrap();
+    assert_eq!(ig.lock().unwrap().publishes, 1, "not published again here");
+}

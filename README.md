@@ -24,7 +24,16 @@ All seven are tested only against stand-in servers that imitate each platform's 
 
 Other things to know:
 
-- Posts are only published while something on your computer is running Posta's scheduler: the desktop app, or `posta daemon`. If your computer is off or asleep at the scheduled time, the post goes out when Posta next runs; a post more than 10 minutes late waits for you to send or skip it.
+- Posts are only published while something on your computer is running Posta's scheduler: the desktop app, or `posta daemon`. If your computer is off or asleep at the scheduled time, the post goes out when Posta next runs; a post more than 10 minutes late waits for you to send or skip it. The exception is a post you let your own relay send ([docs/guides/relay.md](docs/guides/relay.md)):
+
+  | Platform | The relay sends it while your computer is off |
+  |---|---|
+  | Instagram, Threads | Yes, with pictures, video and carousels (files from your R2 media bucket) |
+  | X | Text and pictures up to 5 MB; not video or GIFs |
+  | Bluesky | Text, mentions and pictures; not video or GIFs |
+  | Mastodon | Threads, with pictures and video (single posts are held by Mastodon itself) |
+  | Facebook | Held by Facebook itself |
+  | LinkedIn, TikTok | No: these need your computer on (the guide says why) |
 - On Linux, account sign-ins are kept by the Secret Service (GNOME Keyring, KWallet or another provider), which must be installed and running. Posta has not been built or tested on Linux yet.
 
 ## Build and run from source

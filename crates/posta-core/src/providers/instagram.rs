@@ -1160,8 +1160,301 @@ impl Provider for Instagram {
         self.publisher(secrets)?.recent_media(limit).await
     }
 
+    fn relay_plan(
+        &self,
+        input: &crate::relay::plan::RelayInput,
+    ) -> Result<crate::relay::plan::RelayParts, String> {
+        let relay = IgRelay {
+            base: format!("{}/{GRAPH_VERSION}", self.graph_base),
+            token_in: TokenIn::Bearer,
+            read_secret: None,
+        };
+        let ig_user = input
+            .secrets
+            .get(USER_ID)
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        relay.plan(input, ig_user, &profile_url(input.secrets))
+    }
+
     fn live_edit(&self) -> LiveEditInfo {
         super::instagram::no_live_edit()
+    }
+}
+
+// ------------------------------------------------------------------ relay
+
+/// How a relay plan reaches the Graph API: the host and where the token
+/// goes, for both sign-in routes.
+pub(crate) struct IgRelay {
+    /// `https://<host>/<version>`.
+    pub base: String,
+    pub token_in: TokenIn,
+    /// The secret that reads (status, permalink) when it is not the access
+    /// token (Facebook Login: `userAccessToken`).
+    pub read_secret: Option<&'static str>,
+}
+
+/// Runs a container status is asked at, about a minute apart: Meta asks
+/// for "once per minute, for no more than 5 minutes" for images; a video
+/// gets half an hour.
+const RELAY_IMAGE_RUNS: u32 = 5;
+const RELAY_VIDEO_RUNS: u32 = 30;
+
+impl IgRelay {
+    fn request(&self, method: &str, path: &str, read: bool) -> crate::relay::plan::Request {
+        use crate::relay::plan::Request;
+        let token = match (read, self.read_secret) {
+            (true, Some(s)) => format!("{{{{secret.{s}}}}}"),
+            _ => "{{auth.accessToken}}".to_string(),
+        };
+        let url = format!("{}/{path}", self.base);
+        match self.token_in {
+            TokenIn::Bearer => {
+                Request::new(method, url).header("Authorization", format!("Bearer {token}"))
+            }
+            TokenIn::Query => {
+                let sep = if path.contains('?') { '&' } else { '?' };
+                Request::new(method, format!("{url}{sep}access_token={token}"))
+            }
+        }
+    }
+
+    /// A container status step that waits for `FINISHED` over `runs` runs.
+    fn wait_for(&self, name: &str, var: &str, runs: u32) -> crate::relay::plan::Step {
+        use crate::relay::plan::{Match, Step, StepEffect, poll_runs};
+        Step::new(
+            name,
+            StepEffect::Safe,
+            self.request("GET", &format!("{{{{v.{var}}}}}?fields=status_code,status"), true),
+        )
+        .poll(poll_runs(
+            Match::any_of("/status_code", &["FINISHED"]),
+            Some(Match::any_of("/status_code", &["ERROR", "EXPIRED"])),
+            runs,
+        ))
+    }
+
+    /// The plan for a post and its thread (comments): containers (safe:
+    /// invisible until published, so a repeat leaves at most an unused
+    /// container that expires in a day), their status polled over several
+    /// runs, then `media_publish` (creating, never repeated: Meta does not
+    /// say a repeat is recognised), then the permalink (optional).
+    pub(crate) fn plan(
+        &self,
+        input: &crate::relay::plan::RelayInput,
+        ig_user: &str,
+        profile: &str,
+    ) -> Result<crate::relay::plan::RelayParts, String> {
+        use crate::messages::Msg;
+        use crate::relay::plan::{
+            ClassAs, ClassifyRule, MediaConvert, RelayParts, ReleaseTemplate, Segment, Step,
+            StepEffect, media_url, seg_var,
+        };
+        input.media_allowed()?;
+        if ig_user.is_empty() {
+            return Err(Msg::ChannelNeedsReconnect.into());
+        }
+        let mut parts = RelayParts::default();
+        let token = oauth::access_token(input.secrets).map_err(|e| e.to_string())?;
+        parts.secrets.insert("accessToken".into(), token.to_string());
+        if let Some(s) = self.read_secret
+            && let Some(v) = input.secrets.get(s).and_then(Value::as_str)
+        {
+            parts.secrets.insert(s.into(), v.into());
+        }
+        let read_secret = self.read_secret.filter(|s| parts.secrets.contains_key(*s));
+        let me = IgRelay {
+            base: self.base.clone(),
+            token_in: self.token_in,
+            read_secret,
+        };
+        let blocked = ClassifyRule {
+            status: None,
+            contains: Some("blocked".into()),
+            class: ClassAs::Unclear,
+            message: None,
+        };
+        let mut wait = 0;
+        for (i, p) in input.posts.iter().enumerate() {
+            let outgoing = OutgoingPost {
+                post_id: p.post_id.clone(),
+                content: p.content.clone(),
+                media: p
+                    .media
+                    .iter()
+                    .map(|m| MediaFile {
+                        mime: m.mime.clone(),
+                        alt: m.alt.clone(),
+                        thumbnail_ms: m.thumbnail_ms,
+                        ..Default::default()
+                    })
+                    .collect(),
+                settings: p.settings.clone(),
+            };
+            validate_post(&outgoing, i > 0)?;
+            if i > 0 {
+                // A comment on the first post.
+                let comment = Step::new(
+                    "comment",
+                    StepEffect::Publish,
+                    me.request("POST", &format!("{}/comments", seg_var(0, "mediaId")), false)
+                        .json(json!({ "message": p.content })),
+                )
+                .extract("id", "/id");
+                parts.segments.push(Segment {
+                    post_id: p.post_id.clone(),
+                    delay_minutes: p.delay_minutes,
+                    steps: vec![comment],
+                    release: ReleaseTemplate {
+                        id: "{{v.id}}".into(),
+                        url: seg_var(0, "permalink"),
+                        meta: Value::Null,
+                        url_fallback: Some(profile.into()),
+                    },
+                });
+                continue;
+            }
+            let story = p.settings["post_type"].as_str() == Some("story");
+            let single = p.media.len() == 1;
+            if story && !single {
+                return Err(Msg::RelayStoriesOne.into());
+            }
+            let carousel = !single;
+            let collaborators = if story { Vec::new() } else { collaborators(&outgoing) };
+            let made_with_ai = flag(&p.settings, "made_with_ai");
+            let trial = flag(&p.settings, "is_trial_reel");
+            let mut steps = Vec::new();
+            let mut children = Vec::new();
+            for (k, m) in p.media.iter().enumerate() {
+                let video = m.mime == "video/mp4";
+                if video && single && !story && m.cover {
+                    return Err(Msg::RelayCoverImage.into());
+                }
+                let convert = if !video && m.mime != "image/jpeg" {
+                    MediaConvert::Jpeg
+                } else {
+                    MediaConvert::None
+                };
+                let idx = parts.use_media(i, k, convert);
+                let mut body = Map::new();
+                body.insert(
+                    if video { "video_url" } else { "image_url" }.into(),
+                    json!(media_url(idx)),
+                );
+                if story {
+                    body.insert("media_type".into(), json!("STORIES"));
+                } else if video {
+                    body.insert("media_type".into(), json!(if single { "REELS" } else { "VIDEO" }));
+                }
+                if carousel {
+                    body.insert("is_carousel_item".into(), json!(true));
+                }
+                if video && !story && let Some(ms) = m.thumbnail_ms {
+                    body.insert("thumb_offset".into(), json!(ms));
+                }
+                if let Some(alt) = m.alt.as_deref().filter(|a| !a.is_empty())
+                    && !story
+                    && !video
+                {
+                    body.insert("alt_text".into(), json!(alt));
+                }
+                if single && !collaborators.is_empty() {
+                    body.insert(
+                        "collaborators".into(),
+                        json!(serde_json::to_string(&collaborators).unwrap_or_default()),
+                    );
+                }
+                if made_with_ai && !carousel {
+                    body.insert("is_ai_generated".into(), json!(true));
+                }
+                if trial {
+                    let strategy = match p.settings["graduation_strategy"].as_str() {
+                        Some("SS_PERFORMANCE") => "SS_PERFORMANCE",
+                        _ => "MANUAL",
+                    };
+                    body.insert(
+                        "trial_params".into(),
+                        json!(json!({ "graduation_strategy": strategy }).to_string()),
+                    );
+                }
+                if single {
+                    body.insert("caption".into(), json!(p.content));
+                }
+                let var = format!("c{k}");
+                steps.push(
+                    Step::new(
+                        &format!("container {k}"),
+                        StepEffect::Safe,
+                        me.request("POST", &format!("{ig_user}/media"), false)
+                            .json(Value::Object(body)),
+                    )
+                    .extract(&var, "/id"),
+                );
+                let runs = if video { RELAY_VIDEO_RUNS } else { RELAY_IMAGE_RUNS };
+                wait = wait.max(runs);
+                steps.push(me.wait_for(&format!("container {k} ready"), &var, runs));
+                children.push(format!("{{{{v.{var}}}}}"));
+            }
+            let creation = if carousel {
+                let mut body = json!({
+                    "media_type": "CAROUSEL",
+                    "children": children.join(","),
+                    "caption": p.content,
+                });
+                if !collaborators.is_empty() {
+                    body["collaborators"] = json!(serde_json::to_string(&collaborators).unwrap_or_default());
+                }
+                if made_with_ai {
+                    body["is_ai_generated"] = json!(true);
+                }
+                steps.push(
+                    Step::new(
+                        "carousel",
+                        StepEffect::Safe,
+                        me.request("POST", &format!("{ig_user}/media"), false).json(body),
+                    )
+                    .extract("carousel", "/id"),
+                );
+                steps.push(me.wait_for("carousel ready", "carousel", RELAY_IMAGE_RUNS));
+                wait += RELAY_IMAGE_RUNS;
+                "{{v.carousel}}"
+            } else {
+                "{{v.c0}}"
+            };
+            steps.push(
+                Step::new(
+                    "publish",
+                    StepEffect::Publish,
+                    me.request("POST", &format!("{ig_user}/media_publish"), false)
+                        .json(json!({ "creation_id": creation })),
+                )
+                .extract("mediaId", "/id")
+                .classify(blocked.clone()),
+            );
+            steps.push(
+                Step::new(
+                    "permalink",
+                    StepEffect::Safe,
+                    me.request("GET", "{{v.mediaId}}?fields=permalink", true),
+                )
+                .extract("permalink", "/permalink")
+                .optional(),
+            );
+            parts.segments.push(Segment {
+                post_id: p.post_id.clone(),
+                delay_minutes: 0,
+                steps,
+                release: ReleaseTemplate {
+                    id: "{{v.mediaId}}".into(),
+                    url: "{{v.permalink}}".into(),
+                    meta: Value::Null,
+                    url_fallback: Some(profile.into()),
+                },
+            });
+        }
+        parts.wait_minutes = wait * 2;
+        Ok(parts)
     }
 }
 

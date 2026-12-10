@@ -1277,7 +1277,8 @@ impl Posta {
                 let mut st = c.prepare(
                     "SELECT h.key FROM hosted_media h LEFT JOIN posts p ON p.id = h.post_id \
                      WHERE (?1 IS NULL OR h.post_id = ?1) \
-                       AND (p.id IS NULL OR p.status <> 'publishing' OR ?1 IS NOT NULL)",
+                       AND (p.id IS NULL OR p.status <> 'publishing' OR ?1 IS NOT NULL) \
+                       AND (p.id IS NULL OR p.handed_off <> 2 OR h.key NOT LIKE 'posta/relay/%')",
                 )?;
                 let rows = st.query_map(params![post_id], |r| r.get(0))?;
                 Ok(rows.collect::<rusqlite::Result<_>>()?)

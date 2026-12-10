@@ -7,7 +7,7 @@ import { dirname, join } from "node:path";
 import test, { beforeEach } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import worker, { PostaRelay, RUN_BUDGET, VERSION, hooks } from "../worker.js";
+import worker, { MEDIA_LINK_TTL_MS, PostaRelay, RUN_BUDGET, VERSION, hooks, mediaLink } from "../worker.js";
 import { FakeBucket, FakeStorage, randomKey, replyOk, signedHeaders, tick } from "./fakes.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -453,10 +453,10 @@ test("lease take refused while running; a plan without its lease sends nothing",
 });
 
 test("media come from the bound bucket", async () => {
-  const { call, relay } = setup({ MEDIA: new FakeBucket({ "k/1.png": "PNGDATA" }) });
+  const { call, relay } = setup({ MEDIA: new FakeBucket({ "posta/relay/a/0.png": "PNGDATA" }) });
   const calls = platform({ "/upload": { json: { id: "m1" } }, "/post": { json: { id: "p1" } } });
   const up = { name: "upload", effect: "safe", request: { method: "POST", url: "https://p.test/upload", headers: [], body: { kind: "multipart", parts: [{ name: "file", media: 0, filename: "a.png" }, { name: "alt", value: "hi" }] } }, extract: { media: "/id" } };
-  const p = plan("a", [{ steps: [up, step("post", "publish", "/post", { body: { media: ["{{v.media}}"] } })] }], { media: [{ key: "k/1.png", mime: "image/png" }] });
+  const p = plan("a", [{ steps: [up, step("post", "publish", "/post", { body: { media: ["{{v.media}}"] } })] }], { media: [{ key: "posta/relay/a/0.png", mime: "image/png" }] });
   await call("/v1/hold", { plan: p });
   now = T0;
   await relay.run();
@@ -511,4 +511,343 @@ test("a lease handed back while a run starts is never refreshed by the relay too
   await relay.run();
   assert.equal(calls.length, 0);
   assert.equal((await results(call)).plans[0].segments[0].error.kind, "lease_back");
+});
+
+// ------------------------------------------------------------------ media
+
+const KEY = "posta/relay/a/0.jpg";
+
+function bytesOf(n) {
+  const b = new Uint8Array(n);
+  for (let i = 0; i < n; i++) b[i] = (i * 7 + 3) % 251;
+  return b;
+}
+
+async function get(env, url, headers = {}, method = "GET") {
+  return worker.fetch(new Request(url, { method, headers }), env);
+}
+
+test("media links: the object at the right signature, until the link runs out", async () => {
+  for (const size of [0, 1, 1000, 1024 * 1024 + 3]) {
+    const bytes = bytesOf(size);
+    const { env } = setup({ MEDIA: new FakeBucket({ [KEY]: { bytes, type: "image/jpeg" } }) });
+    now = T0;
+    const exp = Math.floor((now + MEDIA_LINK_TTL_MS) / 1000);
+    const link = await mediaLink(env, "https://relay.test", KEY, exp);
+    const ok = await get(env, link);
+    assert.equal(ok.status, 200, `size ${size}`);
+    assert.equal(ok.headers.get("content-type"), "image/jpeg");
+    assert.equal(ok.headers.get("content-length"), String(size));
+    assert.equal(ok.headers.get("cache-control"), "private, no-store");
+    assert.deepEqual(new Uint8Array(await ok.arrayBuffer()), bytes);
+    const head = await get(env, link, {}, "HEAD");
+    assert.equal(head.status, 200);
+    assert.equal(head.headers.get("content-length"), String(size));
+  }
+  const bytes = bytesOf(100);
+  const { env } = setup({ MEDIA: new FakeBucket({ [KEY]: { bytes, type: "image/jpeg" }, "posta/other/x.jpg": "secret" }) });
+  now = T0;
+  const exp = Math.floor((now + MEDIA_LINK_TTL_MS) / 1000);
+  const link = await mediaLink(env, "https://relay.test", KEY, exp);
+  // A wrong signature, another key under it, a changed expiry: the same 404.
+  const bad = new URL(link);
+  bad.searchParams.set("s", "0".repeat(64));
+  assert.equal((await get(env, bad.toString())).status, 404);
+  const later = new URL(link);
+  later.searchParams.set("e", String(exp + 3600));
+  assert.equal((await get(env, later.toString())).status, 404);
+  const other = await mediaLink(env, "https://relay.test", "posta/other/x.jpg", exp);
+  assert.equal((await get(env, other)).status, 404, "only keys under posta/relay/ are served");
+  const { env: env2 } = setup({ MEDIA: env.MEDIA });
+  const foreign = await mediaLink(env2, "https://relay.test", KEY, exp);
+  assert.equal((await get(env, foreign)).status, 404, "a link signed with another relay's key");
+  assert.equal((await get(env, "https://relay.test/m/x")).status, 404);
+  // Ranges, as a platform fetching a video asks.
+  let r = await get(env, link, { range: "bytes=10-19" });
+  assert.equal(r.status, 206);
+  assert.equal(r.headers.get("content-range"), "bytes 10-19/100");
+  assert.deepEqual(new Uint8Array(await r.arrayBuffer()), bytes.slice(10, 20));
+  r = await get(env, link, { range: "bytes=-5" });
+  assert.equal(r.headers.get("content-range"), "bytes 95-99/100");
+  r = await get(env, link, { range: "bytes=90-" });
+  assert.deepEqual(new Uint8Array(await r.arrayBuffer()), bytes.slice(90));
+  assert.equal((await get(env, link, { range: "bytes=200-300" })).status, 416);
+  assert.equal((await get(env, link, { range: "bytes=5-1" })).status, 416);
+  assert.equal((await get(env, link, { range: "lines=1-2" })).status, 416);
+  // Run out: refused.
+  now = exp * 1000 + 1;
+  assert.equal((await get(env, link)).status, 404);
+  // A missing object.
+  delete env.MEDIA.objects[KEY];
+  now = T0;
+  assert.equal((await get(env, link)).status, 404);
+  // No bucket bound.
+  assert.equal((await get({ ...env, MEDIA: undefined }, link)).status, 404);
+});
+
+/** An Instagram-like plan: a container made from a media link, its status
+ * polled over several runs, then one publish. */
+function containerPlan(id, more = {}) {
+  const container = {
+    name: "container",
+    effect: "safe",
+    request: { method: "POST", url: "https://p.test/container", headers: [], body: { kind: "json", value: { image_url: "{{media.0.url}}" } } },
+    extract: { c: "/id" },
+  };
+  const status = {
+    name: "ready",
+    effect: "safe",
+    request: { method: "GET", url: "https://p.test/status/{{v.c}}", headers: [], body: { kind: "none" } },
+    poll: { until: { pointer: "/status_code", in: ["FINISHED"] }, failIf: { pointer: "/status_code", in: ["ERROR", "EXPIRED"] }, attempts: 1, waitSeconds: 0, runs: more.runs ?? 5, runWaitSeconds: 60 },
+  };
+  const publish = step("publish", "publish", "/publish", { body: { creation_id: "{{v.c}}" } });
+  return plan(id, [{ steps: [container, status, publish] }], {
+    media: [{ key: `posta/relay/${id}/0.jpg`, mime: "image/jpeg", size: 4 }],
+    mediaBase: "https://relay.test",
+  });
+}
+
+/** A platform that fetches the media link when a container is made, as
+ * Instagram does; `statuses` answer the status checks in turn. */
+function instagram(env, statuses, publish = { json: { id: "media-1" } }) {
+  const fetched = [];
+  const calls = platform({
+    "/container": async (init) => {
+      const url = JSON.parse(init.body).image_url;
+      const r = await get(env, url);
+      fetched.push({ status: r.status, bytes: r.status === 200 ? new Uint8Array(await r.arrayBuffer()) : null, url });
+      return r.status === 200 ? { json: { id: "c1" } } : { status: 400, json: { error: { message: "Media download has failed" } } };
+    },
+    "/status/c1": () => ({ json: { status_code: statuses.shift() ?? "IN_PROGRESS" } }),
+    "/publish": typeof publish === "function" ? publish : () => publish,
+  });
+  return { calls, fetched };
+}
+
+test("a container is polled over several runs and published once; its media leave the bucket", async () => {
+  const bucket = new FakeBucket({ "posta/relay/a/0.jpg": { bytes: "JPEG", type: "image/jpeg" } });
+  const { call, relay, env } = setup({ MEDIA: bucket });
+  const { calls, fetched } = instagram(env, ["IN_PROGRESS", "IN_PROGRESS", "FINISHED"]);
+  await call("/v1/hold", { plan: containerPlan("a") });
+  now = T0;
+  await relay.run();
+  assert.equal(fetched.length, 1);
+  assert.equal(fetched[0].status, 200);
+  assert.equal(new TextDecoder().decode(fetched[0].bytes), "JPEG");
+  assert.equal((await results(call)).states.a, "waiting");
+  // The same minute: nothing asked again.
+  await relay.run();
+  assert.equal(calls.filter((c) => c.path === "/status/c1").length, 1);
+  now += 61_000;
+  await relay.run();
+  assert.equal((await results(call)).states.a, "waiting");
+  now += 61_000;
+  await relay.run();
+  const r = await results(call);
+  assert.equal(r.plans[0].state, "done");
+  assert.equal(r.plans[0].segments[0].release.id, "media-1");
+  assert.deepEqual(calls.map((c) => c.path), ["/container", "/status/c1", "/status/c1", "/status/c1", "/publish"]);
+  assert.equal(calls.filter((c) => c.path === "/container").length, 1, "the container is made once");
+  assert.equal(bucket.objects["posta/relay/a/0.jpg"], undefined, "media deleted once the plan is final");
+  assert.ok(bucket.calls.some(([op, keys]) => op === "delete" && keys.includes("posta/relay/a/0.jpg")));
+});
+
+test("a container that never finishes fails after its runs, with nothing published", async () => {
+  const { call, relay, env } = setup({ MEDIA: new FakeBucket({ "posta/relay/a/0.jpg": "JPEG" }) });
+  const { calls } = instagram(env, []);
+  await call("/v1/hold", { plan: containerPlan("a", { runs: 3 }) });
+  now = T0;
+  for (let i = 0; i < 6; i++) {
+    await relay.run();
+    now += 61_000;
+  }
+  const r = await results(call);
+  assert.equal(r.plans[0].state, "failed");
+  assert.match(r.plans[0].segments[0].error.message, /did not finish in time/);
+  assert.equal(calls.filter((c) => c.path === "/status/c1").length, 3);
+  assert.equal(calls.filter((c) => c.path === "/publish").length, 0);
+});
+
+test("a container in error fails without publishing", async () => {
+  const { call, relay, env } = setup({ MEDIA: new FakeBucket({ "posta/relay/a/0.jpg": "JPEG" }) });
+  const { calls } = instagram(env, ["ERROR"]);
+  await call("/v1/hold", { plan: containerPlan("a") });
+  now = T0;
+  await relay.run();
+  assert.equal((await results(call)).plans[0].state, "failed");
+  assert.equal(calls.filter((c) => c.path === "/publish").length, 0);
+});
+
+test("a publish answering 5xx is unknown and never sent again", async () => {
+  const { call, relay, env } = setup({ MEDIA: new FakeBucket({ "posta/relay/a/0.jpg": "JPEG" }) });
+  const { calls } = instagram(env, ["FINISHED"], { status: 502, json: { error: { message: "bad gateway" } } });
+  await call("/v1/hold", { plan: containerPlan("a") });
+  now = T0;
+  await relay.run();
+  now += 120_000;
+  await relay.run();
+  const r = await results(call);
+  assert.equal(r.plans[0].state, "unknown");
+  assert.equal(calls.filter((c) => c.path === "/publish").length, 1);
+});
+
+test("a missing media object: the platform can't fetch it and nothing is published", async () => {
+  const { call, relay, env } = setup({ MEDIA: new FakeBucket({}) });
+  const { calls, fetched } = instagram(env, ["FINISHED"]);
+  await call("/v1/hold", { plan: containerPlan("a") });
+  now = T0;
+  await relay.run();
+  assert.equal(fetched[0].status, 404);
+  assert.equal((await results(call)).plans[0].state, "failed");
+  assert.equal(calls.filter((c) => c.path === "/publish").length, 0);
+});
+
+test("links are minted at each run: one from an earlier run may have run out", async () => {
+  const { call, relay, env } = setup({ MEDIA: new FakeBucket({ "posta/relay/a/0.jpg": "JPEG" }) });
+  let first = true;
+  const links = [];
+  platform({
+    // The first attempt is refused for a while (a 5xx on a safe step is
+    // tried again at a later run).
+    "/container": async (init) => {
+      links.push(JSON.parse(init.body).image_url);
+      if (first) {
+        first = false;
+        return { status: 503 };
+      }
+      const r = await get(env, links.at(-1));
+      return r.status === 200 ? { json: { id: "c1" } } : { status: 400 };
+    },
+    "/status/c1": { json: { status_code: "FINISHED" } },
+    "/publish": { json: { id: "m1" } },
+  });
+  const p = containerPlan("a");
+  // A late window of two hours.
+  p.lateUntil = new Date(T0 + 2 * 3600_000).toISOString();
+  await call("/v1/hold", { plan: p });
+  now = T0;
+  await relay.run();
+  // Past the first link's hour, inside the late window.
+  now += MEDIA_LINK_TTL_MS + 1000;
+  assert.equal((await get(env, links[0])).status, 404, "the first link ran out");
+  await relay.run();
+  assert.notEqual(links[1], links[0]);
+  assert.equal((await results(call)).plans[0].state, "done");
+});
+
+test("double cron while polling publishes once", async () => {
+  const { call, relay, env } = setup({ MEDIA: new FakeBucket({ "posta/relay/a/0.jpg": "JPEG" }) });
+  const { calls } = instagram(env, ["IN_PROGRESS", "FINISHED", "FINISHED", "FINISHED"]);
+  await call("/v1/hold", { plan: containerPlan("a") });
+  now = T0;
+  await relay.run();
+  now += 61_000;
+  await Promise.all([relay.run(), relay.run(), relay.alarm()]);
+  assert.equal(calls.filter((c) => c.path === "/publish").length, 1);
+  assert.equal((await results(call)).plans[0].state, "done");
+});
+
+test("a take-back while polling returns the plan and its media leave the bucket", async () => {
+  const bucket = new FakeBucket({ "posta/relay/a/0.jpg": "JPEG" });
+  const { call, relay, env } = setup({ MEDIA: bucket });
+  const { calls } = instagram(env, ["IN_PROGRESS"]);
+  await call("/v1/hold", { plan: containerPlan("a") });
+  now = T0;
+  await relay.run();
+  const take = await call("/v1/take", { planIds: ["a"] });
+  assert.equal(take.json.results.a, "returned");
+  assert.equal(bucket.objects["posta/relay/a/0.jpg"], undefined);
+  now += 61_000;
+  await relay.run();
+  assert.equal(calls.filter((c) => c.path === "/publish").length, 0);
+});
+
+test("a sign-in refused while waiting fails the post, with nothing published", async () => {
+  const { call, relay, env } = setup({ MEDIA: new FakeBucket({ "posta/relay/a/0.jpg": "JPEG" }) });
+  const { calls } = instagram(env, ["IN_PROGRESS"]);
+  await call("/v1/hold", { plan: containerPlan("a") });
+  now = T0;
+  await relay.run();
+  // The token ran out (or was revoked) between runs.
+  platform({ "/status/c1": { status: 401, json: { error: { message: "Error validating access token" } } } });
+  now += 61_000;
+  await relay.run();
+  const r = await results(call);
+  assert.equal(r.plans[0].state, "failed");
+  assert.equal(r.plans[0].segments[0].error.kind, "disconnected");
+  assert.equal(calls.filter((c) => c.path === "/publish").length, 0);
+});
+
+test("a media body is streamed from the bucket with its type and length", async () => {
+  const bytes = bytesOf(300_000);
+  const { call, relay } = setup({ MEDIA: new FakeBucket({ "posta/relay/a/0.png": { bytes, type: "image/png" } }) });
+  let got = null;
+  const calls = platform({
+    "/blob": async (init) => {
+      got = { type: init.headers["content-type"], bytes: new Uint8Array(await new Response(init.body).arrayBuffer()) };
+      return { json: { blob: { ref: "b1" } } };
+    },
+    "/post": { json: { id: "p1" } },
+  });
+  const up = { name: "upload", effect: "safe", request: { method: "POST", url: "https://p.test/blob", headers: [], body: { kind: "media", index: 0 } }, extract: { blob: "/blob" } };
+  const p = plan("a", [{ steps: [up, step("post", "publish", "/post", { body: { image: "{{v.blob}}" } })] }], {
+    media: [{ key: "posta/relay/a/0.png", mime: "image/png", size: bytes.length }],
+  });
+  await call("/v1/hold", { plan: p });
+  now = T0;
+  await relay.run();
+  assert.equal(got.type, "image/png");
+  assert.deepEqual(got.bytes, bytes);
+  assert.deepEqual(JSON.parse(calls[1].body).image, { ref: "b1" });
+});
+
+test("a missing object for an upload fails before anything is published", async () => {
+  const { call, relay } = setup({ MEDIA: new FakeBucket({}) });
+  const calls = platform({ "/blob": { json: { blob: {} } }, "/post": { json: { id: "p1" } } });
+  const up = { name: "upload", effect: "safe", request: { method: "POST", url: "https://p.test/blob", headers: [], body: { kind: "media", index: 0 } }, extract: { blob: "/blob" } };
+  const p = plan("a", [{ steps: [up, step("post", "publish", "/post")] }], { media: [{ key: "posta/relay/a/0.png", mime: "image/png" }] });
+  await call("/v1/hold", { plan: p });
+  now = T0;
+  await relay.run();
+  const r = await results(call);
+  assert.equal(r.plans[0].state, "failed");
+  assert.equal(r.plans[0].segments[0].error.kind, "template");
+  assert.equal(calls.length, 0);
+});
+
+test("polling until a value is present (Mastodon media being processed)", async () => {
+  const { call, relay } = setup();
+  const calls = platform({
+    "/media/9": [{ status: 206, json: { id: "9", url: null } }, { status: 200, json: { id: "9", url: "https://m.test/9.jpg" } }],
+    "/post": { json: { id: "p1" } },
+  });
+  const wait = {
+    name: "ready",
+    effect: "safe",
+    request: { method: "GET", url: "https://p.test/media/9", headers: [], body: { kind: "none" } },
+    poll: { until: { pointer: "/url", present: true }, attempts: 1, waitSeconds: 0, runs: 5, runWaitSeconds: 60 },
+  };
+  await call("/v1/hold", { plan: plan("a", [{ steps: [wait, step("post", "publish", "/post")] }]) });
+  now = T0;
+  await relay.run();
+  now += 61_000;
+  await relay.run();
+  assert.deepEqual(calls.map((c) => c.path), ["/media/9", "/media/9", "/post"]);
+});
+
+test("plans with media are refused outside their own folder or with a plain-http address", async () => {
+  const { call } = setup();
+  const bad = containerPlan("a");
+  bad.media[0].key = "posta/relay/b/0.jpg";
+  assert.equal((await call("/v1/hold", { plan: bad })).json.reason, "media must be under the plan's own folder");
+  const http = containerPlan("a");
+  http.mediaBase = "http://relay.test";
+  assert.match((await call("/v1/hold", { plan: http })).json.reason, /https/);
+  const creatingPoll = containerPlan("a");
+  creatingPoll.segments[0].steps[2].poll = { until: { pointer: "/x", in: [1] }, attempts: 1, waitSeconds: 0, runs: 3 };
+  assert.match((await call("/v1/hold", { plan: creatingPoll })).json.reason, /safe steps/);
+  // A plan of version 1 (an older Posta) is still read.
+  const old = plan("c", [{}]);
+  old.v = 1;
+  assert.equal((await call("/v1/hold", { plan: old })).json.result, "held");
 });

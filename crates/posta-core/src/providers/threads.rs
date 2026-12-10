@@ -532,6 +532,173 @@ impl Provider for Threads {
         Ok(())
     }
 
+    /// Each post of the thread: its containers (safe: invisible until
+    /// published), their status polled over several runs, then
+    /// `threads_publish` (`publish_dedup`: Meta documents that publishing
+    /// the same `creation_id` again returns the existing post instead of a
+    /// second one; the relay still never repeats it after an unclear
+    /// answer), then the permalink (optional). Replies answer the previous
+    /// post with `reply_to_id`.
+    fn relay_plan(
+        &self,
+        input: &crate::relay::plan::RelayInput,
+    ) -> Result<crate::relay::plan::RelayParts, String> {
+        use crate::relay::plan::{
+            Match, RelayParts, ReleaseTemplate, Request, Segment, Step, StepEffect, media_url,
+            poll_runs, seg_var,
+        };
+        input.media_allowed()?;
+        let user = user_id(input.secrets).map_err(|e| e.to_string())?;
+        let token = oauth::access_token(input.secrets).map_err(|e| e.to_string())?;
+        let profile = profile_url(input.secrets);
+        let mut parts = RelayParts::default();
+        parts.secrets.insert("accessToken".into(), token.to_string());
+        let form = |fields: Vec<(String, String)>| {
+            let mut f = fields;
+            f.push(kv("access_token", "{{auth.accessToken}}"));
+            Request::new("POST", self.graph(&format!("{user}/threads"))).form(f)
+        };
+        let wait_for = |name: &str, var: &str, runs: u32| {
+            Step::new(
+                name,
+                StepEffect::Safe,
+                Request::new(
+                    "GET",
+                    self.graph(&format!(
+                        "{{{{v.{var}}}}}?fields=status,error_message&access_token={{{{auth.accessToken}}}}"
+                    )),
+                ),
+            )
+            .poll(poll_runs(
+                Match::any_of("/status", &["FINISHED", "PUBLISHED"]),
+                Some(Match::any_of("/status", &["ERROR", "EXPIRED"])),
+                runs,
+            ))
+        };
+        let mut wait = 0;
+        for (i, p) in input.posts.iter().enumerate() {
+            let outgoing = OutgoingPost {
+                post_id: p.post_id.clone(),
+                content: p.content.clone(),
+                media: p
+                    .media
+                    .iter()
+                    .map(|m| MediaFile {
+                        mime: m.mime.clone(),
+                        alt: m.alt.clone(),
+                        ..Default::default()
+                    })
+                    .collect(),
+                settings: p.settings.clone(),
+            };
+            self.validate(&outgoing, i > 0)?;
+            let made_with_ai = flag(&input.posts[0].settings["made_with_ai"])
+                || flag(&p.settings["made_with_ai"]);
+            let reply_to = (i > 0).then(|| seg_var(i - 1, "mediaId"));
+            let top = |mut f: Vec<(String, String)>| {
+                f.push(kv("text", &p.content));
+                if let Some(r) = &reply_to {
+                    f.push(kv("reply_to_id", r));
+                }
+                if made_with_ai {
+                    f.push(kv("is_made_with_ai", "true"));
+                }
+                f
+            };
+            let mut steps = Vec::new();
+            let item = |parts: &mut RelayParts, k: usize, carousel: bool| {
+                let m = &p.media[k];
+                let video = is_video(&outgoing.media[k]);
+                let idx = parts.use_media(i, k, crate::relay::plan::MediaConvert::None);
+                let mut f = vec![
+                    kv("media_type", if video { "VIDEO" } else { "IMAGE" }),
+                    kv(if video { "video_url" } else { "image_url" }, &media_url(idx)),
+                ];
+                if carousel {
+                    f.push(kv("is_carousel_item", "true"));
+                }
+                (f, video, m.alt.clone())
+            };
+            let runs_for = |video: bool| if video { 30 } else { 5 };
+            if p.media.len() > 1 {
+                let mut children = Vec::new();
+                for k in 0..p.media.len() {
+                    let (mut f, video, alt) = item(&mut parts, k, true);
+                    if let Some(alt) = alt.filter(|a| !a.trim().is_empty()) {
+                        f.push(kv("alt_text", &alt));
+                    }
+                    let var = format!("c{k}");
+                    steps.push(
+                        Step::new(&format!("container {k}"), StepEffect::Safe, form(f))
+                            .extract(&var, "/id"),
+                    );
+                    steps.push(wait_for(&format!("container {k} ready"), &var, runs_for(video)));
+                    wait = wait.max(runs_for(video));
+                    children.push(format!("{{{{v.{var}}}}}"));
+                }
+                let f = top(vec![
+                    kv("media_type", "CAROUSEL"),
+                    kv("children", &children.join(",")),
+                ]);
+                steps.push(Step::new("carousel", StepEffect::Safe, form(f)).extract("creation", "/id"));
+                steps.push(wait_for("carousel ready", "creation", 5));
+                wait += 5;
+            } else if !p.media.is_empty() {
+                let (f, video, alt) = item(&mut parts, 0, false);
+                let mut f = top(f);
+                if let Some(alt) = alt.filter(|a| !a.trim().is_empty()) {
+                    f.push(kv("alt_text", &alt));
+                }
+                steps.push(Step::new("container", StepEffect::Safe, form(f)).extract("creation", "/id"));
+                steps.push(wait_for("container ready", "creation", runs_for(video)));
+                wait = wait.max(runs_for(video));
+            } else {
+                let f = top(vec![kv("media_type", "TEXT")]);
+                steps.push(Step::new("container", StepEffect::Safe, form(f)).extract("creation", "/id"));
+                steps.push(wait_for("container ready", "creation", 5));
+                wait = wait.max(5);
+            }
+            steps.push(
+                Step::new(
+                    "publish",
+                    StepEffect::PublishDedup,
+                    Request::new("POST", self.graph(&format!("{user}/threads_publish"))).form(vec![
+                        kv("creation_id", "{{v.creation}}"),
+                        kv("access_token", "{{auth.accessToken}}"),
+                    ]),
+                )
+                .extract("mediaId", "/id"),
+            );
+            steps.push(
+                Step::new(
+                    "permalink",
+                    StepEffect::Safe,
+                    Request::new(
+                        "GET",
+                        self.graph(
+                            "{{v.mediaId}}?fields=id,permalink&access_token={{auth.accessToken}}",
+                        ),
+                    ),
+                )
+                .extract("permalink", "/permalink")
+                .optional(),
+            );
+            parts.segments.push(Segment {
+                post_id: p.post_id.clone(),
+                delay_minutes: if i == 0 { 0 } else { p.delay_minutes },
+                steps,
+                release: ReleaseTemplate {
+                    id: "{{v.mediaId}}".into(),
+                    url: "{{v.permalink}}".into(),
+                    meta: Value::Null,
+                    url_fallback: Some(profile.clone()),
+                },
+            });
+        }
+        parts.wait_minutes = wait * 2 * input.posts.len() as u32;
+        Ok(parts)
+    }
+
     async fn exchange_code(
         &self,
         _ctx: &ProviderContext,

@@ -633,6 +633,23 @@ impl Provider for InstagramFacebook {
         self.publisher(secrets)?.recent_media(limit).await
     }
 
+    fn relay_plan(
+        &self,
+        input: &crate::relay::plan::RelayInput,
+    ) -> Result<crate::relay::plan::RelayParts, String> {
+        let relay = instagram::IgRelay {
+            base: format!("{}/{GRAPH_VERSION}", self.hosts.graph),
+            token_in: TokenIn::Query,
+            read_secret: Some(USER_ACCESS_TOKEN),
+        };
+        let ig_user = input
+            .secrets
+            .get(USER_ID)
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        relay.plan(input, ig_user, &instagram::profile_url(input.secrets))
+    }
+
     fn live_edit(&self) -> LiveEditInfo {
         instagram::no_live_edit()
     }

@@ -470,7 +470,7 @@ pub fn mention_handles(text: &str) -> Vec<(usize, usize, String)> {
 }
 
 /// Shrinks an image over the blob limit by 10% steps, re-encoding as JPEG.
-fn shrink_image(bytes: Vec<u8>, mime: &str) -> Result<(Vec<u8>, String), ProviderError> {
+pub(crate) fn shrink_image(bytes: Vec<u8>, mime: &str) -> Result<(Vec<u8>, String), ProviderError> {
     if bytes.len() <= MAX_IMAGE_BYTES {
         return Ok((bytes, mime.to_string()));
     }
@@ -908,19 +908,19 @@ impl Provider for Bluesky {
         input: &crate::relay::plan::RelayInput,
     ) -> Result<crate::relay::plan::RelayParts, String> {
         use crate::relay::plan::*;
-        if input.posts.iter().any(|p| p.media_count > 0) {
-            return Err(crate::messages::Msg::RelayMediaNotYet {
+        input.media_allowed()?;
+        if input
+            .posts
+            .iter()
+            .flat_map(|p| &p.media)
+            .any(|m| !m.mime.starts_with("image/") || m.mime == "image/gif")
+        {
+            return Err(crate::messages::Msg::RelayVideoNotYet {
                 platform: "Bluesky".into(),
             }
             .into());
         }
-        if input
-            .posts
-            .iter()
-            .any(|p| !mention_handles(&p.content).is_empty())
-        {
-            return Err(crate::messages::Msg::RelayMentionsNotYet.into());
-        }
+        let mut parts = RelayParts::default();
         let service = secret(input.secrets, "service").map_err(|e| e.to_string())?;
         let mut secrets = std::collections::BTreeMap::new();
         for k in ["identifier", "password"] {
@@ -935,11 +935,9 @@ impl Provider for Bluesky {
             class: ClassAs::Disconnect,
             message: Some(m.into()),
         };
-        let segments = input
-            .posts
-            .iter()
-            .enumerate()
-            .map(|(i, p)| {
+        let mut segments = Vec::new();
+        for (i, p) in input.posts.iter().enumerate() {
+            {
                 let rkey = record_key(POST_COLLECTION, &p.post_id);
                 let session = Step::new(
                     "session",
@@ -986,9 +984,43 @@ impl Provider for Bluesky {
                     "text": p.content,
                     "createdAt": "{{now}}",
                 });
-                let f = facets(&p.content);
+                let mut f = facets(&p.content);
+                // Mentions: resolved to DIDs when the post was handed over
+                // (`relay_resolve`). A handle that did not resolve stays
+                // text, as a local publish leaves it.
+                for (start, end, handle) in mention_handles(&p.content) {
+                    if let Some(did) = input.handles.get(&handle.to_lowercase()) {
+                        f.push(json!({
+                            "index": { "byteStart": start, "byteEnd": end },
+                            "features": [{ "$type": "app.bsky.richtext.facet#mention", "did": did }],
+                        }));
+                    }
+                }
                 if !f.is_empty() {
                     record["facets"] = Value::Array(f);
+                }
+                let mut uploads = Vec::new();
+                let mut images = Vec::new();
+                for (k, m) in p.media.iter().enumerate() {
+                    // A blob not referenced by a record is never seen: safe.
+                    let idx = parts.use_media(i, k, MediaConvert::BlueskyShrink);
+                    let mut req = crate::relay::plan::Request::new(
+                        "POST",
+                        format!("{service}/xrpc/com.atproto.repo.uploadBlob"),
+                    )
+                    .header("Authorization", "Bearer {{v.jwt}}");
+                    req.body = Body::Media { index: idx };
+                    uploads.push(
+                        Step::new(&format!("upload {k}"), StepEffect::Safe, req)
+                            .extract(&format!("b{k}"), "/blob"),
+                    );
+                    images.push(json!({
+                        "alt": m.alt.clone().unwrap_or_default(),
+                        "image": format!("{{{{v.b{k}}}}}"),
+                    }));
+                }
+                if !images.is_empty() {
+                    record["embed"] = json!({ "$type": "app.bsky.embed.images", "images": images });
                 }
                 if i > 0 {
                     record["reply"] = json!({
@@ -1013,23 +1045,68 @@ impl Provider for Bluesky {
                 )
                 .extract("uri", "/uri")
                 .extract("cid", "/cid");
-                Segment {
+                let mut steps = vec![session, existing];
+                steps.extend(uploads);
+                steps.push(create);
+                segments.push(Segment {
                     post_id: p.post_id.clone(),
                     delay_minutes: if i == 0 { 0 } else { p.delay_minutes },
-                    steps: vec![session, existing, create],
+                    steps,
                     release: ReleaseTemplate {
                         id: "{{v.uri}}".into(),
                         url: format!("{}/profile/{{{{v.handle}}}}/post/{rkey}", self.app_url),
                         meta: json!({ "uri": "{{v.uri}}", "cid": "{{v.cid}}" }),
+                        url_fallback: None,
                     },
-                }
-            })
-            .collect();
+                });
+            }
+        }
         Ok(RelayParts {
             auth: Auth::Static,
             segments,
             secrets,
+            media: parts.media,
+            ..Default::default()
         })
+    }
+
+    /// The DIDs of the handles the thread mentions, looked up when it is
+    /// handed over (the relay sends them as they were then: a handle that
+    /// changes owner later still points at the account it named at
+    /// hand-over).
+    async fn relay_resolve(
+        &self,
+        posts: &[crate::relay::plan::RelayPost],
+        secrets: &Secrets,
+    ) -> Result<std::collections::BTreeMap<String, String>, ProviderError> {
+        let mut out = std::collections::BTreeMap::new();
+        let handles: std::collections::BTreeSet<String> = posts
+            .iter()
+            .flat_map(|p| mention_handles(&p.content))
+            .map(|(_, _, h)| h.to_lowercase())
+            .collect();
+        if handles.is_empty() {
+            return Ok(out);
+        }
+        let service = secret(secrets, "service")?;
+        let token = self.search_token(secrets, false).await?;
+        for handle in handles {
+            let url = format!("{service}/xrpc/com.atproto.identity.resolveHandle");
+            let Ok(r) = self
+                .http
+                .send_once(|c| c.get(&url).bearer_auth(&token).query(&[("handle", &handle)]))
+                .await
+            else {
+                continue;
+            };
+            if !(200..300).contains(&r.status) {
+                continue;
+            }
+            if let Some(did) = r.json::<Value>().ok().and_then(|v| v["did"].as_str().map(String::from)) {
+                out.insert(handle, did);
+            }
+        }
+        Ok(out)
     }
 
     fn live_edit(&self) -> LiveEditInfo {

@@ -1913,7 +1913,7 @@ export const mock = {
     const keys = encodeURIComponent(JSON.stringify([{ key: "workers_scripts", type: "edit" }, { key: "account_settings", type: "read" }]));
     return {
       privacy:
-        "Your relay is a small program that runs in your own Cloudflare account, not on a Posta server: Posta puts there only the posts you schedule for when this computer is off and the sign-ins needed to send them, encrypted. Nobody else, including Posta's makers, can read them, and removing the relay deletes all of it.",
+        "Your relay is a small program that runs in your own Cloudflare account, not on a Posta server: Posta puts there only the posts you schedule for when this computer is off and the sign-ins needed to send them, encrypted. Pictures and videos of those posts go to your own R2 media bucket, if it is in the same account, and are deleted once the post is out. Nobody else, including Posta's makers, can read them, and removing the relay deletes all of it.",
       steps: [
         "Sign in to Cloudflare at dash.cloudflare.com, or create a free account.",
         "Open the token link below. It fills in what Posta needs.",
@@ -1922,7 +1922,7 @@ export const mock = {
       ],
       tokenUrl: `https://dash.cloudflare.com/profile/api-tokens?permissionGroupKeys=${keys}&accountId=*&zoneId=all&name=Posta%20Relay`,
       permissions: ["Account · Workers Scripts · Edit", "Account · Account Settings · Read"],
-      freePlan: "Cloudflare's free plan is enough: the relay wakes once a minute and uses a few thousand of the 100,000 requests a day the free plan allows.",
+      freePlan: "Cloudflare's free plan is enough: the relay wakes once a minute and uses a few thousand of the 100,000 requests a day the free plan allows. Each picture or video it holds adds a few requests when the platform fetches it; waiting for a platform to process a video adds none.",
     };
   },
 

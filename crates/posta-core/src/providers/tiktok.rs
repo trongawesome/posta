@@ -696,6 +696,18 @@ impl Provider for TikTok {
     /// Videos are uploaded as files, so a bucket is not needed for every
     /// TikTok post; photo posts ask for one when they are sent.
     /// Videos are uploaded, so the provider as a whole needs no bucket.
+    /// Not relayed (docs/CONTRACT.md, "What is relayed"): a pulled video
+    /// needs a domain verified with TikTok, which the relay's address is
+    /// not. A pushed upload (one PUT for a file under 64 MB, then status
+    /// polled over runs, under the lease) would fit the plan language but
+    /// is not written yet.
+    fn relay_plan(
+        &self,
+        _input: &crate::relay::plan::RelayInput,
+    ) -> Result<crate::relay::plan::RelayParts, String> {
+        Err(crate::messages::Msg::RelayTikTok.into())
+    }
+
     fn needs_media_host(&self) -> bool {
         false
     }

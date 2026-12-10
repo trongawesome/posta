@@ -27,7 +27,9 @@ use rusqlite::{OptionalExtension, params};
 use serde_json::{Value, json};
 
 use super::client::{self, RelayEndpoint, RelayError};
-use super::plan::{self, Auth, PLAN_VERSION, Plan, RelayInput, RelayPost};
+use super::plan::{
+    self, Auth, MediaConvert, PLAN_VERSION, Plan, PlanMedia, RelayInput, RelayMedia, RelayPost,
+};
 use crate::automation::WebhookEvent;
 use crate::db::{self, ts};
 use crate::messages::Msg;
@@ -75,6 +77,49 @@ struct Compiled {
     plan: Plan,
     thread: Vec<String>,
     lease: bool,
+    /// The files to put in the bucket before the hold, in `plan.media`
+    /// order.
+    uploads: Vec<Upload>,
+}
+
+/// One file the relay will send.
+struct Upload {
+    post_id: String,
+    path: String,
+    /// The type in the bucket (after any conversion).
+    mime: String,
+    size: u64,
+    convert: MediaConvert,
+}
+
+/// Bucket keys of a plan's files: `posta/relay/<planId>/<i>.<ext>`. The
+/// Worker serves and deletes only keys under its plan's own folder.
+fn set_media_keys(plan: &mut Plan, uploads: &[Upload]) {
+    plan.media = uploads
+        .iter()
+        .enumerate()
+        .map(|(i, u)| PlanMedia {
+            key: format!(
+                "posta/relay/{}/{i}.{}",
+                plan.plan_id,
+                extension_for(&u.mime)
+            ),
+            mime: u.mime.clone(),
+            size: (u.convert == MediaConvert::None).then_some(u.size),
+        })
+        .collect();
+}
+
+fn extension_for(mime: &str) -> &'static str {
+    match mime {
+        "image/jpeg" => "jpg",
+        "image/png" => "png",
+        "image/gif" => "gif",
+        "image/webp" => "webp",
+        "video/mp4" => "mp4",
+        "video/quicktime" => "mov",
+        _ => "bin",
+    }
 }
 
 impl Posta {
@@ -152,7 +197,11 @@ impl Posta {
 
     /// Compiles the plan for the thread starting at `root_id`, or says why
     /// it stays on this computer.
-    async fn relay_compile(&self, root_id: &str) -> std::result::Result<Compiled, String> {
+    async fn relay_compile(
+        &self,
+        root_id: &str,
+        resolve: bool,
+    ) -> std::result::Result<Compiled, String> {
         let root = self.get_post(root_id).await.map_err(|e| e.to_string())?;
         let ch = self
             .get_channel(&root.channel_id)
@@ -187,7 +236,7 @@ impl Posta {
             .get(&root.channel_id)
             .map_err(|e| e.to_string())?
             .unwrap_or_default();
-        let posts = thread
+        let posts: Vec<RelayPost> = thread
             .iter()
             .enumerate()
             .map(|(i, post)| RelayPost {
@@ -198,25 +247,53 @@ impl Posta {
                     &post.settings,
                     i == 0,
                 ),
-                media_count: post.media.len(),
+                media: post
+                    .media
+                    .iter()
+                    .map(|m| RelayMedia {
+                        mime: m.mime.clone(),
+                        size: std::fs::metadata(&m.path).map(|x| x.len()).unwrap_or(0),
+                        alt: m.alt.clone(),
+                        thumbnail_ms: m.thumbnail_ms,
+                        cover: m.thumbnail_id.is_some(),
+                    })
+                    .collect(),
                 settings: post.settings.clone(),
                 delay_minutes: post.delay_minutes,
             })
             .collect();
+        let has_media = posts.iter().any(|x| !x.media.is_empty());
+        let media = if has_media {
+            self.relay_media_gate().await
+        } else {
+            Ok(())
+        };
+        // Looked up only when handing over (where a post is sent from does
+        // not depend on it, and the composer asks that often).
+        let handles = if resolve {
+            p.relay_resolve(&posts, &secrets).await.unwrap_or_default()
+        } else {
+            BTreeMap::new()
+        };
         let parts = p.relay_plan(&RelayInput {
             posts,
             secrets: &secrets,
             publish_at,
             now: self.now(),
+            media,
+            handles,
         })?;
         let window = self
             .late_window_minutes()
             .await
             .map_err(|e| e.to_string())?;
         let late_until = publish_at + Duration::minutes(window.max(1));
+        // A static sign-in must outlast the late window and any waiting on
+        // the platform after it (polling a video, say).
+        let last_use = late_until + Duration::minutes(i64::from(parts.wait_minutes));
         if matches!(parts.auth, Auth::Static)
             && let Some(exp) = crate::oauth::expires_at(&secrets)
-            && exp < late_until
+            && exp < last_use
         {
             return Err(Msg::RelaySignInRunsOut {
                 platform: p.info().name,
@@ -224,7 +301,27 @@ impl Posta {
             .to_string());
         }
         let lease = matches!(parts.auth, Auth::Lease { .. });
-        let plan = Plan {
+        let mut uploads = Vec::new();
+        for u in &parts.media {
+            let post = thread
+                .get(u.post)
+                .ok_or("a plan names a post it does not have")?;
+            let m = post
+                .media
+                .get(u.item)
+                .ok_or("a plan names a file the post does not have")?;
+            uploads.push(Upload {
+                post_id: post.id.clone(),
+                path: m.path.clone(),
+                mime: match u.convert {
+                    MediaConvert::Jpeg => "image/jpeg".into(),
+                    MediaConvert::None | MediaConvert::BlueskyShrink => m.mime.clone(),
+                },
+                size: std::fs::metadata(&m.path).map(|x| x.len()).unwrap_or(0),
+                convert: u.convert,
+            });
+        }
+        let mut plan = Plan {
             v: PLAN_VERSION,
             plan_id: uuid::Uuid::new_v4().simple().to_string(),
             channel_id: root.channel_id.clone(),
@@ -234,13 +331,132 @@ impl Posta {
             segments: parts.segments,
             secrets: parts.secrets,
             media: vec![],
+            media_base: None,
         };
+        if !uploads.is_empty() {
+            plan.media_base = self.relay_endpoint().map(|e| e.url);
+        }
+        set_media_keys(&mut plan, &uploads);
+        plan.v = plan::needed_version(&plan);
         plan::check(&plan)?;
         Ok(Compiled {
             plan,
             thread: thread.into_iter().map(|p| p.id).collect(),
             lease,
+            uploads,
         })
+    }
+
+    /// Puts a plan's files in the bucket (converted where the platform
+    /// needs it). Each key is recorded against its post before the upload.
+    async fn relay_upload_media(
+        &self,
+        plan: &mut Plan,
+        uploads: &[Upload],
+    ) -> std::result::Result<(), String> {
+        if uploads.is_empty() {
+            return Ok(());
+        }
+        let host = self
+            .media_host()
+            .ok_or_else(|| Msg::RelayMediaNeedsR2.to_string())?;
+        for (m, u) in plan.media.iter_mut().zip(uploads) {
+            let now = ts(self.now());
+            self.db(|c| {
+                c.execute(
+                    "INSERT OR IGNORE INTO hosted_media (key, post_id, created_at) VALUES (?1, ?2, ?3)",
+                    params![m.key, u.post_id, now],
+                )?;
+                Ok(())
+            })
+            .map_err(|e| e.to_string())?;
+            let bytes = tokio::fs::read(&u.path)
+                .await
+                .map_err(|e| format!("{}: {e}", u.path))?;
+            let src_mime = u.mime.clone();
+            let (bytes, mime) = match u.convert {
+                MediaConvert::None => (bytes, src_mime),
+                MediaConvert::Jpeg => tokio::task::spawn_blocking(move || {
+                    crate::providers::instagram::to_jpeg(&bytes).map(|b| (b, "image/jpeg".into()))
+                })
+                .await
+                .map_err(|e| e.to_string())??,
+                MediaConvert::BlueskyShrink => tokio::task::spawn_blocking(move || {
+                    crate::providers::bluesky::shrink_image(bytes, &src_mime)
+                        .map_err(|e| e.to_string())
+                })
+                .await
+                .map_err(|e| e.to_string())??,
+            };
+            m.mime = mime;
+            m.size = Some(bytes.len() as u64);
+            host.upload(&m.key, bytes, &m.mime)
+                .await
+                .map_err(|e| e.to_string())?;
+        }
+        Ok(())
+    }
+
+    /// Deletes the relay's copies of these posts' files from the bucket
+    /// (only keys under `posta/relay/`: a local publish of a post taken
+    /// back may already be uploading its own).
+    pub(crate) async fn relay_drop_media(&self, post_ids: &[String]) {
+        let mut keys: Vec<String> = Vec::new();
+        for id in post_ids {
+            let found: Vec<String> = self
+                .db(|c| {
+                    let mut st = c.prepare(
+                        "SELECT key FROM hosted_media WHERE post_id = ?1 AND key LIKE 'posta/relay/%'",
+                    )?;
+                    let v = st
+                        .query_map(params![id], |r| r.get(0))?
+                        .collect::<rusqlite::Result<Vec<String>>>()?;
+                    Ok(v)
+                })
+                .unwrap_or_default();
+            keys.extend(found);
+        }
+        if keys.is_empty() {
+            return;
+        }
+        let Some(host) = self.media_host() else {
+            return;
+        };
+        for key in keys {
+            match host.delete(&key).await {
+                Ok(()) => {
+                    let _ = self.db(|c| {
+                        c.execute("DELETE FROM hosted_media WHERE key = ?1", params![key])?;
+                        Ok(())
+                    });
+                }
+                Err(e) => tracing::warn!("could not delete {key} from the bucket: {e}"),
+            }
+        }
+    }
+
+    /// Whether the relay can send media now: `Err` with the reason.
+    async fn relay_media_gate(&self) -> std::result::Result<(), String> {
+        let deployed: Option<Value> = self
+            .db(|c| db::get_setting(c, super::cloudflare::DEPLOYED_SETTING))
+            .ok()
+            .flatten()
+            .and_then(|s| serde_json::from_str(&s).ok());
+        let bound = deployed
+            .as_ref()
+            .and_then(|d| d["bucket"].as_str().map(String::from));
+        let current = self.media_bucket().await.ok().flatten().map(|b| b.bucket);
+        if self.media_host().is_none() || bound.is_none() || bound != current {
+            return Err(Msg::RelayMediaNeedsR2.to_string());
+        }
+        let version = deployed
+            .as_ref()
+            .and_then(|d| d["version"].as_u64())
+            .unwrap_or(0);
+        if version < 2 {
+            return Err(Msg::RelayMediaNeedsUpdate.to_string());
+        }
+        Ok(())
     }
 
     /// Where a saved post is sent from and why (for the composer and the
@@ -279,7 +495,7 @@ impl Posta {
         if post.status != PostStatus::Scheduled {
             return Ok((crate::SendFrom::ThisComputer, None));
         }
-        let reason = self.relay_compile(&root).await.err();
+        let reason = self.relay_compile(&root, false).await.err();
         Ok((crate::SendFrom::ThisComputer, reason.or(post.relay_note)))
     }
 
@@ -309,7 +525,7 @@ impl Posta {
     /// hold again when the last one was not confirmed. `Ok(true)` when the
     /// relay confirmed it holds it.
     async fn relay_hand_over(&self, root_id: &str) -> Result<bool> {
-        let compiled = match self.relay_compile(root_id).await {
+        let compiled = match self.relay_compile(root_id, true).await {
             Ok(c) => c,
             Err(note) => {
                 self.relay_set_note(root_id, Some(&note))?;
@@ -411,6 +627,14 @@ impl Posta {
             return Ok(false);
         }
         self.changed();
+        // The files go to the bucket under this plan's id (a hold sent
+        // again keeps the id it was first sent with), recorded against
+        // their posts first so they are deleted even after a crash.
+        set_media_keys(&mut plan, &compiled.uploads);
+        let upload_problem = self
+            .relay_upload_media(&mut plan, &compiled.uploads)
+            .await
+            .err();
         let mut body = json!({ "plan": plan });
         if compiled.lease {
             let s = self.inner.secrets.get(&channel_id)?.unwrap_or_default();
@@ -447,6 +671,21 @@ impl Posta {
             self.changed();
             Ok(())
         };
+        if let Some(problem) = upload_problem {
+            tracing::warn!("relay media for plan {plan_id} not uploaded: {problem}");
+            if fresh {
+                // Nothing was sent to the relay: the post stays here.
+                revert(Some(
+                    Msg::RelayMediaUploadFailed {
+                        detail: problem.into(),
+                    }
+                    .to_string(),
+                ))?;
+                self.relay_drop_media(&compiled.thread).await;
+            }
+            // Otherwise an earlier hold may have arrived: tried again later.
+            return Ok(false);
+        }
         match self.relay_call("/v1/hold", &body).await {
             Ok(v) if v["result"] == "held" => {
                 self.db(|c| {
@@ -485,12 +724,14 @@ impl Posta {
                     }
                     .to_string(),
                 ))?;
+                self.relay_drop_media(&compiled.thread).await;
                 Ok(false)
             }
             Err(RelayError::Unreachable(m)) if fresh => {
                 // The request never left: nothing is at the relay.
                 tracing::info!("relay unreachable, post {root_id} stays here: {m}");
                 revert(None)?;
+                self.relay_drop_media(&compiled.thread).await;
                 Ok(false)
             }
             Err(e) => {
@@ -582,15 +823,24 @@ impl Posta {
         {
             Ok(v) => match v["results"][plan_id].as_str() {
                 Some("returned") | Some("unknown_post") => {
-                    self.db(|c| {
+                    let ids = self.db(|c| {
+                        let mut st = c.prepare(
+                            "SELECT id FROM posts WHERE relay_plan = ?1 AND handed_off = 2",
+                        )?;
+                        let ids = st
+                            .query_map(params![plan_id], |r| r.get(0))?
+                            .collect::<rusqlite::Result<Vec<String>>>()?;
                         c.execute(
                             "UPDATE posts SET handed_off = 0, relay_state = NULL, relay_plan = NULL, \
                              relay_handed_at = NULL, send_from = 'this_computer' \
                              WHERE relay_plan = ?1 AND handed_off = 2",
                             params![plan_id],
                         )?;
-                        Ok(())
+                        Ok(ids)
                     })?;
+                    // The relay deleted its copies too; this covers a relay
+                    // without the bucket bound any more.
+                    self.relay_drop_media(&ids).await;
                     self.changed();
                     self.inner.notify.notify_one();
                     Ok(())
@@ -1004,6 +1254,10 @@ impl Posta {
                 tx.commit()?;
                 Ok(())
             })?;
+            // The plan is final: its files leave the bucket (the relay
+            // deletes them as well; twice is harmless).
+            let ids: Vec<String> = names.keys().cloned().collect();
+            self.relay_drop_media(&ids).await;
             report.results += names.len();
             acked.push(plan_id.to_string());
         }

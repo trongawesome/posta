@@ -14,6 +14,8 @@
 //! | `s<i>.<var>` | a value extracted in segment `i` (an earlier post of the thread) |
 //! | `postId` | Posta's id of this segment's post |
 //! | `now` | the time of sending, RFC 3339 with milliseconds |
+//! | `media.<i>.url` | a link to the plan's media `i`, served by the relay and valid for an hour from the run that sends it |
+//! | `media.<i>.size`, `media.<i>.mime` | its size in bytes and its type |
 //!
 //! In a JSON template a string that is exactly one placeholder becomes the
 //! value with its JSON type; other strings are filled in as text.
@@ -24,8 +26,11 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-/// The plan language version the core writes and the Worker reads.
+/// The plan language version of a plan without media (any relay reads it).
 pub const PLAN_VERSION: u32 = 1;
+/// The version of a plan with media or polling over several runs: only a
+/// relay of version 2 or later reads it (addition 0.20).
+pub const PLAN_VERSION_MEDIA: u32 = 2;
 
 /// One post and its thread on one channel.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -44,13 +49,17 @@ pub struct Plan {
     pub secrets: BTreeMap<String, String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub media: Vec<PlanMedia>,
+    /// The relay's own address, for `media.<i>.url` (addition 0.20).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub media_base: Option<String>,
 }
 
 /// How the access token is found.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Auth {
     /// `secret.accessToken`, valid past the post's time.
+    #[default]
     Static,
     /// The relay holds the channel's lease (rotating refresh tokens) and
     /// refreshes with `refresh` when the access token expires within five
@@ -72,6 +81,8 @@ pub struct TokenMap {
 pub struct PlanMedia {
     pub key: String,
     pub mime: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size: Option<u64>,
 }
 
 /// One post of the thread.
@@ -87,11 +98,16 @@ pub struct Segment {
 
 /// What is stored as the post's release once the segment is published.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ReleaseTemplate {
     pub id: String,
     pub url: String,
     #[serde(default)]
     pub meta: Value,
+    /// The address used when `url` names a value an optional step did not
+    /// find (addition 0.20).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url_fallback: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -144,13 +160,51 @@ pub struct Poll {
     pub fail_if: Option<Match>,
     pub attempts: u32,
     pub wait_seconds: u32,
+    /// Runs the step may be asked at (safe steps only, at most 30): when
+    /// `attempts` in one run are not enough, the plan waits for a later run
+    /// at least `run_wait_seconds` (60 or more) on; nothing is held between
+    /// runs. 0 or 1: this run only (addition 0.20).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub runs: u32,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub run_wait_seconds: u32,
+}
+
+fn is_zero(n: &u32) -> bool {
+    *n == 0
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Match {
     pub pointer: String,
-    #[serde(rename = "in")]
+    #[serde(rename = "in", default, skip_serializing_if = "Vec::is_empty")]
     pub values: Vec<Value>,
+    /// Any value but null matches (addition 0.20).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub present: bool,
+}
+
+impl Match {
+    pub fn any_of(pointer: &str, values: &[&str]) -> Self {
+        Self {
+            pointer: pointer.into(),
+            values: values.iter().map(|v| Value::from(*v)).collect(),
+            present: false,
+        }
+    }
+}
+
+/// Polling a status over several cron runs, about once a minute: `runs`
+/// runs of `attempts` asks `wait_seconds` apart.
+pub fn poll_runs(until: Match, fail_if: Option<Match>, runs: u32) -> Poll {
+    Poll {
+        until,
+        fail_if,
+        attempts: 2,
+        wait_seconds: 5,
+        runs,
+        run_wait_seconds: 60,
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -254,6 +308,26 @@ impl Step {
         self.classify.push(rule);
         self
     }
+    pub fn optional(mut self) -> Self {
+        self.optional = true;
+        self
+    }
+    pub fn poll(mut self, poll: Poll) -> Self {
+        self.poll = Some(poll);
+        self
+    }
+}
+
+/// One media file of a post as the compiler sees it.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct RelayMedia {
+    pub mime: String,
+    pub size: u64,
+    pub alt: Option<String>,
+    /// For a video: the frame chosen as its cover, in milliseconds.
+    pub thumbnail_ms: Option<u64>,
+    /// For a video: a picture was chosen as its cover.
+    pub cover: bool,
 }
 
 /// One post of the thread as the compiler sees it: the text already
@@ -262,7 +336,7 @@ impl Step {
 pub struct RelayPost {
     pub post_id: String,
     pub content: String,
-    pub media_count: usize,
+    pub media: Vec<RelayMedia>,
     pub settings: Value,
     pub delay_minutes: u32,
 }
@@ -275,14 +349,78 @@ pub struct RelayInput<'a> {
     pub secrets: &'a crate::providers::Secrets,
     pub publish_at: DateTime<Utc>,
     pub now: DateTime<Utc>,
+    /// Whether the relay can serve and send media: `Err` says why not (no
+    /// R2 bucket bound to it, or a relay older than version 2).
+    pub media: std::result::Result<(), String>,
+    /// Bluesky handles resolved to DIDs at hand-over (lower-case handle ->
+    /// DID). A handle that could not be resolved is missing.
+    pub handles: BTreeMap<String, String>,
+}
+
+impl RelayInput<'_> {
+    /// `Err` with the reason when a post has media and the relay can't
+    /// send it.
+    pub fn media_allowed(&self) -> std::result::Result<(), String> {
+        if self.posts.iter().any(|p| !p.media.is_empty()) {
+            self.media.clone()?;
+        }
+        Ok(())
+    }
+}
+
+/// How a file is changed before it goes to the bucket.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MediaConvert {
+    /// As it is.
+    None,
+    /// To JPEG (Instagram takes JPEG images only).
+    Jpeg,
+    /// Made smaller (as JPEG) when over Bluesky's blob limit, as a local
+    /// publish does.
+    BlueskyShrink,
+}
+
+/// One file the plan sends: media `item` of post `post`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MediaUse {
+    pub post: usize,
+    pub item: usize,
+    pub convert: MediaConvert,
 }
 
 /// What a provider's `relay_plan` returns; the core adds ids and times.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct RelayParts {
     pub auth: Auth,
     pub segments: Vec<Segment>,
     pub secrets: BTreeMap<String, String>,
+    /// The files the plan sends, in the order of `media.<i>`: the core
+    /// uploads them to the bucket at hand-over.
+    pub media: Vec<MediaUse>,
+    /// How long after the post's time the plan may still be waiting on the
+    /// platform (polling): a sign-in must last that long too.
+    pub wait_minutes: u32,
+}
+
+impl RelayParts {
+    /// The index of a file in `media.<i>`, added if new.
+    pub fn use_media(&mut self, post: usize, item: usize, convert: MediaConvert) -> usize {
+        let u = MediaUse {
+            post,
+            item,
+            convert,
+        };
+        if let Some(i) = self.media.iter().position(|x| *x == u) {
+            return i;
+        }
+        self.media.push(u);
+        self.media.len() - 1
+    }
+}
+
+/// `{{media.<i>.url}}`.
+pub fn media_url(i: usize) -> String {
+    format!("{{{{media.{i}.url}}}}")
 }
 
 /// `{{s<i>.<var>}}`: a value extracted in segment `i`.
@@ -307,17 +445,57 @@ pub fn placeholders(plan: &Plan) -> Vec<String> {
     out
 }
 
+/// The plan language version a plan needs: 2 when it uses anything added
+/// in 0.20 (media, polling over runs, `present`, a fallback address).
+pub fn needed_version(plan: &Plan) -> u32 {
+    let new = !plan.media.is_empty()
+        || plan.media_base.is_some()
+        || plan.segments.iter().flat_map(|s| &s.steps).any(|s| {
+            s.poll
+                .as_ref()
+                .is_some_and(|p| p.runs > 1 || p.until.present)
+        })
+        || plan
+            .segments
+            .iter()
+            .any(|s| s.release.url_fallback.is_some());
+    if new {
+        PLAN_VERSION_MEDIA
+    } else {
+        PLAN_VERSION
+    }
+}
+
 /// Checks a plan before it leaves: every `secret.*` it names is present,
 /// every `s<i>` refers to an earlier segment, effects are sane.
 pub fn check(plan: &Plan) -> Result<(), String> {
-    if plan.v != PLAN_VERSION {
-        return Err(format!("plan version {} is not {PLAN_VERSION}", plan.v));
+    let want = needed_version(plan);
+    if plan.v != want {
+        return Err(format!("plan version {} is not {want}", plan.v));
     }
     if plan.segments.is_empty() {
         return Err("a plan needs at least one post".into());
     }
+    if !plan.media.is_empty() && plan.media_base.is_none() {
+        return Err("a plan with media needs the relay's address".into());
+    }
+    for step in plan.segments.iter().flat_map(|s| &s.steps) {
+        if let Some(p) = &step.poll
+            && (p.runs > 30 || (p.runs > 1 && step.effect != StepEffect::Safe))
+        {
+            return Err(format!("step {} polls over too many runs", step.name));
+        }
+    }
     for name in placeholders(plan) {
-        if let Some(s) = name.strip_prefix("secret.") {
+        if let Some(rest) = name.strip_prefix("media.") {
+            let ok = rest.split_once('.').is_some_and(|(i, what)| {
+                i.parse::<usize>().is_ok_and(|i| i < plan.media.len())
+                    && matches!(what, "url" | "size" | "mime")
+            });
+            if !ok {
+                return Err(format!("the plan names media it does not carry: {name}"));
+            }
+        } else if let Some(s) = name.strip_prefix("secret.") {
             if !plan.secrets.contains_key(s) {
                 return Err(format!("the plan names a secret it does not carry: {s}"));
             }

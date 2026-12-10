@@ -63,6 +63,9 @@ pub const MAX_WEIGHTED: i64 = 280;
 pub const MAX_WEIGHTED_PREMIUM: i64 = 4000;
 /// Video upload chunk size, as Postiz (x.provider.ts:587).
 pub const CHUNK_SIZE: usize = 1024 * 1024;
+/// Pictures the relay uploads in one request: "images up to 5 MB"
+/// (docs.x.com, media upload).
+const RELAY_MAX_IMAGE: u64 = 5 * 1024 * 1024;
 /// Scopes asked at sign-in: post (`tweet.write`, which the create endpoint
 /// lists with `tweet.read` and `users.read`), upload media (`media`, the
 /// current name of `media.write`), and keep the sign-in (`offline.access`).
@@ -767,12 +770,26 @@ impl Provider for X {
         input: &crate::relay::plan::RelayInput,
     ) -> Result<crate::relay::plan::RelayParts, String> {
         use crate::relay::plan::*;
-        if input.posts.iter().any(|p| p.media_count > 0) {
-            return Err(crate::messages::Msg::RelayMediaNotYet {
-                platform: "X".into(),
+        input.media_allowed()?;
+        for m in input.posts.iter().flat_map(|p| &p.media) {
+            // Pictures go in one request (`POST /2/media/upload`); videos
+            // and GIFs are processed after the upload, which the relay
+            // does not follow yet.
+            if !matches!(m.mime.as_str(), "image/jpeg" | "image/png" | "image/webp") {
+                return Err(crate::messages::Msg::RelayVideoNotYet {
+                    platform: "X".into(),
+                }
+                .into());
             }
-            .into());
+            if m.size > RELAY_MAX_IMAGE {
+                return Err(crate::messages::Msg::RelayMediaTooBig {
+                    platform: "X".into(),
+                    limit: "5 MB".into(),
+                }
+                .into());
+            }
         }
+        let mut parts = RelayParts::default();
         let app = AppCredentials::from_secrets(input.secrets)
             .ok_or_else(|| String::from("the stored sign-in has no app credentials"))?;
         let spec = self.spec();
@@ -791,38 +808,64 @@ impl Provider for X {
             .header("Accept", "application/json")
             .form(fields);
         let user = username(input.secrets);
-        let segments = input
-            .posts
-            .iter()
-            .enumerate()
-            .map(|(i, p)| {
-                let reply = (i > 0).then(|| seg_var(i - 1, "id"));
-                let body = tweet_body(&p.content, &p.settings, &[], reply.as_deref());
-                Segment {
-                    post_id: p.post_id.clone(),
-                    delay_minutes: if i == 0 { 0 } else { p.delay_minutes },
-                    steps: vec![
-                        Step::new(
-                            "tweet",
-                            StepEffect::Publish,
-                            crate::relay::plan::Request::new(
-                                "POST",
-                                format!("{}/2/tweets", self.api),
-                            )
-                            .bearer()
-                            .json(body),
-                        )
-                        .extract("id", "/data/id"),
+        let mut segments = Vec::new();
+        for (i, p) in input.posts.iter().enumerate() {
+            let reply = (i > 0).then(|| seg_var(i - 1, "id"));
+            let mut steps = Vec::new();
+            let mut ids = Vec::new();
+            for k in 0..p.media.len() {
+                // An upload not attached to a post is never seen: safe.
+                let idx = parts.use_media(i, k, MediaConvert::None);
+                let mut req =
+                    crate::relay::plan::Request::new("POST", format!("{}/2/media/upload", self.api))
+                        .bearer();
+                req.body = Body::Multipart {
+                    parts: vec![
+                        Part {
+                            name: "media_category".into(),
+                            value: Some("tweet_image".into()),
+                            media: None,
+                            filename: None,
+                        },
+                        Part {
+                            name: "media".into(),
+                            value: None,
+                            media: Some(idx),
+                            filename: Some("media".into()),
+                        },
                     ],
-                    release: ReleaseTemplate {
-                        id: "{{v.id}}".into(),
-                        url: format!("https://x.com/{user}/status/{{{{v.id}}}}"),
-                        meta: Value::Null,
-                    },
-                }
-            })
-            .collect();
+                };
+                steps.push(
+                    Step::new(&format!("upload {k}"), StepEffect::Safe, req)
+                        .extract(&format!("m{k}"), "/data/id"),
+                );
+                ids.push(format!("{{{{v.m{k}}}}}"));
+            }
+            let body = tweet_body(&p.content, &p.settings, &ids, reply.as_deref());
+            steps.push(
+                Step::new(
+                    "tweet",
+                    StepEffect::Publish,
+                    crate::relay::plan::Request::new("POST", format!("{}/2/tweets", self.api))
+                        .bearer()
+                        .json(body),
+                )
+                .extract("id", "/data/id"),
+            );
+            segments.push(Segment {
+                post_id: p.post_id.clone(),
+                delay_minutes: if i == 0 { 0 } else { p.delay_minutes },
+                steps,
+                release: ReleaseTemplate {
+                    id: "{{v.id}}".into(),
+                    url: format!("https://x.com/{user}/status/{{{{v.id}}}}"),
+                    meta: Value::Null,
+                    url_fallback: None,
+                },
+            });
+        }
         Ok(RelayParts {
+            media: parts.media,
             auth: Auth::Lease {
                 refresh,
                 map: TokenMap {
@@ -833,6 +876,7 @@ impl Provider for X {
             },
             segments,
             secrets,
+            ..Default::default()
         })
     }
 

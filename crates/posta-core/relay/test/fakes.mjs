@@ -91,19 +91,66 @@ export class FakeStorage {
   }
 }
 
-/** An R2 bucket binding with `get(key)`. */
+/** An R2 bucket binding: `get(key, {range})`, `head`, `put`, `delete`.
+ * Objects are strings, byte arrays, or `{bytes, type}`. Every call is
+ * counted in `calls`. */
 export class FakeBucket {
   constructor(objects = {}) {
     this.objects = objects;
+    this.calls = [];
   }
-  async get(key) {
+  entry(key) {
     const o = this.objects[key];
-    if (!o) return null;
-    const bytes = typeof o === "string" ? enc.encode(o) : o;
+    if (o === undefined) return null;
+    if (typeof o === "string") return { bytes: enc.encode(o), type: undefined };
+    if (o instanceof Uint8Array) return { bytes: o, type: undefined };
+    return { bytes: typeof o.bytes === "string" ? enc.encode(o.bytes) : o.bytes, type: o.type };
+  }
+  meta(key, e) {
     return {
-      body: new Blob([bytes]).stream(),
-      arrayBuffer: async () => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength),
+      key,
+      size: e.bytes.byteLength,
+      httpEtag: `"etag-${key.length}"`,
+      httpMetadata: e.type ? { contentType: e.type } : {},
     };
+  }
+  async head(key) {
+    await tick();
+    this.calls.push(["head", key]);
+    const e = this.entry(key);
+    return e ? this.meta(key, e) : null;
+  }
+  async get(key, opts = {}) {
+    await tick();
+    this.calls.push(["get", key, opts.range ?? null]);
+    const e = this.entry(key);
+    if (!e) return null;
+    let bytes = e.bytes;
+    const r = opts.range;
+    if (r) {
+      const size = bytes.byteLength;
+      const start = r.suffix !== undefined ? Math.max(0, size - r.suffix) : r.offset;
+      if (start >= size) throw new Error("The requested range is not satisfiable (10039)");
+      const end = r.length !== undefined ? Math.min(size, start + r.length) : size;
+      bytes = bytes.slice(start, end);
+    }
+    const copy = new Uint8Array(bytes);
+    return {
+      ...this.meta(key, e),
+      range: r ?? undefined,
+      body: new Blob([copy]).stream(),
+      arrayBuffer: async () => copy.buffer.slice(0),
+    };
+  }
+  async put(key, value, opts = {}) {
+    await tick();
+    this.calls.push(["put", key]);
+    this.objects[key] = { bytes: value, type: opts.httpMetadata?.contentType };
+  }
+  async delete(keys) {
+    await tick();
+    this.calls.push(["delete", keys]);
+    for (const k of Array.isArray(keys) ? keys : [keys]) delete this.objects[k];
   }
 }
 

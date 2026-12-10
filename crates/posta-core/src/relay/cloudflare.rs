@@ -37,6 +37,8 @@ pub const CRON: &str = "* * * * *";
 const COMPATIBILITY_DATE: &str = "2025-09-01";
 /// The free plan's Durable Object requests per day.
 pub const FREE_REQUESTS_PER_DAY: u64 = 100_000;
+/// Requests to the relay a held file is counted for in the daily estimate.
+const MEDIA_FETCHES_PER_FILE: u64 = 5;
 
 /// The token's permissions, as the dashboard names them.
 pub const TOKEN_PERMISSIONS: &[&str] = &[
@@ -77,8 +79,9 @@ pub fn setup_guide() -> SetupGuide {
     SetupGuide {
         privacy: "Your relay is a small program that runs in your own Cloudflare account, not on a Posta server: \
                   Posta puts there only the posts you schedule for when this computer is off and the sign-ins \
-                  needed to send them, encrypted. Nobody else, including Posta's makers, can read them, and \
-                  removing the relay deletes all of it."
+                  needed to send them, encrypted. Pictures and videos of those posts go to your own R2 media \
+                  bucket, if it is in the same account, and are deleted once the post is out. Nobody else, \
+                  including Posta's makers, can read them, and removing the relay deletes all of it."
             .into(),
         steps: vec![
             "Sign in to Cloudflare at dash.cloudflare.com, or create a free account.".into(),
@@ -89,7 +92,8 @@ pub fn setup_guide() -> SetupGuide {
         token_url: token_url(),
         permissions: TOKEN_PERMISSIONS.iter().map(|s| s.to_string()).collect(),
         free_plan: "Cloudflare's free plan is enough: the relay wakes once a minute and uses a few thousand \
-                    of the 100,000 requests a day the free plan allows."
+                    of the 100,000 requests a day the free plan allows. Each picture or video it holds adds a few \
+                    requests when the platform fetches it; waiting for a platform to process a video adds none."
             .into(),
     }
 }
@@ -496,6 +500,13 @@ impl Posta {
         self.relay_status().await
     }
 
+    /// Records a deploy of this Posta's Worker with `bucket` bound, without
+    /// Cloudflare (tests that run the Worker themselves).
+    #[doc(hidden)]
+    pub fn relay_record_deploy_for_tests(&self, bucket: Option<&str>) -> Result<()> {
+        self.relay_record_deploy("test", bucket)
+    }
+
     fn relay_record_deploy(&self, account_name: &str, bucket: Option<&str>) -> Result<()> {
         let info = json!({
             "version": RELAY_VERSION,
@@ -593,11 +604,16 @@ impl Posta {
         let deployed: Option<Value> = self
             .db(|c| db::get_setting(c, DEPLOYED_SETTING))?
             .and_then(|s| serde_json::from_str(&s).ok());
-        let (contact, problem, held, next) = self.db(|c| {
+        let (contact, problem, held, next, files) = self.db(|c| {
             let held: i64 =
                 c.query_row("SELECT COUNT(*) FROM posts WHERE handed_off = 2", [], |r| {
                     r.get(0)
                 })?;
+            let files: i64 = c.query_row(
+                "SELECT COUNT(*) FROM hosted_media WHERE key LIKE 'posta/relay/%'",
+                [],
+                |r| r.get(0),
+            )?;
             let next: Option<String> = c.query_row(
                 "SELECT MIN(publish_at) FROM posts WHERE handed_off = 2 AND status = 'scheduled'",
                 [],
@@ -608,6 +624,7 @@ impl Posta {
                 db::get_setting(c, LAST_PROBLEM_SETTING)?,
                 held,
                 next,
+                files,
             ))
         })?;
         let deployed_version = deployed
@@ -635,8 +652,13 @@ impl Posta {
             relay: None,
             next_run: next,
             // A cron run a minute, plus this computer's exchange a minute
-            // while it is on (a results call and, now and then, a hold).
-            daily_requests_estimate: 24 * 60 * 3,
+            // while it is on (a results call and, now and then, a hold),
+            // plus the platforms fetching the files the relay holds (a few
+            // fetches each; Instagram and Threads may retry or ask for
+            // ranges). Polling a platform runs inside the cron runs: it
+            // costs subrequests of a run (40 of the 50 allowed), not
+            // requests of the day.
+            daily_requests_estimate: 24 * 60 * 3 + MEDIA_FETCHES_PER_FILE * files.max(0) as u64,
             free_requests_per_day: FREE_REQUESTS_PER_DAY,
         })
     }

@@ -21,10 +21,23 @@ fn post(id: &str, text: &str, delay: u32) -> RelayPost {
     RelayPost {
         post_id: id.into(),
         content: text.into(),
-        media_count: 0,
+        media: vec![],
         settings: json!({}),
         delay_minutes: delay,
     }
+}
+
+fn with_media(mut p: RelayPost, mimes: &[&str]) -> RelayPost {
+    p.media = mimes
+        .iter()
+        .map(|m| RelayMedia {
+            mime: (*m).into(),
+            size: 1000,
+            alt: Some("alt".into()),
+            ..Default::default()
+        })
+        .collect();
+    p
 }
 
 fn input(posts: Vec<RelayPost>, secrets: &providers::Secrets) -> RelayInput<'_> {
@@ -33,11 +46,14 @@ fn input(posts: Vec<RelayPost>, secrets: &providers::Secrets) -> RelayInput<'_> 
         secrets,
         publish_at: common::t0() + Duration::hours(5),
         now: common::t0(),
+        media: Ok(()),
+        handles: Default::default(),
     }
 }
 
+/// The plan the core would send (media keys as the hand-over sets them).
 fn full(parts: RelayParts) -> Plan {
-    Plan {
+    let mut plan = Plan {
         v: PLAN_VERSION,
         plan_id: "p1".into(),
         channel_id: "c1".into(),
@@ -46,8 +62,27 @@ fn full(parts: RelayParts) -> Plan {
         auth: parts.auth,
         segments: parts.segments,
         secrets: parts.secrets,
-        media: vec![],
+        media: parts
+            .media
+            .iter()
+            .enumerate()
+            .map(|(i, _)| PlanMedia {
+                key: format!("posta/relay/p1/{i}.jpg"),
+                mime: "image/jpeg".into(),
+                size: None,
+            })
+            .collect(),
+        media_base: None,
+    };
+    if !plan.media.is_empty() {
+        plan.media_base = Some("https://relay.test".into());
     }
+    plan.v = needed_version(&plan);
+    plan
+}
+
+fn names(steps: &[Step]) -> Vec<&str> {
+    steps.iter().map(|s| s.name.as_str()).collect()
 }
 
 fn secrets(v: Value) -> providers::Secrets {
@@ -96,26 +131,348 @@ fn x_threads_chain_on_the_previous_id_under_a_lease() {
 }
 
 #[test]
-fn media_and_mentions_stay_on_this_computer_with_a_reason() {
+fn media_stays_on_this_computer_when_the_relay_cannot_serve_it() {
     let x = X::new(
         HttpClient::default(),
         "https://api.x.test",
         "https://x.test",
     );
     let s = secrets(json!({"app": {"client_id": "cid"}}));
-    let mut p = post("a", "pic", 0);
-    p.media_count = 1;
-    let e = x.relay_plan(&input(vec![p], &s)).unwrap_err();
-    assert_eq!(
-        e,
-        "your relay can't send X posts with pictures or video yet"
+    let mut i = input(vec![with_media(post("a", "pic", 0), &["image/png"])], &s);
+    i.media = Err(posta_core::messages::Msg::RelayMediaNeedsR2.to_string());
+    let e = x.relay_plan(&i).unwrap_err();
+    assert!(e.contains("R2 media bucket"), "{e}");
+    // Text-only posts don't depend on the bucket.
+    let mut i = input(vec![post("a", "text", 0)], &s);
+    i.media = Err("no bucket".into());
+    assert!(x.relay_plan(&i).is_ok());
+}
+
+#[test]
+fn x_sends_pictures_with_one_upload_each_and_refuses_video_and_big_files() {
+    let x = X::new(
+        HttpClient::default(),
+        "https://api.x.test",
+        "https://x.test",
     );
+    let s = secrets(json!({"app": {"client_id": "cid"}, "username": "me"}));
+    let parts = x
+        .relay_plan(&input(
+            vec![with_media(
+                post("a", "pics", 0),
+                &["image/png", "image/jpeg"],
+            )],
+            &s,
+        ))
+        .unwrap();
+    assert_eq!(parts.media.len(), 2);
+    let plan = full(parts);
+    check(&plan).unwrap();
+    assert_eq!(plan.v, PLAN_VERSION_MEDIA);
+    let steps = &plan.segments[0].steps;
+    assert_eq!(names(steps), ["upload 0", "upload 1", "tweet"]);
+    assert_eq!(steps[0].effect, StepEffect::Safe);
+    let Body::Multipart { parts } = &steps[1].request.body else {
+        panic!()
+    };
+    assert_eq!(parts[1].media, Some(1));
+    let Body::Json { value } = &steps[2].request.body else {
+        panic!()
+    };
+    assert_eq!(value["media"]["media_ids"], json!(["{{v.m0}}", "{{v.m1}}"]));
+    let e = x
+        .relay_plan(&input(
+            vec![with_media(post("a", "v", 0), &["video/mp4"])],
+            &s,
+        ))
+        .unwrap_err();
+    assert!(e.contains("not video"), "{e}");
+    let mut big = with_media(post("a", "big", 0), &["image/jpeg"]);
+    big.media[0].size = 6 * 1024 * 1024;
+    let e = x.relay_plan(&input(vec![big], &s)).unwrap_err();
+    assert!(e.contains("5 MB"), "{e}");
+}
+
+#[test]
+fn bluesky_bakes_mentions_resolved_at_hand_over_and_uploads_blobs() {
     let b = Bluesky::new(HttpClient::default());
     let s = secrets(json!({"service": "https://bsky.test", "identifier": "me", "password": "pw"}));
+    let text = "hi @friend.bsky.social and @gone.bsky.social";
+    let mut i = input(vec![with_media(post("a", text, 0), &["image/png"])], &s);
+    i.handles
+        .insert("friend.bsky.social".into(), "did:plc:friend".into());
+    let parts = b.relay_plan(&i).unwrap();
+    assert_eq!(
+        parts.media,
+        [MediaUse {
+            post: 0,
+            item: 0,
+            convert: MediaConvert::BlueskyShrink
+        }]
+    );
+    let plan = full(parts);
+    check(&plan).unwrap();
+    let steps = &plan.segments[0].steps;
+    assert_eq!(names(steps), ["session", "existing", "upload 0", "create"]);
+    assert_eq!(steps[2].request.body, Body::Media { index: 0 });
+    let Body::Json { value } = &steps[3].request.body else {
+        panic!()
+    };
+    let facets = value["record"]["facets"].as_array().unwrap();
+    let mentions: Vec<&Value> = facets
+        .iter()
+        .filter(|f| f["features"][0]["did"].is_string())
+        .collect();
+    // The handle that resolved is a mention; the other stays text.
+    assert_eq!(mentions.len(), 1);
+    assert_eq!(mentions[0]["features"][0]["did"], "did:plc:friend");
+    assert_eq!(value["record"]["embed"]["images"][0]["image"], "{{v.b0}}");
     let e = b
-        .relay_plan(&input(vec![post("a", "hi @friend.bsky.social", 0)], &s))
+        .relay_plan(&input(
+            vec![with_media(post("a", "v", 0), &["video/mp4"])],
+            &s,
+        ))
         .unwrap_err();
-    assert!(e.contains("mention accounts"), "{e}");
+    assert!(e.contains("not video"), "{e}");
+}
+
+#[test]
+fn mastodon_threads_with_media_upload_then_wait_for_processing() {
+    let m = Mastodon::new(HttpClient::default());
+    let s = secrets(json!({"instanceUrl": "https://m.test", "accessToken": "tok"}));
+    let plan = full(
+        m.relay_plan(&input(
+            vec![
+                post("a", "one", 0),
+                with_media(post("b", "two", 0), &["video/mp4"]),
+            ],
+            &s,
+        ))
+        .unwrap(),
+    );
+    check(&plan).unwrap();
+    let steps = &plan.segments[1].steps;
+    assert_eq!(names(steps), ["upload 0", "upload 0 ready", "status"]);
+    let poll = steps[1].poll.as_ref().unwrap();
+    assert!(poll.until.present && poll.runs == 30 && poll.run_wait_seconds >= 60);
+    let Body::Json { value } = &steps[2].request.body else {
+        panic!()
+    };
+    assert_eq!(value["media_ids"], json!(["{{v.m0}}"]));
+}
+
+fn ig_secrets() -> providers::Secrets {
+    secrets(json!({
+        "accessToken": "page-tok", "userAccessToken": "user-tok",
+        "userId": "1784", "username": "me", "expiresAt": "2099-01-01T00:00:00Z"
+    }))
+}
+
+#[test]
+fn instagram_single_image_container_waits_then_publishes_once() {
+    let ig =
+        posta_core::providers::instagram::Instagram::new(HttpClient::default(), "https://b.test")
+            .with_base("https://graph.ig.test");
+    let s = ig_secrets();
+    let parts = ig
+        .relay_plan(&input(
+            vec![with_media(post("a", "cap", 0), &["image/png"])],
+            &s,
+        ))
+        .unwrap();
+    // Instagram takes JPEG only: converted before it goes to the bucket.
+    assert_eq!(parts.media[0].convert, MediaConvert::Jpeg);
+    assert!(parts.wait_minutes > 0);
+    let plan = full(parts);
+    check(&plan).unwrap();
+    let steps = &plan.segments[0].steps;
+    assert_eq!(
+        names(steps),
+        ["container 0", "container 0 ready", "publish", "permalink"]
+    );
+    let effects: Vec<StepEffect> = steps.iter().map(|s| s.effect).collect();
+    assert_eq!(
+        effects,
+        [
+            StepEffect::Safe,
+            StepEffect::Safe,
+            StepEffect::Publish,
+            StepEffect::Safe
+        ]
+    );
+    let Body::Json { value } = &steps[0].request.body else {
+        panic!()
+    };
+    assert_eq!(value["image_url"], "{{media.0.url}}");
+    assert_eq!(value["caption"], "cap");
+    assert!(
+        steps[0]
+            .request
+            .headers
+            .contains(&("Authorization".into(), "Bearer {{auth.accessToken}}".into()))
+    );
+    let poll = steps[1].poll.as_ref().unwrap();
+    assert_eq!(poll.until.values, [json!("FINISHED")]);
+    assert_eq!(poll.runs, 5);
+    let Body::Json { value } = &steps[2].request.body else {
+        panic!()
+    };
+    assert_eq!(value["creation_id"], "{{v.c0}}");
+    assert!(steps[3].optional);
+    assert_eq!(
+        plan.segments[0].release.url_fallback.as_deref(),
+        Some("https://www.instagram.com/me")
+    );
+}
+
+#[test]
+fn instagram_carousels_videos_stories_and_comments() {
+    let ig =
+        posta_core::providers::instagram::Instagram::new(HttpClient::default(), "https://b.test")
+            .with_base("https://graph.ig.test");
+    let s = ig_secrets();
+    let plan = full(
+        ig.relay_plan(&input(
+            vec![
+                with_media(post("a", "cap", 0), &["image/jpeg", "video/mp4"]),
+                post("b", "first comment", 0),
+            ],
+            &s,
+        ))
+        .unwrap(),
+    );
+    check(&plan).unwrap();
+    let steps = &plan.segments[0].steps;
+    assert_eq!(
+        names(steps),
+        [
+            "container 0",
+            "container 0 ready",
+            "container 1",
+            "container 1 ready",
+            "carousel",
+            "carousel ready",
+            "publish",
+            "permalink"
+        ]
+    );
+    // A video gets half an hour of runs.
+    assert_eq!(steps[3].poll.as_ref().unwrap().runs, 30);
+    let Body::Json { value } = &steps[2].request.body else {
+        panic!()
+    };
+    assert_eq!(value["media_type"], "VIDEO");
+    assert_eq!(value["is_carousel_item"], true);
+    let Body::Json { value } = &steps[4].request.body else {
+        panic!()
+    };
+    assert_eq!(value["children"], "{{v.c0}},{{v.c1}}");
+    let comment = &plan.segments[1].steps[0];
+    assert_eq!(comment.effect, StepEffect::Publish);
+    assert!(comment.request.url.ends_with("/{{s0.mediaId}}/comments"));
+    // A story with several items is several posts: not relayed.
+    let mut story = with_media(post("a", "", 0), &["image/jpeg", "image/jpeg"]);
+    story.settings = json!({"post_type": "story"});
+    let e = ig.relay_plan(&input(vec![story], &s)).unwrap_err();
+    assert!(e.contains("story"), "{e}");
+    // A Reel with a chosen cover picture: not relayed.
+    let mut reel = with_media(post("a", "", 0), &["video/mp4"]);
+    reel.media[0].cover = true;
+    assert!(ig.relay_plan(&input(vec![reel], &s)).is_err());
+}
+
+#[test]
+fn instagram_through_facebook_puts_the_tokens_in_the_query() {
+    let ig = posta_core::providers::instagram_facebook::InstagramFacebook::new(
+        HttpClient::default(),
+        posta_core::providers::facebook::Hosts {
+            www: "https://www.fb.test".into(),
+            graph: "https://graph.fb.test".into(),
+            graph_video: "https://video.fb.test".into(),
+        },
+        "https://b.test",
+    );
+    let s = ig_secrets();
+    let plan = full(
+        ig.relay_plan(&input(
+            vec![with_media(post("a", "cap", 0), &["image/jpeg"])],
+            &s,
+        ))
+        .unwrap(),
+    );
+    check(&plan).unwrap();
+    let steps = &plan.segments[0].steps;
+    assert!(
+        steps[0]
+            .request
+            .url
+            .ends_with("/1784/media?access_token={{auth.accessToken}}")
+    );
+    // Reads with the user's token, as a local publish does.
+    assert!(
+        steps[1]
+            .request
+            .url
+            .contains("access_token={{secret.userAccessToken}}")
+    );
+    assert_eq!(plan.secrets.get("userAccessToken").unwrap(), "user-tok");
+}
+
+#[test]
+fn threads_text_media_carousels_and_replies() {
+    let t = posta_core::providers::threads::Threads::new(HttpClient::default())
+        .with_base("https://graph.threads.test");
+    let s = secrets(json!({"accessToken": "tok", "userId": "77", "username": "me"}));
+    let plan = full(
+        t.relay_plan(&input(
+            vec![
+                post("a", "just text", 0),
+                with_media(post("b", "pic", 2), &["image/png"]),
+                with_media(post("c", "two", 0), &["image/png", "video/mp4"]),
+            ],
+            &s,
+        ))
+        .unwrap(),
+    );
+    check(&plan).unwrap();
+    assert_eq!(
+        names(&plan.segments[0].steps),
+        ["container", "container ready", "publish", "permalink"]
+    );
+    let publish = &plan.segments[0].steps[2];
+    assert_eq!(publish.effect, StepEffect::PublishDedup);
+    let Body::Form { fields } = &plan.segments[1].steps[0].request.body else {
+        panic!()
+    };
+    assert!(fields.contains(&("reply_to_id".into(), "{{s0.mediaId}}".into())));
+    assert!(fields.contains(&("image_url".into(), "{{media.0.url}}".into())));
+    assert_eq!(plan.segments[1].delay_minutes, 2);
+    assert_eq!(
+        names(&plan.segments[2].steps),
+        [
+            "container 0",
+            "container 0 ready",
+            "container 1",
+            "container 1 ready",
+            "carousel",
+            "carousel ready",
+            "publish",
+            "permalink"
+        ]
+    );
+}
+
+#[test]
+fn tiktok_stays_on_this_computer_with_its_reason() {
+    let tk = posta_core::providers::tiktok::TikTok::new(HttpClient::default());
+    let s = secrets(json!({"accessToken": "tok"}));
+    let e = tk
+        .relay_plan(&input(
+            vec![with_media(post("a", "v", 0), &["video/mp4"])],
+            &s,
+        ))
+        .unwrap_err();
+    assert!(e.contains("TikTok"), "{e}");
 }
 
 #[test]

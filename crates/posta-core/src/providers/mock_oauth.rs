@@ -280,7 +280,7 @@ impl Provider for MockOAuth {
         input: &crate::relay::plan::RelayInput,
     ) -> Result<crate::relay::plan::RelayParts, String> {
         use crate::relay::plan::*;
-        if input.posts.iter().any(|p| p.media_count > 0) {
+        if input.posts.iter().any(|p| !p.media.is_empty()) {
             return Err(crate::messages::Msg::RelayMediaNotYet {
                 platform: "Mock OAuth".into(),
             }
@@ -329,6 +329,7 @@ impl Provider for MockOAuth {
                         id: "{{v.id}}".into(),
                         url: "{{v.url}}".into(),
                         meta: Value::Null,
+                        url_fallback: None,
                     },
                 }
             })
@@ -344,6 +345,7 @@ impl Provider for MockOAuth {
             },
             segments,
             secrets,
+            ..Default::default()
         })
     }
 

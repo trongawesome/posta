@@ -1197,6 +1197,17 @@ pub trait Provider: Send + Sync {
         .into())
     }
 
+    /// Looks up what a plan needs from the platform before it is handed
+    /// over (Bluesky: the DIDs of mentioned handles), so the relay sends it
+    /// without asking. Read-only. Addition (0.20); default: nothing.
+    async fn relay_resolve(
+        &self,
+        _posts: &[crate::relay::plan::RelayPost],
+        _secrets: &Secrets,
+    ) -> Result<BTreeMap<String, String>, ProviderError> {
+        Ok(BTreeMap::new())
+    }
+
     // -------------------------------------------------------------- tools
 
     /// Dynamic data the composer can ask for (Postiz integration functions,

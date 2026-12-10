@@ -650,6 +650,16 @@ impl Provider for Linkedin {
         }
     }
 
+    /// Not relayed (docs/CONTRACT.md, "What is relayed"): LinkedIn names a
+    /// new post only in the `x-restli-id` response header, which a plan
+    /// can't read, and nothing lets a resend be recognised.
+    fn relay_plan(
+        &self,
+        _input: &crate::relay::plan::RelayInput,
+    ) -> Result<crate::relay::plan::RelayParts, String> {
+        Err(crate::messages::Msg::RelayLinkedIn.into())
+    }
+
     /// Postiz `maxConcurrentJob = 8` (linkedin.provider.ts:79).
     fn max_concurrent(&self) -> usize {
         8

@@ -7,7 +7,7 @@
 //
 // Licence: AGPL-3.0-only, as the rest of Posta.
 
-export const VERSION = 1;
+export const VERSION = 2;
 
 /** Subrequests one run may send (the free plan allows 50 per invocation). */
 export const RUN_BUDGET = 40;
@@ -27,6 +27,17 @@ const RETRY_LATER_MS = 60_000;
 /** A request with no answer after this is given up (ms). */
 const FETCH_TIMEOUT_MS = 60_000;
 const FINISHED = ["done", "failed", "unknown", "late"];
+/** A media link the relay mints is valid this long (ms). Platforms that
+ * fetch media (Instagram, Threads) do so while a container is processed,
+ * which a plan waits for over at most about half an hour. */
+export const MEDIA_LINK_TTL_MS = 3600_000;
+/** Bucket objects the relay may serve or delete (the desktop uploads a
+ * plan's media under `posta/relay/<planId>/`). */
+const MEDIA_PREFIX = "posta/relay/";
+/** Polling over several runs: at most this many runs, at least this far
+ * apart (seconds). */
+const MAX_POLL_RUNS = 30;
+const MIN_RUN_WAIT_SECONDS = 60;
 
 /** Replaced by tests (time, network, waits). */
 export const hooks = {
@@ -40,6 +51,9 @@ export const hooks = {
 export default {
   async fetch(request: Request, env: any): Promise<Response> {
     const url = new URL(request.url);
+    if ((request.method === "GET" || request.method === "HEAD") && url.pathname.startsWith("/m/")) {
+      return serveMedia(request, env);
+    }
     if (request.method !== "POST" || !url.pathname.startsWith("/v1/")) {
       return new Response("Not found", { status: 404 });
     }
@@ -56,6 +70,111 @@ export default {
 
 function relayStub(env: any): any {
   return env.RELAY.get(env.RELAY.idFromName("posta"));
+}
+
+// ------------------------------------------------------------ media links
+//
+// Platforms that fetch media from a web address (Instagram, Threads) get a
+// link to this Worker, minted when the step is sent:
+//   <relay>/m/<base64url(key)>/<file name>?e=<expiry, Unix seconds>&s=<hex HMAC>
+// The HMAC is over "media\n<key>\n<expiry>" with the relay's auth key (the
+// "media" prefix keeps it apart from request and reply signatures). The
+// Worker checks it and the expiry itself and streams the object from the
+// bound R2 bucket; nothing else is served, and every refusal is the same
+// plain 404. No bucket credentials are needed or stored.
+
+function b64url(text: string): string {
+  return b64encode(enc.encode(text)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+function unb64url(s: string): string | null {
+  try {
+    const std = s.replace(/-/g, "+").replace(/_/g, "/");
+    return dec.decode(b64decode(std + "=".repeat((4 - (std.length % 4)) % 4)));
+  } catch {
+    return null;
+  }
+}
+
+async function mediaKeyOf(env: any): Promise<any> {
+  return crypto.subtle.importKey(
+    "raw",
+    b64decode(env.POSTA_RELAY_AUTH_KEY),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign", "verify"],
+  );
+}
+
+/** A link to `key` valid until `expires` (Unix seconds). */
+export async function mediaLink(env: any, base: string, key: string, expires: number): Promise<string> {
+  const k = await mediaKeyOf(env);
+  const sig = await crypto.subtle.sign("HMAC", k, enc.encode(`media\n${key}\n${expires}`));
+  const name = key.split("/").pop() || "media";
+  return `${base.replace(/\/+$/, "")}/m/${b64url(key)}/${encodeURIComponent(name)}?e=${expires}&s=${hex(sig)}`;
+}
+
+/** A single `bytes=` range: an R2 range, or "bad" when it can't be read. */
+export function parseRange(h: string | null): any {
+  if (!h) return null;
+  const m = /^bytes=(\d*)-(\d*)$/.exec(h.trim());
+  if (!m || (m[1] === "" && m[2] === "")) return "bad";
+  if (m[1] === "") return { suffix: Number(m[2]) };
+  const offset = Number(m[1]);
+  if (m[2] === "") return { offset };
+  const end = Number(m[2]);
+  if (end < offset) return "bad";
+  return { offset, length: end - offset + 1 };
+}
+
+async function serveMedia(request: Request, env: any): Promise<Response> {
+  const notFound = () => new Response("Not found", { status: 404 });
+  if (!env.MEDIA) return notFound();
+  const url = new URL(request.url);
+  const m = /^\/m\/([A-Za-z0-9_-]{1,700})(?:\/[^/]{0,200})?$/.exec(url.pathname);
+  const e = url.searchParams.get("e") || "";
+  const sig = unhex(url.searchParams.get("s") || "");
+  if (!m || !/^\d{1,12}$/.test(e) || !sig || sig.length !== 32) return notFound();
+  const key = unb64url(m[1]);
+  if (!key || !key.startsWith(MEDIA_PREFIX) || key.includes("..")) return notFound();
+  if (Number(e) * 1000 < hooks.now()) return notFound();
+  const ok = await crypto.subtle.verify("HMAC", await mediaKeyOf(env), sig, enc.encode(`media\n${key}\n${e}`));
+  if (!ok) return notFound();
+  const range = parseRange(request.headers.get("range"));
+  if (range === "bad") return new Response(null, { status: 416 });
+  let obj: any;
+  try {
+    obj =
+      request.method === "HEAD"
+        ? await env.MEDIA.head(key)
+        : await env.MEDIA.get(key, range ? { range } : undefined);
+  } catch {
+    // R2 refuses a range past the end (error 10039).
+    return new Response(null, { status: 416 });
+  }
+  if (!obj) return notFound();
+  const headers = new Headers({
+    "content-type": (obj.httpMetadata && obj.httpMetadata.contentType) || "application/octet-stream",
+    "accept-ranges": "bytes",
+    "cache-control": "private, no-store",
+    "x-content-type-options": "nosniff",
+  });
+  if (obj.httpEtag) headers.set("etag", obj.httpEtag);
+  if (request.method === "HEAD") {
+    headers.set("content-length", String(obj.size));
+    return new Response(null, { status: 200, headers });
+  }
+  if (range) {
+    const size = obj.size;
+    const start = range.suffix !== undefined ? Math.max(0, size - range.suffix) : range.offset;
+    const end = range.length !== undefined ? Math.min(size, start + range.length) - 1 : size - 1;
+    if (start >= size) return new Response(null, { status: 416, headers: { "content-range": `bytes */${size}` } });
+    headers.set("content-range", `bytes ${start}-${end}/${size}`);
+    headers.set("content-length", String(end - start + 1));
+    return new Response(obj.body, { status: 206, headers });
+  }
+  headers.set("content-length", String(obj.size));
+  return new Response(obj.body, { status: 200, headers });
 }
 
 // ------------------------------------------------------------------ helpers
@@ -169,7 +288,19 @@ function lookup(name: string, scope: any): any {
     if (typeof v !== "string") throw new TemplateError(`missing ${name}`);
     return v;
   }
-  let m = /^v\.(.+)$/.exec(name);
+  let m = /^media\.(\d+)\.(url|size|mime)$/.exec(name);
+  if (m) {
+    const i = Number(m[1]);
+    if (m[2] === "url") {
+      const u = (scope.mediaLinks || [])[i];
+      if (typeof u !== "string") throw new TemplateError(`no link for media ${i}`);
+      return u;
+    }
+    const item = (scope.media || [])[i];
+    if (!item || item[m[2]] === undefined || item[m[2]] === null) throw new TemplateError(`no ${m[2]} for media ${i}`);
+    return item[m[2]];
+  }
+  m = /^v\.(.+)$/.exec(name);
   if (m) {
     if (!(m[1] in scope.vars)) throw new TemplateError(`missing value ${m[1]}`);
     return scope.vars[m[1]];
@@ -220,8 +351,17 @@ async function buildRequest(req: any, scope: any, plan: any, env: any): Promise<
     init.body = f.toString();
     headers["content-type"] = "application/x-www-form-urlencoded";
   } else if (body.kind === "media") {
+    // Streamed from the bucket to the platform, with its length.
     const obj = await mediaObject(plan, body.index, env);
-    init.body = obj.body;
+    const size = obj.size ?? plan.media[body.index].size;
+    if (typeof (globalThis as any).FixedLengthStream === "function" && typeof size === "number") {
+      const fixed = new (globalThis as any).FixedLengthStream(size);
+      obj.body.pipeTo(fixed.writable).catch(() => {});
+      init.body = fixed.readable;
+    } else {
+      init.body = obj.body;
+      init.duplex = "half";
+    }
     headers["content-type"] = plan.media[body.index].mime;
   } else if (body.kind === "multipart") {
     const form = new FormData();
@@ -513,6 +653,9 @@ export class PostaRelay {
         sentCreating: false,
         runner: null,
         heldAt: now,
+        // Bucket keys (paths under the plan id, not secret), deleted when
+        // the plan is final or taken back.
+        media: (plan.media || []).map((m: any) => m.key),
         sealed: await this.seal({
           plan,
           prog: { seg: 0, step: 0, stepState: null, vars: [], results: [], tries: 0, segStart: null },
@@ -571,8 +714,11 @@ export class PostaRelay {
           out[id] = "unknown_post";
         } else if (FINISHED.includes(r.state)) out[id] = "finished";
         else if (r.state === "held" || (r.state === "waiting" && !r.sentCreating)) {
+          // Held, or between runs before anything people see was sent
+          // (uploads, containers, polling): it comes back.
           await this.storage.put(`gone:${id}`, hooks.now() + GONE_TTL_MS);
           await this.storage.delete(`plan:${id}`);
+          await this.dropMedia(r, null);
           out[id] = "returned";
         } else out[id] = "started";
       } finally {
@@ -705,6 +851,20 @@ export class PostaRelay {
         this.inflight.delete(r.id);
       }
     }
+    // Media of finished plans leave the bucket (the desktop deletes them
+    // too when the results come home; deleting twice is harmless).
+    for (const r of await this.plans()) {
+      if (FINISHED.includes(r.state) && (r.media || []).length && !r.mediaDropped && budget.left > 0) {
+        if (await this.dropMedia(r, budget)) {
+          // Read again: an ack may have removed the record meanwhile.
+          const cur = await this.storage.get(`plan:${r.id}`);
+          if (cur) {
+            cur.mediaDropped = true;
+            await this.storage.put(`plan:${r.id}`, cur);
+          }
+        }
+      }
+    }
     // Old tombstones and nonces.
     for (const [k, exp] of await this.storage.list({ prefix: "gone:" })) {
       if (exp < now) await this.storage.delete(k);
@@ -761,6 +921,23 @@ export class PostaRelay {
     }
   }
 
+  /** Deletes the plan's objects from the bound bucket (one subrequest).
+   * True when they are gone or there is nothing to do. */
+  private async dropMedia(r: any, budget: any): Promise<boolean> {
+    const keys = (r.media || []).filter((k: any) => typeof k === "string" && k.startsWith(MEDIA_PREFIX));
+    if (!keys.length || !this.env.MEDIA) return true;
+    if (budget) {
+      budget.left--;
+      budget.used++;
+    }
+    try {
+      await this.env.MEDIA.delete(keys);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   private finishSegments(plan: any, prog: any, state: string, error: any): void {
     const at = iso(hooks.now());
     for (let i = prog.seg; i < plan.segments.length; i++) {
@@ -802,7 +979,14 @@ export class PostaRelay {
     r.runner = this.instance;
     await save("running");
 
-    const scope: any = { secrets: plan.secrets || {}, vars: {}, segVars: prog.vars, postId: "" };
+    const scope: any = { secrets: plan.secrets || {}, vars: {}, segVars: prog.vars, postId: "", media: plan.media || [] };
+    // Fresh links for this run: a link made earlier (or on the desktop)
+    // may have run out.
+    if (plan.mediaBase && scope.media.length) {
+      const exp = Math.floor((hooks.now() + MEDIA_LINK_TTL_MS) / 1000);
+      scope.mediaLinks = [];
+      for (const m of scope.media) scope.mediaLinks.push(await mediaLink(this.env, plan.mediaBase, m.key, exp));
+    }
     let lease: any = null;
     if (plan.auth && plan.auth.kind === "lease") {
       lease = await this.storage.get(`lease:${plan.channelId}`);
@@ -908,6 +1092,19 @@ export class PostaRelay {
               }
               if (!until) {
                 if (attempt + 1 >= Math.min(p.attempts, 10) || budget.left <= 0) {
+                  // Polling over several runs: the step is asked again at
+                  // a later run (its state is stored; nothing is held
+                  // between runs), up to `runs` runs in all.
+                  const runs = Math.min(p.runs || 1, MAX_POLL_RUNS);
+                  const done = (prog.pollRuns || 0) + 1;
+                  if (done < runs && !creating) {
+                    prog.pollRuns = done;
+                    prog.stepState = null;
+                    r.runner = null;
+                    r.nextAt = hooks.now() + Math.max(p.runWaitSeconds || 0, MIN_RUN_WAIT_SECONDS) * 1000;
+                    await save("waiting");
+                    return;
+                  }
                   const earlier = seg.steps.slice(0, prog.step).some((x: any) => x.effect !== "safe");
                   verdict = earlier || creating
                     ? { kind: "unknown", detail: "the platform did not finish in time" }
@@ -941,6 +1138,7 @@ export class PostaRelay {
         }
         prog.stepState = null;
         prog.tries = 0;
+        prog.pollRuns = 0;
         prog.step++;
         if (step.doneIf && status === step.doneIf.status) segmentDone = true;
         await save("running");
@@ -948,9 +1146,17 @@ export class PostaRelay {
       // The segment is published.
       let release: any;
       try {
+        let url: string;
+        try {
+          url = fillText(seg.release.url, scope);
+        } catch (e) {
+          // An optional look-up of the address found nothing.
+          if (typeof seg.release.urlFallback !== "string") throw e;
+          url = fillText(seg.release.urlFallback, scope);
+        }
         release = {
           id: fillText(seg.release.id, scope),
-          url: fillText(seg.release.url, scope),
+          url,
           meta: fillJson(seg.release.meta ?? null, scope),
         };
       } catch (e: any) {
@@ -1065,13 +1271,17 @@ export class PostaRelay {
 function matches(answer: any, m: any): boolean {
   if (!m) return false;
   const v = pointer(answer, m.pointer);
+  // `present`: any value but null (Mastodon's media `url` once processed).
+  if (m.present) return v !== undefined && v !== null;
   return (m.in || []).some((x: any) => JSON.stringify(x) === JSON.stringify(v));
 }
 
 /** Why a plan can't be held, or null. */
 export function checkPlan(plan: any): string | null {
   if (!plan || typeof plan !== "object") return "no plan";
-  if (plan.v !== VERSION) return `plan version ${plan.v} is not ${VERSION}`;
+  // Plans without media stay at version 1, so an older Posta's plans are
+  // still read.
+  if (!Number.isInteger(plan.v) || plan.v < 1 || plan.v > VERSION) return `plan version ${plan.v} is not 1 to ${VERSION}`;
   if (typeof plan.planId !== "string" || !plan.planId) return "no planId";
   if (typeof plan.channelId !== "string") return "no channelId";
   if (!Number.isFinite(Date.parse(plan.publishAt)) || !Number.isFinite(Date.parse(plan.lateUntil))) {
@@ -1087,6 +1297,20 @@ export function checkPlan(plan: any): string | null {
       if (st.request.method !== "NOOP" && !/^https:\/\//.test(st.request.url) && !/^http:\/\/127\.0\.0\.1[:/]/.test(st.request.url)) {
         return "requests must use https";
       }
+      if (st.poll && (st.poll.runs || 0) > MAX_POLL_RUNS) return "too many polling runs";
+      if (st.poll && st.poll.runs > 1 && st.effect !== "safe") return "only safe steps may poll over several runs";
+    }
+  }
+  const media = plan.media || [];
+  if (!Array.isArray(media)) return "bad media";
+  for (const m of media) {
+    if (!m || typeof m.key !== "string" || !m.key.startsWith(`${MEDIA_PREFIX}${plan.planId}/`) || m.key.includes("..")) {
+      return "media must be under the plan's own folder";
+    }
+  }
+  if (plan.mediaBase !== undefined && plan.mediaBase !== null) {
+    if (typeof plan.mediaBase !== "string" || (!/^https:\/\//.test(plan.mediaBase) && !/^http:\/\/127\.0\.0\.1[:/]/.test(plan.mediaBase))) {
+      return "the relay's address must use https";
     }
   }
   if (plan.auth && plan.auth.kind === "lease" && !plan.auth.refresh) return "a lease needs a refresh request";

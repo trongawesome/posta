@@ -9,21 +9,25 @@ Your relay runs in your own free Cloudflare account, not on a Posta server, and 
 ## What you'll be able to do
 
 - Send these while your computer is off:
-  - X: text posts and threads.
-  - Bluesky: text posts and threads, with links and hashtags.
-  - Mastodon: threads. Single Mastodon posts are held by Mastodon itself, as Facebook holds Facebook posts.
+  - Instagram (either sign-in): posts, Reels, carousels and single stories, with pictures and video, and first comments.
+  - Threads: text, pictures, video and carousels, and threads of them.
+  - X: text posts and threads, with pictures up to 5 MB.
+  - Bluesky: text posts and threads, with links, hashtags, mentions and pictures.
+  - Mastodon: threads, with pictures and video. Single Mastodon posts are held by Mastodon itself, as Facebook holds Facebook posts.
+  - Pictures and video need your media hosting to be the R2 bucket the relay is connected to (see "Pictures and videos" below).
 - See, for each post, where it is sent from: "This computer", "Your relay" or "Held by Facebook" (or Mastodon), and why a post stays on this computer.
 - Edit, move or delete a post the relay holds. Posta takes it back first.
 
 ## What you won't
 
-- Send posts with pictures or video, posts with Bluesky mentions, recurring posts, or posts to LinkedIn, Threads, Instagram or TikTok through the relay yet. They stay on your computer, and the composer says why.
+- Send these through the relay yet: video or GIFs to X or Bluesky, Instagram stories with several items, videos with a chosen cover picture, recurring posts, and posts to LinkedIn or TikTok. They stay on your computer, and the composer says why.
+- Send pictures or video through the relay from a bucket other than the connected R2 bucket.
 - Change a post while the relay is sending it, or while Posta can't reach the relay. Posta refuses the change instead of risking a post going out twice. Try again in a minute.
 - Keep your posts private from Cloudflare or from anyone who can sign in to your Cloudflare account: they can read the relay's secrets.
 
 ## What it costs
 
-Nothing on Cloudflare's free plan. The relay wakes once a minute (1,440 times a day) and Posta talks to it about once a minute while it runs, a few thousand of the 100,000 requests a day the free plan allows. It stores a few kilobytes per post.
+Nothing on Cloudflare's free plan. The relay wakes once a minute (1,440 times a day) and Posta talks to it about once a minute while it runs, a few thousand of the 100,000 requests a day the free plan allows. Each picture or video the relay holds adds a few requests when the platform fetches it. Waiting for Instagram, Threads or Mastodon to finish a video happens inside the relay's minute runs and adds no requests. It stores a few kilobytes per post. Files stay in your R2 bucket only until the post is out, well inside R2's free 10 GB, and R2 doesn't charge for downloads.
 
 ## Before you start
 
@@ -50,7 +54,13 @@ If your token can use more than one Cloudflare account, Posta lists them by name
 
 ### Pictures and videos
 
-If your media hosting (Settings, Media hosting) is a Cloudflare R2 bucket in the same account, Posta connects the relay to it, and says so. Posts with pictures or video still stay on your computer in this version.
+If your media hosting (Settings, Media hosting) is a Cloudflare R2 bucket in the same account, Posta connects the relay to it when you set up or update the relay, and says so. Then:
+
+1. When Posta hands a post to the relay, it puts the post's pictures and videos in that bucket, in a folder `posta/relay/`.
+2. At the post's time, the relay gives the platform a private link to each file, valid for one hour, or sends the file itself (X, Bluesky, Mastodon). The relay makes these links with its own key: no new secret goes to Cloudflare.
+3. Once the post is out, or comes back to your computer, the relay and Posta delete the files.
+
+If your media hosting is another kind of bucket, or you changed it after setting up the relay, posts with pictures or video stay on your computer. Choose **Update relay** after switching to an R2 bucket in the same account.
 
 ## What Posta puts in your Cloudflare account
 
@@ -75,6 +85,9 @@ The token stays in your computer's keychain. Posta uses it only to set up, updat
 | "your relay is deployed but did not pass its test" | A new relay's address can take a minute to come up. Choose **Check relay** in a minute. |
 | "Posta couldn't reach it" when you edit a post | Your computer is offline or Cloudflare is unreachable. Try again when you are online. |
 | "your relay has started sending this post" | Wait for it to finish: the result shows in a minute or two. |
+| "your relay sends pictures and video only from an R2 media bucket…" | Set your media hosting to an R2 bucket in the same Cloudflare account, then choose **Update relay**. |
+| "your relay needs an update to send pictures and video" | Choose **Update relay**. |
+| A post with a video fails at the relay with "did not finish in time" | The platform took longer than half an hour to process it. Nothing was published; send it again from your computer. |
 | A post shows "needs review" after the relay sent it | The platform's answer was unclear, so neither side sends it again. Check the platform and mark it published or send it again. |
 
 ## For assistants
@@ -88,3 +101,5 @@ An AI assistant connected to Posta (`posta-mcp`) can explain these steps (`relay
 - https://developers.cloudflare.com/workers/platform/limits/
 - https://developers.cloudflare.com/durable-objects/platform/pricing/
 - https://developers.cloudflare.com/workers/configuration/multipart-upload-metadata/
+- https://developers.cloudflare.com/r2/api/workers/workers-api-reference/
+- https://developers.cloudflare.com/r2/pricing/

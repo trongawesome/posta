@@ -734,7 +734,15 @@ messages! {
     RelayPlatformNotYet { platform: String } = "relay_platform_not_yet" => "your relay can't send {platform} posts yet";
     RelayMediaNotYet { platform: String } = "relay_media_not_yet" => "your relay can't send {platform} posts with pictures or video yet";
     RelayRepliesNotYet { platform: String } = "relay_replies_not_yet" => "your relay can't send {platform} threads yet";
-    RelayMentionsNotYet = "relay_mentions_not_yet" => "your relay can't send Bluesky posts that mention accounts yet";
+    RelayMediaNeedsR2 = "relay_media_needs_r2" => "your relay sends pictures and video only from an R2 media bucket in the same Cloudflare account, bound to it when it was set up or updated, so this post needs your computer on";
+    RelayMediaNeedsUpdate = "relay_media_needs_update" => "your relay needs an update to send pictures and video (Settings, Relay, Update relay)";
+    RelayMediaUploadFailed { detail: Detail } = "relay_media_upload_failed" => "the media could not be put in your bucket for the relay ({detail}), so this post stays on this computer";
+    RelayMediaTooBig { platform: String, limit: String } = "relay_media_too_big" => "a file is larger than your relay can send to {platform} ({limit}), so this post needs your computer on";
+    RelayVideoNotYet { platform: String } = "relay_video_not_yet" => "your relay sends pictures to {platform} but not video or animated GIFs yet, so this post needs your computer on";
+    RelayStoriesOne = "relay_stories_one" => "your relay sends an Instagram story with one picture or video; a story with several needs your computer on";
+    RelayCoverImage = "relay_cover_image" => "your relay can't send a video with a chosen cover picture (a chosen frame works), so this post needs your computer on";
+    RelayTikTok = "relay_tiktok" => "your relay can't upload to TikTok yet (TikTok fetches videos only from a domain verified with TikTok, which the relay's address is not), so TikTok posts need your computer on";
+    RelayLinkedIn = "relay_linkedin" => "your relay can't send LinkedIn posts yet (LinkedIn names a new post only in a response header your relay can't read yet), so LinkedIn posts need your computer on";
     RelayHeldByPlatform { platform: String } = "relay_held_by_platform" => "{platform} holds this post itself until its time";
     RelaySignInRunsOut { platform: String } = "relay_sign_in_runs_out" => "the {platform} sign-in runs out before this post's time; Posta hands it to your relay once the sign-in is renewed";
     RelayTooSoon = "relay_too_soon" => "it goes out too soon to hand it to your relay";
