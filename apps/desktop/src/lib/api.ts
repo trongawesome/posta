@@ -46,6 +46,8 @@ import type {
   ThreadEdit,
 } from "./types";
 
+import type { AiDraft, AiGenerate, AiImageRequest, AiRewrite, AiSettings, AiSettingsInput, AiSplit, AiTestResult, AiThread, ImageAiInput } from "./aiTypes";
+
 export { PostaError, errorCode } from "./errors";
 
 export const inTauri: boolean = typeof window !== "undefined" && isTauri();
@@ -552,3 +554,21 @@ export function loadPreferences(): Preferences {
 export function savePreferences(p: Preferences) {
   localStorage.setItem(PREFS_KEY, JSON.stringify(p));
 }
+
+// ---------------------------------------------------------------- AI writing (0.10)
+// Text goes to the chosen AI service only through these calls, each started
+// by the person pressing a button.
+
+export const aiSettings = (): Promise<AiSettings> => call("ai_settings");
+/** Saves the settings; an empty key keeps the saved one. */
+export const saveAiSettings = (settings: AiSettingsInput): Promise<AiSettings> => call("set_ai_settings", { settings });
+export const clearAiSettings = (): Promise<void> => call("clear_ai_settings");
+/** Tests what is typed (or, with nothing, the saved settings) with a tiny request. */
+export const testAi = (settings?: AiSettingsInput): Promise<AiTestResult> => call("test_ai", { settings: settings ?? null });
+export const saveImageAiSettings = (settings: ImageAiInput): Promise<AiSettings> => call("set_image_ai_settings", { settings });
+export const clearImageAiSettings = (): Promise<AiSettings> => call("clear_image_ai_settings");
+export const testImageAi = (settings?: ImageAiInput): Promise<AiTestResult> => call("test_image_ai", { settings: settings ?? null });
+export const aiRewrite = (request: AiRewrite): Promise<string> => call("ai_rewrite", { request });
+export const aiGenerate = (request: AiGenerate): Promise<AiDraft[]> => call("ai_generate", { request });
+export const aiSplit = (request: AiSplit): Promise<AiThread> => call("ai_split", { request });
+export const aiImage = (request: AiImageRequest): Promise<Media> => call("ai_image", { request });

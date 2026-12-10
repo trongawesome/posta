@@ -12,6 +12,7 @@ use posta_core::{
 };
 use serde::Serialize;
 
+mod ai;
 mod org;
 
 #[derive(Parser)]
@@ -67,6 +68,10 @@ enum Cmd {
     /// Customer groups of channels.
     #[command(subcommand)]
     Groups(org::GroupsCmd),
+    /// AI writing with your own key: settings, rewrite, generate, split,
+    /// images. Text is sent to the AI service only by these commands.
+    #[command(subcommand)]
+    Ai(ai::AiCmd),
 }
 
 #[derive(Subcommand)]
@@ -949,6 +954,7 @@ async fn run(cli: Cli) -> Result<()> {
             })?;
         }
         Cmd::Groups(cmd) => org::run_groups(&posta, &out, cmd).await?,
+        Cmd::Ai(cmd) => ai::run(&posta, &out, cmd).await?,
         Cmd::Daemon => {
             if !out.json {
                 eprintln!(

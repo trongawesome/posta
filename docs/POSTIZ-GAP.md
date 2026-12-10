@@ -20,10 +20,10 @@ Version 1 scope, decided 2026-12-10: everything that works locally or with a key
 | Merge a thread into one post | Queued | Small | |
 | Update a published post's details | Queued | Small | Posta refuses to edit published posts |
 | Connect a post published outside Posta | Queued | Small | |
-| AI writing assistant | Building | Medium | Needs the user's AI key |
-| AI post generator | Building | Medium | Needs the user's AI key |
-| AI "split into a thread" | Building | Small | Needs the user's AI key |
-| AI image generation | Building | Small | Needs an image API key |
+| AI writing assistant | Done | Medium | Your own Anthropic key, or any OpenAI-compatible service (OpenAI, Ollama). Settings → AI; guide in docs/guides/ai-key.md |
+| AI post generator | Done | Medium | One draft per platform, sized to its limit |
+| AI "split into a thread" | Done | Small | Keeps the exact wording; Posta re-splits locally when the AI changes words or overshoots |
+| AI image generation | Done | Small | OpenAI-compatible images endpoint only (Anthropic has none); the picture goes into the media library |
 | Link shortening with click statistics | Queued | Medium | Needs a key for Dub, Short.io, Kutt or LinkDrip |
 | Link preview cards on LinkedIn | Queued | Small | Seen live: links post as plain `lnkd.in` links |
 | AI video generation | Later | Large | Needs two paid services |

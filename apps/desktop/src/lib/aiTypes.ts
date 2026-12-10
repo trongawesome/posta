@@ -1,0 +1,96 @@
+// Shapes of the AI commands (posta-core 0.10, crates/posta-core/src/ai.rs).
+// Kept apart from types.ts so the AI work stays in its own files.
+
+export type AiProvider = "anthropic" | "openai";
+
+export interface AiModelChoice {
+  id: string;
+  label: string;
+}
+
+export interface ImageAiSettings {
+  baseUrl: string | null;
+  model: string | null;
+  /** Its own key is saved, or it uses the text key (same address). */
+  hasKey: boolean;
+  ready: boolean;
+}
+
+/** The AI settings. Keys never come back. */
+export interface AiSettings {
+  provider: AiProvider;
+  model: string;
+  baseUrl: string | null;
+  hasKey: boolean;
+  /** The writing tools can be used. */
+  ready: boolean;
+  models: AiModelChoice[];
+  image: ImageAiSettings;
+}
+
+/** What to save. An empty `apiKey` keeps the saved key. */
+export interface AiSettingsInput {
+  provider: AiProvider;
+  model?: string | null;
+  baseUrl?: string | null;
+  apiKey?: string | null;
+}
+
+export interface ImageAiInput {
+  baseUrl: string;
+  model: string;
+  apiKey?: string | null;
+}
+
+export interface AiTestResult {
+  message: string;
+  model: string;
+}
+
+export type RewriteAction = "improve" | "shorten" | "lengthen" | "fix" | "tone" | "translate";
+export type AiTone = "friendly" | "professional" | "playful";
+
+export interface AiRewrite {
+  text: string;
+  action: RewriteAction;
+  tone?: AiTone | null;
+  language?: string | null;
+  maxLength?: number | null;
+  platforms?: string[];
+  /** The text is a selection, not the whole post. */
+  partial?: boolean;
+}
+
+export interface AiGenerate {
+  topic: string;
+  tone?: AiTone | null;
+  audience?: string | null;
+  channelIds: string[];
+}
+
+export interface AiDraft {
+  provider: string | null;
+  platform: string;
+  channelIds: string[];
+  maxLength: number | null;
+  text: string;
+  count: number;
+}
+
+export interface AiSplit {
+  text: string;
+  channelIds: string[];
+  maxLength?: number | null;
+}
+
+export interface AiThread {
+  posts: string[];
+  maxLength: number;
+  /** Posta split some of it itself so that every post fits and no words changed. */
+  adjusted: boolean;
+}
+
+export interface AiImageRequest {
+  prompt: string;
+  size?: "1024x1024" | "1024x1536" | "1536x1024" | null;
+}

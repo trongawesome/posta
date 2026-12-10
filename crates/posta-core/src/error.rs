@@ -40,6 +40,12 @@ pub enum Error {
     /// message names the platform. Addition.
     #[error("Sign-in for {0} needs Posta's sign-in page, which is not set up yet.")]
     SignInPageMissing(String),
+    /// An AI request failed or can't be made (addition 0.10). `code` is
+    /// `ai_no_key`, `ai_wrong_key`, `ai_no_credit`, `ai_rate_limited`,
+    /// `ai_model_not_found`, `ai_offline`, `ai_busy`, `ai_bad_answer`,
+    /// `ai_refused`, `ai_not_allowed` or `ai_failed`. Never contains a key.
+    #[error("{message}")]
+    Ai { code: &'static str, message: String },
 }
 
 impl Error {
@@ -59,6 +65,7 @@ impl Error {
             Error::MediaHostRequired(_) => "media_host_required",
             Error::Connect(_) => "connect",
             Error::SignInPageMissing(_) => "sign_in_page_missing",
+            Error::Ai { code, .. } => code,
         }
     }
 }

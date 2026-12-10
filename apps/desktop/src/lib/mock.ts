@@ -56,6 +56,7 @@ import type {
   ThreadEdit,
 } from "./types";
 import { nextSlot, repeatProblem, upcomingSlots } from "./repeat";
+import { makeAiMock } from "./aiMock";
 
 const uuid = () => crypto.randomUUID();
 const iso = (d: Date) => d.toISOString();
@@ -911,6 +912,17 @@ function checkPost(args: NewPost, scheduled: boolean) {
 // ---------------------------------------------------------------- commands
 
 export const mock = {
+  // AI writing (./aiMock.ts): canned answers.
+  ...makeAiMock({
+    channel: (id) => channels.find((c) => c.id === id),
+    info: (provider) => infoOf(provider),
+    importMedia: async (path, mime, size): Promise<Media> => {
+      const m: Media = { id: uuid(), path, mime, size, width: null, height: null, alt: null, createdAt: iso(new Date()) };
+      media = [m, ...media];
+      return structuredClone(m);
+    },
+  }),
+
   async providers(): Promise<ProviderInfo[]> {
     await delay();
     return structuredClone(providers.map((p) => (p.authKind === "oauth" ? { ...p, oauth: oauthFor(p.id) } : p)));
