@@ -5,215 +5,11 @@
 
 mod common;
 
-use std::collections::{BTreeMap, HashMap};
-use std::sync::{Arc, Mutex};
-
-use base64::Engine;
 use chrono::Duration;
 use common::platform::OEnv;
-use posta_core::relay::client::{reply_signature, sign};
+use common::relay::{FakeRelay, b64};
 use posta_core::*;
 use serde_json::{Value, json};
-use wiremock::{Mock, MockServer, Request, ResponseTemplate};
-
-#[derive(Default)]
-struct RelayState {
-    /// planId -> (plan, state: held | started | finished).
-    plans: BTreeMap<String, (Value, String)>,
-    holds: Vec<Value>,
-    takes: Vec<String>,
-    acks: Vec<Value>,
-    lease_takes: u32,
-    /// channel -> (gen, tokens, taken).
-    leases: HashMap<String, (i64, Value, bool)>,
-    /// Finished plans reported by /v1/results.
-    finished: Vec<Value>,
-    /// The next holds are stored but answered with no signature (the
-    /// answer is lost).
-    holds_unanswered: u32,
-    /// The next holds are not stored and answered with no signature (the
-    /// request is lost).
-    holds_dropped: u32,
-    /// Answers signed with another key.
-    wrong_key: bool,
-    /// Every take is answered `started`.
-    started: bool,
-    nonces: Vec<String>,
-}
-
-struct FakeRelay {
-    server: MockServer,
-    key: Vec<u8>,
-    state: Arc<Mutex<RelayState>>,
-}
-
-fn b64(b: &[u8]) -> String {
-    base64::engine::general_purpose::STANDARD.encode(b)
-}
-
-impl FakeRelay {
-    async fn start() -> Self {
-        let server = MockServer::start().await;
-        let key = vec![7u8; 32];
-        let state = Arc::new(Mutex::new(RelayState::default()));
-        let (st, k) = (state.clone(), key.clone());
-        Mock::given(wiremock::matchers::method("POST"))
-            .respond_with(move |req: &Request| {
-                let h = |n: &str| {
-                    req.headers
-                        .get(n)
-                        .and_then(|v| v.to_str().ok())
-                        .unwrap_or_default()
-                        .to_string()
-                };
-                let (time, nonce) = (h("x-posta-time"), h("x-posta-nonce"));
-                let path = req.url.path().to_string();
-                let want = sign(
-                    &k,
-                    "POST",
-                    &path,
-                    &req.body,
-                    time.parse().unwrap_or(0),
-                    &nonce,
-                );
-                let mut s = st.lock().unwrap();
-                if want != h("x-posta-signature") || s.nonces.contains(&nonce) {
-                    return ResponseTemplate::new(401);
-                }
-                s.nonces.push(nonce.clone());
-                let body: Value = serde_json::from_slice(&req.body).unwrap_or(Value::Null);
-                let out = match path.as_str() {
-                    "/v1/hold" => {
-                        s.holds.push(body.clone());
-                        if s.holds_dropped > 0 {
-                            s.holds_dropped -= 1;
-                            return ResponseTemplate::new(502);
-                        }
-                        let id = body["plan"]["planId"].as_str().unwrap().to_string();
-                        let st_ = s.plans.get(&id).map(|p| p.1.clone());
-                        if let Some(l) = body.get("lease").filter(|l| !l.is_null()) {
-                            let ch = l["channelId"].as_str().unwrap().to_string();
-                            let g = l["gen"].as_i64().unwrap();
-                            if s.leases.get(&ch).is_none_or(|(old, _, _)| *old < g) {
-                                s.leases.insert(ch, (g, l["tokens"].clone(), false));
-                            }
-                        }
-                        match st_.as_deref() {
-                            Some("held") | None => {
-                                s.plans.insert(id, (body["plan"].clone(), "held".into()));
-                            }
-                            _ => {}
-                        }
-                        if s.holds_unanswered > 0 {
-                            s.holds_unanswered -= 1;
-                            return ResponseTemplate::new(502);
-                        }
-                        json!({"result": "held"})
-                    }
-                    "/v1/take" => {
-                        let mut results = serde_json::Map::new();
-                        for id in body["planIds"].as_array().unwrap() {
-                            let id = id.as_str().unwrap().to_string();
-                            s.takes.push(id.clone());
-                            let answer = match s.plans.get(&id).map(|p| p.1.as_str()) {
-                                _ if s.started => "started",
-                                Some("held") => {
-                                    s.plans.remove(&id);
-                                    "returned"
-                                }
-                                Some(_) => "started",
-                                None => "unknown_post",
-                            };
-                            results.insert(id, json!(answer));
-                        }
-                        json!({"results": results})
-                    }
-                    "/v1/results" => {
-                        let states: serde_json::Map<String, Value> = s
-                            .plans
-                            .iter()
-                            .map(|(k, v)| (k.clone(), json!(v.1)))
-                            .collect();
-                        let leases: Vec<Value> = s
-                            .leases
-                            .iter()
-                            .filter(|(_, l)| !l.2)
-                            .map(|(ch, l)| json!({"channelId": ch, "gen": l.0, "tokens": l.1}))
-                            .collect();
-                        json!({"plans": s.finished, "states": states, "leases": leases})
-                    }
-                    "/v1/ack" => {
-                        s.acks.push(body.clone());
-                        for id in body["planIds"].as_array().into_iter().flatten() {
-                            let id = id.as_str().unwrap();
-                            s.finished.retain(|p| p["planId"] != id);
-                            s.plans.remove(id);
-                        }
-                        json!({"acknowledged": 0})
-                    }
-                    "/v1/lease/take" => {
-                        s.lease_takes += 1;
-                        let ch = body["channelId"].as_str().unwrap().to_string();
-                        match s.leases.get_mut(&ch) {
-                            Some(l) => {
-                                l.2 = true;
-                                json!({"result": "returned", "gen": l.0, "tokens": l.1})
-                            }
-                            None => json!({"result": "none"}),
-                        }
-                    }
-                    _ => return ResponseTemplate::new(404),
-                };
-                let text = serde_json::to_vec(&out).unwrap();
-                let signer = if s.wrong_key {
-                    vec![9u8; 32]
-                } else {
-                    k.clone()
-                };
-                ResponseTemplate::new(200)
-                    .insert_header(
-                        "x-posta-reply",
-                        reply_signature(&signer, &nonce, &text).as_str(),
-                    )
-                    .set_body_raw(text, "application/json")
-            })
-            .mount(&server)
-            .await;
-        Self { server, key, state }
-    }
-
-    fn s(&self) -> std::sync::MutexGuard<'_, RelayState> {
-        self.state.lock().unwrap()
-    }
-
-    /// The relay "runs" a plan: every post published, as the Worker
-    /// reports it.
-    fn finish(&self, plan_id: &str, states: &[(&str, Value)]) {
-        let mut s = self.s();
-        let plan = s.plans[plan_id].0.clone();
-        let segs: Vec<Value> = plan["segments"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .zip(states)
-            .map(|(seg, (state, extra))| {
-                let mut v = json!({"postId": seg["postId"], "state": state, "at": "2026-06-01T13:00:00.000Z"});
-                for (k, x) in extra.as_object().unwrap() {
-                    v[k] = x.clone();
-                }
-                v
-            })
-            .collect();
-        let overall = if states.iter().all(|s| s.0 == "published") {
-            "done"
-        } else {
-            "unknown"
-        };
-        s.plans.get_mut(plan_id).unwrap().1 = "finished".into();
-        s.finished
-            .push(json!({"planId": plan_id, "state": overall, "segments": segs}));
-    }
-}
 
 struct Env {
     e: OEnv,
@@ -226,7 +22,7 @@ async fn env() -> Env {
     let ch = e.connect().await;
     let relay = FakeRelay::start().await;
     e.posta
-        .relay_attach(&relay.server.uri(), &b64(&relay.key), &b64(&[1u8; 32]))
+        .relay_attach(&relay.server.uri(), &b64(&relay.key()), &b64(&[1u8; 32]))
         .await
         .unwrap();
     Env { e, relay, ch }
@@ -506,7 +302,7 @@ async fn an_edit_is_refused_when_the_relay_is_unreachable() {
     let url = format!("http://{}", closed.local_addr().unwrap());
     drop(closed);
     t.e.posta
-        .relay_attach(&url, &b64(&t.relay.key), &b64(&[1u8; 32]))
+        .relay_attach(&url, &b64(&t.relay.key()), &b64(&[1u8; 32]))
         .await
         .unwrap();
     for r in [
@@ -765,7 +561,7 @@ async fn nothing_happens_without_a_relay_or_with_auto_off() {
     );
     let relay = FakeRelay::start().await;
     e.posta
-        .relay_attach(&relay.server.uri(), &b64(&relay.key), &b64(&[1u8; 32]))
+        .relay_attach(&relay.server.uri(), &b64(&relay.key()), &b64(&[1u8; 32]))
         .await
         .unwrap();
     e.posta.set_relay_auto(false).await.unwrap();

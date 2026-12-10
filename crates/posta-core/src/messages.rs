@@ -748,6 +748,11 @@ messages! {
     RelayLeaseBusy = "relay_lease_busy" => "your relay is sending a post for this account right now; try again in a minute";
     RelayRefused { detail: Detail } = "relay_refused" => "your relay did not take this post ({detail})";
     RelayLate = "relay_late" => "your relay could not send it on time, so it is back on this computer";
+    RelaySelfTestFailed { detail: Detail } = "relay_self_test_failed" => "your relay is deployed but did not pass its test ({detail}). Try \"Check relay\" in a minute";
+    CloudflareTokenRejected = "cloudflare_token_rejected" => "Cloudflare did not accept this token. Copy it again from the Cloudflare page, or create a new one with the link";
+    CloudflareNeedsPermission { detail: Detail } = "cloudflare_needs_permission" => "this Cloudflare token is missing a permission Posta needs ({detail}). Create a new one with the link, which fills them in";
+    CloudflareManyAccounts { names: String } = "cloudflare_many_accounts" => "this token can use several Cloudflare accounts; choose one: {names}";
+    CloudflareFailed { detail: Detail } = "cloudflare_failed" => "Cloudflare refused a step of the setup ({detail})";
     RelayStillRunning { count: usize } = "relay_still_running" => "{count} posts are being sent by your relay right now. Try removing it again in a few minutes";
     LinkedinNoStats = "linkedin_no_stats" => "LinkedIn shares statistics only with apps it has approved for its Community Management API, after a review. Posta connects your personal profile with LinkedIn's self-serve products (Share on LinkedIn and Sign in with LinkedIn), which can publish posts but can't read follower counts or post statistics. Open your post on LinkedIn to see its numbers.";
 }

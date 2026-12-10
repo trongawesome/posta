@@ -117,7 +117,11 @@ impl Posta {
         Ok(())
     }
 
-    async fn relay_call(&self, path: &str, body: &Value) -> std::result::Result<Value, RelayError> {
+    pub(crate) async fn relay_call(
+        &self,
+        path: &str,
+        body: &Value,
+    ) -> std::result::Result<Value, RelayError> {
         let Some(ep) = self.relay_endpoint() else {
             return Err(RelayError::Unreachable(Msg::RelayNotSetUp.to_string()));
         };
@@ -619,7 +623,6 @@ impl Posta {
     }
 
     /// Takes back every post the relay holds (before it is removed).
-    #[allow(dead_code)] // `relay_remove` (phase e) calls it.
     pub(crate) async fn relay_take_back_all(&self) -> Result<usize> {
         let plans: Vec<String> = self.db(|c| {
             let mut st = c.prepare(
@@ -840,6 +843,17 @@ impl Posta {
             }
         }
         Ok(report)
+    }
+
+    /// Brings results home and nothing else (before the relay is removed).
+    pub(crate) async fn relay_sync_results_only(&self) {
+        let _relay = self.relay_locks().await;
+        if let Ok(v) = self.relay_call("/v1/results", &json!({})).await {
+            let mut report = SyncReport::default();
+            if let Err(e) = self.relay_apply_results(&v, &mut report).await {
+                tracing::warn!("relay results: {e}");
+            }
+        }
     }
 
     /// Applies what `/v1/results` returned; the caller holds the relay lock.

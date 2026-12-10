@@ -1838,5 +1838,10 @@
   "coreMsg.relay_too_soon": "it goes out too soon to hand it to your relay",
   "coreMsg.relay_unclear": "your relay sent it but couldn't confirm it was published ({detail})",
   "coreMsg.relay_unreachable_change": "your relay holds this post and Posta couldn't reach it. Check the internet connection and try again",
-  "coreMsg.relay_late": "your relay could not send it on time, so it is back on this computer"
+  "coreMsg.relay_late": "your relay could not send it on time, so it is back on this computer",
+  "coreMsg.cloudflare_failed": "Cloudflare refused a step of the setup ({detail})",
+  "coreMsg.cloudflare_many_accounts": "this token can use several Cloudflare accounts; choose one: {names}",
+  "coreMsg.cloudflare_needs_permission": "this Cloudflare token is missing a permission Posta needs ({detail}). Create a new one with the link, which fills them in",
+  "coreMsg.cloudflare_token_rejected": "Cloudflare did not accept this token. Copy it again from the Cloudflare page, or create a new one with the link",
+  "coreMsg.relay_self_test_failed": "your relay is deployed but did not pass its test ({detail}). Try \"Check relay\" in a minute"
 }

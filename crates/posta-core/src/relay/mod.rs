@@ -2,9 +2,11 @@
 //! person's own Cloudflare account (`docs/CONTRACT.md`, "Posta Relay").
 
 pub mod client;
+pub mod cloudflare;
 pub mod plan;
 pub mod sync;
 
+pub use cloudflare::{RelayCheck, RelayStatus, SetupGuide, setup_guide, token_url};
 pub use sync::SyncReport;
 
 /// Who holds a post and the relay's sign-in leases (addition 0.19):

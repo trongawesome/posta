@@ -1,6 +1,7 @@
 #![allow(dead_code)]
 
 pub mod platform;
+pub mod relay;
 
 use std::path::Path;
 use std::sync::Arc;
