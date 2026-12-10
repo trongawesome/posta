@@ -9,7 +9,6 @@ import {
   format,
   isSameDay,
   isSameMonth,
-  isToday,
   setHours,
   startOfDay,
   startOfHour,
@@ -26,6 +25,7 @@ import { SlotChip, type FreeSlot } from "../components/ChannelOrg";
 import { PlatformMark } from "../lib/platforms";
 import { Button, ErrorNote, IconButton, MediaThumb, STATUS_LABEL, Segmented, StatusDot, useToast } from "../components/ui";
 import { previewText } from "../lib/text";
+import { isTodayZoned, nowZoned, unzoned, useZoneVersion, zoned } from "../lib/zone";
 
 type View = "week" | "month";
 const WEEK = { weekStartsOn: 1 as const };
@@ -43,7 +43,8 @@ export interface ComposerRequest {
 export function Calendar({ channelFilter, onCompose }: { channelFilter: string | null; onCompose: (r: ComposerRequest) => void }) {
   const { postsVersion, channel, channels, inGroup, status: schedStatus } = useStore();
   const [view, setView] = useState<View>("week");
-  const [cursor, setCursor] = useState(() => new Date());
+  const [cursor, setCursor] = useState(() => nowZoned());
+  const zoneVersion = useZoneVersion();
   const [statusFilter, setStatusFilter] = useState<PostStatus | null>(null);
   const [tagFilter, setTagFilter] = useState<string | null>(null);
   const [posts, setPosts] = useState<Post[] | null>(null);
@@ -63,13 +64,13 @@ export function Calendar({ channelFilter, onCompose }: { channelFilter: string |
     let live = true;
     setError(null);
     api
-      .listPosts(range.from, range.to, statusFilter, tagFilter)
+      .listPosts(unzoned(range.from), unzoned(range.to), statusFilter, tagFilter)
       .then((p) => live && setPosts(p))
       .catch((e: Error) => live && setError(e.message));
     return () => {
       live = false;
     };
-  }, [range, statusFilter, tagFilter, postsVersion, reload]);
+  }, [range, statusFilter, tagFilter, postsVersion, reload, zoneVersion]);
 
   const visible = useMemo(
     () =>
@@ -87,7 +88,7 @@ export function Calendar({ channelFilter, onCompose }: { channelFilter: string |
   const freeSlots = useMemo(() => {
     if (view !== "week" || statusFilter || !posts) return [];
     const shown = (channels ?? []).filter((c) => !c.disabled && inGroup(c) && (!channelFilter || c.id === channelFilter));
-    return timeSlotsBetween(shown, posts, range.from, range.to, new Date());
+    return timeSlotsBetween(shown, posts, range.from, range.to, nowZoned());
   }, [view, statusFilter, posts, channels, inGroup, channelFilter, range]);
   // Each thread's replies, so a card can show them with their own status.
   const replies = useMemo(() => repliesByRoot(posts ?? []), [posts]);
@@ -109,7 +110,7 @@ export function Calendar({ channelFilter, onCompose }: { channelFilter: string |
       <header className="flex h-14 shrink-0 items-center gap-3 border-b border-line px-6">
         <h1 className="min-w-[150px] text-[15px] font-medium">{title}</h1>
         <div className="flex items-center gap-1">
-          <Button size="sm" onClick={() => setCursor(new Date())}>
+          <Button size="sm" onClick={() => setCursor(nowZoned())}>
             Today
           </Button>
           <IconButton label={view === "week" ? "Previous week" : "Previous month"} onClick={() => step(-1)}>
@@ -180,7 +181,7 @@ function StatusFilter({ value, onChange }: { value: PostStatus | null; onChange:
         <ChevronDown size={14} className="text-muted" aria-hidden />
       </Button>
       {open && (
-        <div role="menu" aria-label="Filter by status" className="anim-pop absolute right-0 z-30 mt-1 w-48 rounded-[8px] border border-line bg-white p-1 shadow-[0_12px_32px_-8px_rgba(0,0,0,0.18)]">
+        <div role="menu" aria-label="Filter by status" className="anim-pop absolute right-0 z-30 mt-1 w-48 rounded-[8px] border border-line bg-surface p-1 shadow-[0_12px_32px_-8px_rgba(0,0,0,0.18)]">
           {options.map((o) => (
             <button
               key={o ?? "all"}
@@ -249,7 +250,7 @@ function TagFilter({ value, onChange }: { value: string | null; onChange: (v: st
         <ChevronDown size={14} className="text-muted" aria-hidden />
       </Button>
       {open && (
-        <div role="menu" aria-label="Filter by tag" className="anim-pop absolute right-0 z-30 mt-1 max-h-80 w-52 overflow-y-auto rounded-[8px] border border-line bg-white p-1 shadow-[0_12px_32px_-8px_rgba(0,0,0,0.18)]">
+        <div role="menu" aria-label="Filter by tag" className="anim-pop absolute right-0 z-30 mt-1 max-h-80 w-52 overflow-y-auto rounded-[8px] border border-line bg-surface p-1 shadow-[0_12px_32px_-8px_rgba(0,0,0,0.18)]">
           {[null, ...tags].map((t) => (
             <button
               key={t?.id ?? "all"}
@@ -320,7 +321,7 @@ function LateNotice() {
           return (
             <li key={p.id} className="flex items-center gap-3 px-4 py-2">
               {ch && <PlatformMark provider={ch.provider} size={16} />}
-              <span className="shrink-0 text-muted">Due {p.publishAt && format(new Date(p.publishAt), "EEE HH:mm")}</span>
+              <span className="shrink-0 text-muted">Due {p.publishAt && format(zoned(p.publishAt), "EEE HH:mm")}</span>
               <span className="min-w-0 flex-1 truncate">{previewText(p.content)}</span>
               <Button size="sm" variant="primary" busy={busy === p.id + "send"} onClick={() => resolve(p, "send")}>
                 Send now
@@ -355,7 +356,7 @@ function WeekGrid({
 }) {
   const days = Array.from({ length: 7 }, (_, i) => addDays(from, i));
   const scrollRef = useRef<HTMLDivElement>(null);
-  const nowHour = startOfHour(new Date());
+  const nowHour = startOfHour(nowZoned());
 
   useEffect(() => {
     // Start the view at 7:00, where the working day begins.
@@ -366,7 +367,7 @@ function WeekGrid({
   const byCell = useMemo(() => {
     const m = new Map<string, Post[]>();
     for (const p of posts) {
-      const d = new Date(p.publishAt ?? p.createdAt);
+      const d = zoned(p.publishAt ?? p.createdAt);
       const key = `${format(d, "yyyy-MM-dd")}:${d.getHours()}`;
       m.set(key, [...(m.get(key) ?? []), p]);
     }
@@ -391,8 +392,8 @@ function WeekGrid({
           <div key={d.toISOString()} className="flex items-center gap-1.5 border-l border-line px-2.5 py-2">
             <span className="text-[12px] text-muted">{format(d, "EEE")}</span>
             <span
-              className={`flex h-6 min-w-6 items-center justify-center rounded-full px-1 text-[13px] font-medium ${isToday(d) ? "bg-ink text-white" : "text-ink"}`}
-              aria-current={isToday(d) ? "date" : undefined}
+              className={`flex h-6 min-w-6 items-center justify-center rounded-full px-1 text-[13px] font-medium ${isTodayZoned(d) ? "bg-ink text-on-ink" : "text-ink"}`}
+              aria-current={isTodayZoned(d) ? "date" : undefined}
             >
               {format(d, "d")}
             </span>
@@ -412,7 +413,7 @@ function WeekGrid({
               return (
                 <div
                   key={d.toISOString()}
-                  className={`group relative flex min-h-[52px] flex-col gap-1 border-l border-line p-1 ${past ? "bg-[#fcfcfb]" : ""}`}
+                  className={`group relative flex min-h-[52px] flex-col gap-1 border-l border-line p-1 ${past ? "bg-subtle" : ""}`}
                 >
                   {cell.map((p) => (
                     <PostCard key={p.id} post={p} replies={replies.get(p.id)} onOpen={() => onCompose({ postId: p.id })} />
@@ -446,7 +447,7 @@ function WeekGrid({
 function PostCard({ post, replies = [], onOpen, compact }: { post: Post; replies?: Post[]; onOpen: () => void; compact?: boolean }) {
   const { channel } = useStore();
   const ch = channel(post.channelId);
-  const when = new Date(post.publishAt ?? post.createdAt);
+  const when = zoned(post.publishAt ?? post.createdAt);
   const thumb = post.media[0];
   const thread = replies.length ? `, with ${replies.length} ${replies.length === 1 ? "reply" : "replies"}: ${replies.map((r, i) => `reply ${i + 1} ${threadStatusLabel(r.status, true).toLowerCase()}`).join(", ")}` : "";
   const repeating = post.seriesId ? ", repeating" : "";
@@ -479,7 +480,7 @@ function PostCard({ post, replies = [], onOpen, compact }: { post: Post; replies
       type="button"
       onClick={onOpen}
       aria-label={label}
-      className={`flex w-full items-start gap-1.5 rounded-[6px] border bg-white p-1.5 text-left transition-colors hover:border-line-strong hover:bg-[#fcfcfb] ${post.status === "failed" ? "border-[#f3d0d1]" : "border-line"} ${post.status === "draft" ? "border-dashed" : ""}`}
+      className={`flex w-full items-start gap-1.5 rounded-[6px] border bg-surface p-1.5 text-left transition-colors hover:border-line-strong hover:bg-subtle ${post.status === "failed" ? "border-danger-line" : "border-line"} ${post.status === "draft" ? "border-dashed" : ""}`}
     >
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-1.5">
@@ -574,18 +575,18 @@ function MonthGrid({
       </div>
       <div className="grid min-h-0 flex-1 grid-cols-7" style={{ gridTemplateRows: `repeat(${rows}, minmax(0, 1fr))` }}>
         {days.map((d) => {
-          const list = posts.filter((p) => isSameDay(new Date(p.publishAt ?? p.createdAt), d));
-          const past = startOfDay(d) < startOfDay(new Date());
-          const slot = isToday(d) ? addDays(startOfHour(new Date()), 0) : setHours(startOfDay(d), 9);
-          if (isToday(d)) slot.setHours(slot.getHours() + 1);
+          const list = posts.filter((p) => isSameDay(zoned(p.publishAt ?? p.createdAt), d));
+          const past = startOfDay(d) < startOfDay(nowZoned());
+          const slot = isTodayZoned(d) ? addDays(startOfHour(nowZoned()), 0) : setHours(startOfDay(d), 9);
+          if (isTodayZoned(d)) slot.setHours(slot.getHours() + 1);
           return (
             <div
               key={d.toISOString()}
-              className={`group flex min-h-0 flex-col gap-0.5 overflow-hidden border-b border-l border-line p-1 [&:nth-child(7n+1)]:border-l-0 ${isSameMonth(d, month) ? "" : "bg-[#fcfcfb]"}`}
+              className={`group flex min-h-0 flex-col gap-0.5 overflow-hidden border-b border-l border-line p-1 [&:nth-child(7n+1)]:border-l-0 ${isSameMonth(d, month) ? "" : "bg-subtle"}`}
             >
               <div className="flex items-center justify-between px-1">
                 <span
-                  className={`flex h-6 min-w-6 items-center justify-center rounded-full px-1 text-[12px] font-medium ${isToday(d) ? "bg-ink text-white" : isSameMonth(d, month) ? "text-ink" : "text-faint"}`}
+                  className={`flex h-6 min-w-6 items-center justify-center rounded-full px-1 text-[12px] font-medium ${isTodayZoned(d) ? "bg-ink text-on-ink" : isSameMonth(d, month) ? "text-ink" : "text-faint"}`}
                 >
                   {format(d, "d")}
                 </span>
@@ -609,7 +610,7 @@ function MonthGrid({
 
 /** Every channel's time slots from `from` to `to`, after `now`, that none of that channel's posts is at, grouped by time. */
 function timeSlotsBetween(channels: Channel[], posts: Post[], from: Date, to: Date, now: Date): FreeSlot[] {
-  const taken = new Set(posts.filter((p) => !p.parentId && p.publishAt).map((p) => `${p.channelId}@${Math.floor(new Date(p.publishAt!).getTime() / 60000)}`));
+  const taken = new Set(posts.filter((p) => !p.parentId && p.publishAt).map((p) => `${p.channelId}@${Math.floor(zoned(p.publishAt!).getTime() / 60000)}`));
   const at = new Map<number, FreeSlot>();
   for (let day = startOfDay(from); day < to; day = addDays(day, 1)) {
     for (const c of channels) {

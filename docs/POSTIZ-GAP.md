@@ -86,10 +86,10 @@ Version 1 scope, decided 2026-12-10: everything that works locally or with a key
 
 | Feature | Status | Size |
 |---|---|---|
-| Desktop notifications | Queued | Small |
-| Email notifications | Queued | Small; needs the user's mail settings |
-| Dark mode | Queued | Medium |
-| Time zone override | Queued | Small |
+| Desktop notifications | Done | Small; published, failed, needs attention, reconnect; each can be turned off; grouped; a click opens the post. Not tried in the real window yet |
+| Email notifications | Done | Small; through the person's own mail server (SMTP), password in the keychain, same events, Send test. Not tried against a real mail server |
+| Dark mode | Done | Medium; Light, Dark or Match system; platform previews keep their light look |
+| Time zone override | Done | Small; calendar, time picker, time slots and repeats; the MCP server still uses the computer's zone |
 | Interface languages (Postiz has 15) | Queued | Medium |
 | Separate workspaces | Queued | Small |
 

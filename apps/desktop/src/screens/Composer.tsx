@@ -1,6 +1,7 @@
 import { ThreadStatusList } from "../components/ThreadStatus";
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
-import { addHours, format, isToday, isTomorrow, startOfHour } from "date-fns";
+import { addHours, format, startOfHour } from "date-fns";
+import { isTodayZoned, isTomorrowZoned, nowZoned, unzoned, zoned } from "../lib/zone";
 import { ArrowDown, ArrowUp, ChevronDown, Cloud, Copy, ExternalLink, Laptop, Plus, Repeat2, Send, Server, Trash2, TriangleAlert, Upload, X } from "lucide-react";
 import * as api from "../lib/api";
 import { navigate, useStore } from "../lib/store";
@@ -35,12 +36,12 @@ const newReply = (content = "", delayMinutes = 0, id: string | null = null, medi
 const replySignature = (rs: Reply[]) => JSON.stringify(rs.map(({ id, content, media, delayMinutes }) => [id, content, media, delayMinutes]));
 
 function defaultTime(at?: Date) {
-  return at ?? addHours(startOfHour(new Date()), 1);
+  return at ?? addHours(startOfHour(nowZoned()), 1);
 }
 
 function whenLabel(d: Date) {
-  if (isToday(d)) return `today at ${format(d, "HH:mm")}`;
-  if (isTomorrow(d)) return `tomorrow at ${format(d, "HH:mm")}`;
+  if (isTodayZoned(d)) return `today at ${format(d, "HH:mm")}`;
+  if (isTomorrowZoned(d)) return `tomorrow at ${format(d, "HH:mm")}`;
   return format(d, "EEE d MMM 'at' HH:mm");
 }
 
@@ -119,7 +120,7 @@ export function Composer({ request, onClose, onOpen }: { request: ComposerReques
         loadedTags.current = JSON.stringify(p.tags ?? []);
         if (p.seriesId) api.getSeries(p.seriesId).then(setSeries).catch(() => setSeries(null));
         // A failed or missed post keeps its old time only if that is still ahead.
-        if (p.publishAt && new Date(p.publishAt).getTime() > Date.now()) setWhen(new Date(p.publishAt));
+        if (p.publishAt && new Date(p.publishAt).getTime() > Date.now()) setWhen(zoned(p.publishAt));
         else setWhen(defaultTime());
       })
       .catch((e: Error) => setLoadError(e.message));
@@ -267,7 +268,7 @@ export function Composer({ request, onClose, onOpen }: { request: ComposerReques
   const preview = selectedChannels.find((c) => c.id === previewId);
 
   const readOnly = existing?.status === "published" || existing?.status === "publishing";
-  const past = mode === "schedule" && when.getTime() < Date.now() - 60_000;
+  const past = mode === "schedule" && unzoned(when).getTime() < Date.now() - 60_000;
   const empty = isBlank(content) && !media.length && Object.values(overrides).every((v) => isBlank(v));
 
   // The post as the core would get it. Used to check it and to say where it sends from.
@@ -285,7 +286,7 @@ export function Composer({ request, onClose, onOpen }: { request: ComposerReques
       perChannel,
       thread: replies.filter((r) => !isBlank(r.content) || r.media.length).map((r) => ({ content: r.content, media: r.media, delayMinutes: r.delayMinutes })),
       media: media.map((x) => x.id),
-      publishAt: m === "schedule" ? when.toISOString() : null,
+      publishAt: m === "schedule" ? unzoned(when).toISOString() : null,
       mode: m,
     };
   };
@@ -347,7 +348,7 @@ export function Composer({ request, onClose, onOpen }: { request: ComposerReques
           content: textFor(existing.channelId),
           media: media.map((m) => m.id),
           ...(fields[selectedChannels[0]?.provider ?? ""] ? { settings: settings[existing.channelId] ?? {} } : {}),
-          publishAt: mode === "now" ? new Date().toISOString() : when.toISOString(),
+          publishAt: mode === "now" ? new Date().toISOString() : unzoned(when).toISOString(),
           status: mode === "draft" ? "draft" : "scheduled",
         });
         if (JSON.stringify(tags) !== loadedTags.current) await api.setPostTags(existing.id, tags);
@@ -488,7 +489,7 @@ export function Composer({ request, onClose, onOpen }: { request: ComposerReques
               {series && (
                 <div className="flex items-center gap-2.5 rounded-[8px] border border-line bg-side px-3 py-2.5" role="note">
                   <Repeat2 size={14} className="shrink-0" aria-hidden />
-                  <p className="flex-1 text-[#3d3d3b]">
+                  <p className="flex-1 text-ink-soft">
                     {series.stoppedAt ? "Was part of a recurring post (stopped)." : `Part of a recurring post: ${repeatPhrase(series.repeat)}.`}{" "}
                     {!series.stoppedAt && !readOnly && "Changes here apply to this post only."}
                   </p>
@@ -591,7 +592,7 @@ export function Composer({ request, onClose, onOpen }: { request: ComposerReques
               {needsHosting.length > 0 && (
                 <div className="flex items-start gap-2.5 rounded-[8px] border border-line bg-side px-3 py-2.5" role="note">
                   <TriangleAlert size={14} className="mt-0.5 shrink-0 text-st-review" aria-hidden />
-                  <p className="flex-1 text-[#3d3d3b]">
+                  <p className="flex-1 text-ink-soft">
                     {[...new Set(needsHosting.map((c) => infoFor(c)?.name ?? c.provider))].join(" and ")} {needsHosting.length > 1 ? "fetch" : "fetches"} media from a public
                     web address, so Posta needs a storage bucket to put it in.{" "}
                     <a
@@ -676,7 +677,7 @@ export function Composer({ request, onClose, onOpen }: { request: ComposerReques
                     text={textFor(preview.id)}
                     media={media}
                     thread={replies.filter((r) => !isBlank(r.content)).map((r) => r.content)}
-                    when={mode === "schedule" ? when : new Date()}
+                    when={mode === "schedule" ? when : nowZoned()}
                     settings={settings[preview.id]}
                   />
                   {infoFor(preview) && (
@@ -851,7 +852,7 @@ function ChannelPicker({ channels, selected, onToggle, locked }: { channels: Cha
               disabled={locked || (c.disabled && !on)}
               onClick={() => onToggle(c.id)}
               title={note ?? undefined}
-              className={`flex h-9 items-center gap-2 rounded-full border py-1 pr-3 pl-1 transition-colors ${on ? "border-ink bg-white" : "border-line text-muted hover:border-line-strong"} ${locked ? "cursor-default" : ""} disabled:opacity-60`}
+              className={`flex h-9 items-center gap-2 rounded-full border py-1 pr-3 pl-1 transition-colors ${on ? "border-ink bg-surface" : "border-line text-muted hover:border-line-strong"} ${locked ? "cursor-default" : ""} disabled:opacity-60`}
             >
               <span className={on ? "" : "opacity-45 grayscale"}>
                 <Avatar channel={c} size={26} />
@@ -1084,7 +1085,7 @@ function ChannelSettings({
         aria-expanded={open}
         aria-controls={bodyId}
         onClick={() => setOpen((o) => !o)}
-        className="flex h-10 w-full items-center gap-2 rounded-[8px] px-3.5 text-left hover:bg-[#fcfcfb]"
+        className="flex h-10 w-full items-center gap-2 rounded-[8px] px-3.5 text-left hover:bg-subtle"
       >
         <PlatformMark provider={channel.provider} size={14} />
         <span className="font-medium">
@@ -1176,7 +1177,7 @@ function CreatorFacts({ state, platform }: { state: CreatorState; platform: stri
     );
   if (state.error || !state.info)
     return (
-      <div className="flex items-start justify-between gap-3 rounded-[6px] bg-[#fdf3f2] px-3 py-2 text-[12px]" role="alert">
+      <div className="flex items-start justify-between gap-3 rounded-[6px] bg-danger-bg px-3 py-2 text-[12px]" role="alert">
         <p className="text-st-failed">
           Couldn’t load your {platform} account details, so the choices below may not match what {platform} allows. {state.error}
         </p>
@@ -1189,7 +1190,7 @@ function CreatorFacts({ state, platform }: { state: CreatorState; platform: stri
   const off = [c.commentDisabled && "comments", c.duetDisabled && "Duet", c.stitchDisabled && "Stitch"].filter(Boolean) as string[];
   const minutes = c.maxVideoPostDurationSec ? Math.floor(c.maxVideoPostDurationSec / 60) : null;
   return (
-    <div className="rounded-[6px] bg-[#f7f7f5] px-3 py-2 text-[12px]">
+    <div className="rounded-[6px] bg-hover px-3 py-2 text-[12px]">
       <p>
         Posting as <span className="font-medium">{c.nickname ?? c.username ?? "this account"}</span>
         {c.username && c.nickname ? <span className="text-muted"> @{c.username}</span> : null}
@@ -1264,7 +1265,7 @@ function SettingInput({
           aria-describedby={describedBy}
           disabled={disabled}
           onClick={() => onChange(!on)}
-          className={`relative mt-0.5 h-5 w-9 shrink-0 rounded-full transition-colors ${on ? "bg-ink" : "bg-[#d6d6d4]"}`}
+          className={`relative mt-0.5 h-5 w-9 shrink-0 rounded-full transition-colors ${on ? "bg-switch-on" : "bg-track"}`}
         >
           <span className={`absolute top-0.5 left-0.5 h-4 w-4 rounded-full bg-white shadow-sm transition-transform ${on ? "translate-x-4" : ""}`} />
         </button>
@@ -1272,7 +1273,7 @@ function SettingInput({
     );
   }
   const text = value === undefined || value === null ? "" : String(value);
-  const inputCls = "w-full max-w-[320px] rounded-[6px] border border-line-strong bg-white px-2 outline-none focus:border-ink";
+  const inputCls = "w-full max-w-[320px] rounded-[6px] border border-line-strong bg-surface px-2 outline-none focus:border-ink";
   let control: ReactNode;
   if (field.kind === "select") {
     const options = field.optionsTool ? (tool.options ?? []) : field.options;
@@ -1357,12 +1358,12 @@ function ProblemPanel({ post }: { post: Post }) {
   const message =
     post.error ?? (review ? "Posta isn’t sure whether this post went out. Check the platform before sending it again." : "This post couldn’t be sent.");
   return (
-    <div className="rounded-[8px] border border-[#f3d0d1] bg-[#fdf6f6]" role="alert">
+    <div className="rounded-[8px] border border-danger-line bg-danger-bg" role="alert">
       <div className="flex items-start gap-3 px-3 py-2.5">
         <span className={`mt-[5px] h-[7px] w-[7px] shrink-0 rounded-full ${review ? "bg-st-review" : "bg-st-failed"}`} aria-hidden />
         <div className="flex-1">
-          <p className="text-[#8a2a2d]">{message}</p>
-          <p className="mt-1 text-[12px] text-[#8a2a2d]/80">
+          <p className="text-danger-ink">{message}</p>
+          <p className="mt-1 text-[12px] text-danger-ink/80">
             {review ? "To send it again, pick a time and click Save." : "Fix the problem, then pick a time and click Save to try again."}
           </p>
         </div>
@@ -1370,14 +1371,14 @@ function ProblemPanel({ post }: { post: Post }) {
           type="button"
           aria-expanded={open}
           onClick={() => setOpen((o) => !o)}
-          className="flex h-6 shrink-0 items-center gap-1 rounded-[5px] px-1.5 text-[12px] font-medium text-[#8a2a2d] hover:bg-[#fbe9e9]"
+          className="flex h-6 shrink-0 items-center gap-1 rounded-[5px] px-1.5 text-[12px] font-medium text-danger-ink hover:bg-danger-hover"
         >
           {log ? `${log.length} attempt${log.length === 1 ? "" : "s"}` : "Attempts"}
           <ChevronDown size={13} className={`transition-transform ${open ? "rotate-180" : ""}`} aria-hidden />
         </button>
       </div>
       {open && (
-        <div className="border-t border-[#f3d0d1] px-3 py-2.5">
+        <div className="border-t border-danger-line px-3 py-2.5">
           {error ? (
             <p className="text-[12px] text-st-failed">Couldn’t load the attempt log. {error}</p>
           ) : !log ? (
@@ -1392,7 +1393,7 @@ function ProblemPanel({ post }: { post: Post }) {
                   <span className={`w-[58px] shrink-0 font-medium ${a.outcome === "ok" ? "text-st-published" : a.outcome === "failed" ? "text-st-failed" : "text-st-review"}`}>
                     {outcomeLabel(a.outcome)}
                   </span>
-                  <span className="min-w-0 flex-1 text-[#3d3d3b]">{a.message ?? ""}</span>
+                  <span className="min-w-0 flex-1 text-ink-soft">{a.message ?? ""}</span>
                 </li>
               ))}
             </ol>
@@ -1447,7 +1448,7 @@ function MediaSection({ media, onChange, disabled }: { media: MediaRef[]; onChan
                 type="button"
                 aria-label="Remove from post"
                 onClick={() => onChange(media.filter((x) => x.id !== m.id))}
-                className="absolute -top-1.5 -right-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-ink text-white opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
+                className="absolute -top-1.5 -right-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-ink text-on-ink opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
               >
                 <X size={11} />
               </button>
@@ -1509,7 +1510,7 @@ function MediaSection({ media, onChange, disabled }: { media: MediaRef[]; onChan
 function DateTimeInput({ value, onChange, invalid }: { value: Date; onChange: (d: Date) => void; invalid?: boolean }) {
   const dateId = useId();
   const timeId = useId();
-  const cls = `h-8 rounded-[6px] border bg-white px-2 text-[13px] outline-none focus:border-ink ${invalid ? "border-st-failed" : "border-line-strong"}`;
+  const cls = `h-8 rounded-[6px] border bg-surface px-2 text-[13px] outline-none focus:border-ink ${invalid ? "border-st-failed" : "border-line-strong"}`;
   return (
     <div className="flex items-center gap-1.5">
       <label htmlFor={dateId} className="sr-only">

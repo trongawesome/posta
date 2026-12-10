@@ -508,3 +508,48 @@ export interface ThreadEdit {
   media: string[];
   delayMinutes: number;
 }
+
+// ---------------------------------------------------------------- Additions 0.12: appearance, notifications, time zone
+
+/** The colour theme. "system" follows the computer. */
+export type Theme = "system" | "light" | "dark";
+
+/** The time zone Posta plans in. `zone` is the one picked (null: the computer's). */
+export interface TimeZoneSetting {
+  zone: string | null;
+  /** The zone in use. */
+  effective: string;
+  /** This computer's zone. */
+  computer: string;
+}
+
+/** Which kinds of notification to give, for one way of telling. */
+export interface NoticeKinds {
+  published: boolean;
+  failed: boolean;
+  attention: boolean;
+  reconnect: boolean;
+}
+
+export interface NotificationSettings {
+  desktop: NoticeKinds;
+  email: NoticeKinds;
+}
+
+export type SmtpSecurity = "tls" | "starttls" | "none";
+
+/** The person's own mail server. `password` is write-only: empty when read; empty when saving keeps the saved one. */
+export interface EmailSettings {
+  host: string;
+  /** 0 picks the usual port for the security. */
+  port: number;
+  security: SmtpSecurity;
+  username: string;
+  password: string;
+  passwordSaved?: boolean;
+  from: string;
+  to: string;
+}
+
+/** What a click on a desktop notification opens. */
+export type OpenTarget = { kind: "post"; id: string } | { kind: "channels" } | { kind: "calendar" };

@@ -32,7 +32,7 @@ use std::path::Path;
 
 use base64::Engine;
 use chrono::offset::LocalResult;
-use chrono::{DateTime, Duration, Local, NaiveDate, TimeZone, Utc};
+use chrono::{DateTime, Duration, NaiveDate, TimeZone, Utc};
 use rusqlite::{OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -240,12 +240,14 @@ impl Posta {
         self.get_channel(id).await
     }
 
-    /// The next time slot of the channels, in this computer's time zone,
-    /// that no post of these channels is at already (Postiz "Add to next
-    /// free slot", `findFreeDateTime`). Never in the past. With no channel
-    /// ids, every channel that is turned on.
+    /// The next time slot of the channels, in Posta's time zone (the
+    /// time zone setting, else this computer's), that no post of these
+    /// channels is at already (Postiz "Add to next free slot",
+    /// `findFreeDateTime`). Never in the past. With no channel ids, every
+    /// channel that is turned on.
     pub async fn next_free_slot(&self, channel_ids: &[String]) -> Result<DateTime<Utc>> {
-        self.next_free_slot_in(channel_ids, &Local).await
+        let zone = self.zone();
+        self.next_free_slot_in(channel_ids, &zone).await
     }
 
     /// `next_free_slot` in the time zone `tz` (tests, or a zone the user

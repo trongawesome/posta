@@ -48,7 +48,10 @@ function usePlain() {
 export function PlatformPreview(props: PreviewProps) {
   return (
     <Target.Provider value={{ platform: props.channel.provider, format: props.info?.mentionFormat }}>
-      <PreviewFor {...props} />
+      {/* Each platform's own light look, also on a dark page (index.css). */}
+      <div className="light-scope contents">
+        <PreviewFor {...props} />
+      </div>
     </Target.Provider>
   );
 }

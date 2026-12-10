@@ -1,3 +1,4 @@
+import { unzoned, zoned } from "../lib/zone";
 // Settings tabs for additions 0.5: recurring posts, and the library
 // (tags, templates, signatures, sets).
 
@@ -56,7 +57,7 @@ function TextArea({ label, value, onChange, rows = 3 }: { label: string; value: 
         value={value}
         onChange={(e) => onChange(e.target.value)}
         rows={rows}
-        className="rounded-[8px] border border-line-strong bg-white px-3 py-2 outline-none focus:border-ink"
+        className="rounded-[8px] border border-line-strong bg-surface px-3 py-2 outline-none focus:border-ink"
       />
     </label>
   );
@@ -107,7 +108,7 @@ export function RecurringPosts() {
         <p className="truncate">{previewText(s.post.content) || "(no text)"}</p>
         <p className="mt-0.5 flex flex-wrap items-center gap-x-2 text-[12px] text-muted">
           <span>
-            {describeRepeat(s.repeat)} at {format(new Date(s.startsAt), "HH:mm")}
+            {describeRepeat(s.repeat)} at {format(zoned(s.startsAt), "HH:mm")}
           </span>
           <span className="flex items-center gap-1">
             {s.post.channelIds.map((id) => {
@@ -121,8 +122,8 @@ export function RecurringPosts() {
           {s.stoppedAt
             ? `Stopped ${format(new Date(s.stoppedAt), "d MMM yyyy")}`
             : `Next: ${[s.lastAt, ...s.upcoming]
-                .map((d) => new Date(d))
-                .filter((d) => d.getTime() > Date.now() - 60_000)
+                .map((d) => zoned(d))
+                .filter((d) => unzoned(d).getTime() > Date.now() - 60_000)
                 .slice(0, 3)
                 .map((d) => format(d, "EEE d MMM"))
                 .join(", ")}`}
@@ -221,7 +222,7 @@ function SeriesEditor({ series, onDone }: { series: Series; onDone: () => void }
         <select
           value={repeat.kind === "weekly" ? "weekly" : String(presetIndex)}
           onChange={(e) => setRepeat(e.target.value === "weekly" ? { kind: "weekly", weekdays: repeat.kind === "weekly" ? repeat.weekdays : [0] } : REPEAT_PRESETS[Number(e.target.value)].repeat)}
-          className="h-8 rounded-[6px] border border-line-strong bg-white px-1.5 outline-none focus:border-ink"
+          className="h-8 rounded-[6px] border border-line-strong bg-surface px-1.5 outline-none focus:border-ink"
         >
           {presetIndex < 0 && repeat.kind !== "weekly" && <option value="-1">{describeRepeat(repeat)}</option>}
           {REPEAT_PRESETS.map((p, i) => (
@@ -243,7 +244,7 @@ function SeriesEditor({ series, onDone }: { series: Series; onDone: () => void }
                 aria-pressed={on}
                 aria-label={WEEKDAYS[i]}
                 onClick={() => setRepeat({ kind: "weekly", weekdays: on ? repeat.weekdays.filter((x) => x !== i) : [...repeat.weekdays, i].sort() })}
-                className={`h-7 w-10 rounded-[6px] border text-[12px] ${on ? "border-ink bg-ink text-white" : "border-line-strong bg-white hover:bg-hover"}`}
+                className={`h-7 w-10 rounded-[6px] border text-[12px] ${on ? "border-ink bg-ink text-on-ink" : "border-line-strong bg-surface hover:bg-hover"}`}
               >
                 {d}
               </button>
@@ -363,7 +364,7 @@ function Tags() {
           placeholder="New tag"
           value={name}
           onChange={(e) => setName(e.target.value)}
-          className="h-8 flex-1 rounded-[6px] border border-line-strong bg-white px-2.5 outline-none focus:border-ink"
+          className="h-8 flex-1 rounded-[6px] border border-line-strong bg-surface px-2.5 outline-none focus:border-ink"
         />
         <Button size="sm" type="submit" disabled={!name.trim()}>
           Add tag
@@ -495,7 +496,7 @@ function SignatureExtra({ channelId, autoAdd, onChange }: { channelId: string | 
         <select
           value={channelId ?? ""}
           onChange={(e) => onChange({ channelId: e.target.value || null, autoAdd })}
-          className="h-8 rounded-[6px] border border-line-strong bg-white px-1.5 outline-none focus:border-ink"
+          className="h-8 rounded-[6px] border border-line-strong bg-surface px-1.5 outline-none focus:border-ink"
         >
           <option value="">Every channel</option>
           {(channels ?? []).map((c) => (

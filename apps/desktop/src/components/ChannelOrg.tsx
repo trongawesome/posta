@@ -1,3 +1,4 @@
+import { currentZone, zoned } from "../lib/zone";
 // Organizing channels (posta-core 0.5), ported from Postiz's channel menu
 // (apps/frontend/src/components/launches/menu/menu.tsx): rename and picture,
 // time slots (launches/time.table.tsx), customer groups
@@ -30,7 +31,7 @@ function useDismiss(open: boolean, close: () => void) {
   return ref;
 }
 
-const MENU = "anim-pop absolute right-0 z-30 mt-1 min-w-52 rounded-[8px] border border-line bg-white p-1 shadow-[0_12px_32px_-8px_rgba(0,0,0,0.18)]";
+const MENU = "anim-pop absolute right-0 z-30 mt-1 min-w-52 rounded-[8px] border border-line bg-surface p-1 shadow-[0_12px_32px_-8px_rgba(0,0,0,0.18)]";
 const ITEM = "flex min-h-8 py-1.5 w-full items-center gap-2 rounded-[5px] px-2 text-left hover:bg-hover focus:bg-hover focus:outline-none";
 
 // ---------------------------------------------------------------- channel menu
@@ -84,7 +85,7 @@ export function ChannelMenu({ channel }: { channel: Channel }) {
         </div>
       )}
       {error && (
-        <p role="alert" className="absolute right-0 mt-1 w-64 rounded-[6px] border border-[#f3d0d1] bg-[#fdf6f6] px-2.5 py-1.5 text-[12px] text-[#8a2a2d]">
+        <p role="alert" className="absolute right-0 mt-1 w-64 rounded-[6px] border border-danger-line bg-danger-bg px-2.5 py-1.5 text-[12px] text-danger-ink">
           {error}
         </p>
       )}
@@ -158,7 +159,7 @@ function RenameDialog({ channel, onClose }: { channel: Channel; onClose: () => v
 
 const HOURS = Array.from({ length: 24 }, (_, i) => i);
 const MINUTES = Array.from({ length: 12 }, (_, i) => i * 5);
-const SELECT = "h-9 rounded-[8px] border border-line-strong bg-white px-2 text-[13px] tabular-nums outline-none focus:border-ink";
+const SELECT = "h-9 rounded-[8px] border border-line-strong bg-surface px-2 text-[13px] tabular-nums outline-none focus:border-ink";
 
 /** Postiz "Edit Time Slots" (time.table.tsx): the channel's preferred posting times, in this computer's time zone. */
 function TimeSlotsDialog({ channel, onClose }: { channel: Channel; onClose: () => void }) {
@@ -171,7 +172,7 @@ function TimeSlotsDialog({ channel, onClose }: { channel: Channel; onClose: () =
   const [error, setError] = useState<string | null>(null);
   const hourId = useId();
   const minuteId = useId();
-  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const zone = currentZone() ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
   const isDefault = slots.length === DEFAULT_TIME_SLOTS.length && slots.every((s, i) => s === DEFAULT_TIME_SLOTS[i]);
 
   const add = () => {
@@ -330,7 +331,7 @@ function GroupDialog({ channel, onClose }: { channel: Channel; onClose: () => vo
           <label htmlFor={inputId} className="text-[13px] font-medium">
             Group
           </label>
-          <div className="flex h-9 items-center rounded-[8px] border border-line-strong bg-white transition-colors focus-within:border-ink">
+          <div className="flex h-9 items-center rounded-[8px] border border-line-strong bg-surface transition-colors focus-within:border-ink">
             <input
               id={inputId}
               list={listId}
@@ -389,7 +390,7 @@ export function GroupFilter() {
         aria-haspopup="menu"
         aria-expanded={open}
         aria-label={`Group: ${current?.name ?? "all channels"}`}
-        className="flex h-8 w-full items-center gap-2 rounded-[6px] border border-line bg-white px-2 text-left hover:border-line-strong"
+        className="flex h-8 w-full items-center gap-2 rounded-[6px] border border-line bg-surface px-2 text-left hover:border-line-strong"
       >
         <Users size={14} className="text-muted" aria-hidden />
         <span className="min-w-0 flex-1 truncate">{current?.name ?? "All channels"}</span>
@@ -491,7 +492,7 @@ export function GroupsSection() {
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   autoFocus
-                  className="h-8 min-w-0 flex-1 rounded-[6px] border border-line-strong bg-white px-2.5 outline-none focus:border-ink"
+                  className="h-8 min-w-0 flex-1 rounded-[6px] border border-line-strong bg-surface px-2.5 outline-none focus:border-ink"
                 />
                 <Button size="sm" variant="primary" type="submit">
                   Save
@@ -538,7 +539,7 @@ export function NextFreeSlotButton({ channelIds, onPick }: { channelIds: string[
     setBusy(true);
     setError(null);
     try {
-      onPick(await api.nextFreeSlot(channelIds));
+      onPick(zoned(await api.nextFreeSlot(channelIds)));
     } catch (e) {
       setError((e as Error).message);
     } finally {

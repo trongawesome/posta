@@ -4,13 +4,43 @@
   --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "Segoe UI", system-ui, sans-serif;
   --font-mono: ui-monospace, "SF Mono", Menlo, monospace;
 
+  /*
+   * Colour tokens. Light values here; dark ones under `.dark` below
+   * (src/lib/theme.ts sets the class). Components use these names
+   * (bg-surface, text-ink, border-line ...) rather than fixed colours, so
+   * both themes follow from this file.
+   */
+  --color-surface: #ffffff;
   --color-ink: #111111;
+  --color-ink-soft: #3d3d3b;
   --color-muted: #6b6b6b;
   --color-faint: #9b9b9a;
   --color-line: #ebebea;
   --color-line-strong: #dcdcda;
   --color-side: #fafaf9;
   --color-hover: #f4f4f3;
+  --color-subtle: #fcfcfb;
+  --color-selected: #efefed;
+  --color-track: #d6d6d4;
+  --color-switch-on: #111111;
+  --color-on-ink: #ffffff;
+  --color-ink-hover: #2a2a2a;
+  --color-ink-disabled: #bdbdbb;
+  --color-scrim: rgb(0 0 0 / 0.2);
+
+  --color-danger-bg: #fdf6f6;
+  --color-danger-line: #f3d0d1;
+  --color-danger-ink: #8a2a2d;
+  --color-danger-hover: #fbe9e9;
+  --color-ok-bg: #f3faf6;
+  --color-ok-line: #cfe9dc;
+  --color-ok-ink: #1d5c40;
+  --color-warn-bg: #fdf6ec;
+
+  --color-link: #1f5fd1;
+  --color-mention-bg: #eef3fd;
+  --color-selection: #dbe7fd;
+  --color-over-limit: #fbd5d6;
 
   --color-st-draft: #a3a3a1;
   --color-st-scheduled: #3b82f6;
@@ -23,21 +53,96 @@
   --radius-btn: 6px;
 }
 
+/*
+ * Dark theme. Text tokens keep WCAG AA (4.5:1) on surface, side and hover:
+ * ink 15.6:1, ink-soft 10.9:1, muted 6.9:1, faint 4.8:1 on #191918.
+ */
+.dark {
+  --color-surface: #191918;
+  --color-ink: #ededec;
+  --color-ink-soft: #c8c8c5;
+  --color-muted: #a3a3a0;
+  --color-faint: #858582;
+  --color-line: #2b2b2a;
+  --color-line-strong: #3d3d3b;
+  --color-side: #141413;
+  --color-hover: #262625;
+  --color-subtle: #1d1d1c;
+  --color-selected: #2e2e2d;
+  --color-track: #555553;
+  /* A white knob on a light "on" track would vanish: on is blue in dark. */
+  --color-switch-on: #3f7fe6;
+  --color-on-ink: #141413;
+  --color-ink-hover: #d4d4d2;
+  --color-ink-disabled: #5e5e5b;
+  --color-scrim: rgb(0 0 0 / 0.55);
+
+  --color-danger-bg: #2a1718;
+  --color-danger-line: #5c2a2d;
+  --color-danger-ink: #f4a9ab;
+  --color-danger-hover: #3a1d1f;
+  --color-ok-bg: #12251b;
+  --color-ok-line: #24533b;
+  --color-ok-ink: #93d8b3;
+  --color-warn-bg: #2b2215;
+
+  --color-link: #82adf7;
+  --color-mention-bg: #1d2a44;
+  --color-selection: #2b4373;
+  --color-over-limit: #5c2326;
+
+  --color-st-draft: #8f8f8c;
+  --color-st-failed: #ee5f63;
+  --color-st-scheduled: #4b8ff7;
+}
+
+/* The black app mark gets an edge so it doesn't melt into the dark sidebar. */
+.dark .logo-mark {
+  border-radius: 22%;
+  box-shadow: 0 0 0 1px var(--color-line-strong);
+}
+
+/*
+ * Platform previews keep each platform's own (light) look on a dark page:
+ * the light tokens again, inside the preview only.
+ */
+.dark .light-scope {
+  color-scheme: light;
+  color: #111111;
+  --color-surface: #ffffff;
+  --color-ink: #111111;
+  --color-ink-soft: #3d3d3b;
+  --color-muted: #6b6b6b;
+  --color-faint: #9b9b9a;
+  --color-line: #ebebea;
+  --color-line-strong: #dcdcda;
+  --color-side: #fafaf9;
+  --color-hover: #f4f4f3;
+  --color-subtle: #fcfcfb;
+  --color-on-ink: #ffffff;
+  --color-link: #1f5fd1;
+  --color-mention-bg: #eef3fd;
+  --color-over-limit: #fbd5d6;
+}
+
 @layer base {
   html,
   body,
   #root {
     height: 100%;
   }
+  html {
+    background: var(--color-surface);
+  }
   body {
-    @apply bg-white font-sans text-[13px] leading-[1.45] text-ink antialiased;
+    @apply bg-surface font-sans text-[13px] leading-[1.45] text-ink antialiased;
     font-feature-settings: "cv11", "ss01";
   }
   ::selection {
-    background: #dbe7fd;
+    background: var(--color-selection);
   }
   :focus-visible {
-    outline: 2px solid #111;
+    outline: 2px solid var(--color-ink);
     outline-offset: 2px;
     border-radius: 4px;
   }
@@ -57,7 +162,7 @@
 
 .scroll-quiet {
   scrollbar-width: thin;
-  scrollbar-color: #dcdcda transparent;
+  scrollbar-color: var(--color-line-strong) transparent;
 }
 
 @keyframes fade-in {
@@ -97,13 +202,13 @@
 .post-editor ol { list-style: decimal; }
 .post-editor li::marker { color: var(--color-muted); }
 .post-editor a {
-  color: #1f5fd1;
+  color: var(--color-link);
   text-decoration: underline;
   text-underline-offset: 2px;
 }
 .post-editor .mention {
-  color: #1f5fd1;
-  background: #eef3fd;
+  color: var(--color-link);
+  background: var(--color-mention-bg);
   border-radius: 4px;
   padding: 0 2px;
 }
@@ -115,11 +220,11 @@
   color: var(--color-faint);
 }
 .post-editor .over-limit {
-  background: #fbd5d6;
+  background: var(--color-over-limit);
   border-radius: 2px;
 }
 .post-editor[contenteditable="false"] {
-  color: #3d3d3b;
+  color: var(--color-ink-soft);
 }
 
 .mention-popup {
@@ -128,7 +233,7 @@
   min-width: 240px;
   max-width: 320px;
   padding: 4px;
-  background: #fff;
+  background: var(--color-surface);
   border: 1px solid var(--color-line);
   border-radius: 8px;
   box-shadow: 0 12px 32px -8px rgba(0, 0, 0, 0.18);

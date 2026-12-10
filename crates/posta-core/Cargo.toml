@@ -9,6 +9,9 @@ publish = false
 async-trait = "0.1"
 base64 = "0.22"
 chrono = { version = "0.4", features = ["serde"] }
+# IANA time zones for the time zone setting, and the computer's zone name.
+chrono-tz = "0.10"
+iana-time-zone = "0.1"
 dirs = "6"
 form_urlencoded = "1"
 hex = "0.4"
@@ -20,6 +23,8 @@ posta-text = { path = "../posta-text" }
 # Secret Service over D-Bus (GNOME Keyring, KWallet), which keeps entries
 # across reboots. `crypto-rust` encrypts secrets on the bus; `vendored`
 # builds libdbus in, so no D-Bus development package is needed to build.
+# Email notifications through the person's own mail server (SMTP).
+lettre = { version = "0.11", default-features = false, features = ["builder", "hostname", "smtp-transport", "tokio1-rustls", "aws-lc-rs", "rustls-platform-verifier"] }
 keyring = { version = "3", features = ["apple-native", "windows-native", "sync-secret-service", "crypto-rust", "vendored"] }
 regex = "1"
 reqwest = { version = "0.13", features = ["json", "multipart", "query"] }

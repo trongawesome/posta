@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { Sidebar } from "./components/Sidebar";
 import { ErrorNote, Spinner, ToastProvider } from "./components/ui";
-import { StoreProvider, useRoute, useStore } from "./lib/store";
+import { StoreProvider, navigate, useRoute, useStore } from "./lib/store";
+import { onOpenRequest } from "./lib/api";
 import { Calendar, type ComposerRequest } from "./screens/Calendar";
 import { ChannelSetup, Channels } from "./screens/Channels";
 import { Composer } from "./screens/Composer";
@@ -31,6 +32,16 @@ function Shell() {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [composer, channels]);
+
+  // A click on a desktop notification: open the post, or the page it is about.
+  useEffect(
+    () =>
+      onOpenRequest((t) => {
+        if (t.kind === "post") setComposer({ postId: t.id });
+        else navigate({ name: t.kind });
+      }),
+    [],
+  );
 
   let main;
   if (!channels && loadError) {

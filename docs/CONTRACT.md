@@ -215,3 +215,38 @@ MCP: `list_channels` entries gain `timeSlots` (`"HH:MM"`), `platformName` when r
 CLI: `posta channels rename <id> <name> | --reset`, `posta channels picture <id> <file> | --reset`, `posta channels slots <id> [HH:MM ...] [--reset | --clear]`, `posta channels group <id> <name> | --none`, `posta channels next-slot [--channel <id> ...]`, `posta groups list | rename <id> <name> | delete <id>`.
 
 Desktop: a "…" menu on each channel (rename, reset name, change or reset picture, edit time slots, group); channels listed by group, with a Groups section to rename or delete groups; a group picker at the top of the sidebar that narrows the sidebar, calendar and the composer's channel picker (kept in `localStorage` as `posta.groupFilter`); free time slots in the calendar's week view with the channels' pictures (click one to compose there with those channels); "Next free slot" beside the composer's date. `ComposerRequest.channelIds` starts the composer with given channels.
+
+## Additions 0.12: appearance, notifications, time zone
+
+All additive; existing calls and JSON keep their shape. No database migration: everything is kept in the `settings` table (keys below) and the keychain.
+
+Types (camelCase JSON):
+
+- `Theme`: `"system"` (default), `"light"`, `"dark"`.
+- `TimeZoneSetting {zone: string | null, effective, computer}`: the zone picked (`null`: the computer's), the one in use, and the computer's (`TZ` first, then the system setting).
+- `NoticeKinds {published, failed, attention, reconnect}` (all `false` by default) and `NotificationSettings {desktop: NoticeKinds, email: NoticeKinds}`.
+- `NoticeKind`: `failed`, `attention`, `reconnect`, `published`. `NoticeEvent {kind, postId?, channelId?, channelName, platform, preview, detail?, at}`. `Notice {kind, title, body, postId?, channelId?, count}`: what is shown; `postId` only when it is about one post.
+- `SmtpSecurity`: `"tls"`, `"starttls"` (default), `"none"`. `EmailSettings {host, port, security, username, password, passwordSaved, from, to}`. `password` is never returned (empty); saving an empty one keeps the saved password. `port` 0 picks 465, 587 or 25 by security.
+
+Core (`Posta`):
+
+- Time zone: `zone() -> Zone` (the picked zone, else the computer's), `time_zone() -> TimeZoneSetting`, `set_time_zone(Option<&str>) -> TimeZoneSetting` (IANA name, any case; `None` or blank goes back to the computer's; unknown: `invalid`). `zone::Zone` implements chrono's `TimeZone`, so the zone-generic functions take it. `zone::zone_names()` lists the accepted names. Used by repeat rules (`series::next_slot`, the series view and materializing), `next_free_slot` and the CLI's displays. A wall time the clocks skip moves forward an hour; a repeated one uses the first, as before. Changing the zone keeps existing posts at their instants; repeats and slots follow the new zone from then on.
+- Theme: `theme()`, `set_theme(Theme)`. Only the native window reads it (at start, so it opens in the right colours); the page keeps its own copy in `localStorage` (`posta.theme`) to paint before anything loads.
+- Notifications: `notification_settings()`, `set_notification_settings(NotificationSettings)`, and `collect_notice_events() -> Vec<NoticeEvent>`: what happened since the last call, each event once, even across restarts. Sources are the scheduler's existing records: `jobs` outcomes (`published` for root posts → published; `failed` and `disconnected` → failed; `needs_review` → attention), late posts (`late_posts`, → attention) and channels with `needsReconnect` (→ reconnect, again only after a reconnect clears it). The first call ever only sets the starting point; events older than `STALE_AFTER_HOURS` (24) are dropped. Handed-off posts (sent by the platform's own scheduling) make no event.
+- `group_notices(&[NoticeEvent], &NoticeKinds) -> Vec<Notice>`: at most one notice per kind per batch (failed, attention, reconnect, published, in that order); several of a kind become one ("3 posts published", "Posted to A, B, C and 2 more."). Pure, tested without the OS.
+- Email: `email_settings() -> Option<EmailSettings>`, `set_email_settings(EmailSettings)` (checks the host and both addresses; the password goes to the keychain as `email-smtp`), `clear_email_settings()`, `send_test_email(Option<EmailSettings>) -> String` (the address it went to; with settings, tries them before saving), `send_notice_email(&[Notice])`, `email::notice_email(&[Notice]) -> (subject, body)`. Error sentences never contain the password; 530/534/535 mention app passwords. `set_mail_sender(Option<Arc<dyn MailSender>>)` swaps the SMTP sender (tests).
+- Settings keys: `time_zone`, `theme`, `notification_settings`, `notices_state` (the cursor and seen sets), `email_settings` (without the password).
+
+Tauri commands added (in `app_commands.rs`, each `{args}`): `time_zone {}`, `set_time_zone {zone}`, `time_zones {}`, `theme {}`, `set_theme {theme}` (also sets the window's theme and background now), `notification_settings {}`, `set_notification_settings {settings}`, `send_test_notification {}`, `email_settings {}`, `set_email_settings {settings}`, `clear_email_settings {}`, `send_test_email {settings?}`.
+
+Desktop app:
+
+- A background task (`notifier.rs`, every 5 seconds, alongside the scheduler) collects events once, shows the grouped desktop notices through the notification plugin (`tauri-plugin-notification`), and emails the email-grouped ones. A click on a notification focuses the window and emits `posta://open` with `{kind: "post", id}`, `{kind: "channels"}` or `{kind: "calendar"}`; the page opens the post or that page. On macOS the permission prompt comes with the first notification, so turning the first kind on explains this and sends a test notification.
+- Dark mode is made from colour tokens: `index.css` defines `--color-surface`, `ink`, `ink-soft`, `muted`, `faint`, `line`, `line-strong`, `side`, `hover`, `subtle`, `selected`, `track`, `switch-on`, `on-ink`, `ink-hover`, `ink-disabled`, `scrim`, `danger-*`, `ok-*`, `warn-bg`, `link`, `mention-bg`, `selection`, `over-limit`, and redefines them under `.dark` on `<html>`. Use these (`bg-surface`, `text-on-ink` on `bg-ink`, ...) rather than fixed colours. Inside `.light-scope` (platform previews) the light values apply again. `index.html` sets the class before the first paint.
+- Times: `src/lib/zone.ts` moves instants into "wall time in Posta's zone" (`zoned`) for the calendar, composer, sidebar and lists, and back (`unzoned`) before a time is sent to the core. With no zone picked both are the identity.
+- Settings tabs "Appearance" (theme, time zone) and "Notifications" (desktop kinds, email server, kinds and Send test).
+
+CLI: `posta settings timezone` (shows it), `posta settings timezone <name>`, `posta settings timezone --reset`. `--json` prints the `TimeZoneSetting`.
+
+Not changed: the MCP server still turns times into local ones with the computer's zone (`crates/posta-mcp/src/time.rs`); a follow-up can use `Posta::zone()` there too.
+

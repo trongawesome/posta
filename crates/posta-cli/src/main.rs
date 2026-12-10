@@ -13,6 +13,7 @@ use posta_core::{
 use serde::Serialize;
 
 mod org;
+mod settings;
 
 #[derive(Parser)]
 #[command(name = "posta", version, about = "Local-first social media scheduler")]
@@ -67,6 +68,9 @@ enum Cmd {
     /// Customer groups of channels.
     #[command(subcommand)]
     Groups(org::GroupsCmd),
+    /// App settings: the time zone.
+    #[command(subcommand)]
+    Settings(settings::SettingsCmd),
 }
 
 #[derive(Subcommand)]
@@ -949,6 +953,7 @@ async fn run(cli: Cli) -> Result<()> {
             })?;
         }
         Cmd::Groups(cmd) => org::run_groups(&posta, &out, cmd).await?,
+        Cmd::Settings(cmd) => settings::run(&posta, &out, cmd).await?,
         Cmd::Daemon => {
             if !out.json {
                 eprintln!(
