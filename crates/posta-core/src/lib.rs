@@ -15,7 +15,9 @@ pub mod email;
 pub mod error;
 mod extras;
 mod library;
+pub mod links;
 pub mod media;
+pub mod media_details;
 pub mod media_host;
 pub mod mentions;
 pub mod notices;
@@ -58,6 +60,10 @@ pub use channel_org::{Customer, DEFAULT_TIME_SLOTS};
 pub use clock::{Clock, MockClock, RecordingSleeper, Sleeper, SystemClock, TokioSleeper};
 pub use email::{EmailSettings, MailSender, SmtpSecurity};
 pub use error::{Error, Result};
+pub use links::{
+    LinkClicks, LinkPreview, PostLinkClicks, ShortenerInput, ShortenerService, ShortenerSettings,
+};
+pub use media_details::{MediaDetailsInput, MediaSupport};
 pub use media_host::{MediaHost, S3Host};
 pub use mentions::{MAX_MENTION_RESULTS, MIN_MENTION_QUERY};
 pub use notices::{
@@ -490,6 +496,8 @@ impl Posta {
                         path: m.path,
                         mime: m.mime,
                         alt: m.alt,
+                        thumbnail_id: m.thumbnail_id,
+                        thumbnail_ms: m.thumbnail_ms,
                     })
                     .ok_or_else(|| Error::NotFound(format!("media {id}")))
                 })
@@ -511,6 +519,8 @@ impl Posta {
             .insert_planned(&new, status, publish_at, &plans, |_, _| Ok(true))?
             .expect("nothing to roll back");
         self.changed();
+        // Short links are made before the scheduler hears of the posts.
+        self.shorten_scheduled(&ids).await;
         self.inner.notify.notify_one();
         let mut out = Vec::new();
         for id in ids {
@@ -844,6 +854,7 @@ impl Posta {
             Ok(())
         })?;
         self.changed();
+        self.shorten_scheduled(&[id.to_string()]).await;
         self.inner.notify.notify_one();
         self.get_post(id).await
     }

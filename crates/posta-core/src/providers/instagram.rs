@@ -438,6 +438,22 @@ impl IgGraph<'_> {
             if carousel {
                 body.insert("is_carousel_item".into(), json!(true));
             }
+            // The cover the person chose (Postiz postPending,
+            // instagram.provider.ts:831-846): a picture (`cover_url`) for a
+            // single Reel, else the frame (`thumb_offset`, milliseconds).
+            // Stories take neither. Posta leaves both out when nothing was
+            // chosen; Postiz sends `thumb_offset=0` then.
+            if video && !story {
+                match (&m.thumbnail, m.thumbnail_ms) {
+                    (Some(cover), _) if single => {
+                        body.insert("cover_url".into(), json!(media_url(ctx, cover).await?));
+                    }
+                    (_, Some(ms)) => {
+                        body.insert("thumb_offset".into(), json!(ms));
+                    }
+                    _ => {}
+                }
+            }
             if let Some(alt) = m.alt.as_deref().filter(|a| !a.is_empty())
                 && !story
                 && !video
@@ -606,6 +622,7 @@ async fn media_url(ctx: &ProviderContext, m: &MediaFile) -> Result<String, Provi
         alt: m.alt.clone(),
         width: m.width,
         height: m.height,
+        ..Default::default()
     };
     let url = ctx.public_url(&converted).await;
     let _ = tokio::fs::remove_file(&tmp).await;

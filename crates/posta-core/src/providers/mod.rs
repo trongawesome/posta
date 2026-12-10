@@ -131,13 +131,18 @@ pub struct Connected {
 }
 
 /// A media file ready to send.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct MediaFile {
     pub path: PathBuf,
     pub mime: String,
     pub alt: Option<String>,
     pub width: Option<u32>,
     pub height: Option<u32>,
+    /// For a video: an image chosen as its cover. Addition (0.13).
+    pub thumbnail: Option<Box<MediaFile>>,
+    /// For a video: the frame chosen as its cover, in milliseconds.
+    /// Addition (0.13).
+    pub thumbnail_ms: Option<u64>,
 }
 
 /// What a provider is asked to publish.

@@ -7,6 +7,7 @@ pub mod calendar_commands;
 pub mod changes;
 pub mod channel_commands;
 pub mod commands;
+pub mod composer_commands;
 pub mod notifier;
 
 use std::sync::Mutex;
@@ -225,6 +226,14 @@ pub fn run() {
             calendar_commands::query_posts,
             calendar_commands::move_post,
             calendar_commands::search_media,
+            composer_commands::media_support,
+            composer_commands::set_media_details,
+            composer_commands::link_shortener,
+            composer_commands::set_link_shortener,
+            composer_commands::clear_link_shortener,
+            composer_commands::test_link_shortener,
+            composer_commands::link_clicks,
+            composer_commands::link_preview,
         ])
         .build(tauri::generate_context!())
         .expect("error while building Posta");

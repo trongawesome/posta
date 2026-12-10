@@ -17,6 +17,10 @@ import type { ComposerRequest } from "./Calendar";
 import { NextFreeSlotButton } from "../components/ChannelOrg";
 import { PostStatistics } from "../components/PostStatistics";
 import { AiTools } from "../components/AiTools";
+import { MediaDetails, MediaDetailsButton } from "../components/MediaDetails";
+import { ThreadMerge } from "../components/ThreadMerge";
+import { ShortenLinksOption, linksIn } from "../components/LinkOptions";
+import { SHORTEN_SETTING } from "../lib/composerTypes";
 import type { Editor } from "@tiptap/react";
 
 const SHARED = "__shared__";
@@ -223,7 +227,8 @@ export function Composer({ request, onClose, onOpen }: { request: ComposerReques
       let next = s;
       for (const c of selectedChannels) {
         const f = fields[c.provider];
-        if (f && !next[c.id]) next = { ...next, [c.id]: initialSettings(f) };
+        // A channel with only the shorten option set still gets its defaults.
+        if (f && (!next[c.id] || Object.keys(next[c.id]).every((k) => k === SHORTEN_SETTING))) next = { ...next, [c.id]: { ...initialSettings(f), ...next[c.id] } };
       }
       return next;
     });
@@ -276,9 +281,50 @@ export function Composer({ request, onClose, onOpen }: { request: ComposerReques
   const [showStats, setShowStats] = useState(false);
   const statsChannel = existing ? channels?.find((c) => c.id === existing.channelId) : undefined;
   const statsInfo = statsChannel ? provider(statsChannel.provider) : undefined;
-  const canShowStats = existing?.status === "published" && !existing.parentId && !!statsChannel && !!statsInfo?.analytics?.posts;
+  const canShowStats =
+    existing?.status === "published" &&
+    !existing.parentId &&
+    !!statsChannel &&
+    (!!statsInfo?.analytics?.posts || (existing.settings as Settings | null)?.[SHORTEN_SETTING] === true);
   const past = mode === "schedule" && unzoned(when).getTime() < Date.now() - 60_000;
   const empty = isBlank(content) && !media.length && Object.values(overrides).every((v) => isBlank(v));
+
+  // "Shorten links when sending" (0.13): a setting on every chosen channel's post.
+  const shorten = selected.length > 0 && selected.every((id) => settings[id]?.[SHORTEN_SETTING] === true);
+  const setShorten = (on: boolean) =>
+    setSettings((s) => {
+      const next = { ...s };
+      for (const id of selected) {
+        const v = { ...(next[id] ?? {}) };
+        if (on) v[SHORTEN_SETTING] = true;
+        else delete v[SHORTEN_SETTING];
+        next[id] = v;
+      }
+      return next;
+    });
+
+  // Merge the thread into the first post (0.13), with Undo.
+  const mergeThread = async (merged: string) => {
+    const before = { content, replies, media };
+    const ids = replies.flatMap((r) => r.media).filter((id, i, all) => all.indexOf(id) === i && !media.some((m) => m.id === id));
+    let moved: MediaRef[] = [];
+    if (ids.length) {
+      const library = await api.listMedia().catch(() => [] as Media[]);
+      moved = ids.map((id) => library.find((m) => m.id === id)).filter((m): m is Media => !!m).map(toRef);
+    }
+    setContent(merged);
+    setReplies([]);
+    if (moved.length) setMedia((ms) => [...ms, ...moved]);
+    setTab(SHARED);
+    toast(`Merged ${before.replies.length + 1} posts into one`, {
+      label: "Undo",
+      onClick: () => {
+        setContent(before.content);
+        setReplies(before.replies);
+        setMedia(before.media);
+      },
+    });
+  };
 
   // The post as the core would get it. Used to check it and to say where it sends from.
   const asNewPost = (m: PostMode): NewPost => {
@@ -356,7 +402,7 @@ export function Composer({ request, onClose, onOpen }: { request: ComposerReques
         await api.updatePost(existing.id, {
           content: textFor(existing.channelId),
           media: media.map((m) => m.id),
-          ...(fields[selectedChannels[0]?.provider ?? ""] ? { settings: settings[existing.channelId] ?? {} } : {}),
+          ...(fields[selectedChannels[0]?.provider ?? ""] || settings[existing.channelId] ? { settings: settings[existing.channelId] ?? {} } : {}),
           publishAt: mode === "now" ? new Date().toISOString() : unzoned(when).toISOString(),
           status: mode === "draft" ? "draft" : "scheduled",
         });
@@ -631,7 +677,16 @@ export function Composer({ request, onClose, onOpen }: { request: ComposerReques
                   </div>
                 </div>
 
-                <MediaSection media={media} onChange={setMedia} disabled={readOnly} />
+                <MediaSection media={media} onChange={setMedia} disabled={readOnly} platforms={selectedChannels.map((c) => ({ id: c.provider, name: infoFor(c)?.name ?? c.provider }))} />
+
+                {!readOnly && (
+                  <ShortenLinksOption
+                    checked={shorten}
+                    onChange={setShorten}
+                    hasLinks={[content, ...Object.values(overrides), ...replies.map((r) => r.content)].some((t) => linksIn(t).length > 0)}
+                    onLeave={onClose}
+                  />
+                )}
 
                 {repeating && <RepeatDetails value={repeat!} onChange={setRepeat} first={when} />}
 
@@ -668,6 +723,16 @@ export function Composer({ request, onClose, onOpen }: { request: ComposerReques
                     hasChannels={selectedChannels.length > 0}
                     mentions={replyMentions}
                     measure={replyCount}
+                  />
+                )}
+                {!readOnly && replies.some((r) => !isBlank(r.content) || r.media.length) && (
+                  <ThreadMerge
+                    first={content}
+                    replies={replies.map((r) => r.content)}
+                    count={replyCount}
+                    limit={replyLimit}
+                    ownTexts={selected.some((id) => overrides[id] !== undefined)}
+                    onMerge={(merged) => void mergeThread(merged)}
                   />
                 )}
                 {readOnly && replies.length > 0 && (
@@ -1461,10 +1526,21 @@ function outcomeLabel(o: string) {
   return map[o] ?? o.charAt(0).toUpperCase() + o.slice(1).replace(/_/g, " ");
 }
 
-const toRef = (m: Media): MediaRef => ({ id: m.id, path: m.path, mime: m.mime, alt: m.alt ?? null });
+const toRef = (m: Media): MediaRef => ({ id: m.id, path: m.path, mime: m.mime, alt: m.alt ?? null, thumbnailId: m.thumbnailId ?? null, thumbnailMs: m.thumbnailMs ?? null });
 
-function MediaSection({ media, onChange, disabled }: { media: MediaRef[]; onChange: (m: MediaRef[]) => void; disabled?: boolean }) {
+function MediaSection({
+  media,
+  onChange,
+  disabled,
+  platforms = [],
+}: {
+  media: MediaRef[];
+  onChange: (m: MediaRef[]) => void;
+  disabled?: boolean;
+  platforms?: { id: string; name: string }[];
+}) {
   const [open, setOpen] = useState(false);
+  const [details, setDetails] = useState<MediaRef | null>(null);
   const [library, setLibrary] = useState<Media[] | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -1495,6 +1571,7 @@ function MediaSection({ media, onChange, disabled }: { media: MediaRef[]; onChan
         {media.map((m) => (
           <div key={m.id} className="group relative h-[72px] w-[72px]">
             <MediaThumb media={m} className="h-full w-full rounded-[8px] border border-line object-cover" />
+            {!disabled && <MediaDetailsButton media={m} onClick={() => setDetails(m)} />}
             {!disabled && (
               <button
                 type="button"
@@ -1554,6 +1631,17 @@ function MediaSection({ media, onChange, disabled }: { media: MediaRef[]; onChan
             </div>
           )}
         </div>
+      )}
+      {details && (
+        <MediaDetails
+          media={details}
+          platforms={platforms}
+          onClose={() => setDetails(null)}
+          onSaved={(m) => {
+            onChange(media.map((x) => (x.id === m.id ? toRef(m) : x)));
+            setLibrary(null);
+          }}
+        />
       )}
     </section>
   );

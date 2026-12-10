@@ -9,6 +9,7 @@ import * as api from "../lib/api";
 import type { Channel, Post, PostAnalytics } from "../lib/types";
 import { Breakdown, MetricCard, RefreshButton, StatusPanel } from "./analytics";
 import { Avatar, ErrorNote, Modal, ModalHeader, Spinner } from "./ui";
+import { LinkClicksSection } from "./LinkOptions";
 
 export function PostStatistics({ post, channel, platform, onClose }: { post: Post; channel: Channel; platform: string; onClose: () => void }) {
   const [data, setData] = useState<PostAnalytics | null>(null);
@@ -93,6 +94,9 @@ export function PostStatistics({ post, channel, platform, onClose }: { post: Pos
               {data.fetchedAt && <p className="mt-5 text-[12px] text-faint">Read from {platform} at {format(new Date(data.fetchedAt), "HH:mm")}. Posta keeps it for an hour.</p>}
             </>
           )}
+        </div>
+        <div className="px-5 pb-5 empty:hidden">
+          <LinkClicksSection postId={post.id} />
         </div>
       </div>
     </Modal>

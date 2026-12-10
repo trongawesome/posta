@@ -611,6 +611,11 @@ fn post_info(post: &OutgoingPost, is_photo: bool) -> Result<Value, ProviderError
         "brand_organic_toggle".into(),
         json!(flag(s, "brand_organic_toggle")),
     );
+    // The cover frame the person chose (Postiz buildTikokPostInfoBody,
+    // tiktok.provider.ts:607-612), for direct-posted videos only.
+    if !is_photo && let Some(ms) = post.media.first().and_then(|m| m.thumbnail_ms) {
+        info.insert("video_cover_timestamp_ms".into(), json!(ms));
+    }
     if is_photo {
         info.insert(
             "auto_add_music".into(),

@@ -439,7 +439,7 @@ let media: Media[] = [
   { id: uuid(), path: swatch("#F6E7A6", "#D9B75B", "newsletter-cover.png"), name: "newsletter-cover.png", mime: "image/png", size: 342_600, width: 1200, height: 900, alt: null, createdAt: iso(subDays(now, 9)) },
 ];
 
-const toRef = (m: Media): MediaRef => ({ id: m.id, path: m.path, mime: m.mime, alt: m.alt ?? null });
+const toRef = (m: Media): MediaRef => ({ id: m.id, path: m.path, mime: m.mime, alt: m.alt ?? null, thumbnailId: m.thumbnailId ?? null, thumbnailMs: m.thumbnailMs ?? null });
 
 // ---------------------------------------------------------------- channels
 
@@ -521,7 +521,7 @@ let posts: Post[] = emptyStart
       seedPost(1, "Three things I learned running our first in-person workshop: start with the mess, let people touch the prototype early, and end ten minutes before you think you should.", at(0, 12), "published", [2]),
       seedPost(2, "We’re open late on Thursday for the winter market. Come say hello and see the new ceramics line.", at(1, 10), "published", [0]),
       seedPost(0, "Small thread on how we price custom commissions, since a few of you asked.", at(1, 16, 15), "failed", [], { error: "X rejected the request: the access token has expired. Reconnect the channel and try again." }),
-      seedPost(1, "Hiring: we’re looking for a part-time studio assistant, two days a week. Details on the website.", at(2, 8, 45), "published"),
+      seedPost(1, "Hiring: we’re looking for a part-time studio assistant, two days a week. Details: https://lindqvist.studio/jobs/assistant", at(2, 8, 45), "published", [], { settings: { shortenLinks: true } }),
       seedPost(0, "Behind the scenes from this week’s photo shoot.", subHours(now, 2), "scheduled", [3]),
       seedPost(2, "Gift cards are back for the holidays, available in the shop and online.", at(3, 11), "scheduled", [6]),
       seedPost(0, "Quick poll: would you rather see more process videos or finished pieces?", at(3, 17, 30), "scheduled"),
@@ -652,6 +652,26 @@ export function onMockChange(cb: () => void): () => void {
 }
 
 const changed = () => listeners.forEach((cb) => cb());
+
+/** For the 0.13 mocks (composerMock.ts): the media library and the posts. */
+export const mockStore = {
+  media: (id: string): Media | undefined => media.find((m) => m.id === id),
+  setMedia(next: Media) {
+    media = media.map((m) => (m.id === next.id ? next : m));
+    changed();
+  },
+  post: (id: string): Post | undefined => posts.find((p) => p.id === id),
+  thread(id: string): Post[] {
+    const out: Post[] = [];
+    let cur = posts.find((p) => p.id === id);
+    while (cur) {
+      out.push(cur);
+      const parent: Post = cur;
+      cur = posts.find((p) => p.parentId === parent.id);
+    }
+    return out;
+  },
+};
 
 // ---------------------------------------------------------------- series and library (additions 0.5)
 

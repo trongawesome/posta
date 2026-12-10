@@ -15,6 +15,7 @@
 //! | video | `POST /rest/videos?action=initializeUpload`, one `PUT` per `uploadInstructions` byte range (ETag kept), `POST /rest/videos?action=finalizeUpload`, then `GET /rest/videos/{urn}` until `AVAILABLE` |
 //! | post | `POST /rest/posts` -> `201`, post URN in `x-restli-id` |
 //! | thread reply | `POST /rest/socialActions/{post urn}/comments` |
+//! | link card (0.13) | the page's Open Graph tags read through `links::preview`; the picture uploaded as an image; `content.article {source, title, description?, thumbnail?}` (Posts API, "Article Post Creation", checked 2026-12-10). Postiz has no cards |
 //!
 //! Text-only posts are created at once. Posts with media go through the
 //! pending flow (`check_status` / `finalize`) like Postiz: LinkedIn processes
@@ -38,6 +39,7 @@ use super::{
     Provider, ProviderContext, ProviderEnv, ProviderError, PublishResult, Release, ReplyTo,
     Secrets,
 };
+use crate::automation::Reach;
 use crate::oauth::{self, AppCredentials, OAuthSpec, Pkce, RedirectStyle, TokenSet};
 use crate::types::{FieldKind, FieldSpec, ProviderInfo};
 
@@ -81,6 +83,8 @@ pub struct Linkedin {
     api: String,
     oauth_base: String,
     redirect: RedirectStyle,
+    /// Which addresses a link card may read (public only, except in tests).
+    card_reach: Reach,
 }
 
 /// Always registered. LinkedIn's standard flow accepts HTTPS redirects only,
@@ -100,7 +104,15 @@ impl Linkedin {
             api: "https://api.linkedin.com".into(),
             oauth_base: "https://www.linkedin.com".into(),
             redirect: RedirectStyle::sign_in_page(),
+            card_reach: Reach::PublicOnly,
         }
+    }
+
+    /// Lets link cards read pages on this computer (tests with a local
+    /// server).
+    pub fn with_card_reach(mut self, reach: Reach) -> Self {
+        self.card_reach = reach;
+        self
     }
 
     /// Points the API (`api.linkedin.com`) and sign-in (`www.linkedin.com`)
@@ -277,8 +289,12 @@ impl Linkedin {
         person: &str,
         text: &str,
         media: &[Value],
+        article: Option<&Value>,
     ) -> Result<Release, ProviderError> {
-        let body = post_payload(person, text, media);
+        let mut body = post_payload(person, text, media);
+        if let Some(a) = article.filter(|a| a.is_object()) {
+            body["content"] = json!({ "article": a });
+        }
         let url = format!("{}/rest/posts", self.api);
         let resp = self
             .http
@@ -301,6 +317,46 @@ impl Linkedin {
             id,
             meta: Value::Null,
         })
+    }
+
+    /// The article card for the first link of a text-only post
+    /// (`content.article`, Posts API "Article Post Creation"): `source`,
+    /// `title`, `description`, and the picture's address as `thumbnailUrl`
+    /// (replaced by an uploaded image's URN before posting). `None` when the
+    /// text has no link or the page can't be read: the post goes out as
+    /// text, as before.
+    async fn link_card(&self, text: &str) -> Option<Value> {
+        let url = crate::links::first_link(text)?;
+        let card = crate::links::preview::fetch_preview(&url, self.card_reach)
+            .await
+            .ok()?;
+        let mut a = json!({ "source": card.url, "title": card.title });
+        if let Some(d) = card.description {
+            a["description"] = json!(d);
+        }
+        if let Some(i) = card.image_url {
+            a["thumbnailUrl"] = json!(i);
+        }
+        Some(a)
+    }
+
+    /// Downloads the card's picture and uploads it like a post image
+    /// (Images API). A picture that can't be read or converted is left out;
+    /// LinkedIn refusing the upload is an error like any image upload.
+    async fn card_thumbnail(
+        &self,
+        token: &str,
+        person: &str,
+        url: &str,
+    ) -> Result<Option<String>, ProviderError> {
+        let Ok((bytes, mime)) = crate::links::preview::fetch_image(url, self.card_reach).await
+        else {
+            return Ok(None);
+        };
+        let Ok(bytes) = prepare_image(bytes, &mime) else {
+            return Ok(None);
+        };
+        self.upload_image(token, person, bytes).await.map(Some)
     }
 
     /// One read of a video's processing status (linkedin.provider.ts:480).
@@ -605,10 +661,36 @@ impl Provider for Linkedin {
         let token = oauth::access_token(secrets)?.to_string();
         let person = person_id(secrets)?;
         if post.media.is_empty() {
-            return self
-                .create_post(&token, &person, &post.content, &[])
-                .await
-                .map(PublishResult::Done);
+            let Some(mut article) = self.link_card(&post.content).await else {
+                return self
+                    .create_post(&token, &person, &post.content, &[], None)
+                    .await
+                    .map(PublishResult::Done);
+            };
+            let thumbnail = match article["thumbnailUrl"].take().as_str() {
+                Some(u) => self.card_thumbnail(&token, &person, u).await?,
+                None => None,
+            };
+            article.as_object_mut().map(|o| o.remove("thumbnailUrl"));
+            let Some(urn) = thumbnail else {
+                return self
+                    .create_post(&token, &person, &post.content, &[], Some(&article))
+                    .await
+                    .map(PublishResult::Done);
+            };
+            // Like an image post: the picture must be processed first, and
+            // a member token can't read it back, so wait one check.
+            article["thumbnail"] = json!(urn);
+            return Ok(PublishResult::Pending(json!({
+                "personId": person,
+                "message": post.content,
+                "media": [],
+                "article": article,
+                "poll": [],
+                "graceChecks": 1,
+                "statusStalls": 0,
+                "attempting": false,
+            })));
         }
         let mut media = Vec::new();
         let mut poll = Vec::new();
@@ -763,7 +845,8 @@ impl Provider for Linkedin {
             .map_or_else(|| person_id(secrets), Ok)?;
         let media = pending["media"].as_array().cloned().unwrap_or_default();
         let text = pending["message"].as_str().unwrap_or_default();
-        self.create_post(&token, &person, text, &media)
+        let article = pending.get("article").filter(|a| a.is_object());
+        self.create_post(&token, &person, text, &media, article)
             .await
             .map(PendingCheck::Completed)
     }
