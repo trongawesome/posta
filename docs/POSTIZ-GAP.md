@@ -20,10 +20,10 @@ Version 1 scope, decided 2026-12-10: everything that works locally or with a key
 | Merge a thread into one post | Queued | Small | |
 | Update a published post's details | Queued | Small | Posta refuses to edit published posts |
 | Connect a post published outside Posta | Queued | Small | |
-| AI writing assistant | Queued | Medium | Needs the user's AI key |
-| AI post generator | Queued | Medium | Needs the user's AI key |
-| AI "split into a thread" | Queued | Small | Needs the user's AI key |
-| AI image generation | Queued | Small | Needs an image API key |
+| AI writing assistant | Building | Medium | Needs the user's AI key |
+| AI post generator | Building | Medium | Needs the user's AI key |
+| AI "split into a thread" | Building | Small | Needs the user's AI key |
+| AI image generation | Building | Small | Needs an image API key |
 | Link shortening with click statistics | Queued | Medium | Needs a key for Dub, Short.io, Kutt or LinkDrip |
 | Link preview cards on LinkedIn | Queued | Small | Seen live: links post as plain `lnkd.in` links |
 | AI video generation | Later | Large | Needs two paid services |
@@ -47,10 +47,10 @@ Version 1 scope, decided 2026-12-10: everything that works locally or with a key
 
 | Feature | Status | Size |
 |---|---|---|
-| Day view | Queued | Small |
-| List view with status tabs | Queued | Small |
-| Drag to reschedule | Queued | Small |
-| Search posts | Queued | Small |
+| Day view | Building | Small |
+| List view with status tabs | Building | Small |
+| Drag to reschedule | Building | Small |
+| Search posts | Building | Small |
 
 ## Channels
 
@@ -74,22 +74,22 @@ Version 1 scope, decided 2026-12-10: everything that works locally or with a key
 |---|---|---|---|
 | Auto-repost or auto-reply past a like threshold | Queued | Medium | Works by polling while Posta runs |
 | Other accounts comment on or repost your post | Queued | Medium | |
-| Auto-post from RSS | Queued | Medium | |
-| Outgoing webhooks on publish | Queued | Small | |
-| Local HTTP API | Queued | Medium | Loopback only |
+| Auto-post from RSS | Building | Medium | |
+| Outgoing webhooks on publish | Building | Small | |
+| Local HTTP API | Building | Medium | Loopback only |
 | Open Posta in a browser (local web access) | Later | Medium | User decision 2026-12-10: native app first |
-| More MCP tools (analytics, upload from URL, connect channel) | Queued | Small | |
-| Upload media from a URL | Queued | Small | |
-| Media search by file name | Queued | Small | |
+| More MCP tools (analytics, upload from URL, connect channel) | Building | Small | |
+| Upload media from a URL | Building | Small | |
+| Media search by file name | Building | Small | |
 
 ## App
 
 | Feature | Status | Size |
 |---|---|---|
-| Desktop notifications | Queued | Small |
-| Email notifications | Queued | Small; needs the user's mail settings |
-| Dark mode | Queued | Medium |
-| Time zone override | Queued | Small |
+| Desktop notifications | Building | Small |
+| Email notifications | Building | Small; needs the user's mail settings |
+| Dark mode | Building | Medium |
+| Time zone override | Building | Small |
 | Interface languages (Postiz has 15) | Queued | Medium |
 | Separate workspaces | Queued | Small |
 
