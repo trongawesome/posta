@@ -1092,7 +1092,7 @@ function OwnKeys({
 }
 
 /** The setup guides, where `ScopeOption.guideAnchor` points. */
-const GUIDES_URL = "https://github.com/trongawesome/posta/blob/main/docs/guides/";
+const GUIDES_URL = "https://github.com/trongawesome/posta/blob/HEAD/docs/guides/";
 
 /** Permission names in a sentence ("a, b and c"), the language's way. */
 const listOf = (names: string[]) => new Intl.ListFormat(currentLanguage(), { type: "conjunction" }).format(names);

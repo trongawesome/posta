@@ -9,7 +9,7 @@ import { ErrorNote, Segmented, useToast } from "../components/ui";
 import { LANGUAGES, currentLanguage, languagePref, setLanguagePref, systemLanguage, t, tr, type LanguageCode } from "../i18n";
 
 /** Where the catalogues live, for "Help improve them". */
-const TRANSLATIONS_URL = "https://github.com/trongawesome/posta/tree/main/apps/desktop/src/i18n/locales";
+const TRANSLATIONS_URL = "https://github.com/trongawesome/posta/tree/HEAD/apps/desktop/src/i18n/locales";
 
 export function SettingsSection({ title, description, children }: { title: string; description?: ReactNode; children: ReactNode }) {
   return (
