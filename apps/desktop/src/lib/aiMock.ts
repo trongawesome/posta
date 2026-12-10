@@ -20,7 +20,9 @@ import type {
   AppleStatus,
   ImageAiInput,
   LocalDetection,
+  ToolDetection,
 } from "./aiTypes";
+import { toolOf } from "./aiTypes";
 
 const delay = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -43,6 +45,7 @@ interface Stored {
   imageModel: string | null;
   localBaseUrl: string | null;
   localModel: string | null;
+  toolModels?: Record<string, string>;
 }
 
 const STORE_KEY = "posta.mock.ai";
@@ -70,16 +73,20 @@ function persist() {
 
 function view(): AiSettings {
   const p = stored.provider;
-  const model =
-    p === "apple" ? "Apple Intelligence" : ((p === "anthropic" ? stored.model : p === "local" ? stored.localModel : stored.openaiModel) ?? (p === "anthropic" ? DEFAULT_MODEL : ""));
-  const baseUrl = p === "anthropic" ? stored.baseUrl : p === "local" ? stored.localBaseUrl : p === "apple" ? null : stored.openaiBaseUrl;
+  const tool = toolOf(p);
+  const model = tool
+    ? (stored.toolModels?.[p] ?? "")
+    : p === "apple"
+      ? "Apple Intelligence"
+      : ((p === "anthropic" ? stored.model : p === "local" ? stored.localModel : stored.openaiModel) ?? (p === "anthropic" ? DEFAULT_MODEL : ""));
+  const baseUrl = tool || p === "apple" ? null : p === "anthropic" ? stored.baseUrl : p === "local" ? stored.localBaseUrl : stored.openaiBaseUrl;
   const hasKey = !!keys[p];
   return {
     provider: p,
     model,
     baseUrl,
     hasKey,
-    ready: p === "anthropic" ? hasKey : p === "apple" ? true : !!baseUrl && !!model,
+    ready: p === "anthropic" ? hasKey : p === "apple" || tool ? true : !!baseUrl && !!model,
     models: AI_MODELS,
     image: {
       baseUrl: stored.imageBaseUrl,
@@ -109,6 +116,7 @@ function checkInput(i: AiSettingsInput): { model: string; base: string | null } 
     return { model: model ?? DEFAULT_MODEL, base: b === "https://api.anthropic.com" ? null : b };
   }
   if (i.provider === "apple") return { model: "Apple Intelligence", base: null };
+  if (toolOf(i.provider)) return { model: model ?? "", base: null };
   if (i.provider === "local") {
     const b = checkUrl(base ?? "http://127.0.0.1:11434/v1").replace("//localhost", "//127.0.0.1");
     if (!/^https?:\/\/(127\.\d+\.\d+\.\d+|\[::1\])(:\d+)?(\/|$)/.test(b))
@@ -271,6 +279,40 @@ export function makeAiMock(deps: AiMockDeps) {
       };
     },
 
+    /** The browser preview "finds" Claude Code (signed in) and Codex (sign-in unknown). */
+    async detect_ai_tools(): Promise<ToolDetection> {
+      await delay(500);
+      return {
+        tools: [
+          {
+            tool: "claude",
+            name: "Claude Code",
+            vendor: "Anthropic",
+            path: "/Users/maya/.local/bin/claude",
+            place: "~/.local/bin",
+            version: "2.1.341",
+            signedIn: true,
+            account: "maya@example.com",
+            plan: "pro",
+            usage: { usedPercent: 38, windowMinutes: 300, resetsAt: new Date(Date.now() + 2 * 3600_000).toISOString() },
+          },
+          {
+            tool: "codex",
+            name: "Codex",
+            vendor: "OpenAI",
+            path: "/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex",
+            place: "ChatGPT.app",
+            version: "0.174.0",
+            signedIn: null,
+            account: null,
+            plan: null,
+            usage: null,
+          },
+        ],
+        missing: ["Gemini CLI"],
+      };
+    },
+
     async apple_ai_status(): Promise<AppleStatus> {
       await delay(150);
       return { available: true, reason: null, message: null, contextSize: 4096 };
@@ -294,7 +336,8 @@ export function makeAiMock(deps: AiMockDeps) {
       if (i.provider === "anthropic") stored = { ...stored, model, baseUrl: base };
       else if (i.provider === "local") stored = { ...stored, localModel: model, localBaseUrl: base };
       else if (i.provider === "openai") stored = { ...stored, openaiModel: model, openaiBaseUrl: base };
-      const k = i.provider === "local" || i.provider === "apple" ? undefined : i.apiKey?.trim();
+      else if (toolOf(i.provider)) stored = { ...stored, toolModels: { ...stored.toolModels, [i.provider]: model } };
+      const k = i.provider === "anthropic" || i.provider === "openai" ? i.apiKey?.trim() : undefined;
       if (k) {
         keys = { ...keys, [i.provider]: "saved" };
         lastTyped[i.provider] = k;
@@ -318,6 +361,8 @@ export function makeAiMock(deps: AiMockDeps) {
         const key = i.apiKey?.trim() || (keys[i.provider] ? lastTyped[i.provider] ?? "saved" : undefined);
         if (i.provider === "local") return { message: `It works: ${model} answered in Ollama, on this computer.`, model };
         if (i.provider === "apple") return { message: "It works: Apple Intelligence answered on this Mac.", model };
+        if (i.provider === "claudeCode") return { message: "It works: Claude Code answered with your own sign-in.", model };
+        if (i.provider === "codex") return { message: "It works: Codex answered with your own sign-in.", model };
         simulateErrors(i.provider, base, key, model);
         const name = AI_MODELS.find((m) => m.id === model)?.label.split(":")[0] ?? model;
         return { message: `It works: ${name} answered through ${who(i.provider, base)}.`, model };

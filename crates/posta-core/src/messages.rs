@@ -757,6 +757,14 @@ messages! {
     AiAppleTimeout = "ai_apple_timeout" => "Apple Intelligence took too long to answer. Try a shorter text.";
     AiAppleFailed { error: String } = "ai_apple_failed" => "Apple Intelligence couldn’t write this: {error}";
     AiAppleWorks = "ai_apple_works" => "It works: Apple Intelligence answered on this Mac.";
+    // Signed-in AI tools on this computer (`ai_cli`): Claude Code, Codex, Gemini CLI.
+    AiToolNotFound { tool: String } = "ai_tool_not_found" => "Posta couldn’t find {tool} on this computer. Install it and sign in, then press Rescan in Settings → AI.";
+    AiToolNotSignedIn { tool: String } = "ai_tool_not_signed_in" => "{tool} isn’t signed in. Open a terminal, run {tool} and sign in, then try again.";
+    AiToolLimit { tool: String } = "ai_tool_limit" => "{tool} says your plan’s usage limit is reached. Wait until it resets, or choose another AI in Settings → AI.";
+    AiToolTimeout { tool: String } = "ai_tool_timeout" => "{tool} took too long to answer (4 minutes). Try again, or try a shorter text.";
+    AiToolUnreadable { tool: String } = "ai_tool_unreadable" => "Posta couldn’t read {tool}’s answer. Updating {tool} may fix this.";
+    AiToolFailed { tool: String, error: String } = "ai_tool_failed" => "{tool} answered with an error: {error}";
+    AiToolWorks { tool: String } = "ai_tool_works" => "It works: {tool} answered with your own sign-in.";
 }
 
 impl Msg {

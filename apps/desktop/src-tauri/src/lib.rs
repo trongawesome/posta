@@ -231,6 +231,7 @@ pub fn run() {
             ai_commands::detect_local_ai,
             ai_commands::apple_ai_status,
             ai_commands::ai_cancel,
+            ai_commands::detect_ai_tools,
             app_commands::time_zone,
             app_commands::set_time_zone,
             app_commands::time_zones,

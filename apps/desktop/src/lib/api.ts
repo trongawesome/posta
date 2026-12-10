@@ -61,7 +61,7 @@ import type {
 } from "./types";
 import type { EmailSettings, NotificationSettings, OpenTarget, Theme, TimeZoneSetting } from "./types";
 
-import type { AiDraft, AiGenerate, AiImageRequest, AiRewrite, AiSettings, AiSettingsInput, AiSplit, AiTestResult, AiThread, AppleStatus, ImageAiInput, LocalDetection } from "./aiTypes";
+import type { AiDraft, AiGenerate, AiImageRequest, AiRewrite, AiSettings, AiSettingsInput, AiSplit, AiTestResult, AiThread, AppleStatus, ImageAiInput, LocalDetection, ToolDetection } from "./aiTypes";
 
 export { PostaError, errorCode } from "./errors";
 import { coreText, t } from "../i18n";
@@ -663,6 +663,8 @@ export const aiCancel = (jobId: string): Promise<boolean> => call("ai_cancel", {
 /** Looks for model apps on this computer (127.0.0.1 and ::1, their usual ports only; no text sent). */
 export const detectLocalAi = (): Promise<LocalDetection> => call("detect_local_ai");
 export const appleAiStatus = (): Promise<AppleStatus> => call("apple_ai_status");
+/** Finds Claude Code, Codex and Gemini CLI on this computer, with sign-in state and plan usage (no sign-in is read). */
+export const detectAiTools = (): Promise<ToolDetection> => call("detect_ai_tools");
 
 // ---------------------------------------------------------------- Additions 0.12: appearance, notifications, time zone
 // Commands in src-tauri/src/app_commands.rs; browser versions in ./mockApp.ts.

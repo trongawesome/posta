@@ -6,10 +6,25 @@
 // only while this screen is open or when Rescan is pressed.
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { Check, Cpu, ExternalLink, KeyRound, RefreshCw, ShieldCheck } from "lucide-react";
+import { Check, Cpu, ExternalLink, KeyRound, RefreshCw, ShieldCheck, SquareTerminal } from "lucide-react";
 import * as api from "../lib/api";
 import { routeHref, useStore } from "../lib/store";
-import { onThisComputer, type AiProvider, type AiSettings, type AiSettingsInput, type AppleStatus, type AppleUnavailable, type LocalDetection, type LocalServer } from "../lib/aiTypes";
+import {
+  onThisComputer,
+  providerOf,
+  toolOf,
+  TOOL_NAME,
+  TOOL_VENDOR,
+  type AiProvider,
+  type AiSettings,
+  type AiSettingsInput,
+  type AppleStatus,
+  type AppleUnavailable,
+  type FoundTool,
+  type LocalDetection,
+  type LocalServer,
+  type ToolDetection,
+} from "../lib/aiTypes";
 import { Button, ErrorNote, Spinner, TextField, useToast } from "../components/ui";
 import { errorText, t, tr, type MessageKey } from "../i18n";
 
@@ -67,6 +82,8 @@ export function AiPrivacyNote({ text }: { text: string }) {
 
 /** Where the text goes for these settings, in one sentence. */
 export function aiPrivacyText(s: Pick<AiSettings, "provider" | "baseUrl">): string {
+  const tool = toolOf(s.provider);
+  if (tool) return t("ai.privacyTool", { tool: TOOL_NAME[tool], vendor: TOOL_VENDOR[tool] });
   if (s.provider === "apple") return t("ai.privacyApple");
   if (s.provider === "local") return t("ai.privacyLocal");
   return t("ai.privacyRemote", { host: aiProviderName(s) });
@@ -75,6 +92,8 @@ export function aiPrivacyText(s: Pick<AiSettings, "provider" | "baseUrl">): stri
 export function aiProviderName(s: Pick<AiSettings, "provider" | "baseUrl"> | null | undefined): string {
   if (!s || s.provider === "anthropic") return "Anthropic";
   if (s.provider === "apple") return t("ai.appleName");
+  const tool = toolOf(s.provider);
+  if (tool) return TOOL_NAME[tool];
   try {
     return s.baseUrl ? new URL(s.baseUrl).host : t("ai.theAiService");
   } catch {
@@ -92,6 +111,8 @@ interface Form {
   /** The model app on this computer: its address and model. */
   localBase: string;
   localModel: string;
+  /** The model for a signed-in tool; blank: the tool's default. */
+  toolModel: string;
 }
 
 export function AiSettingsTab() {
@@ -118,7 +139,7 @@ export function AiSettingsTab() {
           title={t("ai.picturesTitle")}
           description={
             <>
-              {t("ai.picturesDescription")} {onThisComputer(saved.provider) ? t("ai.picturesTextOnly") : ""}
+              {t("ai.picturesDescription")} {onThisComputer(saved.provider) ? t("ai.picturesTextOnly") : toolOf(saved.provider) ? t("ai.picturesToolKeyOnly") : ""}
             </>
           }
         >
@@ -134,17 +155,19 @@ interface Scan {
   busy: boolean;
   local: LocalDetection | null;
   apple: AppleStatus | null;
+  tools: ToolDetection | null;
 }
 
 function useScan() {
-  const [scan, setScan] = useState<Scan>({ busy: true, local: null, apple: null });
+  const [scan, setScan] = useState<Scan>({ busy: true, local: null, apple: null, tools: null });
   const rescan = useCallback(async () => {
     setScan((s) => ({ ...s, busy: true }));
-    const [local, apple] = await Promise.allSettled([api.detectLocalAi(), api.appleAiStatus()]);
+    const [local, apple, tools] = await Promise.allSettled([api.detectLocalAi(), api.appleAiStatus(), api.detectAiTools()]);
     setScan({
       busy: false,
       local: local.status === "fulfilled" ? local.value : { servers: [] },
       apple: apple.status === "fulfilled" ? apple.value : null,
+      tools: tools.status === "fulfilled" ? tools.value : { tools: [], missing: [] },
     });
   }, []);
   useEffect(() => {
@@ -205,6 +228,24 @@ const hostPort = (url: string) => {
   }
 };
 
+/** "~/.local/bin · 2.1.341". */
+const toolDetail = (f: FoundTool) => [f.place, f.version].filter(Boolean).join(" · ");
+
+/** The account line: who is signed in, the plan, and how much is left. */
+function toolNote(f: FoundTool): string {
+  if (f.signedIn === false) return t("ai.toolSignedOut");
+  const parts: string[] = [];
+  if (f.account) parts.push(f.account);
+  if (f.plan) parts.push(t("ai.toolPlan", { plan: f.plan.charAt(0).toUpperCase() + f.plan.slice(1) }));
+  if (f.usage) {
+    const left = Math.max(0, Math.round(100 - f.usage.usedPercent));
+    const win = f.usage.windowMinutes === 300 ? t("ai.toolWindow5h") : f.usage.windowMinutes === 10080 ? t("ai.toolWindowWeek") : f.usage.windowMinutes === 43200 ? t("ai.toolWindowMonth") : null;
+    parts.push(win ? t("ai.toolLeftIn", { percent: left, window: win }) : t("ai.toolLeft", { percent: left }));
+  }
+  if (f.signedIn === null) parts.push(t("ai.toolSignInUnknown"));
+  return parts.join(" · ");
+}
+
 function localDetail(s: LocalServer): string {
   const where = hostPort(s.baseUrl);
   if (s.needsKey) return t("ai.localDetailNeedsKey", { where });
@@ -222,6 +263,7 @@ function TextForm({ saved, onSaved }: { saved: AiSettings; onSaved: (s: AiSettin
     apiKey: "",
     localBase: s.provider === "local" ? (s.baseUrl ?? "") : "",
     localModel: s.provider === "local" ? s.model : "",
+    toolModel: toolOf(s.provider) ? s.model : "",
   });
   const [form, setForm] = useState<Form>(() => initial(saved));
   const [result, setResult] = useState<{ ok: boolean; message: string } | null>(null);
@@ -236,24 +278,37 @@ function TextForm({ saved, onSaved }: { saved: AiSettings; onSaved: (s: AiSettin
   };
 
   const servers = scan.local?.servers ?? [];
+  const tools = scan.tools?.tools ?? [];
   const appleOk = !!scan.apple?.available;
   // A suggestion when nothing is set up yet: preselected in the form, never saved by itself.
-  const suggestion: { provider: "local"; server: LocalServer } | { provider: "apple" } | null = saved.ready
+  // What stays on this computer comes first, then a signed-in tool.
+  const readyServer = servers.find((s) => !s.needsKey && s.models.length);
+  const signedInTool = tools.find((f) => f.signedIn === true);
+  const suggestion: { provider: "local"; server: LocalServer } | { provider: "apple" } | { provider: AiProvider; tool: FoundTool } | null = saved.ready
     ? null
-    : servers.find((s) => !s.needsKey && s.models.length)
-      ? { provider: "local", server: servers.find((s) => !s.needsKey && s.models.length)! }
+    : readyServer
+      ? { provider: "local", server: readyServer }
       : appleOk
         ? { provider: "apple" }
-        : null;
+        : signedInTool
+          ? { provider: providerOf(signedInTool.tool), tool: signedInTool }
+          : null;
   useEffect(() => {
     if (touched.current || !suggestion) return;
-    if (suggestion.provider === "local") {
+    if ("server" in suggestion) {
       const s = suggestion.server;
       setForm((f) => ({ ...f, provider: "local", localBase: s.baseUrl, localModel: s.models[0]?.id ?? "" }));
-    } else setForm((f) => ({ ...f, provider: "apple" }));
+    } else setForm((f) => ({ ...f, provider: suggestion.provider, toolModel: "" }));
     // Only when the scan finishes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [scan.busy]);
+
+  const pickTool = (f: FoundTool) => {
+    touched.current = true;
+    const provider = providerOf(f.tool);
+    setForm((x) => ({ ...x, provider, toolModel: provider === saved.provider ? saved.model : "" }));
+    setResult(null);
+  };
 
   const pickLocal = (s: LocalServer) => {
     touched.current = true;
@@ -277,6 +332,7 @@ function TextForm({ saved, onSaved }: { saved: AiSettings; onSaved: (s: AiSettin
   const input = (): AiSettingsInput => {
     if (p === "local") return { provider: "local", model: form.localModel.trim(), baseUrl: form.localBase.trim() };
     if (p === "apple") return { provider: "apple" };
+    if (toolOf(p)) return { provider: p, model: form.toolModel.trim() || null };
     return {
       provider: p,
       model: anthropic ? form.model : form.openaiModel.trim(),
@@ -292,7 +348,9 @@ function TextForm({ saved, onSaved }: { saved: AiSettings; onSaved: (s: AiSettin
         ? !form.baseUrl.trim() || !form.openaiModel.trim()
         : p === "local"
           ? !form.localBase || !form.localModel.trim() || !!server?.needsKey
-          : !appleOk;
+          : p === "apple"
+            ? !appleOk
+            : !tools.some((f) => providerOf(f.tool) === p) && saved.provider !== p;
   const missingNote = p === "anthropic" ? t("ai.pasteKeyFirst") : p === "openai" ? t("ai.fillAddressAndModel") : p === "local" ? t("ai.pickModelFirst") : "";
 
   const run = async (what: "test" | "save") => {
@@ -335,6 +393,8 @@ function TextForm({ saved, onSaved }: { saved: AiSettings; onSaved: (s: AiSettin
   };
 
   const notFound = LOCAL_APP_NAMES.filter((n) => !servers.some((s) => s.name === n));
+  const toolsMissing = scan.tools?.missing ?? [];
+  const nothing = !servers.length && !appleOk && !tools.length;
   const appleReason = scan.apple && !scan.apple.available && scan.apple.reason && scan.apple.reason !== "notMac" ? t(APPLE_REASON[scan.apple.reason]) : null;
   const link = (href: string, label: string) => (
     <a href={href} target="_blank" rel="noreferrer" className="inline-flex items-center gap-0.5 text-ink underline underline-offset-2">
@@ -364,6 +424,18 @@ function TextForm({ saved, onSaved }: { saved: AiSettings; onSaved: (s: AiSettin
           </p>
         ) : (
           <>
+            {tools.map((f) => (
+              <ChoiceRow
+                key={f.tool}
+                selected={p === providerOf(f.tool)}
+                onSelect={() => pickTool(f)}
+                icon={<SquareTerminal size={14} />}
+                title={f.name}
+                detail={toolDetail(f)}
+                note={toolNote(f)}
+                badge={suggestion && "tool" in suggestion && suggestion.tool.tool === f.tool ? t("ai.suggested") : undefined}
+              />
+            ))}
             {servers.map((s) => (
               <ChoiceRow
                 key={s.baseUrl}
@@ -372,7 +444,7 @@ function TextForm({ saved, onSaved }: { saved: AiSettings; onSaved: (s: AiSettin
                 icon={<Cpu size={14} />}
                 title={s.name}
                 detail={localDetail(s)}
-                badge={suggestion?.provider === "local" && suggestion.server.baseUrl === s.baseUrl ? t("ai.suggested") : undefined}
+                badge={suggestion && "server" in suggestion && suggestion.server.baseUrl === s.baseUrl ? t("ai.suggested") : undefined}
               />
             ))}
             {savedLocalMissing && (
@@ -394,12 +466,14 @@ function TextForm({ saved, onSaved }: { saved: AiSettings; onSaved: (s: AiSettin
                 badge={suggestion?.provider === "apple" ? t("ai.suggested") : undefined}
               />
             )}
-            {!servers.length && !appleOk && (
+            {nothing && (
               <p className="text-[13px] text-ink-soft">
                 {tr("ai.nothingFound", { ollama: link(OLLAMA_DOWNLOAD, "Ollama"), lmstudio: link(LMSTUDIO_DOWNLOAD, "LM Studio") /* i18n-ignore: product names */ })}
               </p>
             )}
+            {!nothing && toolsMissing.length > 0 && <p className="text-[12px] text-muted">{t("ai.notInstalled", { names: toolsMissing.join(", ") })}</p>}
             {servers.length > 0 && notFound.length > 0 && <p className="text-[12px] text-muted">{t("ai.notFound", { names: notFound.join(", ") })}</p>}
+            {tools.length > 0 && <p className="text-[12px] text-muted">{t("ai.toolsNotAffiliated")}</p>}
             {appleReason && <p className="text-[12px] text-muted">{t("ai.appleUnavailable", { reason: appleReason })}</p>}
           </>
         )}
@@ -459,6 +533,13 @@ function TextForm({ saved, onSaved }: { saved: AiSettings; onSaved: (s: AiSettin
 
         {p === "apple" && <p className="text-[13px] text-ink-soft">{t("ai.appleNote")}</p>}
 
+        {toolOf(p) && (
+          <>
+            <p className="text-[12px] text-muted">{t("ai.toolSignInNote")}</p>
+            <TextField label={t("ai.modelOptional")} value={form.toolModel} onChange={set("toolModel")} hint={t("ai.toolModelHint", { tool: TOOL_NAME[toolOf(p)!] })} />
+          </>
+        )}
+
         {anthropic && (
           <>
             <TextField
@@ -515,9 +596,9 @@ function TextForm({ saved, onSaved }: { saved: AiSettings; onSaved: (s: AiSettin
           <Button type="submit" variant="primary" busy={busy === "save"} disabled={missing}>
             {t("common.save")}
           </Button>
-          <p className="ms-1 text-[12px] text-muted">{missing ? missingNote : onThisComputer(p) ? t("ai.testLocal") : t("ai.testCost")}</p>
+          <p className="ms-1 text-[12px] text-muted">{missing ? missingNote : onThisComputer(p) ? t("ai.testLocal") : toolOf(p) ? t("ai.testTool") : t("ai.testCost")}</p>
         </div>
-        {!onThisComputer(p) && <p className="text-[12px] text-muted">{t("ai.keyStored")}</p>}
+        {!onThisComputer(p) && !toolOf(p) && <p className="text-[12px] text-muted">{t("ai.keyStored")}</p>}
         {(saved.hasKey || saved.ready || saved.image.ready) && (
           <div className="flex flex-col gap-2">
             <div className="flex items-center gap-2">

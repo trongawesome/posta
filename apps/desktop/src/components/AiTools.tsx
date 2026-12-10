@@ -11,7 +11,7 @@ import type { AiDraft, AiSettings, AiThread, AiTone, RewriteAction } from "../li
 import type { Media } from "../lib/types";
 import { isBlank, plainToHtml, toPlainText } from "../lib/text";
 import { aiProviderName } from "../screens/AiSettings";
-import { onThisComputer } from "../lib/aiTypes";
+import { onThisComputer, toolOf, TOOL_VENDOR } from "../lib/aiTypes";
 import { Button, ErrorNote, IconButton, Segmented } from "./ui";
 import { errorText, t, tr } from "../i18n";
 
@@ -115,6 +115,8 @@ export function AiTools(props: AiToolsProps) {
                   ? t("aiTools.sentOnlyHere", { provider: settings.image.baseUrl ? hostOf(settings.image.baseUrl) : t("ai.theAiService") })
                   : onThisComputer(settings.provider)
                     ? t("aiTools.writtenHere", { provider: aiProviderName(settings) })
+                    : toolOf(settings.provider)
+                      ? t("aiTools.sentThroughTool", { tool: aiProviderName(settings), vendor: TOOL_VENDOR[toolOf(settings.provider)!] })
                     : t("aiTools.sentOnlyHere", { provider: aiProviderName(settings) })}
             </p>
             <IconButton label={t("aiTools.close")} onClick={() => setOpen(null)}>

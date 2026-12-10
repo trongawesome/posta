@@ -4,6 +4,7 @@
 
 pub mod ai;
 pub mod ai_apple;
+pub mod ai_cli;
 pub mod ai_local;
 pub mod analytics;
 pub mod appearance;
@@ -171,6 +172,7 @@ pub(crate) struct Inner {
     pub(crate) unsaved_results: Mutex<Vec<scheduler::UnsavedResult>>,
     /// Replaces the Apple Intelligence helper (tests; `ai_apple`).
     pub(crate) apple_bridge: Mutex<Option<Arc<dyn ai_apple::AppleBridge>>>,
+    pub(crate) cli_env: Mutex<Option<Arc<ai_cli::CliEnv>>>,
 }
 
 /// Secret-store key of the media bucket settings.
@@ -272,6 +274,7 @@ impl Posta {
                 platform_posts: Default::default(),
                 unsaved_results: Mutex::new(Vec::new()),
                 apple_bridge: Mutex::new(None),
+                cli_env: Mutex::new(None),
             }),
         })
     }

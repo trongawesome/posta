@@ -6,6 +6,7 @@ use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
 
 use posta_core::ai_apple::AppleStatus;
+use posta_core::ai_cli::ToolDetection;
 use posta_core::ai_local::LocalDetection;
 use posta_core::{
     AiDraft, AiGenerate, AiImageRequest, AiRewrite, AiSettings, AiSettingsInput, AiSplit,
@@ -154,6 +155,9 @@ pub mod ops {
     pub async fn apple_ai_status(p: &Posta) -> CmdResult<AppleStatus> {
         Ok(p.apple_ai_status().await)
     }
+    pub async fn detect_ai_tools(p: &Posta) -> CmdResult<ToolDetection> {
+        Ok(p.detect_ai_tools().await)
+    }
     /// Stops the request named `jobId`; `true` when one was running.
     pub fn ai_cancel(a: CancelArgs) -> CmdResult<bool> {
         let h = jobs()
@@ -251,6 +255,14 @@ pub async fn detect_local_ai(posta: State<'_, Posta>, args: NoArgs) -> CmdResult
 pub async fn apple_ai_status(posta: State<'_, Posta>, args: NoArgs) -> CmdResult<AppleStatus> {
     let _ = args;
     ops::apple_ai_status(&posta).await
+}
+
+/// The signed-in AI tools on this computer (Claude Code, Codex, Gemini
+/// CLI), only when asked (the AI settings screen, Rescan).
+#[tauri::command]
+pub async fn detect_ai_tools(posta: State<'_, Posta>, args: NoArgs) -> CmdResult<ToolDetection> {
+    let _ = args;
+    ops::detect_ai_tools(&posta).await
 }
 
 #[tauri::command]

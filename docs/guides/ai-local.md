@@ -46,6 +46,22 @@ Apple's model is small: it reads about 4,096 tokens at a time (a few pages, prom
 
 How it works: the app bundle contains a small helper, `posta-apple-ai`, built from `apps/desktop/src-tauri/apple-ai/main.swift`. Posta starts it for each request and gives it the instructions and text on its standard input; it answers on its standard output and exits. It makes no network connections. The command line and a copy of Posta built without it show "not in this build" (set `POSTA_APPLE_AI_HELPER` to the helper's path to use it from the CLI).
 
+## Your own Claude Code, Codex or Gemini CLI
+
+Written by the tool on this computer with your own sign-in. Your text goes to Anthropic, OpenAI or Google through that tool, and counts against your plan. Posta never sees or stores that sign-in.
+
+If you already use one of these command-line tools and are signed in, Posta finds it (under **Found on this computer**) and shows where it is, its version, the account and plan, and how much of the plan is left when the tool says. Pick it and press **Test**; leave the model empty for the tool's default.
+
+- **Claude Code** (Anthropic): sign in with `claude` in a terminal. Your Claude plan's limits apply.
+- **Codex** (OpenAI): sign in with `codex login`. Posta also finds the copy inside the ChatGPT app.
+- **Gemini CLI** (Google): Posta can run it, but this was not tried with a real copy, and Gemini CLI may need an API key or a work licence rather than a free Google sign-in.
+
+What Posta does: it runs the program you installed, unchanged, in a new empty folder (deleted afterwards), with its tools turned off where the program has a switch for that, no MCP servers and no saved session, for at most 4 minutes. It gives your text on the program's input, never through a shell. It reads only the answer, whether you are signed in, and the plan usage the tool reports; it never opens the tool's sign-in files or the Keychain. Pictures still need a service with a key, and no images are sent to the tool.
+
+Messages you may see: the tool isn't found (install it, then Rescan); not signed in (run it in a terminal and sign in); the plan's limit is reached (wait until it resets); it took too long; Posta couldn't read the answer (updating the tool may fix this).
+
+Posta is not made by or affiliated with Anthropic, OpenAI or Google. Whether each company's terms allow a subscription to be used through another app this way is something to check in their terms.
+
 ## Assistants
 
 Assistants such as Claude can also write and schedule posts through Posta's MCP server: see Settings → Assistants. That is separate from the choices above; the assistant writes its own text.
@@ -57,5 +73,6 @@ posta ai detect                     # what is running on this computer, and Appl
 posta ai set --provider local --model llama3.2            # Ollama at its usual address
 posta ai set --provider local --base-url http://127.0.0.1:1234/v1 --model qwen2.5-7b-instruct
 posta ai set --provider apple
+posta ai set --provider claude-code                      # or codex, gemini-cli; --model optional
 posta ai test
 ```

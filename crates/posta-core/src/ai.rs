@@ -98,6 +98,14 @@ pub enum AiProvider {
     Local,
     /// Apple's on-device model on a Mac (`ai_apple`).
     Apple,
+    /// The person's own Claude Code, signed in (`ai_cli`).
+    #[serde(rename = "claudeCode")]
+    ClaudeCode,
+    /// The person's own Codex, signed in (`ai_cli`).
+    Codex,
+    /// The person's own Gemini CLI (`ai_cli`).
+    #[serde(rename = "geminiCli")]
+    GeminiCli,
 }
 
 impl AiProvider {
@@ -107,6 +115,20 @@ impl AiProvider {
             AiProvider::Openai => "openai",
             AiProvider::Local => "local",
             AiProvider::Apple => "apple",
+            AiProvider::ClaudeCode => "claudeCode",
+            AiProvider::Codex => "codex",
+            AiProvider::GeminiCli => "geminiCli",
+        }
+    }
+
+    /// The signed-in tool this choice runs, if it is one.
+    pub fn tool(self) -> Option<crate::ai_cli::CliTool> {
+        use crate::ai_cli::CliTool;
+        match self {
+            AiProvider::ClaudeCode => Some(CliTool::Claude),
+            AiProvider::Codex => Some(CliTool::Codex),
+            AiProvider::GeminiCli => Some(CliTool::Gemini),
+            _ => None,
         }
     }
 
@@ -319,6 +341,9 @@ struct StoredAi {
     local_base_url: Option<String>,
     #[serde(default)]
     local_model: Option<String>,
+    /// The model picked for each signed-in tool (none: the tool's default).
+    #[serde(default)]
+    tool_models: BTreeMap<String, String>,
 }
 
 impl StoredAi {
@@ -328,6 +353,9 @@ impl StoredAi {
             AiProvider::Openai => self.openai_model.clone(),
             AiProvider::Local => self.local_model.clone(),
             AiProvider::Apple => Some(crate::ai_apple::APPLE_MODEL_NAME.into()),
+            AiProvider::ClaudeCode | AiProvider::Codex | AiProvider::GeminiCli => {
+                self.tool_models.get(p.key_name()).cloned()
+            }
         }
     }
     fn base_for(&self, p: AiProvider) -> Option<String> {
@@ -335,7 +363,7 @@ impl StoredAi {
             AiProvider::Anthropic => self.base_url.clone(),
             AiProvider::Openai => self.openai_base_url.clone(),
             AiProvider::Local => self.local_base_url.clone(),
-            AiProvider::Apple => None,
+            _ => None,
         }
     }
 }
@@ -1252,7 +1280,7 @@ impl AiProvider {
         match self {
             AiProvider::Anthropic => Some(base.unwrap_or(DEFAULT_ANTHROPIC_URL).to_string()),
             AiProvider::Openai => base.map(String::from),
-            AiProvider::Local | AiProvider::Apple => None,
+            _ => None,
         }
     }
 }
@@ -1363,7 +1391,8 @@ impl Posta {
         let ready = match p {
             AiProvider::Anthropic => has_key,
             AiProvider::Openai | AiProvider::Local => base_url.is_some() && !model.is_empty(),
-            AiProvider::Apple => true,
+            // Found (or not) when used: the tool says.
+            _ => true,
         };
         let image_has_key = s
             .image_base_url
@@ -1431,6 +1460,15 @@ impl Posta {
                 s.local_base_url = base;
             }
             AiProvider::Apple => {}
+            AiProvider::ClaudeCode | AiProvider::Codex | AiProvider::GeminiCli => {
+                // Blank: the tool's own default model.
+                if model.is_empty() {
+                    s.tool_models.remove(input.provider.key_name());
+                } else {
+                    s.tool_models
+                        .insert(input.provider.key_name().into(), model);
+                }
+            }
         }
         self.save_stored_ai(&s)?;
         self.ai_settings().await
@@ -1555,7 +1593,44 @@ impl Posta {
             AiProvider::Apple => Ok(Arc::new(crate::ai_apple::AppleModel::new(
                 self.apple_bridge(),
             ))),
+            AiProvider::ClaudeCode | AiProvider::Codex | AiProvider::GeminiCli => {
+                let tool = provider.tool().expect("a tool");
+                Ok(Arc::new(crate::ai_cli::CliModel::new(
+                    tool,
+                    Some(model).filter(|m| !m.is_empty()),
+                    self.cli_env(),
+                )))
+            }
         }
+    }
+
+    /// Where signed-in tools are found and run: this computer, or a test's
+    /// folder of scripts.
+    pub(crate) fn cli_env(&self) -> Arc<crate::ai_cli::CliEnv> {
+        let mut slot = self.inner.cli_env.lock().unwrap_or_else(|e| e.into_inner());
+        slot.get_or_insert_with(|| Arc::new(crate::ai_cli::CliEnv::system()))
+            .clone()
+    }
+
+    /// Replaces where signed-in tools are found and run (tests).
+    pub fn set_cli_env(&self, env: crate::ai_cli::CliEnv) {
+        *self.inner.cli_env.lock().unwrap_or_else(|e| e.into_inner()) = Some(Arc::new(env));
+    }
+
+    /// The signed-in AI tools on this computer (Claude Code, Codex, Gemini
+    /// CLI): where, which version, signed in or not, the plan and how much
+    /// of it is used when the tool says. Reads no sign-in. Looks again
+    /// for the login shell's `PATH` (kept a minute).
+    pub async fn detect_ai_tools(&self) -> crate::ai_cli::ToolDetection {
+        let fresh = {
+            let mut slot = self.inner.cli_env.lock().unwrap_or_else(|e| e.into_inner());
+            if slot.as_ref().is_some_and(|e| e.is_system()) {
+                *slot = None;
+            }
+            drop(slot);
+            self.cli_env()
+        };
+        fresh.detect().await
     }
 
     /// The bridge to Apple's model: the helper program, or a test's fake.
@@ -1621,6 +1696,12 @@ impl Posta {
             AiProvider::Apple => {
                 return Ok(AiTestResult {
                     message: crate::messages::Msg::AiAppleWorks.to_string(),
+                    model: m.model().to_string(),
+                });
+            }
+            AiProvider::ClaudeCode | AiProvider::Codex | AiProvider::GeminiCli => {
+                return Ok(AiTestResult {
+                    message: crate::messages::Msg::AiToolWorks { tool: m.service() }.to_string(),
                     model: m.model().to_string(),
                 });
             }
@@ -1983,6 +2064,16 @@ fn check_input(input: &AiSettingsInput) -> Result<(String, Option<String>)> {
             Ok((model, Some(base)))
         }
         AiProvider::Apple => Ok((crate::ai_apple::APPLE_MODEL_NAME.into(), None)),
+        // A model name for the tool, or blank for its default. Never a path:
+        // the program is the one found on this computer.
+        AiProvider::ClaudeCode | AiProvider::Codex | AiProvider::GeminiCli => {
+            let model = model.unwrap_or_default();
+            if model.starts_with('-') || model.chars().any(|c| c.is_control() || c.is_whitespace())
+            {
+                return Err(Error::Invalid(format!("“{model}” isn’t a model name")));
+            }
+            Ok((model, None))
+        }
     }
 }
 

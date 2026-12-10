@@ -26,6 +26,13 @@ pub enum ProviderArg {
     Local,
     /// Apple Intelligence, on a Mac that has it.
     Apple,
+    /// Your own Claude Code, with its sign-in: the text goes to Anthropic
+    /// through it and counts against your plan. `--model` optional.
+    ClaudeCode,
+    /// Your own Codex, with its sign-in (text goes to OpenAI through it).
+    Codex,
+    /// Your own Gemini CLI (text goes to Google through it).
+    GeminiCli,
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -156,6 +163,14 @@ fn settings_lines(s: &AiSettings) -> String {
         AiProvider::Apple => {
             "Provider: Apple Intelligence on this Mac (nothing is sent anywhere)".to_string()
         }
+        p => {
+            let t = p.tool().expect("a tool");
+            format!(
+                "Provider: {} on this computer, with your own sign-in (text goes to {})",
+                t.name(),
+                t.vendor()
+            )
+        }
     }];
     lines.push(format!(
         "Model:    {}",
@@ -164,7 +179,7 @@ fn settings_lines(s: &AiSettings) -> String {
     if let Some(b) = &s.base_url {
         lines.push(format!("Address:  {b}"));
     }
-    if !s.provider.on_this_computer() {
+    if !s.provider.on_this_computer() && s.provider.tool().is_none() {
         lines.push(format!(
             "Key:      {}",
             if s.has_key {
@@ -206,6 +221,9 @@ pub async fn run(posta: &Posta, out: &Out, cmd: AiCmd) -> Result<()> {
                         ProviderArg::Openai => AiProvider::Openai,
                         ProviderArg::Local => AiProvider::Local,
                         ProviderArg::Apple => AiProvider::Apple,
+                        ProviderArg::ClaudeCode => AiProvider::ClaudeCode,
+                        ProviderArg::Codex => AiProvider::Codex,
+                        ProviderArg::GeminiCli => AiProvider::GeminiCli,
                     },
                     model,
                     base_url,
@@ -224,10 +242,37 @@ pub async fn run(posta: &Posta, out: &Out, cmd: AiCmd) -> Result<()> {
             out.print(&r, || r.message.clone())?;
         }
         AiCmd::Detect => {
-            let (found, apple) = tokio::join!(posta.detect_local_ai(), posta.apple_ai_status());
-            let v = serde_json::json!({ "local": found, "apple": apple });
+            let (tools, found, apple) = tokio::join!(
+                posta.detect_ai_tools(),
+                posta.detect_local_ai(),
+                posta.apple_ai_status()
+            );
+            let v = serde_json::json!({ "tools": tools, "local": found, "apple": apple });
             out.print(&v, || {
                 let mut lines = Vec::new();
+                for t in &tools.tools {
+                    let mut l = format!(
+                        "{} {} ({})",
+                        t.name,
+                        t.version.as_deref().unwrap_or(""),
+                        t.place
+                    );
+                    l.push_str(match t.signed_in {
+                        Some(true) => ": signed in",
+                        Some(false) => ": not signed in",
+                        None => ": sign-in unknown (run `posta ai test`)",
+                    });
+                    if let Some(p) = &t.plan {
+                        l.push_str(&format!(", plan {p}"));
+                    }
+                    if let Some(u) = &t.usage {
+                        l.push_str(&format!(", {:.0}% used", u.used_percent));
+                    }
+                    lines.push(l);
+                }
+                if !tools.missing.is_empty() {
+                    lines.push(format!("Not installed: {}", tools.missing.join(", ")));
+                }
                 for s in &found.servers {
                     let models = if s.needs_key {
                         "asks for an API key".to_string()
@@ -252,7 +297,7 @@ pub async fn run(posta: &Posta, out: &Out, cmd: AiCmd) -> Result<()> {
                     }
                     _ => {}
                 }
-                lines.push("Use one: `posta ai set --provider local --model <name> [--base-url <address>]` or `posta ai set --provider apple`.".into());
+                lines.push("Use one: `posta ai set --provider claude-code|codex|gemini-cli [--model <name>]`, `posta ai set --provider local --model <name> [--base-url <address>]` or `posta ai set --provider apple`.".into());
                 lines.join("\n")
             })?;
         }
