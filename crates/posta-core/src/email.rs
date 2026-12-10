@@ -31,6 +31,9 @@ pub const EMAIL_SETTINGS_KEY: &str = "email_settings";
 /// Secret-store key of the mail server password.
 pub const EMAIL_PASSWORD_KEY: &str = "email-smtp";
 
+/// The mail server (host, port) a saved password belongs to.
+type MailServer = (String, u16);
+
 /// How long a send may take before it is given up.
 const SEND_TIMEOUT: Duration = Duration::from_secs(30);
 
@@ -186,7 +189,7 @@ impl Posta {
     /// The saved password and the server (host, port) it was saved for. A
     /// password saved before the server was recorded is bound, on this
     /// first read, to the server saved now.
-    fn saved_mail_secret(&self) -> Result<Option<(String, Option<(String, u16)>)>> {
+    fn saved_mail_secret(&self) -> Result<Option<(String, Option<MailServer>)>> {
         let Some(m) = self.inner.secrets.get(EMAIL_PASSWORD_KEY)? else {
             return Ok(None);
         };

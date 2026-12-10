@@ -137,7 +137,13 @@ async fn ai_commands() {
         })))
         .mount(&bad)
         .await;
-    ok(run(d, &["ai", "set", "--base-url", &bad.uri()], None));
+    // A saved key goes only to the address it was saved for: a new address
+    // needs the key again.
+    ok(run(
+        d,
+        &["ai", "set", "--base-url", &bad.uri(), "--key-from-stdin"],
+        Some(KEY),
+    ));
     let out = run(d, &["ai", "test"], None);
     assert!(!out.status.success());
     let t = text(&out);
