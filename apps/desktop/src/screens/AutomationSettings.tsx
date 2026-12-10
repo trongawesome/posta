@@ -2,13 +2,14 @@
 // webhooks that tell other apps what happened, and the local HTTP API.
 
 import { useEffect, useState, type ReactNode } from "react";
-import { format, formatDistanceToNow } from "date-fns";
 import { Check, Copy, Pencil, Rss, Trash2, Webhook as WebhookIcon } from "lucide-react";
 import * as api from "../lib/api";
 import { useStore } from "../lib/store";
 import { PlatformMark } from "../lib/platforms";
 import type { Feed, FeedMode, LocalApiStatus, Webhook, WebhookDelivery, WebhookEvent } from "../lib/types";
 import { Button, ErrorNote, IconButton, Spinner, TextField, Toggle, useToast } from "../components/ui";
+import { errorText, t, tr } from "../i18n";
+import { formatDate, relativeTime } from "../i18n/format";
 
 export function Automation() {
   return (
@@ -51,7 +52,7 @@ function useList<T>(load: () => Promise<T[]>) {
         setItems(x);
         setError(null);
       })
-      .catch((e: Error) => live && setError(e.message));
+      .catch((e: Error) => live && setError(errorText(e)));
     return () => {
       live = false;
     };
@@ -60,14 +61,14 @@ function useList<T>(load: () => Promise<T[]>) {
   return { items, error, reload: () => setN((x) => x + 1), setError };
 }
 
-const ago = (iso: string | null) => (iso ? formatDistanceToNow(new Date(iso), { addSuffix: true }) : null);
+const ago = (iso: string | null) => (iso ? relativeTime(new Date(iso)) : null);
 
 function RemoveButton({ label, onRemove }: { label: string; onRemove: () => Promise<void> }) {
   const [confirm, setConfirm] = useState(false);
   if (confirm)
     return (
       <Button size="sm" variant="danger" onClick={() => void onRemove()} onBlur={() => setConfirm(false)} autoFocus>
-        Remove
+        {t("common.remove")}
       </Button>
     );
   return (
@@ -82,10 +83,10 @@ function CopyField({ label, value, mono = true }: { label: string; value: string
   return (
     <div>
       <p className="mb-1.5 text-[12px] text-muted">{label}</p>
-      <div className="flex items-center gap-2 rounded-[8px] border border-line bg-side py-1 pr-1 pl-3">
+      <div className="flex items-center gap-2 rounded-[8px] border border-line bg-side py-1 pe-1 ps-3">
         <code className={`min-w-0 flex-1 overflow-x-auto text-[12px] whitespace-pre ${mono ? "font-mono" : ""}`}>{value}</code>
         <IconButton
-          label={copied ? "Copied" : `Copy: ${label}`}
+          label={copied ? t("common.copied") : t("settings.copyLabel", { label })}
           onClick={async () => {
             try {
               await navigator.clipboard.writeText(value);
@@ -111,7 +112,7 @@ function ChannelChoice({ value, onChange, label, hint }: { value: string[]; onCh
     <fieldset className="flex flex-col gap-1.5">
       <legend className="mb-1.5 text-[13px] font-medium">{label}</legend>
       {list.length === 0 ? (
-        <p className="text-muted">Connect a channel first (Channels, then Connect).</p>
+        <p className="text-muted">{t("automation.connectFirst")}</p>
       ) : (
         <div className="flex flex-wrap gap-1.5">
           {list.map((c) => {
@@ -150,12 +151,13 @@ function ChannelMarks({ ids }: { ids: string[] }) {
 const Row = ({ children }: { children: ReactNode }) => <li className="border-b border-line py-3 last:border-b-0">{children}</li>;
 
 /** Small actions under a row's text. */
-const Actions = ({ children }: { children: ReactNode }) => <div className="mt-1.5 -ml-2.5 flex flex-wrap items-center gap-0.5">{children}</div>;
+const Actions = ({ children }: { children: ReactNode }) => <div className="mt-1.5 -ms-2.5 flex flex-wrap items-center gap-0.5">{children}</div>;
 
 // ---------------------------------------------------------------- feeds
 
 const INTERVALS = [15, 30, 60, 180, 360, 720, 1440];
-const intervalLabel = (m: number) => (m < 60 ? `${m} minutes` : m === 60 ? "hour" : m === 1440 ? "day" : `${m / 60} hours`);
+const intervalLabel = (m: number) =>
+  m < 60 ? t("automation.interval.minutes", { count: m }) : m === 60 ? t("automation.interval.hour") : m === 1440 ? t("automation.interval.day") : t("automation.interval.hours", { count: m / 60 });
 
 interface FeedForm {
   id: string | null;
@@ -190,11 +192,17 @@ function Feeds() {
       const r = await api.checkFeed(f.id);
       postsChanged();
       reload();
-      if (r.notModified) toast("Nothing new: the feed has not changed");
-      else if (r.posts.length === 0) toast("Nothing new in the feed");
-      else toast(`${r.newItems} new item${r.newItems === 1 ? "" : "s"}: ${r.posts.length} ${f.mode === "draft" ? "draft" : "post"}${r.posts.length === 1 ? "" : "s"} made`);
+      if (r.notModified) toast(t("automation.feed.notModified"));
+      else if (r.posts.length === 0) toast(t("automation.feed.nothingNew"));
+      else
+        toast(
+          t("automation.feed.checkResult", {
+            items: t("automation.feed.newItems", { count: r.newItems }),
+            made: f.mode === "draft" ? t("automation.feed.draftsMade", { count: r.posts.length }) : t("automation.feed.postsMade", { count: r.posts.length }),
+          }),
+        );
     } catch (e) {
-      setError((e as Error).message);
+      setError(errorText(e));
       reload();
     } finally {
       setBusy(null);
@@ -206,7 +214,7 @@ function Feeds() {
       await api.saveFeed({ ...f, enabled: !f.enabled });
       reload();
     } catch (e) {
-      setError((e as Error).message);
+      setError(errorText(e));
     } finally {
       setBusy(null);
     }
@@ -214,12 +222,12 @@ function Feeds() {
 
   return (
     <Section
-      title="Post from a feed"
-      description="Posta reads the RSS or Atom feed of a blog, newsletter or podcast while it is open, and makes a post for each new item. Items already in the feed when you add it are never posted."
+      title={t("automation.feed.title")}
+      description={t("automation.feed.description")}
       action={
         !form && (
           <Button size="sm" onClick={() => setForm(NEW_FEED)}>
-            Add a feed
+            {t("automation.feed.add")}
           </Button>
         )
       }
@@ -236,14 +244,14 @@ function Feeds() {
           onSaved={(_f, isNew) => {
             setForm(null);
             reload();
-            toast(isNew ? "Feed added. Items already in it won’t be posted; new ones will." : "Feed saved");
+            toast(isNew ? t("automation.feed.addedToast") : t("automation.feed.savedToast"));
           }}
         />
       )}
       {!items && !error ? (
-        <Spinner label="Loading feeds" />
+        <Spinner label={t("automation.feed.loading")} />
       ) : items && items.length === 0 && !form ? (
-        <p className="rounded-[8px] border border-line px-4 py-6 text-center text-muted">No feeds yet.</p>
+        <p className="rounded-[8px] border border-line px-4 py-6 text-center text-muted">{t("automation.feed.none")}</p>
       ) : (
         <ul>
           {(items ?? []).map((f) => (
@@ -253,29 +261,29 @@ function Feeds() {
                 <div className="min-w-0 flex-1">
                   <p className={`truncate ${f.enabled ? "" : "text-muted"}`}>
                     {f.title || f.url}
-                    {!f.enabled && <span className="ml-2 text-[12px] text-muted">Off</span>}
+                    {!f.enabled && <span className="ms-2 text-[12px] text-muted">{t("common.off")}</span>}
                   </p>
                   <p className="truncate text-[12px] text-muted">{f.url}</p>
                   <p className="mt-0.5 flex flex-wrap items-center gap-x-2 text-[12px] text-muted">
                     <ChannelMarks ids={f.channelIds} />
-                    <span>{f.mode === "draft" ? "Drafts" : "Scheduled at the next free slot"}</span>
-                    <span>· checked every {intervalLabel(f.intervalMinutes)}</span>
+                    <span>{f.mode === "draft" ? t("automation.feed.modeDrafts") : t("automation.feed.modeNextSlot")}</span>
+                    <span>· {t("automation.feed.checkedEvery", { interval: intervalLabel(f.intervalMinutes) })}</span>
                   </p>
                   <p className="mt-0.5 text-[12px] text-muted">
-                    {f.checkedAt ? `Checked ${ago(f.checkedAt)}` : "Not checked yet"}
-                    {f.postedCount > 0 && ` · ${f.postedCount} post${f.postedCount === 1 ? "" : "s"} made`}
+                    {f.checkedAt ? t("automation.feed.checkedAgo", { when: ago(f.checkedAt) ?? "" }) : t("automation.feed.notChecked")}
+                    {f.postedCount > 0 && ` · ${t("automation.feed.postsMade", { count: f.postedCount })}`}
                   </p>
                   {f.lastError && <p className="mt-1 text-[12px] text-st-failed">{f.lastError}</p>}
                   {f.note && <p className="mt-1 text-[12px] text-st-review">{f.note}</p>}
                   <Actions>
                     <Button size="sm" variant="ghost" busy={busy === f.id} disabled={!f.enabled} onClick={() => void check(f)}>
-                      Check now
+                      {t("automation.feed.checkNow")}
                     </Button>
                     <Button size="sm" variant="ghost" disabled={busy === f.id} onClick={() => void toggle(f)}>
-                      {f.enabled ? "Turn off" : "Turn on"}
+                      {f.enabled ? t("automation.turnOff") : t("automation.turnOn")}
                     </Button>
                     <IconButton
-                      label={`Edit ${f.title || "feed"}`}
+                      label={f.title ? t("automation.feed.editNamed", { name: f.title }) : t("automation.feed.edit")}
                       onClick={() =>
                         setForm({
                           id: f.id,
@@ -291,14 +299,14 @@ function Feeds() {
                       <Pencil size={14} />
                     </IconButton>
                     <RemoveButton
-                      label={`Remove ${f.title || "feed"}`}
+                      label={f.title ? t("automation.feed.removeNamed", { name: f.title }) : t("automation.feed.remove")}
                       onRemove={async () => {
                         try {
                           await api.removeFeed(f.id);
                           reload();
-                          toast("Feed removed. Posts it made stay.");
+                          toast(t("automation.feed.removedToast"));
                         } catch (e) {
-                          setError((e as Error).message);
+                          setError(errorText(e));
                         }
                       }}
                     />
@@ -336,7 +344,7 @@ function FeedEditor({ initial, onCancel, onSaved }: { initial: FeedForm; onCance
       });
       onSaved(saved, !f.id);
     } catch (e) {
-      setError((e as Error).message);
+      setError(errorText(e));
     } finally {
       setBusy(false);
     }
@@ -351,29 +359,28 @@ function FeedEditor({ initial, onCancel, onSaved }: { initial: FeedForm; onCance
       }}
     >
       <TextField
-        label="Feed address"
+        label={t("automation.feed.address")}
         value={f.url}
         onChange={(v) => set("url", v)}
-        placeholder="https://example.com/feed.xml"
+        placeholder="https://example.com/feed.xml" // i18n-ignore: an example address
         autoFocus
         invalid={!!error}
-        hint="Most blogs have one: try the site’s address followed by /feed or /rss."
+        hint={t("automation.feed.addressHint")}
       />
-      <ChannelChoice label="Post to" value={f.channelIds} onChange={(v) => set("channelIds", v)} />
+      <ChannelChoice label={t("automation.feed.postTo")} value={f.channelIds} onChange={(v) => set("channelIds", v)} />
       <label className="flex flex-col gap-1.5">
-        <span className="text-[13px] font-medium">Text of each post</span>
+        <span className="text-[13px] font-medium">{t("automation.feed.textOfPost")}</span>
         <textarea value={f.template} onChange={(e) => set("template", e.target.value)} rows={3} className="rounded-[8px] border border-line-strong bg-surface px-3 py-2 outline-none focus:border-ink" />
         <span className="text-[12px] text-muted">
-          <code className="font-mono">{"{title}"}</code>, <code className="font-mono">{"{link}"}</code> and <code className="font-mono">{"{summary}"}</code> are replaced with the item’s title, address
-          and summary.
+          {tr("automation.feed.templateHelp", { title: mono("{title}"), link: mono("{link}"), summary: mono("{summary}") })}
         </span>
       </label>
       <fieldset className="flex flex-col gap-2">
-        <legend className="mb-1.5 text-[13px] font-medium">New items</legend>
+        <legend className="mb-1.5 text-[13px] font-medium">{t("automation.feed.newItemsLegend")}</legend>
         {(
           [
-            ["draft", "Save as drafts", "Nothing goes out until you schedule it."],
-            ["nextSlot", "Schedule them", "At the channels’ next free time slot. Posts that don’t pass the platform’s checks are saved as drafts."],
+            ["draft", t("automation.feed.saveAsDrafts"), t("automation.feed.saveAsDraftsHelp")],
+            ["nextSlot", t("automation.feed.scheduleThem"), t("automation.feed.scheduleThemHelp")],
           ] as const
         ).map(([mode, label, help]) => (
           <label key={mode} className="flex cursor-pointer items-start gap-2">
@@ -386,7 +393,7 @@ function FeedEditor({ initial, onCancel, onSaved }: { initial: FeedForm; onCance
         ))}
       </fieldset>
       <label className="flex items-center gap-2">
-        <span className="font-medium">Check every</span>
+        <span className="font-medium">{t("automation.feed.checkEvery")}</span>
         <select
           value={f.intervalMinutes}
           onChange={(e) => set("intervalMinutes", Number(e.target.value))}
@@ -399,16 +406,16 @@ function FeedEditor({ initial, onCancel, onSaved }: { initial: FeedForm; onCance
           ))}
         </select>
       </label>
-      <p className="text-[12px] text-muted">At most 5 posts are made per check, so a feed that suddenly lists many new items doesn’t flood your channels. Feeds are read only while Posta is open.</p>
+      <p className="text-[12px] text-muted">{t("automation.feed.atMostFive")}</p>
       {error && <ErrorNote message={error} />}
       <div className="flex items-center gap-2">
         <Button type="submit" variant="primary" busy={busy} disabled={!ready}>
-          {f.id ? "Save" : "Add feed"}
+          {f.id ? t("common.save") : t("automation.feed.addButton")}
         </Button>
         <Button variant="ghost" onClick={onCancel}>
-          Cancel
+          {t("common.cancel")}
         </Button>
-        {!f.id && <p className="ml-1 text-[12px] text-muted">Posta reads the feed once now to check it.</p>}
+        {!f.id && <p className="ms-1 text-[12px] text-muted">{t("automation.feed.readsOnce")}</p>}
       </div>
     </form>
   );
@@ -416,17 +423,23 @@ function FeedEditor({ initial, onCancel, onSaved }: { initial: FeedForm; onCance
 
 // ---------------------------------------------------------------- webhooks
 
-const EVENTS: { id: WebhookEvent; label: string }[] = [
-  { id: "post.published", label: "A post is published" },
-  { id: "post.failed", label: "A post fails" },
-  { id: "post.needs_attention", label: "A post needs your attention" },
-];
-const eventShort: Record<string, string> = {
-  "post.published": "published",
-  "post.failed": "failed",
-  "post.needs_attention": "needs attention",
-  test: "test",
-};
+const EVENTS: WebhookEvent[] = ["post.published", "post.failed", "post.needs_attention"];
+const eventLabel = (e: WebhookEvent): string =>
+  e === "post.published" ? t("automation.event.published") : e === "post.failed" ? t("automation.event.failed") : t("automation.event.needsAttention");
+/** An event in a few words ("published"); an unknown one as the core names it. */
+const eventShort = (e: string): string =>
+  e === "post.published"
+    ? t("automation.event.short.published")
+    : e === "post.failed"
+      ? t("automation.event.short.failed")
+      : e === "post.needs_attention"
+        ? t("automation.event.short.needsAttention")
+        : e === "test"
+          ? t("automation.event.short.test")
+          : e;
+
+/** Example text in a code font. */
+const mono = (s: string) => <code className="font-mono">{s}</code>;
 
 interface HookForm {
   id: string | null;
@@ -460,12 +473,12 @@ function DeliveryLine({ d }: { d: WebhookDelivery }) {
   return (
     <li className="flex items-baseline gap-2 py-1 text-[12px]">
       <span className={`h-1.5 w-1.5 shrink-0 translate-y-[-1px] rounded-full ${ok ? "bg-st-published" : d.outcome === "failed" ? "bg-st-failed" : "bg-st-publishing"}`} aria-hidden />
-      <span className="w-[92px] shrink-0 text-muted tabular-nums">{format(new Date(d.createdAt), "d MMM HH:mm")}</span>
-      <span className="w-[104px] shrink-0">{eventShort[d.event] ?? d.event}</span>
+      <span className="w-[92px] shrink-0 text-muted tabular-nums">{formatDate(new Date(d.createdAt), "d MMM HH:mm")}</span>
+      <span className="w-[104px] shrink-0">{eventShort(d.event)}</span>
       <span className="min-w-0 flex-1 text-muted">
-        {ok ? "Delivered" : d.outcome === "failed" ? "Failed" : "Sending"}
+        {ok ? t("automation.delivery.delivered") : d.outcome === "failed" ? t("automation.delivery.failed") : t("automation.delivery.sending")}
         {d.statusCode ? ` (${d.statusCode})` : ""}
-        {d.attempts > 1 ? ` after ${d.attempts} tries` : ""}
+        {d.attempts > 1 ? ` ${t("automation.delivery.afterTries", { count: d.attempts })}` : ""}
         {d.message ? `. ${d.message}` : ""}
       </span>
     </li>
@@ -487,7 +500,7 @@ function Webhooks() {
     try {
       setLog(await api.webhookDeliveries(id));
     } catch (e) {
-      setError((e as Error).message);
+      setError(errorText(e));
     }
   };
   const test = async (h: Webhook) => {
@@ -496,10 +509,10 @@ function Webhooks() {
       const d = await api.testWebhook(h.id);
       reload();
       if (open === h.id) setLog(await api.webhookDeliveries(h.id));
-      if (d.outcome === "delivered") toast(`Test delivered${d.statusCode ? ` (${d.statusCode})` : ""}`);
-      else toast(`Not delivered${d.statusCode ? ` (${d.statusCode})` : ""}. The reason is under the webhook.`);
+      if (d.outcome === "delivered") toast(d.statusCode ? t("automation.webhook.testDeliveredStatus", { status: String(d.statusCode) }) : t("automation.webhook.testDelivered"));
+      else toast(d.statusCode ? t("automation.webhook.notDeliveredStatus", { status: String(d.statusCode) }) : t("automation.webhook.notDelivered"));
     } catch (e) {
-      setError((e as Error).message);
+      setError(errorText(e));
     } finally {
       setBusy(null);
     }
@@ -517,7 +530,7 @@ function Webhooks() {
       });
       reload();
     } catch (e) {
-      setError((e as Error).message);
+      setError(errorText(e));
     } finally {
       setBusy(null);
     }
@@ -525,12 +538,12 @@ function Webhooks() {
 
   return (
     <Section
-      title="Tell other apps (webhooks)"
-      description="Posta sends a short message to a web address you choose when a post is published, fails or needs your attention. Use it with Zapier, Make, n8n, Slack or your own server. If the address doesn’t answer, Posta tries again a few times; publishing is never held up."
+      title={t("automation.webhook.title")}
+      description={t("automation.webhook.description")}
       action={
         !form && (
           <Button size="sm" onClick={() => setForm(NEW_HOOK)}>
-            Add a webhook
+            {t("automation.webhook.add")}
           </Button>
         )
       }
@@ -547,14 +560,14 @@ function Webhooks() {
           onSaved={(isNew) => {
             setForm(null);
             reload();
-            toast(isNew ? "Webhook added. Use Send test to try it." : "Webhook saved");
+            toast(isNew ? t("automation.webhook.addedToast") : t("automation.webhook.savedToast"));
           }}
         />
       )}
       {!items && !error ? (
-        <Spinner label="Loading webhooks" />
+        <Spinner label={t("automation.webhook.loading")} />
       ) : items && items.length === 0 && !form ? (
-        <p className="rounded-[8px] border border-line px-4 py-6 text-center text-muted">No webhooks yet.</p>
+        <p className="rounded-[8px] border border-line px-4 py-6 text-center text-muted">{t("automation.webhook.none")}</p>
       ) : (
         <ul>
           {(items ?? []).map((h) => (
@@ -564,32 +577,39 @@ function Webhooks() {
                 <div className="min-w-0 flex-1">
                   <p className={`truncate ${h.enabled ? "" : "text-muted"}`}>
                     {h.name}
-                    {!h.enabled && <span className="ml-2 text-[12px] text-muted">Off</span>}
+                    {!h.enabled && <span className="ms-2 text-[12px] text-muted">{t("common.off")}</span>}
                   </p>
                   <p className="truncate text-[12px] text-muted">{h.url}</p>
                   <p className="mt-0.5 flex flex-wrap items-center gap-x-2 text-[12px] text-muted">
-                    <span>When a post is {h.events.map((e) => eventShort[e]).join(", ")}</span>
-                    <span>· {h.channelIds.length ? <ChannelMarks ids={h.channelIds} /> : "all channels"}</span>
-                    {h.hasSecret && <span>· signed</span>}
+                    <span>{t("automation.webhook.whenPost", { events: h.events.map((e) => eventShort(e)).join(", ") })}</span>
+                    <span>· {h.channelIds.length ? <ChannelMarks ids={h.channelIds} /> : t("automation.webhook.allChannels")}</span>
+                    {h.hasSecret && <span>· {t("automation.webhook.signed")}</span>}
                   </p>
                   {h.lastDelivery && (
                     <p className={`mt-0.5 text-[12px] ${h.lastDelivery.outcome === "failed" ? "text-st-failed" : "text-muted"}`}>
-                      Last {h.lastDelivery.outcome === "delivered" ? "delivered" : h.lastDelivery.outcome === "failed" ? "failed" : "sending"} {ago(h.lastDelivery.createdAt)}
+                      {t(
+                        h.lastDelivery.outcome === "delivered"
+                          ? "automation.webhook.lastDelivered"
+                          : h.lastDelivery.outcome === "failed"
+                            ? "automation.webhook.lastFailed"
+                            : "automation.webhook.lastSending",
+                        { when: ago(h.lastDelivery.createdAt) ?? "" },
+                      )}
                       {h.lastDelivery.outcome === "failed" && h.lastDelivery.message ? `: ${h.lastDelivery.message}` : ""}
                     </p>
                   )}
                   <Actions>
                     <Button size="sm" variant="ghost" busy={busy === h.id} onClick={() => void test(h)}>
-                      Send test
+                      {t("automation.webhook.sendTest")}
                     </Button>
                     <Button size="sm" variant="ghost" aria-expanded={open === h.id} onClick={() => void showLog(h.id)}>
-                      History
+                      {t("automation.webhook.history")}
                     </Button>
                     <Button size="sm" variant="ghost" disabled={busy === h.id} onClick={() => void toggle(h)}>
-                      {h.enabled ? "Turn off" : "Turn on"}
+                      {h.enabled ? t("automation.turnOff") : t("automation.turnOn")}
                     </Button>
                     <IconButton
-                      label={`Edit ${h.name}`}
+                      label={t("automation.webhook.editNamed", { name: h.name })}
                       onClick={() =>
                         setForm({
                           id: h.id,
@@ -607,14 +627,14 @@ function Webhooks() {
                       <Pencil size={14} />
                     </IconButton>
                     <RemoveButton
-                      label={`Remove ${h.name}`}
+                      label={t("automation.webhook.removeNamed", { name: h.name })}
                       onRemove={async () => {
                         try {
                           await api.removeWebhook(h.id);
                           reload();
-                          toast("Webhook removed");
+                          toast(t("automation.webhook.removedToast"));
                         } catch (e) {
-                          setError((e as Error).message);
+                          setError(errorText(e));
                         }
                       }}
                     />
@@ -622,11 +642,11 @@ function Webhooks() {
                 </div>
               </div>
               {open === h.id && (
-                <div className="mt-2 ml-7 rounded-[8px] bg-side px-3 py-2">
+                <div className="mt-2 ms-7 rounded-[8px] bg-side px-3 py-2">
                   {!log ? (
-                    <Spinner label="Loading history" />
+                    <Spinner label={t("automation.webhook.loadingHistory")} />
                   ) : log.length === 0 ? (
-                    <p className="py-1 text-[12px] text-muted">Nothing sent yet.</p>
+                    <p className="py-1 text-[12px] text-muted">{t("automation.webhook.nothingSent")}</p>
                   ) : (
                     <ul>
                       {log.map((d) => (
@@ -634,7 +654,7 @@ function Webhooks() {
                       ))}
                     </ul>
                   )}
-                  <p className="mt-1 text-[12px] text-faint">The last 20 deliveries.</p>
+                  <p className="mt-1 text-[12px] text-faint">{t("automation.webhook.last20")}</p>
                 </div>
               )}
             </li>
@@ -670,7 +690,7 @@ function HookEditor({ initial, onCancel, onSaved }: { initial: HookForm; onCance
       });
       onSaved(!f.id);
     } catch (e) {
-      setError((e as Error).message);
+      setError(errorText(e));
     } finally {
       setBusy(false);
     }
@@ -685,41 +705,46 @@ function HookEditor({ initial, onCancel, onSaved }: { initial: HookForm; onCance
       }}
     >
       <TextField
-        label="Address"
+        label={t("automation.webhook.address")}
         value={f.url}
         onChange={(v) => set("url", v)}
-        placeholder="https://hooks.zapier.com/hooks/catch/…"
+        placeholder="https://hooks.zapier.com/hooks/catch/…" // i18n-ignore: an example address
         autoFocus
         invalid={!!error}
-        hint="Posta sends a POST request with JSON to this address."
+        hint={t("automation.webhook.addressHint")}
       />
-      <TextField label="Name (optional)" value={f.name} onChange={(v) => set("name", v)} placeholder="Zapier" />
+      <TextField
+        label={t("automation.webhook.name")}
+        value={f.name}
+        onChange={(v) => set("name", v)}
+        placeholder="Zapier" // i18n-ignore: a product name as the example
+      />
       <fieldset className="flex flex-col gap-2">
-        <legend className="mb-1.5 text-[13px] font-medium">Send when</legend>
+        <legend className="mb-1.5 text-[13px] font-medium">{t("automation.webhook.sendWhen")}</legend>
         {EVENTS.map((ev) => (
-          <label key={ev.id} className="flex cursor-pointer items-center gap-2">
+          <label key={ev} className="flex cursor-pointer items-center gap-2">
             <input
               type="checkbox"
               className="accent-ink"
-              checked={f.events.includes(ev.id)}
-              onChange={() => set("events", f.events.includes(ev.id) ? f.events.filter((x) => x !== ev.id) : [...f.events, ev.id])}
+              checked={f.events.includes(ev)}
+              onChange={() => set("events", f.events.includes(ev) ? f.events.filter((x) => x !== ev) : [...f.events, ev])}
             />
-            {ev.label}
+            {eventLabel(ev)}
           </label>
         ))}
       </fieldset>
       <div className="flex flex-col gap-2">
         <label className="flex cursor-pointer items-center gap-2">
           <input type="checkbox" className="accent-ink" checked={allChannels} onChange={() => setAllChannels(!allChannels)} />
-          Posts on every channel
+          {t("automation.webhook.everyChannel")}
         </label>
-        {!allChannels && <ChannelChoice label="Only posts on" value={f.channelIds} onChange={(v) => set("channelIds", v)} />}
+        {!allChannels && <ChannelChoice label={t("automation.webhook.onlyPostsOn")} value={f.channelIds} onChange={(v) => set("channelIds", v)} />}
       </div>
       <div className="flex flex-col gap-2">
         <div className="flex items-end gap-2">
           <div className="flex-1">
             <TextField
-              label="Signing secret (optional)"
+              label={t("automation.webhook.secret")}
               kind="password"
               value={f.secret}
               onChange={(v) => {
@@ -727,7 +752,7 @@ function HookEditor({ initial, onCancel, onSaved }: { initial: HookForm; onCance
                 set("removeSecret", false);
                 setMade(null);
               }}
-              placeholder={f.hasSecret && !f.removeSecret ? "Saved. Type a new one to replace it" : "16 characters or more"}
+              placeholder={f.hasSecret && !f.removeSecret ? t("automation.webhook.secretSaved") : t("automation.webhook.secretLength")}
             />
           </div>
           <Button
@@ -738,13 +763,12 @@ function HookEditor({ initial, onCancel, onSaved }: { initial: HookForm; onCance
               set("removeSecret", false);
             }}
           >
-            Make one
+            {t("automation.webhook.makeSecret")}
           </Button>
         </div>
-        {made && made === f.secret && <CopyField label="Copy it into the receiving app before you save" value={made} />}
+        {made && made === f.secret && <CopyField label={t("automation.webhook.copySecret")} value={made} />}
         <p className="text-[12px] text-muted">
-          With a secret, each request carries an <code className="font-mono">X-Posta-Signature</code> header so the receiver can check the message came from Posta. The secret is kept in your keychain
-          and isn’t shown again after you save.
+          {tr("automation.webhook.secretHelp", { header: mono("X-Posta-Signature") })}
         </p>
         {f.hasSecret && (
           <label className="flex cursor-pointer items-center gap-2 text-[12px]">
@@ -760,17 +784,17 @@ function HookEditor({ initial, onCancel, onSaved }: { initial: HookForm; onCance
                 }))
               }
             />
-            Stop signing (remove the saved secret)
+            {t("automation.webhook.stopSigning")}
           </label>
         )}
       </div>
       {error && <ErrorNote message={error} />}
       <div className="flex items-center gap-2">
         <Button type="submit" variant="primary" busy={busy} disabled={!ready}>
-          {f.id ? "Save" : "Add webhook"}
+          {f.id ? t("common.save") : t("automation.webhook.addButton")}
         </Button>
         <Button variant="ghost" onClick={onCancel}>
-          Cancel
+          {t("common.cancel")}
         </Button>
       </div>
     </form>
@@ -795,7 +819,7 @@ function LocalApi() {
         setStatus(s);
         setPort(String(s.port));
       })
-      .catch((e: Error) => setError(e.message));
+      .catch((e: Error) => setError(errorText(e)));
   }, []);
 
   const apply = async (kind: "toggle" | "port", enabled: boolean, p?: number) => {
@@ -807,9 +831,9 @@ function LocalApi() {
       setPort(String(r.status.port));
       if (r.token) setToken(r.token);
       if (!enabled) setToken(null);
-      if (kind === "port") toast(`Port changed to ${r.status.port}`);
+      if (kind === "port") toast(t("automation.api.portChanged", { port: String(r.status.port) }));
     } catch (e) {
-      setError((e as Error).message);
+      setError(errorText(e));
     } finally {
       setBusy(null);
     }
@@ -823,7 +847,7 @@ function LocalApi() {
       setStatus((s) => (s ? { ...s, hasToken: true } : s));
       setConfirmKey(false);
     } catch (e) {
-      setError((e as Error).message);
+      setError(errorText(e));
     } finally {
       setBusy(null);
     }
@@ -835,8 +859,8 @@ function LocalApi() {
 
   return (
     <Section
-      title="Local API"
-      description="Lets scripts and programs on this computer read and schedule posts through a small web API, with an access key. It listens on this computer only (127.0.0.1); web pages and other computers can’t reach it. Off unless you turn it on."
+      title={t("automation.api.title")}
+      description={t("automation.api.description")}
     >
       {!status && !error ? (
         <Spinner />
@@ -845,8 +869,8 @@ function LocalApi() {
       ) : (
         <div className="flex flex-col gap-4">
           <Toggle
-            label="Turn on the local API"
-            description={status.enabled ? (status.running ? `Listening at ${status.address}` : "On, but not listening.") : "Off."}
+            label={t("automation.api.turnOn")}
+            description={status.enabled ? (status.running ? t("automation.api.listening", { address: status.address ?? "" }) : t("automation.api.onNotListening")) : t("automation.api.off")}
             checked={status.enabled}
             disabled={busy !== null}
             onChange={(v) => void apply("toggle", v)}
@@ -861,30 +885,32 @@ function LocalApi() {
             }}
           >
             <div className="w-[140px]">
-              <TextField label="Port" value={port} onChange={(v) => setPort(v.replace(/[^0-9]/g, "").slice(0, 5))} />
+              <TextField label={t("automation.api.port")} value={port} onChange={(v) => setPort(v.replace(/[^0-9]/g, "").slice(0, 5))} />
             </div>
             <Button type="submit" busy={busy === "port"} disabled={!portChanged}>
-              Change port
+              {t("automation.api.changePort")}
             </Button>
           </form>
           {token && (
             <div className="flex flex-col gap-2 rounded-[8px] border border-line-strong bg-warn-bg p-3">
-              <p className="text-[12px] text-ink">Copy this access key now. Posta keeps it in your keychain and won’t show it again.</p>
-              <CopyField label="Access key" value={token} />
+              <p className="text-[12px] text-ink">{t("automation.api.copyKeyNow")}</p>
+              <CopyField label={t("automation.api.accessKey")} value={token} />
             </div>
           )}
           {status.hasToken && (
             <div className="flex flex-wrap items-center gap-2">
               <Button variant={confirmKey ? "danger" : "secondary"} busy={busy === "key"} onBlur={() => setConfirmKey(false)} onClick={() => void newKey()}>
-                {confirmKey ? "Make a new key: the old one stops working" : "Make a new access key"}
+                {confirmKey ? t("automation.api.newKeyConfirm") : t("automation.api.newKey")}
               </Button>
-              {!token && <p className="text-[12px] text-muted">Lost the key? Make a new one.</p>}
+              {!token && <p className="text-[12px] text-muted">{t("automation.api.lostKey")}</p>}
             </div>
           )}
-          {status.enabled && <CopyField label="Try it in a terminal" value={`curl -H "Authorization: Bearer ${token ?? "<access key>"}" ${address}/v1/channels`} />}
+          {status.enabled && <CopyField label={t("automation.api.tryIt")} value={`curl -H "Authorization: Bearer ${token ?? t("automation.api.accessKeyPlaceholder")}" ${address}/v1/channels`} />}
           <p className="text-[12px] text-muted">
-            The same rules as the assistant tools apply: posting right away, a time less than a minute away and deleting a scheduled post need <code className="font-mono">"confirm": true</code>. Every
-            endpoint is described in <span className="whitespace-nowrap">docs/HTTP-API.md</span> in Posta’s source.
+            {tr("automation.api.rules", {
+              confirm: mono('"confirm": true'), // i18n-ignore: JSON to send
+              file: <span className="whitespace-nowrap">{"docs/HTTP-API.md"}</span>,
+            })}
           </p>
         </div>
       )}

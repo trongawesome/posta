@@ -9,6 +9,8 @@ import type { LinkPreview, PostLinkClicks, ShortenerSettings } from "../lib/comp
 import { navigate, useStore } from "../lib/store";
 import { toPlainText } from "../lib/text";
 import { Spinner } from "./ui";
+import { errorText, t, tr } from "../i18n";
+import { formatNumber } from "../i18n/format";
 
 const LINK = /https?:\/\/[^\s<>"'()]+[^\s<>"'().,;:!?]/g;
 
@@ -35,19 +37,21 @@ export function ShortenLinksOption({ checked, onChange, hasLinks, onLeave }: { c
       <p className="flex items-center gap-2 text-[12px] text-muted">
         <Link2 size={13} aria-hidden />
         <span>
-          To shorten links and count their clicks,{" "}
-          <a
-            href="#/settings/links"
-            className="text-ink underline underline-offset-2"
-            onClick={(e) => {
-              e.preventDefault();
-              onLeave();
-              navigate({ name: "settings", tab: "links" });
-            }}
-          >
-            set up a link shortener
-          </a>
-          .
+          {tr("linkOptions.setupPrompt", {
+            link: (
+              <a
+                href="#/settings/links"
+                className="text-ink underline underline-offset-2"
+                onClick={(e) => {
+                  e.preventDefault();
+                  onLeave();
+                  navigate({ name: "settings", tab: "links" });
+                }}
+              >
+                {t("linkOptions.setupLink")}
+              </a>
+            ),
+          })}
         </span>
       </p>
     );
@@ -55,9 +59,9 @@ export function ShortenLinksOption({ checked, onChange, hasLinks, onLeave }: { c
     <label className="flex cursor-pointer items-start gap-2.5">
       <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} className="mt-[3px] accent-[var(--color-ink)]" />
       <span>
-        <span className="font-medium">Shorten links when sending</span>
+        <span className="font-medium">{t("linkOptions.shortenLabel")}</span>
         <span className="block text-[12px] text-muted">
-          With {service.name} ({service.domain}). Your text keeps the full links; the short ones are made when you schedule and reused if a send is retried.
+          {t("linkOptions.shortenHint", { service: service.name, domain: service.domain })}
         </span>
       </span>
     </label>
@@ -84,14 +88,14 @@ export function LinkedInCard({ text }: { text: string }) {
   useEffect(() => {
     if (!url) return;
     let live = true;
-    const t = setTimeout(() => {
+    const timer = setTimeout(() => {
       card(url)
         .then((c) => live && setShown({ url, card: c }))
-        .catch((e: Error) => live && setShown({ url, card: null, error: e.message }));
+        .catch((e: Error) => live && setShown({ url, card: null, error: errorText(e) }));
     }, 600);
     return () => {
       live = false;
-      clearTimeout(t);
+      clearTimeout(timer);
     };
   }, [url]);
 
@@ -99,18 +103,18 @@ export function LinkedInCard({ text }: { text: string }) {
   if (!shown || shown.url !== url)
     return (
       <div className="mx-3 mb-2 rounded-[6px] border border-line px-3 py-2.5">
-        <Spinner label="Reading the link" />
+        <Spinner label={t("linkOptions.readingLink")} />
       </div>
     );
   if (!shown.card)
     return (
       <p className="mx-3 mb-2 text-[11px] text-faint" title={shown.error}>
-        No link card: the page couldn’t be read, so the post goes out as text.
+        {t("linkOptions.noCard")}
       </p>
     );
   const c = shown.card;
   return (
-    <div className="border-y border-line bg-side" aria-label="Link card">
+    <div className="border-y border-line bg-side" aria-label={t("linkOptions.cardLabel")}>
       {c.imageUrl && <img src={c.imageUrl} alt="" className="aspect-[1.91/1] w-full object-cover" referrerPolicy="no-referrer" />}
       <div className="px-3 py-2">
         <p className="line-clamp-2 text-[14px] leading-snug font-semibold">{c.title}</p>
@@ -129,17 +133,17 @@ export function LinkClicksSection({ postId }: { postId: string }) {
   useEffect(() => {
     linkClicks(postId)
       .then(setData)
-      .catch((e: Error) => setError(e.message));
+      .catch((e: Error) => setError(errorText(e)));
   }, [postId]);
 
   if (error) return <p className="text-[12px] text-st-failed">{error}</p>;
-  if (!data) return <Spinner label="Counting link clicks" />;
+  if (!data) return <Spinner label={t("linkOptions.countingClicks")} />;
   if (!data.links.length) return null;
   return (
     <section aria-labelledby="link-clicks-h" className="flex flex-col gap-2">
       <h3 id="link-clicks-h" className="flex items-center gap-1.5 text-[12px] font-medium text-muted">
         <MousePointerClick size={13} aria-hidden />
-        Link clicks{data.service ? ` from ${data.service}` : ""}
+        {data.service ? t("linkOptions.clicksTitleFrom", { service: data.service }) : t("linkOptions.clicksTitle")}
         {data.period ? `, ${data.period}` : ""}
       </h3>
       <ul className="flex flex-col divide-y divide-line rounded-[8px] border border-line">
@@ -152,10 +156,10 @@ export function LinkClicksSection({ postId }: { postId: string }) {
               </p>
             </div>
             {l.clicks != null ? (
-              <span className="text-[15px] font-semibold tabular-nums">{l.clicks.toLocaleString()}</span>
+              <span className="text-[15px] font-semibold tabular-nums">{formatNumber(l.clicks)}</span>
             ) : (
-              <span className="max-w-[180px] text-right text-[12px] text-muted" title={l.error ?? undefined}>
-                {l.error ? "Couldn’t count" : "No count"}
+              <span className="max-w-[180px] text-end text-[12px] text-muted" title={l.error ?? undefined}>
+                {l.error ? t("linkOptions.couldNotCount") : t("linkOptions.noCount")}
               </span>
             )}
           </li>

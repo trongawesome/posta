@@ -4,12 +4,13 @@
 // when a post of the channel gets enough likes, repost it or reply to it.
 
 import { useEffect, useId, useState } from "react";
-import { format } from "date-fns";
 import { plugActivity, plugRules, plugSupport, removePlugRule, savePlugRule } from "../lib/plugApi";
 import type { PlatformPlugs, PlugActivity, PlugKind, PlugRule } from "../lib/plugTypes";
 import { useStore } from "../lib/store";
 import type { Channel } from "../lib/types";
 import { Button, Modal, ModalHeader, Spinner, useToast } from "./ui";
+import { errorText, t, type MessageKey } from "../i18n";
+import { formatDate } from "../i18n/format";
 
 let supportCache: Promise<PlatformPlugs[]> | null = null;
 
@@ -36,15 +37,15 @@ export function hasLikeRules(support: PlatformPlugs[] | null, provider: string) 
   return !!s && (s.likeRepost || s.likeReply);
 }
 
-const STATE_TEXT: Record<string, string> = {
-  watching: "Checking",
-  sending: "Sending",
-  done: "Done",
-  failed: "Failed",
-  unknown: "Not sure it went out",
-  ended: "Not enough likes",
-  stopped: "Stopped",
-  cancelled: "Cancelled",
+const STATE_TEXT: Record<string, MessageKey> = {
+  watching: "channelPlugs.state.watching",
+  sending: "channelPlugs.state.sending",
+  done: "channelPlugs.state.done",
+  failed: "channelPlugs.state.failed",
+  unknown: "channelPlugs.state.unknown",
+  ended: "channelPlugs.state.ended",
+  stopped: "channelPlugs.state.stopped",
+  cancelled: "channelPlugs.state.cancelled",
 };
 
 const STATE_COLOR: Record<string, string> = {
@@ -83,7 +84,7 @@ export function ChannelPlugsDialog({ channel, onClose }: { channel: Channel; onC
   };
 
   useEffect(() => {
-    load().catch((e: Error) => setError(e.message));
+    load().catch((e: Error) => setError(errorText(e)));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [channel.id]);
 
@@ -104,10 +105,10 @@ export function ChannelPlugsDialog({ channel, onClose }: { channel: Channel; onC
         }
         await savePlugRule({ channelId: channel.id, plug: kind, likes, text: kind === "reply" ? d.text : null, enabled: true });
       }
-      toast("Saved");
+      toast(t("channelPlugs.saved"));
       onClose();
     } catch (e) {
-      setError((e as Error).message);
+      setError(errorText(e));
       setBusy(false);
     }
   };
@@ -115,23 +116,22 @@ export function ChannelPlugsDialog({ channel, onClose }: { channel: Channel; onC
   const set = (kind: string, patch: Partial<Draft>) => setDrafts((d) => ({ ...d, [kind]: { ...d[kind], ...patch } }));
 
   return (
-    <Modal label="Repost or reply after likes" onClose={onClose} className="w-[480px]">
-      <ModalHeader title="Repost or reply after likes" onClose={onClose} />
+    <Modal label={t("channelOrg.menu.plugs")} onClose={onClose} className="w-[480px]">
+      <ModalHeader title={t("channelOrg.menu.plugs")} onClose={onClose} />
       <div className="flex max-h-[70vh] flex-col gap-4 overflow-y-auto px-4 py-4">
         <p className="text-muted">
-          When a post of {channel.name} gets enough likes on {platform}, Posta can repost it or reply to it, once per post. Posta checks each new post up to{" "}
-          {caps?.maxChecks ?? 3} times, {caps?.checkEveryHours ?? 6} hours apart, while it is open.
+          {t("channelPlugs.description", { name: channel.name, platform, checks: caps?.maxChecks ?? 3, hours: caps?.checkEveryHours ?? 6 })}
         </p>
-        {caps?.readCost && <p className="rounded-[8px] border border-line bg-warn-bg px-3 py-2 text-[12px] text-ink-soft">{caps.readCost}. Turn this on only for channels where that is worth it.</p>}
+        {caps?.readCost && <p className="rounded-[8px] border border-line bg-warn-bg px-3 py-2 text-[12px] text-ink-soft">{t("channelPlugs.readCost", { cost: caps.readCost })}</p>}
         {caps?.likesPermission && (
           <p className="text-[12px] text-muted">
-            Reading likes needs the “{caps.likesPermission.label}” choice when you connect the channel. If it was left out, reconnect the channel and tick it.
+            {t("channelPlugs.likesPermission", { permission: caps.likesPermission.label })}
           </p>
         )}
         {!rules || !support ? (
-          <Spinner label="Loading" />
+          <Spinner label={t("common.loading")} />
         ) : kinds.length === 0 ? (
-          <p className="text-muted">Posta can’t do this on {platform}.</p>
+          <p className="text-muted">{t("channelPlugs.notSupported", { platform })}</p>
         ) : (
           kinds.map((kind) => <RuleRow key={kind} kind={kind} draft={drafts[kind]} onChange={(p) => set(kind, p)} />)
         )}
@@ -143,18 +143,18 @@ export function ChannelPlugsDialog({ channel, onClose }: { channel: Channel; onC
         {activity.length > 0 && (
           <section aria-labelledby="plug-recent" className="flex flex-col gap-1.5">
             <h3 id="plug-recent" className="text-[12px] font-medium text-muted">
-              Recent posts
+              {t("channelPlugs.recentPosts")}
             </h3>
             <ul className="flex flex-col divide-y divide-line rounded-[8px] border border-line">
               {activity.slice(0, 8).map((a) => (
                 <li key={a.id} className="flex items-center gap-3 px-3 py-2 text-[12px]">
-                  <span className="flex-1 truncate">{a.plug === "repost" ? "Repost" : "Reply"}</span>
+                  <span className="flex-1 truncate">{a.plug === "repost" ? t("channelPlugs.activity.repost") : t("channelPlugs.activity.reply")}</span>
                   <span className="text-muted tabular-nums">
-                    {a.likes != null ? `${a.likes} of ${a.threshold} likes` : `${a.checks} of ${a.maxChecks} checks`}
-                    {a.state === "watching" && a.nextAt ? `, next ${format(new Date(a.nextAt), "MMM d, HH:mm")}` : ""}
+                    {a.likes != null ? t("channelPlugs.activity.likes", { likes: a.likes, count: a.threshold ?? 0 }) : t("channelPlugs.activity.checks", { checks: a.checks, count: a.maxChecks })}
+                    {a.state === "watching" && a.nextAt ? t("channelPlugs.activity.next", { when: formatDate(new Date(a.nextAt), "MMM d, HH:mm") }) : ""}
                   </span>
-                  <span className={`w-28 text-right font-medium ${STATE_COLOR[a.state] ?? "text-muted"}`} title={a.message}>
-                    {STATE_TEXT[a.state] ?? a.state}
+                  <span className={`w-28 text-end font-medium ${STATE_COLOR[a.state] ?? "text-muted"}`} title={a.message}>
+                    {STATE_TEXT[a.state] ? t(STATE_TEXT[a.state]) : a.state}
                   </span>
                 </li>
               ))}
@@ -164,10 +164,10 @@ export function ChannelPlugsDialog({ channel, onClose }: { channel: Channel; onC
       </div>
       <div className="flex items-center justify-end gap-2 border-t border-line px-4 py-3">
         <Button variant="ghost" onClick={onClose}>
-          Cancel
+          {t("common.cancel")}
         </Button>
         <Button variant="primary" onClick={() => void save()} busy={busy} disabled={!rules || kinds.length === 0}>
-          Save
+          {t("common.save")}
         </Button>
       </div>
     </Modal>
@@ -177,7 +177,7 @@ export function ChannelPlugsDialog({ channel, onClose }: { channel: Channel; onC
 function RuleRow({ kind, draft, onChange }: { kind: PlugKind; draft: Draft; onChange: (p: Partial<Draft>) => void }) {
   const id = useId();
   if (!draft) return null;
-  const label = kind === "repost" ? "Repost the post" : "Reply to the post";
+  const label = kind === "repost" ? t("channelPlugs.rule.repost") : t("channelPlugs.rule.reply");
   return (
     <div className="flex flex-col gap-2.5 rounded-[8px] border border-line px-3.5 py-3">
       <label className="flex cursor-pointer items-center gap-2.5">
@@ -185,10 +185,10 @@ function RuleRow({ kind, draft, onChange }: { kind: PlugKind; draft: Draft; onCh
         <span className="font-medium">{label}</span>
       </label>
       {draft.on && (
-        <div className="flex flex-col gap-2.5 pl-6">
+        <div className="flex flex-col gap-2.5 ps-6">
           <div className="flex items-center gap-2">
             <label htmlFor={`${id}-likes`} className="text-muted">
-              When it has
+              {t("channelPlugs.rule.whenItHas")}
             </label>
             <input
               id={`${id}-likes`}
@@ -199,19 +199,19 @@ function RuleRow({ kind, draft, onChange }: { kind: PlugKind; draft: Draft; onCh
               onChange={(e) => onChange({ likes: e.target.value })}
               className="h-8 w-20 rounded-[6px] border border-line-strong bg-surface px-2 tabular-nums outline-none focus:border-ink"
             />
-            <span className="text-muted">likes or more</span>
+            <span className="text-muted">{t("channelPlugs.rule.likesOrMore")}</span>
           </div>
           {kind === "reply" && (
             <div className="flex flex-col gap-1">
               <label htmlFor={`${id}-text`} className="text-[12px] text-muted">
-                Reply with
+                {t("channelPlugs.rule.replyWith")}
               </label>
               <textarea
                 id={`${id}-text`}
                 rows={3}
                 value={draft.text}
                 onChange={(e) => onChange({ text: e.target.value })}
-                placeholder="Thanks for all the likes! More on this soon."
+                placeholder={t("channelPlugs.rule.replyPlaceholder")}
                 className="resize-none rounded-[8px] border border-line-strong bg-surface px-2.5 py-2 outline-none focus:border-ink"
               />
             </div>

@@ -5,7 +5,8 @@
 // on it. Also the state of every action that follows a saved post.
 
 import { useEffect, useId, useState } from "react";
-import { format } from "date-fns";
+import { errorText, t, type MessageKey } from "../i18n";
+import { formatDate } from "../i18n/format";
 import { ChevronDown, Repeat2 } from "lucide-react";
 import { cancelPlug, postPlugs } from "../lib/plugApi";
 import { PLUGS_SETTING, type PlugActivity, type PostPlug } from "../lib/plugTypes";
@@ -17,7 +18,7 @@ import { usePlugSupport } from "./ChannelPlugs";
 
 /** Postiz's delay choices, in minutes. */
 const DELAYS = [0, 60, 120, 180, 480, 720, 900, 1440];
-const delayText = (m: number) => (m === 0 ? "Right after it is published" : `${m / 60} hour${m === 60 ? "" : "s"} after it is published`);
+const delayText = (m: number) => (m === 0 ? t("postPlugs.rightAfter") : t("postPlugs.hoursAfter", { count: m / 60 }));
 
 type Settings = Record<string, unknown>;
 
@@ -64,11 +65,11 @@ export function PostPlugs({ channel, settings, onChange }: { channel: Channel; s
         aria-expanded={open}
         aria-controls={bodyId}
         onClick={() => setOpen((o) => !o)}
-        className="flex h-10 w-full items-center gap-2 rounded-[8px] px-3.5 text-left hover:bg-subtle"
+        className="flex h-10 w-full items-center gap-2 rounded-[8px] px-3.5 text-start hover:bg-subtle"
       >
         <PlatformMark provider={channel.provider} size={14} />
-        <span className="font-medium">Other accounts</span>
-        <span className="truncate text-muted">{count ? `${count} chosen` : `repost or comment on ${channel.name}’s post`}</span>
+        <span className="font-medium">{t("postPlugs.otherAccounts")}</span>
+        <span className="truncate text-muted">{count ? t("postPlugs.chosen", { count }) : t("postPlugs.summary", { channel: channel.name })}</span>
         <span className="flex-1" />
         <ChevronDown size={15} className={`text-muted transition-transform ${open ? "rotate-180" : ""}`} aria-hidden />
       </button>
@@ -78,7 +79,7 @@ export function PostPlugs({ channel, settings, onChange }: { channel: Channel; s
             const c = choiceOf(kind);
             return (
               <fieldset key={kind} className="flex flex-col gap-2">
-                <legend className="mb-1.5 font-medium">{kind === "repost" ? `Repost it from` : `Comment on it from`}</legend>
+                <legend className="mb-1.5 font-medium">{kind === "repost" ? t("postPlugs.repostFrom") : t("postPlugs.commentFrom")}</legend>
                 <div className="flex flex-wrap gap-1.5">
                   {others.map((o) => {
                     const on = !!c?.channelIds.includes(o.id);
@@ -88,7 +89,7 @@ export function PostPlugs({ channel, settings, onChange }: { channel: Channel; s
                         type="button"
                         aria-pressed={on}
                         onClick={() => toggleAccount(kind, o.id)}
-                        className={`flex h-8 items-center gap-1.5 rounded-full border pr-3 pl-1 text-[13px] ${on ? "border-ink bg-selected" : "border-line-strong hover:bg-hover"}`}
+                        className={`flex h-8 items-center gap-1.5 rounded-full border pe-3 ps-1 text-[13px] ${on ? "border-ink bg-selected" : "border-line-strong hover:bg-hover"}`}
                       >
                         <Avatar channel={o} size={22} badge={false} />
                         {o.name}
@@ -99,7 +100,7 @@ export function PostPlugs({ channel, settings, onChange }: { channel: Channel; s
                 {c && c.channelIds.length > 0 && (
                   <div className="flex flex-col gap-2">
                     <select
-                      aria-label={kind === "repost" ? "When to repost" : "When to comment"}
+                      aria-label={kind === "repost" ? t("postPlugs.whenRepost") : t("postPlugs.whenComment")}
                       value={c.delayMinutes}
                       onChange={(e) => update(kind, { delayMinutes: Number(e.target.value) })}
                       className="h-9 w-fit rounded-[8px] border border-line-strong bg-surface px-2 text-[13px] outline-none focus:border-ink"
@@ -112,11 +113,11 @@ export function PostPlugs({ channel, settings, onChange }: { channel: Channel; s
                     </select>
                     {kind === "comment" && (
                       <textarea
-                        aria-label="Comment"
+                        aria-label={t("postPlugs.comment")}
                         rows={2}
                         value={c.text ?? ""}
                         onChange={(e) => update(kind, { text: e.target.value })}
-                        placeholder="Write the comment"
+                        placeholder={t("postPlugs.commentPlaceholder")}
                         className="resize-none rounded-[8px] border border-line-strong bg-surface px-2.5 py-2 outline-none focus:border-ink"
                       />
                     )}
@@ -125,24 +126,24 @@ export function PostPlugs({ channel, settings, onChange }: { channel: Channel; s
               </fieldset>
             );
           })}
-          <p className="text-[12px] text-muted">Each account does this once, while Posta is open. Nothing happens if the post is deleted or isn’t published.</p>
+          <p className="text-[12px] text-muted">{t("postPlugs.onceNote")}</p>
         </div>
       )}
     </section>
   );
 }
 
-const LABEL: Record<string, string> = {
-  planned: "After publishing",
-  watching: "Checking likes",
-  waiting: "Waiting",
-  sending: "Sending",
-  done: "Done",
-  failed: "Failed",
-  unknown: "Not sure it went out",
-  ended: "Not enough likes",
-  stopped: "Stopped",
-  cancelled: "Cancelled",
+const LABEL: Record<string, MessageKey> = {
+  planned: "postPlugs.state.planned",
+  watching: "postPlugs.state.watching",
+  waiting: "postPlugs.state.waiting",
+  sending: "postPlugs.state.sending",
+  done: "common.done",
+  failed: "postPlugs.state.failed",
+  unknown: "postPlugs.state.unknown",
+  ended: "postPlugs.state.ended",
+  stopped: "postPlugs.state.stopped",
+  cancelled: "postPlugs.state.cancelled",
 };
 const COLOR: Record<string, string> = {
   done: "text-st-published",
@@ -154,17 +155,17 @@ const COLOR: Record<string, string> = {
 };
 
 function describe(a: PlugActivity, who: string) {
-  if (a.source === "likes") return a.plug === "repost" ? `Repost at ${a.threshold} likes` : `Reply at ${a.threshold} likes`;
-  return a.plug === "repost" ? `${who} reposts` : `${who} comments`;
+  if (a.source === "likes") return a.plug === "repost" ? t("postPlugs.repostAtLikes", { count: a.threshold ?? 0 }) : t("postPlugs.replyAtLikes", { count: a.threshold ?? 0 });
+  return a.plug === "repost" ? t("postPlugs.whoReposts", { who }) : t("postPlugs.whoComments", { who });
 }
 
 function detail(a: PlugActivity) {
   if (a.message) return a.message;
   if (a.source === "likes") {
-    const seen = a.likes != null ? `${a.likes} likes so far, ` : "";
-    return `${seen}check ${a.checks} of ${a.maxChecks}${a.nextAt && a.state === "watching" ? `, next ${format(new Date(a.nextAt), "MMM d, HH:mm")}` : ""}`;
+    const checks = a.likes != null ? t("postPlugs.likesChecks", { count: a.likes, check: a.checks, max: a.maxChecks }) : t("postPlugs.checks", { check: a.checks, max: a.maxChecks });
+    return a.nextAt && a.state === "watching" ? t("postPlugs.nextCheck", { checks, when: formatDate(new Date(a.nextAt), "MMM d, HH:mm") }) : checks;
   }
-  if (a.nextAt && a.state === "waiting") return `At ${format(new Date(a.nextAt), "MMM d, HH:mm")}`;
+  if (a.nextAt && a.state === "waiting") return t("postPlugs.at", { when: formatDate(new Date(a.nextAt), "MMM d, HH:mm") });
   if (a.state === "planned" && a.delayMinutes != null) return delayText(a.delayMinutes);
   return a.text ?? "";
 }
@@ -179,23 +180,23 @@ export function PostPlugsStatus({ postId }: { postId: string }) {
   const load = () =>
     postPlugs(postId)
       .then(setItems)
-      .catch((e: Error) => setError(e.message));
+      .catch((e: Error) => setError(errorText(e)));
   useEffect(() => {
     void load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [postId, postsVersion]);
 
   if (error) return <p className="text-[12px] text-st-failed">{error}</p>;
-  if (!items) return <Spinner label="Loading what follows the post" />;
+  if (!items) return <Spinner label={t("postPlugs.loading")} />;
   if (!items.length) return null;
   const cancel = async (id: string) => {
     setBusy(id);
     try {
       await cancelPlug(id);
-      toast("Cancelled");
+      toast(t("postPlugs.state.cancelled"));
       await load();
     } catch (e) {
-      setError((e as Error).message);
+      setError(errorText(e));
     } finally {
       setBusy(null);
     }
@@ -204,11 +205,11 @@ export function PostPlugsStatus({ postId }: { postId: string }) {
     <section aria-labelledby="post-plugs-h" className="flex flex-col gap-1.5">
       <h3 id="post-plugs-h" className="flex items-center gap-1.5 text-[12px] font-medium text-muted">
         <Repeat2 size={13} aria-hidden />
-        After publishing
+        {t("postPlugs.state.planned")}
       </h3>
       <ul className="flex flex-col divide-y divide-line rounded-[8px] border border-line">
         {items.map((a, i) => {
-          const who = channel(a.channelId)?.name ?? "A removed account";
+          const who = channel(a.channelId)?.name ?? t("postPlugs.removedAccount");
           return (
             <li key={a.id || `${a.plug}-${a.channelId}-${i}`} className="flex items-center gap-3 px-3 py-2">
               <div className="min-w-0 flex-1">
@@ -219,13 +220,13 @@ export function PostPlugsStatus({ postId }: { postId: string }) {
               </div>
               {a.resultUrl && (
                 <a href={a.resultUrl} target="_blank" rel="noreferrer" className="text-[12px] text-link underline-offset-2 hover:underline">
-                  Open
+                  {t("movePost.open")}
                 </a>
               )}
-              <span className={`text-[12px] font-medium ${COLOR[a.state] ?? "text-muted"}`}>{LABEL[a.state] ?? a.state}</span>
+              <span className={`text-[12px] font-medium ${COLOR[a.state] ?? "text-muted"}`}>{LABEL[a.state] ? t(LABEL[a.state]) : a.state}</span>
               {a.id && (a.state === "watching" || a.state === "waiting") && (
                 <Button size="sm" variant="ghost" busy={busy === a.id} onClick={() => void cancel(a.id)}>
-                  Cancel
+                  {t("common.cancel")}
                 </Button>
               )}
             </li>

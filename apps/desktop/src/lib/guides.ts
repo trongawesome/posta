@@ -9,6 +9,7 @@
 // address.
 
 import raw from "../../../../docs/guides/steps.json";
+import { t } from "../i18n";
 
 export interface GuideStep {
   title: string;
@@ -42,13 +43,9 @@ export function visibleSteps(guide: Guide, options: string[] = []): GuideStep[] 
 }
 
 /** Placeholders and what they stand for, for the "not available yet" note. */
-export const PLACEHOLDER_NAMES: Record<string, string> = {
-  redirect_uri: "Posta’s redirect address",
-  website_url: "Posta’s website address",
-  privacy_policy_url: "Posta’s privacy policy address",
-  terms_of_service_url: "Posta’s terms of service address",
-  app_logo: "Posta’s app logo",
-};
+const PLACEHOLDERS = ["redirect_uri", "website_url", "privacy_policy_url", "terms_of_service_url", "app_logo"] as const;
+const placeholderName = (name: string): string | undefined =>
+  (PLACEHOLDERS as readonly string[]).includes(name) ? t(`guides.placeholder.${name as (typeof PLACEHOLDERS)[number]}`) : undefined;
 
 export type GuidePart = { kind: "text"; text: string } | { kind: "value"; name: string; value: string } | { kind: "missing"; name: string; label: string };
 
@@ -64,7 +61,7 @@ export function guideParts(text: string, values: Record<string, string | null | 
     if (m.index > last) out.push({ kind: "text", text: text.slice(last, m.index) });
     const name = m[1];
     const value = values[name];
-    out.push(value ? { kind: "value", name, value } : { kind: "missing", name, label: PLACEHOLDER_NAMES[name] ?? name.replace(/_/g, " ") });
+    out.push(value ? { kind: "value", name, value } : { kind: "missing", name, label: placeholderName(name) ?? name.replace(/_/g, " ") });
     last = m.index + m[0].length;
   }
   if (last < text.length) out.push({ kind: "text", text: text.slice(last) });

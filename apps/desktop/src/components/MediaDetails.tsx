@@ -9,6 +9,8 @@ import { mediaSupport, setMediaDetails } from "../lib/composerApi";
 import type { MediaSupport } from "../lib/composerTypes";
 import type { Media, MediaRef } from "../lib/types";
 import { Button, ErrorNote, MediaThumb, Modal, ModalHeader, Segmented, Spinner } from "./ui";
+import { errorText, t } from "../i18n";
+import { formatList, formatNumber } from "../i18n/format";
 
 let supportCache: Promise<MediaSupport[]> | null = null;
 const support = () => (supportCache ??= mediaSupport().catch((e) => ((supportCache = null), Promise.reject(e))));
@@ -48,7 +50,7 @@ export function MediaDetails({
   useEffect(() => {
     support()
       .then(setTable)
-      .catch((e: Error) => setError(e.message));
+      .catch((e: Error) => setError(errorText(e)));
     if (isVideo) api.listMedia().then((all) => setPictures(all.filter((m) => m.mime === "image/jpeg" || m.mime === "image/png")));
   }, [isVideo]);
 
@@ -60,7 +62,7 @@ export function MediaDetails({
     const seen = new Set<string>();
     return platforms
       .filter((p) => !seen.has(p.id) && seen.add(p.id))
-      .map((p) => ({ ...p, s: table?.find((t) => t.provider === p.id) }))
+      .map((p) => ({ ...p, s: table?.find((x) => x.provider === p.id) }))
       .filter((r) => r.s);
   }, [platforms, table]);
   const altPlatforms = rows.filter((r) => r.s!.altText);
@@ -89,21 +91,21 @@ export function MediaDetails({
       onSaved(m);
       onClose();
     } catch (e) {
-      setError((e as Error).message);
+      setError(errorText(e));
     } finally {
       setSaving(false);
     }
   };
 
   return (
-    <Modal label="Media details" onClose={onClose} className="w-[560px]">
-      <ModalHeader title={isVideo ? "Video details" : "Picture details"} onClose={onClose} />
+    <Modal label={t("mediaDetails.label")} onClose={onClose} className="w-[560px]">
+      <ModalHeader title={isVideo ? t("mediaDetails.videoTitle") : t("mediaDetails.pictureTitle")} onClose={onClose} />
       <div className="scroll-quiet flex min-h-0 flex-col gap-5 overflow-y-auto px-5 py-5">
         <div className="flex gap-4">
           <MediaThumb media={media} className="h-[96px] w-[96px] shrink-0 rounded-[8px] border border-line object-cover" alt={media.alt ?? ""} />
           <div className="flex min-w-0 flex-1 flex-col gap-1.5">
             <label htmlFor={altId} className="text-[13px] font-medium">
-              Alt text
+              {t("mediaDetails.altText")}
             </label>
             <textarea
               id={altId}
@@ -111,13 +113,13 @@ export function MediaDetails({
               onChange={(e) => setAlt(e.target.value)}
               rows={3}
               data-autofocus=""
-              placeholder={isVideo ? "Describe the video for people who can’t see it" : "Describe the picture for people who can’t see it"}
+              placeholder={isVideo ? t("mediaDetails.altPlaceholderVideo") : t("mediaDetails.altPlaceholderPicture")}
               className={`resize-none rounded-[8px] border bg-surface px-3 py-2 outline-none placeholder:text-faint focus:border-ink ${over ? "border-st-failed" : "border-line-strong"}`}
               aria-describedby={`${altId}-limits`}
             />
             <div id={`${altId}-limits`} className="flex flex-col gap-1 text-[12px]">
               {!table ? null : rows.length === 0 ? (
-                <p className="text-muted">Choose a channel to see where the alt text goes.</p>
+                <p className="text-muted">{t("mediaDetails.chooseChannel")}</p>
               ) : (
                 <>
                   {altPlatforms.length > 0 && (
@@ -127,45 +129,45 @@ export function MediaDetails({
                         const bad = max != null && n > max;
                         return (
                           <span key={r.id} className={`tabular-nums ${bad ? "font-medium text-st-failed" : "text-muted"}`}>
-                            {r.name} {max != null ? `${n} / ${max.toLocaleString()}` : n}
+                            {r.name} {max != null ? `${n} / ${formatNumber(max)}` : n}
                           </span>
                         );
                       })}
                     </p>
                   )}
-                  {noAlt.length > 0 && <p className="text-faint">{noAlt.map((r) => r.name).join(" and ")} won’t get the alt text.</p>}
+                  {noAlt.length > 0 && <p className="text-faint">{t("mediaDetails.noAlt", { platforms: formatList(noAlt.map((r) => r.name)) })}</p>}
                 </>
               )}
             </div>
           </div>
         </div>
         {isVideo && (
-          <section aria-label="Cover" className="flex flex-col gap-3 border-t border-line pt-5">
+          <section aria-label={t("mediaDetails.cover")} className="flex flex-col gap-3 border-t border-line pt-5">
             <div className="flex items-center justify-between gap-3">
-              <h3 className="text-[13px] font-medium">Cover</h3>
+              <h3 className="text-[13px] font-medium">{t("mediaDetails.cover")}</h3>
               <Segmented
-                label="Cover"
+                label={t("mediaDetails.cover")}
                 value={cover}
                 onChange={setCover}
                 options={[
-                  { value: "none", label: "Platform’s choice" },
-                  { value: "frame", label: "A frame" },
-                  { value: "picture", label: "A picture" },
+                  { value: "none", label: t("mediaDetails.coverNone") },
+                  { value: "frame", label: t("mediaDetails.coverFrame") },
+                  { value: "picture", label: t("mediaDetails.coverPicture") },
                 ]}
               />
             </div>
             {table && (
               <p className="text-[12px] text-muted">
                 {coverPlatforms.length
-                  ? `Used by ${coverPlatforms.map((r) => r.name).join(" and ")}.${frameOnly.length && cover === "picture" ? ` ${frameOnly.map((r) => r.name).join(" and ")} take${frameOnly.length === 1 ? "s" : ""} the frame below instead of a picture.` : ""}`
+                  ? `${t("mediaDetails.usedBy", { platforms: formatList(coverPlatforms.map((r) => r.name)) })}${frameOnly.length && cover === "picture" ? ` ${t("mediaDetails.frameInstead", { count: frameOnly.length, platforms: formatList(frameOnly.map((r) => r.name)) })}` : ""}`
                   : rows.length
-                    ? "None of the chosen platforms takes a cover from Posta yet. It’s kept for platforms that do."
-                    : "Instagram uses the cover for Reels; TikTok takes a frame."}
+                    ? t("mediaDetails.noCoverPlatforms")
+                    : t("mediaDetails.coverExplain")}
               </p>
             )}
             {showFrame && (
               <div className="flex flex-col gap-2">
-                {cover === "picture" && <p className="text-[12px] text-muted">The frame, for platforms that only take a frame:</p>}
+                {cover === "picture" && <p className="text-[12px] text-muted">{t("mediaDetails.frameForPlatforms")}</p>}
                 <video
                   ref={video}
                   src={api.mediaUrl(media)}
@@ -178,7 +180,7 @@ export function MediaDetails({
                     if (Number.isFinite(d)) setDuration(d * 1000);
                     e.currentTarget.currentTime = frameMs / 1000;
                   }}
-                  aria-label="Video frame"
+                  aria-label={t("mediaDetails.videoFrame")}
                 />
                 <div className="flex items-center gap-3">
                   <input
@@ -189,10 +191,10 @@ export function MediaDetails({
                     value={Math.min(frameMs, duration ?? frameMs)}
                     onChange={(e) => setFrameMs(Number(e.target.value))}
                     disabled={!duration}
-                    aria-label="Frame time"
+                    aria-label={t("mediaDetails.frameTime")}
                     className="flex-1 accent-[var(--color-ink)]"
                   />
-                  <span className="w-14 text-right text-[12px] text-muted tabular-nums">{timeLabel(frameMs)}</span>
+                  <span className="w-14 text-end text-[12px] text-muted tabular-nums">{timeLabel(frameMs)}</span>
                 </div>
               </div>
             )}
@@ -201,17 +203,17 @@ export function MediaDetails({
                 <Spinner />
               ) : pictures.length === 0 ? (
                 <p className="flex items-center gap-2 text-muted">
-                  <ImageIcon size={14} aria-hidden /> Add a JPEG or PNG picture to your library to use it as the cover.
+                  <ImageIcon size={14} aria-hidden /> {t("mediaDetails.addPicture")}
                 </p>
               ) : (
-                <div className="grid grid-cols-[repeat(auto-fill,minmax(64px,1fr))] gap-1.5" role="radiogroup" aria-label="Cover picture">
+                <div className="grid grid-cols-[repeat(auto-fill,minmax(64px,1fr))] gap-1.5" role="radiogroup" aria-label={t("mediaDetails.coverPictureLabel")}>
                   {pictures.map((p) => (
                     <button
                       key={p.id}
                       type="button"
                       role="radio"
                       aria-checked={pictureId === p.id}
-                      aria-label={p.alt ?? p.name ?? "Picture"}
+                      aria-label={p.alt ?? p.name ?? t("mediaDetails.picture")}
                       onClick={() => setPictureId(p.id)}
                       className={`aspect-square overflow-hidden rounded-[6px] ${pictureId === p.id ? "ring-2 ring-ink ring-offset-1 ring-offset-surface" : "hover:opacity-80"}`}
                     >
@@ -225,10 +227,10 @@ export function MediaDetails({
         {error && <ErrorNote message={error} />}
       </div>
       <div className="flex shrink-0 items-center gap-2 border-t border-line px-5 py-3">
-        <p className="flex-1 text-[12px] text-faint">Saved with the file in your library, for every post that uses it.</p>
-        <Button onClick={onClose}>Cancel</Button>
+        <p className="flex-1 text-[12px] text-faint">{t("mediaDetails.savedWithFile")}</p>
+        <Button onClick={onClose}>{t("common.cancel")}</Button>
         <Button variant="primary" onClick={() => void save()} busy={saving} disabled={over || (cover === "picture" && !pictureId)}>
-          Save
+          {t("common.save")}
         </Button>
       </div>
     </Modal>
@@ -239,14 +241,14 @@ export function MediaDetails({
 export function MediaDetailsButton({ media, onClick }: { media: MediaRef; onClick: () => void }) {
   const hasAlt = !!media.alt?.trim();
   const hasCover = media.mime.startsWith("video/") && (media.thumbnailId != null || media.thumbnailMs != null);
-  const label = [hasAlt ? "ALT" : null, hasCover ? "Cover" : null].filter(Boolean).join(" · ") || "ALT";
+  const label = [hasAlt ? "ALT" : null, hasCover ? t("mediaDetails.cover") : null].filter(Boolean).join(" · ") || "ALT";
   return (
     <button
       type="button"
       onClick={onClick}
-      aria-label={`Alt text${media.mime.startsWith("video/") ? " and cover" : ""}${hasAlt ? " (set)" : ""}`}
-      title={hasAlt ? media.alt! : "Add alt text"}
-      className={`absolute bottom-1 left-1 rounded-[4px] px-1 py-px text-[10px] leading-[14px] font-semibold tracking-wide ${
+      aria-label={media.mime.startsWith("video/") ? (hasAlt ? t("mediaDetails.buttonAltCoverSet") : t("mediaDetails.buttonAltCover")) : hasAlt ? t("mediaDetails.buttonAltSet") : t("mediaDetails.buttonAlt")}
+      title={hasAlt ? media.alt! : t("mediaDetails.addAlt")}
+      className={`absolute bottom-1 start-1 rounded-[4px] px-1 py-px text-[10px] leading-[14px] font-semibold tracking-wide ${
         hasAlt || hasCover ? "bg-ink text-on-ink" : "bg-surface/90 text-ink-soft opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
       }`}
     >

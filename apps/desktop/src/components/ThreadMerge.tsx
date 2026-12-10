@@ -5,6 +5,8 @@ import { useState } from "react";
 import { Merge } from "lucide-react";
 import { isBlank, toEditorHtml, toPlainText } from "../lib/text";
 import { Button } from "./ui";
+import { t } from "../i18n";
+import { formatNumber } from "../i18n/format";
 
 /** The posts' texts as one: each post's paragraphs, a blank line between posts. */
 export function mergeTexts(texts: string[]): string {
@@ -47,27 +49,27 @@ export function ThreadMerge({
         className="flex h-8 items-center gap-1.5 self-start rounded-[6px] px-2 text-muted hover:bg-hover hover:text-ink"
       >
         <Merge size={14} aria-hidden />
-        Merge into one post
+        {t("thread.mergeButton")}
       </button>
     );
 
   return (
-    <div className="anim-fade flex flex-col gap-2.5 rounded-[8px] border border-line bg-side p-3" role="region" aria-label="Merge the thread">
+    <div className="anim-fade flex flex-col gap-2.5 rounded-[8px] border border-line bg-side p-3" role="region" aria-label={t("thread.mergeRegion")}>
       <div className="flex items-baseline justify-between gap-3">
         <p className="font-medium">
-          {posts} posts become one
+          {t("thread.mergeTitle", { count: posts })}
         </p>
         <span className={`text-[12px] tabular-nums ${over ? "font-medium text-st-failed" : "text-muted"}`}>
-          {limit ? `${n} / ${limit.toLocaleString()}` : n}
+          {limit ? t("composer.countOfLimit", { n: String(n), limit: formatNumber(limit) }) : n}
         </span>
       </div>
       <div className="scroll-quiet max-h-[180px] overflow-y-auto rounded-[6px] border border-line bg-surface px-3 py-2 whitespace-pre-wrap text-ink-soft">
         {toPlainText(merged)}
       </div>
       <p className="text-[12px] text-muted">
-        {over ? `That’s over the ${limit!.toLocaleString()} character limit; you can still merge and shorten it. ` : ""}
-        Pictures and videos from the other posts move to the first.
-        {ownTexts ? " Channels with their own text keep it." : ""}
+        {over ? t("thread.mergeOverLimit", { limit: formatNumber(limit!) }) : ""}
+        {t("thread.mergeMediaMoves")}
+        {ownTexts ? t("thread.mergeOwnTexts") : ""}
       </p>
       <div className="flex items-center gap-2">
         <Button
@@ -78,10 +80,10 @@ export function ThreadMerge({
             onMerge(merged);
           }}
         >
-          Merge
+          {t("thread.merge")}
         </Button>
         <Button size="sm" variant="ghost" onClick={() => setOpen(false)}>
-          Cancel
+          {t("common.cancel")}
         </Button>
       </div>
     </div>

@@ -63,6 +63,7 @@ import type { EmailSettings, NotificationSettings, OpenTarget, Theme, TimeZoneSe
 import type { AiDraft, AiGenerate, AiImageRequest, AiRewrite, AiSettings, AiSettingsInput, AiSplit, AiTestResult, AiThread, ImageAiInput } from "./aiTypes";
 
 export { PostaError, errorCode } from "./errors";
+import { coreText, t } from "../i18n";
 
 export const inTauri: boolean = typeof window !== "undefined" && isTauri();
 
@@ -227,7 +228,7 @@ export const testStorage = async (settings: StorageSettings): Promise<{ message:
   // The core returns only the host it fetched from: the link itself is
   // signed and must not be shown.
   await call("test_media_bucket", { config: toBucket(settings) });
-  return { message: "The bucket works. Posta uploaded a test file, fetched it through a link, and deleted it." };
+  return { message: t("api.storageTestWorked") };
 };
 export const clearStorageSettings = (): Promise<void> => call("clear_media_bucket");
 
@@ -297,7 +298,7 @@ export async function problemsByChannel(post: NewPost): Promise<Record<string, C
   return Object.fromEntries(
     checks.map((c) => {
       if (!c.problems.length) return [c.channelId, null];
-      const message = c.problems.map((p) => (p.postIndex ? `Thread post ${p.postIndex + 1}: ${p.message}` : p.message)).join(" ");
+      const message = c.problems.map((p) => (p.postIndex ? t("api.threadPostProblem", { n: p.postIndex + 1, message: coreText(p.code, p.message) }) : coreText(p.code, p.message))).join(" ");
       return [c.channelId, { code: c.problems[0].code, message }];
     }),
   );
@@ -382,7 +383,7 @@ export const setChannelName = (id: string, name: string | null): Promise<Channel
 export async function pickChannelPicture(id: string): Promise<Channel | null> {
   if (inTauri) {
     const { open } = await import("@tauri-apps/plugin-dialog");
-    const picked = await open({ multiple: false, directory: false, title: "Choose a picture", filters: [{ name: "Pictures", extensions: ["jpg", "jpeg", "png", "gif", "webp"] }] });
+    const picked = await open({ multiple: false, directory: false, title: t("dialog.choosePicture"), filters: [{ name: t("dialog.pictures"), extensions: ["jpg", "jpeg", "png", "gif", "webp"] }] });
     const path = Array.isArray(picked) ? picked[0] : picked;
     return path ? call("set_channel_picture", { id, path }) : null;
   }
@@ -507,8 +508,8 @@ export async function pickAndImportMedia(): Promise<Media[]> {
     const picked = await open({
       multiple: true,
       directory: false,
-      title: "Add photos or videos",
-      filters: [{ name: "Photos and videos", extensions: MEDIA_EXTENSIONS }],
+      title: t("dialog.addMedia"),
+      filters: [{ name: t("dialog.photosAndVideos"), extensions: MEDIA_EXTENSIONS }],
     });
     const paths = picked === null ? [] : Array.isArray(picked) ? picked : [picked];
     const out: Media[] = [];

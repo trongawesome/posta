@@ -5,6 +5,8 @@
 
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { format, isSameYear } from "date-fns";
+import { errorText, t } from "../i18n";
+import { formatDate } from "../i18n/format";
 import { Ellipsis } from "lucide-react";
 import * as api from "../lib/api";
 import { useStore } from "../lib/store";
@@ -15,18 +17,18 @@ import { Button, IconButton, Modal, ModalHeader, useToast } from "./ui";
 
 /** Why a post can't move, in a few words, or null when it can. */
 export function cantMoveReason(p: Post): string | null {
-  if (p.parentId) return "Replies move with their thread";
+  if (p.parentId) return t("movePost.reasonReply");
   switch (p.status) {
     case "draft":
       return null;
     case "scheduled":
-      return p.releaseUrl ? "The platform already holds this post" : null;
+      return p.releaseUrl ? t("movePost.reasonHeldByPlatform") : null;
     case "publishing":
-      return "It is being sent right now";
+      return t("movePost.reasonSending");
     case "published":
-      return "Published posts can’t move";
+      return t("movePost.reasonPublished");
     default:
-      return "Open it to send it again";
+      return t("movePost.reasonOpenToResend");
   }
 }
 
@@ -35,7 +37,7 @@ export const canMove = (p: Post) => cantMoveReason(p) === null;
 /** "Thu 12 Dec, 14:30" (with the year when it is not this year). */
 export function shortWhen(d: Date): string {
   const z = zoned(d);
-  return format(z, isSameYear(z, nowZoned()) ? "EEE d MMM, HH:mm" : "EEE d MMM yyyy, HH:mm");
+  return formatDate(z, isSameYear(z, nowZoned()) ? "EEE d MMM, HH:mm" : "EEE d MMM yyyy, HH:mm");
 }
 
 /**
@@ -51,14 +53,14 @@ export function useMovePost(onError: (message: string) => void) {
       try {
         await api.movePost(post.id, at);
         postsChanged();
-        toast(at ? `Moved to ${shortWhen(at)}` : "Date removed", {
-          label: "Undo",
+        toast(at ? t("movePost.movedTo", { when: shortWhen(at) }) : t("movePost.dateRemoved"), {
+          label: t("common.undo"),
           onClick: async () => {
             try {
               await api.movePost(post.id, before);
-              toast("Move undone");
+              toast(t("movePost.moveUndone"));
             } catch (e) {
-              onError(`Couldn’t undo the move. ${(e as Error).message}`);
+              onError(t("movePost.undoFailed", { error: errorText(e) }));
             } finally {
               postsChanged();
             }
@@ -66,7 +68,7 @@ export function useMovePost(onError: (message: string) => void) {
         });
         return true;
       } catch (e) {
-        onError(`Couldn’t move the post. ${(e as Error).message}`);
+        onError(t("movePost.moveFailed", { error: errorText(e) }));
         postsChanged();
         return false;
       }
@@ -81,7 +83,7 @@ export function MoveError({ message, onDismiss }: { message: string; onDismiss: 
     <div role="alert" className="flex items-start gap-3 rounded-[8px] border border-danger-line bg-danger-bg px-3 py-2.5">
       <p className="min-w-0 flex-1 break-words text-danger-ink">{message}</p>
       <Button size="sm" variant="ghost" onClick={onDismiss}>
-        Dismiss
+        {t("movePost.dismiss")}
       </Button>
     </div>
   );
@@ -115,7 +117,7 @@ export function PostMenu({ post, onOpen, onMove, className = "" }: { post: Post;
     // The caller places it (absolute on a card, relative in a row); the menu hangs from it.
     <div ref={ref} className={className || "relative"} onClick={(e) => e.stopPropagation()} draggable={false} onDragStart={(e) => e.preventDefault()}>
       <IconButton
-        label={`More for this post: ${previewText(post.content).slice(0, 40)}`}
+        label={t("movePost.moreFor", { text: previewText(post.content).slice(0, 40) })}
         aria-haspopup="menu"
         aria-expanded={open}
         onClick={() => setOpen((o) => !o)}
@@ -124,9 +126,9 @@ export function PostMenu({ post, onOpen, onMove, className = "" }: { post: Post;
         <Ellipsis size={14} />
       </IconButton>
       {open && (
-        <div role="menu" aria-label="Post options" className="anim-pop absolute right-0 z-30 mt-1 w-56 rounded-[8px] border border-line bg-surface p-1 text-[13px] shadow-[0_12px_32px_-8px_rgba(0,0,0,0.18)]">
+        <div role="menu" aria-label={t("movePost.options")} className="anim-pop absolute end-0 z-30 mt-1 w-56 rounded-[8px] border border-line bg-surface p-1 text-[13px] shadow-[0_12px_32px_-8px_rgba(0,0,0,0.18)]">
           <button type="button" role="menuitem" autoFocus className={item} onClick={() => (setOpen(false), onOpen())}>
-            Open
+            {t("movePost.open")}
           </button>
           <button
             type="button"
@@ -140,7 +142,7 @@ export function PostMenu({ post, onOpen, onMove, className = "" }: { post: Post;
             }}
           >
             <span className="flex flex-1 flex-col">
-              Move to…
+              {t("movePost.moveTo")}
               {reason && <span className="text-[11px] text-muted">{reason}</span>}
             </span>
           </button>
@@ -167,8 +169,8 @@ export function MoveDialog({ post, onClose, onMove }: { post: Post; onClose: () 
     if (ok) onClose();
   };
   return (
-    <Modal label="Move post" onClose={onClose} className="w-[420px]">
-      <ModalHeader title="Move post" onClose={onClose} />
+    <Modal label={t("movePost.title")} onClose={onClose} className="w-[420px]">
+      <ModalHeader title={t("movePost.title")} onClose={onClose} />
       <form
         className="flex flex-col gap-4 px-4 py-4"
         onSubmit={(e) => {
@@ -176,11 +178,11 @@ export function MoveDialog({ post, onClose, onMove }: { post: Post; onClose: () 
           void submit();
         }}
       >
-        <p className="line-clamp-2 text-muted">{previewText(post.content) || "Empty post"}</p>
+        <p dir="auto" className="line-clamp-2 text-muted">{previewText(post.content) || t("postList.emptyPost")}</p>
         <div className="flex items-end gap-2">
           <div className="flex flex-col gap-1.5">
             <label htmlFor={dateId} className="text-[13px] font-medium">
-              Date
+              {t("movePost.date")}
             </label>
             <input
               id={dateId}
@@ -199,7 +201,7 @@ export function MoveDialog({ post, onClose, onMove }: { post: Post; onClose: () 
           </div>
           <div className="flex flex-col gap-1.5">
             <label htmlFor={timeId} className="text-[13px] font-medium">
-              Time
+              {t("movePost.time")}
             </label>
             <input
               id={timeId}
@@ -218,18 +220,18 @@ export function MoveDialog({ post, onClose, onMove }: { post: Post; onClose: () 
         </div>
         {past ? (
           <p role="alert" className="text-[12px] text-st-failed">
-            That time has passed. Choose a later time.
+            {t("movePost.timePassed")}
           </p>
         ) : (
           <p className="text-[12px] text-muted">
-            {post.status === "draft" ? "It stays a draft." : "It will be sent then."}
-            {post.seriesId ? " Changes to the repeating post won’t apply to this one any more." : ""}
+            {post.status === "draft" ? t("movePost.staysDraft") : t("movePost.sentThen")}
+            {post.seriesId ? ` ${t("movePost.leavesSeries")}` : ""}
           </p>
         )}
         <div className="flex justify-end gap-2">
-          <Button onClick={onClose}>Cancel</Button>
+          <Button onClick={onClose}>{t("common.cancel")}</Button>
           <Button type="submit" variant="primary" busy={busy} disabled={past}>
-            Move
+            {t("movePost.move")}
           </Button>
         </div>
       </form>

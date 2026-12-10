@@ -5,6 +5,7 @@ import { useState, type ReactNode } from "react";
 import { Check, ChevronDown, Copy, ExternalLink, Info, TriangleAlert } from "lucide-react";
 import { guideParts, mentions, splitLimit, visibleSteps, type Guide, type GuidePart } from "../lib/guides";
 import { IconButton } from "./ui";
+import { t } from "../i18n";
 
 /** Values for the placeholders a guide may use. Leave a name out when Posta doesn't have it. */
 export type GuideValues = Record<string, string | null | undefined>;
@@ -26,16 +27,16 @@ function Part({ part }: { part: GuidePart }) {
   return (
     <span
       className="mx-0.5 inline-flex items-center gap-1 rounded-[4px] border border-dashed border-st-review px-1.5 py-px align-baseline text-[12px] text-st-review"
-      title={`Posta doesn’t have this yet: ${part.label}. Leave the field empty if the platform allows it, or come back once Posta publishes it.`}
+      title={t("guide.missingTitle", { label: part.label })}
     >
       <TriangleAlert size={11} aria-hidden />
-      {part.label}: not available yet
+      {t("guide.notAvailableYet", { label: part.label })}
     </span>
   );
 }
 
 /** "You can / You can't" before any setup step. */
-export function GuideLimits({ guide, title = "What you can and can’t do with your own app" }: { guide: Guide; title?: string }) {
+export function GuideLimits({ guide, title = t("guide.limitsTitle") }: { guide: Guide; title?: string }) {
   if (!guide.limits.length) return null;
   return (
     <aside aria-labelledby="limits-h" className="rounded-[8px] border border-line bg-side px-4 py-3.5">
@@ -43,7 +44,7 @@ export function GuideLimits({ guide, title = "What you can and can’t do with y
         <Info size={14} className="text-muted" aria-hidden />
         {title}
       </h3>
-      <ul className="mt-2 flex list-disc flex-col gap-1.5 pl-5 text-ink-soft marker:text-faint">
+      <ul className="mt-2 flex list-disc flex-col gap-1.5 ps-5 text-ink-soft marker:text-faint">
         {guide.limits.map((l) => {
           const { lead, text } = splitLimit(l);
           return (
@@ -67,8 +68,8 @@ export function GuideBefore({ guide }: { guide: Guide }) {
       <p className="text-muted">{intro}</p>
       {needs.length > 0 && (
         <>
-          <p className="mt-3 font-medium">You need</p>
-          <ul className="mt-1 flex list-disc flex-col gap-1 pl-5 text-ink-soft marker:text-faint">
+          <p className="mt-3 font-medium">{t("guide.youNeed")}</p>
+          <ul className="mt-1 flex list-disc flex-col gap-1 ps-5 text-ink-soft marker:text-faint">
             {needs.map((n) => (
               <li key={n}>{n}</li>
             ))}
@@ -103,7 +104,7 @@ export function GuideSteps({
         text: <GuideText text={s.title} values={values} />,
         extra: (
           <>
-            {mentions(s.title + s.body, "redirect_uri") && <CopyBox value={values.redirect_uri ?? null} note={redirectNote} label="Copy the redirect address" missing={redirectMissing} />}
+            {mentions(s.title + s.body, "redirect_uri") && <CopyBox value={values.redirect_uri ?? null} note={redirectNote} label={t("channels.setup.copyRedirect")} missing={redirectMissing} />}
             {s.body && (
               <p className="mt-1 text-muted">
                 <GuideText text={s.body} values={values} />
@@ -129,18 +130,18 @@ export function GuideTroubleshooting({ guide, values }: { guide: Guide; values: 
   if (!guide.troubleshooting.length) return null;
   return (
     <div className="mt-6 rounded-[8px] border border-line">
-      <button type="button" aria-expanded={open} onClick={() => setOpen((o) => !o)} className="flex h-10 w-full items-center gap-2 px-3.5 text-left font-medium hover:bg-subtle">
-        If something goes wrong
+      <button type="button" aria-expanded={open} onClick={() => setOpen((o) => !o)} className="flex h-10 w-full items-center gap-2 px-3.5 text-start font-medium hover:bg-subtle">
+        {t("guide.troubleshooting")}
         <span className="flex-1" />
         <ChevronDown size={15} className={`text-muted transition-transform ${open ? "rotate-180" : ""}`} aria-hidden />
       </button>
       {open && (
         <dl className="flex flex-col gap-3 border-t border-line px-3.5 py-3">
-          {guide.troubleshooting.map((t) => (
-            <div key={t.problem}>
-              <dt className="font-medium">{t.problem}</dt>
+          {guide.troubleshooting.map((item) => (
+            <div key={item.problem}>
+              <dt className="font-medium">{item.problem}</dt>
               <dd className="mt-0.5 text-ink-soft">
-                <GuideText text={t.fix} values={values} />
+                <GuideText text={item.fix} values={values} />
               </dd>
             </div>
           ))}
@@ -156,7 +157,7 @@ export function StepList({ items }: { items: { text: ReactNode; extra?: ReactNod
     <ol className="mt-6 flex flex-col">
       {items.map((s, i) => (
         <li key={i} className="relative flex gap-3 pb-5 last:pb-0">
-          {i < items.length - 1 && <span className="absolute top-7 bottom-1 left-[11px] w-px bg-line" aria-hidden />}
+          {i < items.length - 1 && <span className="absolute top-7 bottom-1 start-[11px] w-px bg-line" aria-hidden />}
           <span
             className={`relative flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[12px] font-medium transition-colors ${
               s.done ? "bg-ink text-on-ink" : s.active ? "border border-ink bg-surface text-ink" : "border border-line-strong bg-surface text-muted"
@@ -179,13 +180,13 @@ export function StepList({ items }: { items: { text: ReactNode; extra?: ReactNod
 /** A value to copy exactly (the redirect address). */
 export function CopyBox({ value, note, label, missing }: { value: string | null; note?: ReactNode; label: string; missing?: ReactNode }) {
   const [copied, setCopied] = useState(false);
-  if (!value) return <div className="mt-2 text-[12px] text-muted">{missing ?? "Posta couldn’t get this address from the app. Restart Posta and open this screen again."}</div>;
+  if (!value) return <div className="mt-2 text-[12px] text-muted">{missing ?? t("guide.addressMissing")}</div>;
   return (
     <>
-      <div className="mt-2 flex items-center gap-2 rounded-[8px] border border-line bg-side py-1 pr-1 pl-3">
+      <div className="mt-2 flex items-center gap-2 rounded-[8px] border border-line bg-side py-1 pe-1 ps-3">
         <code className="min-w-0 flex-1 overflow-x-auto font-mono text-[12px] whitespace-nowrap">{value}</code>
         <IconButton
-          label={copied ? "Copied" : label}
+          label={copied ? t("common.copied") : label}
           onClick={async () => {
             try {
               await navigator.clipboard.writeText(value);

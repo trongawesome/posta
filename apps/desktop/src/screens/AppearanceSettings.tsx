@@ -1,4 +1,4 @@
-// Settings → Appearance & time zone (Additions 0.12).
+// Settings → Appearance: theme, interface language and time zone (Additions 0.12).
 
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import * as api from "../lib/api";
@@ -6,6 +6,10 @@ import { setThemePref, themePref } from "../lib/theme";
 import type { Theme, TimeZoneSetting } from "../lib/types";
 import { setZone, zoneAbbreviation } from "../lib/zone";
 import { ErrorNote, Segmented, useToast } from "../components/ui";
+import { LANGUAGES, currentLanguage, languagePref, setLanguagePref, systemLanguage, t, tr, type LanguageCode } from "../i18n";
+
+/** Where the catalogues live, for "Help improve them". */
+const TRANSLATIONS_URL = "https://github.com/trongawesome/posta/tree/main/apps/desktop/src/i18n/locales";
 
 export function SettingsSection({ title, description, children }: { title: string; description?: ReactNode; children: ReactNode }) {
   return (
@@ -17,16 +21,17 @@ export function SettingsSection({ title, description, children }: { title: strin
   );
 }
 
-const THEMES: { value: Theme; label: string }[] = [
-  { value: "light", label: "Light" },
-  { value: "dark", label: "Dark" },
-  { value: "system", label: "Match system" },
+const themes = (): { value: Theme; label: string }[] => [
+  { value: "light", label: t("appearance.themeLight") },
+  { value: "dark", label: t("appearance.themeDark") },
+  { value: "system", label: t("appearance.matchSystem") },
 ];
 
 /** "14:05" now in `zone`. */
 const clockIn = (zone: string) => {
   try {
-    return new Intl.DateTimeFormat("en-GB", { timeZone: zone, hour: "2-digit", minute: "2-digit", weekday: "short" }).format(new Date());
+    const lang = currentLanguage();
+    return new Intl.DateTimeFormat(lang === "en" ? "en-GB" : lang, { timeZone: zone, hour: "2-digit", minute: "2-digit", weekday: "short" }).format(new Date());
   } catch {
     return "";
   }
@@ -61,7 +66,7 @@ export function AppearanceSettings() {
       const s = await api.setTimeZone(name || null);
       setZoneSetting(s);
       setZone(s.zone ? s.effective : null);
-      toast(s.zone ? `Posta now plans in ${s.effective}` : "Posta now follows this computer’s time zone");
+      toast(s.zone ? t("appearance.nowPlansIn", { zone: s.effective }) : t("appearance.nowFollowsComputer"));
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -72,7 +77,7 @@ export function AppearanceSettings() {
   const groups = useMemo(() => {
     const m = new Map<string, string[]>();
     for (const z of zones) {
-      const region = z.includes("/") ? z.slice(0, z.indexOf("/")) : "Other";
+      const region = z.includes("/") ? z.slice(0, z.indexOf("/")) : t("appearance.otherRegion");
       m.set(region, [...(m.get(region) ?? []), z]);
     }
     return [...m.entries()];
@@ -80,15 +85,13 @@ export function AppearanceSettings() {
 
   return (
     <>
-      <SettingsSection title="Theme" description="Match system follows your computer’s light or dark setting, including when it changes during the day.">
-        <Segmented label="Theme" value={theme} onChange={changeTheme} options={THEMES} />
+      <SettingsSection title={t("appearance.theme")} description={t("appearance.themeHelp")}>
+        <Segmented label={t("appearance.theme")} value={theme} onChange={changeTheme} options={themes()} />
       </SettingsSection>
-      <SettingsSection
-        title="Time zone"
-        description="The calendar, the time you pick for a post, your channels’ posting times and repeating posts all use this time zone. Posts still go out at the right moment wherever your computer is."
-      >
+      <LanguageSection />
+      <SettingsSection title={t("appearance.timeZone")} description={t("appearance.timeZoneHelp")}>
         <label htmlFor="time-zone" className="font-medium">
-          Plan in
+          {t("appearance.planIn")}
         </label>
         <div className="mt-2 flex flex-wrap items-center gap-3">
           <select
@@ -98,8 +101,8 @@ export function AppearanceSettings() {
             onChange={(e) => void changeZone(e.target.value)}
             className="h-8 max-w-[320px] rounded-[6px] border border-line-strong bg-surface px-2 outline-none focus:border-ink"
           >
-            {!zone && <option value="">Loading</option>}
-            {zone && <option value="">This computer’s time zone ({zone.computer})</option>}
+            {!zone && <option value="">{t("common.loading")}</option>}
+            {zone && <option value="">{t("appearance.computerZone", { zone: zone.computer })}</option>}
             {groups.map(([region, list]) => (
               <optgroup key={region} label={region}>
                 {list.map((z) => (
@@ -112,7 +115,7 @@ export function AppearanceSettings() {
           </select>
           {zone && (
             <span className="text-muted">
-              {clockIn(zone.effective)} there now · {zoneAbbreviation(zone.effective)}
+              {t("appearance.clockThere", { time: clockIn(zone.effective), zone: zoneAbbreviation(zone.effective) })}
             </span>
           )}
         </div>
@@ -123,5 +126,47 @@ export function AppearanceSettings() {
         )}
       </SettingsSection>
     </>
+  );
+}
+
+/** The interface language: the computer's, or one picked from the list. Changing it reloads the window. */
+function LanguageSection() {
+  const [pref, setPref] = useState<LanguageCode | "system">(languagePref);
+  const system = LANGUAGES.find((l) => l.code === systemLanguage())?.name ?? LANGUAGES[0].name;
+  const change = (v: string) => {
+    const next = v === "system" ? "system" : (v as LanguageCode);
+    setPref(next);
+    setLanguagePref(next);
+  };
+  return (
+    <SettingsSection title={t("appearance.language")} description={t("appearance.languageHelp")}>
+      <label htmlFor="language" className="font-medium">
+        {t("appearance.languageLabel")}
+      </label>
+      <div className="mt-2">
+        <select
+          id="language"
+          value={pref}
+          onChange={(e) => change(e.target.value)}
+          className="h-8 max-w-[320px] rounded-[6px] border border-line-strong bg-surface px-2 outline-none focus:border-ink"
+        >
+          <option value="system">{t("appearance.languageSystem", { language: system })}</option>
+          {LANGUAGES.map((l) => (
+            <option key={l.code} value={l.code} lang={l.code} dir={l.rtl ? "rtl" : "ltr"}>
+              {l.name}
+            </option>
+          ))}
+        </select>
+      </div>
+      <p className="mt-2 text-[12px] text-muted">
+        {tr("appearance.languageNote", {
+          link: (
+            <a href={TRANSLATIONS_URL} target="_blank" rel="noreferrer" className="underline underline-offset-2 hover:text-ink">
+              {t("appearance.languageNoteLink")}
+            </a>
+          ),
+        })}
+      </p>
+    </SettingsSection>
   );
 }

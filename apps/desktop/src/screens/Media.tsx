@@ -1,30 +1,32 @@
 import { useEffect, useMemo, useState } from "react";
-import { format, isToday, isYesterday, startOfDay } from "date-fns";
+import { isToday, isYesterday, startOfDay } from "date-fns";
 import { Film, ImagePlus, Link2, Search, Trash2, Upload, X } from "lucide-react";
 import * as api from "../lib/api";
 import type { Media as MediaItem } from "../lib/types";
 import { Button, EmptyState, ErrorNote, IconButton, MediaThumb, PageHeader, Segmented, Spinner, useToast } from "../components/ui";
 import { MediaFromUrl } from "../components/MediaFromUrl";
+import { errorText, t } from "../i18n";
+import { formatDate, formatNumber } from "../i18n/format";
 
 type Kind = "all" | "image" | "video";
 
 function dayLabel(d: Date) {
-  if (isToday(d)) return "Today";
-  if (isYesterday(d)) return "Yesterday";
-  return format(d, "EEEE d MMMM yyyy");
+  if (isToday(d)) return t("common.today");
+  if (isYesterday(d)) return t("media.yesterday");
+  return formatDate(d, "EEEE d MMMM yyyy");
 }
 
 function sizeLabel(bytes: number) {
   if (!bytes) return "";
-  if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
-  return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+  if (bytes < 1024 * 1024) return t("media.sizeKb", { n: Math.max(1, Math.round(bytes / 1024)) });
+  return t("media.sizeMb", { n: formatNumber(bytes / 1024 / 1024, { minimumFractionDigits: 1, maximumFractionDigits: 1 }) });
 }
 
 function fileName(path: string, mime: string) {
   if (path.startsWith("data:") || path.startsWith("blob:")) {
     // Mock data URLs carry the name inside the SVG text.
     const m = decodeURIComponent(path).match(/>([\w.-]+\.(?:jpg|png|mp4|gif|webp|mov))</);
-    return m?.[1] ?? (mime.startsWith("video/") ? "Video" : "Image");
+    return m?.[1] ?? (mime.startsWith("video/") ? t("media.video") : t("media.image"));
   }
   return path.split(/[\\/]/).pop() ?? path;
 }
@@ -43,8 +45,8 @@ export function Media() {
 
   // Search by file name as the person types, after a short pause.
   useEffect(() => {
-    const t = setTimeout(() => setSearch(searchInput.trim()), 250);
-    return () => clearTimeout(t);
+    const timer = setTimeout(() => setSearch(searchInput.trim()), 250);
+    return () => clearTimeout(timer);
   }, [searchInput]);
 
   const load = () => {
@@ -52,7 +54,7 @@ export function Media() {
     api
       .searchMedia(search || null)
       .then((p) => setItems(p.items))
-      .catch((e: Error) => setError(e.message));
+      .catch((e: Error) => setError(errorText(e)));
   };
   useEffect(load, [search]);
 
@@ -72,7 +74,7 @@ export function Media() {
               for (const p of e.payload.paths) await api.importMedia(p);
               load();
             } catch (err) {
-              setError((err as Error).message);
+              setError(errorText(err));
             } finally {
               setUploading(false);
             }
@@ -89,10 +91,10 @@ export function Media() {
     setError(null);
     try {
       const added = await api.importBrowserFiles(files);
-      toast(added.length === 1 ? "1 file added" : `${added.length} files added`);
+      toast(t("media.filesAdded", { count: added.length }));
       load();
     } catch (e) {
-      setError((e as Error).message);
+      setError(errorText(e));
     } finally {
       setUploading(false);
     }
@@ -105,11 +107,11 @@ export function Media() {
       setUploading(true);
       const added = await api.pickAndImportMedia();
       if (added.length) {
-        toast(added.length === 1 ? "1 file added" : `${added.length} files added`);
+        toast(t("media.filesAdded", { count: added.length }));
         load();
       }
     } catch (e) {
-      setError((e as Error).message);
+      setError(errorText(e));
     } finally {
       setUploading(false);
     }
@@ -120,9 +122,9 @@ export function Media() {
     try {
       await api.deleteMedia(m.id);
       setItems((xs) => xs?.filter((x) => x.id !== m.id) ?? null);
-      toast("Deleted");
+      toast(t("media.deleted"));
     } catch (e) {
-      setError((e as Error).message);
+      setError(errorText(e));
     }
     setConfirmId(null);
   };
@@ -155,9 +157,9 @@ export function Media() {
         void upload([...e.dataTransfer.files]);
       }}
     >
-      <PageHeader title="Media" description="Photos and videos you can attach to posts.">
+      <PageHeader title={t("media.title")} description={t("media.description")}>
         <div className="relative flex h-8 w-[200px] items-center rounded-[6px] border border-line-strong bg-surface focus-within:border-ink">
-          <Search size={14} className="pointer-events-none absolute left-2.5 text-faint" aria-hidden />
+          <Search size={14} className="pointer-events-none absolute start-2.5 text-faint" aria-hidden />
           <input
             type="search"
             value={searchInput}
@@ -168,39 +170,39 @@ export function Media() {
                 setSearchInput("");
               }
             }}
-            placeholder="Search by file name"
-            aria-label="Search by file name"
+            placeholder={t("media.searchPlaceholder")}
+            aria-label={t("media.searchPlaceholder")}
             spellCheck={false}
-            className="h-full min-w-0 flex-1 bg-transparent pr-7 pl-8 text-[13px] outline-none placeholder:text-faint [&::-webkit-search-cancel-button]:hidden"
+            className="h-full min-w-0 flex-1 bg-transparent pe-7 ps-8 text-[13px] outline-none placeholder:text-faint [&::-webkit-search-cancel-button]:hidden"
           />
           {searchInput && (
             <button
               type="button"
-              aria-label="Clear search"
+              aria-label={t("media.clearSearch")}
               onClick={() => setSearchInput("")}
-              className="absolute right-1 flex h-6 w-6 items-center justify-center rounded-[4px] text-muted hover:bg-hover hover:text-ink"
+              className="absolute end-1 flex h-6 w-6 items-center justify-center rounded-[4px] text-muted hover:bg-hover hover:text-ink"
             >
               <X size={13} />
             </button>
           )}
         </div>
         <Segmented
-          label="Type"
+          label={t("media.type")}
           value={kind}
           onChange={setKind}
           options={[
-            { value: "all", label: "All" },
-            { value: "image", label: "Images" },
-            { value: "video", label: "Videos" },
+            { value: "all", label: t("media.typeAll") },
+            { value: "image", label: t("media.typeImages") },
+            { value: "video", label: t("media.typeVideos") },
           ]}
         />
         <Button onClick={() => setFromUrl(true)} disabled={fromUrl}>
           <Link2 size={14} aria-hidden />
-          From a web address
+          {t("media.fromUrl")}
         </Button>
         <Button variant="primary" busy={uploading} onClick={() => void pick()}>
           <Upload size={14} aria-hidden />
-          Upload
+          {t("media.upload")}
         </Button>
       </PageHeader>
 
@@ -217,17 +219,17 @@ export function Media() {
           <div className="rounded-[8px] border border-dashed border-line-strong">
             <EmptyState
               icon={<Search size={28} />}
-              title={`No files named like “${search}”`}
-              body="Search looks in file names and descriptions. Files added before this version have no name to search."
-              action={<Button onClick={() => setSearchInput("")}>Clear search</Button>}
+              title={t("media.noMatches", { search })}
+              body={t("media.noMatchesBody")}
+              action={<Button onClick={() => setSearchInput("")}>{t("media.clearSearch")}</Button>}
             />
           </div>
         ) : groups.length === 0 ? (
           <div className="rounded-[8px] border border-dashed border-line-strong">
             <EmptyState
               icon={<ImagePlus size={28} />}
-              title={items.length ? `No ${kind === "image" ? "images" : "videos"} yet` : "Your library is empty"}
-              body="Drag photos or videos here, or click Upload."
+              title={items.length ? (kind === "image" ? t("media.noImages") : t("media.noVideos")) : t("media.empty")}
+              body={t("media.emptyBody")}
             />
           </div>
         ) : (
@@ -243,17 +245,17 @@ export function Media() {
                         <div className="relative aspect-[4/3] overflow-hidden rounded-[8px] border border-line bg-hover">
                           <MediaThumb media={m} alt={m.alt ?? ""} className="h-full w-full object-cover" />
                           {m.mime.startsWith("video/") && (
-                            <span className="absolute bottom-2 left-2 flex items-center gap-1 rounded-[4px] bg-black/60 px-1.5 py-0.5 text-[11px] text-white">
-                              <Film size={11} aria-hidden /> Video
+                            <span className="absolute bottom-2 start-2 flex items-center gap-1 rounded-[4px] bg-black/60 px-1.5 py-0.5 text-[11px] text-white">
+                              <Film size={11} aria-hidden /> {t("media.video")}
                             </span>
                           )}
-                          <div className="absolute top-1.5 right-1.5 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100">
+                          <div className="absolute top-1.5 end-1.5 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100">
                             {confirmId === m.id ? (
                               <Button size="sm" variant="danger" onClick={() => remove(m)} onBlur={() => setConfirmId(null)} autoFocus>
-                                Delete
+                                {t("common.delete")}
                               </Button>
                             ) : (
-                              <IconButton label={`Delete ${name}`} onClick={() => remove(m)} className="bg-surface/90 text-ink hover:bg-surface">
+                              <IconButton label={t("media.deleteItem", { name })} onClick={() => remove(m)} className="bg-surface/90 text-ink hover:bg-surface">
                                 <Trash2 size={14} />
                               </IconButton>
                             )}
@@ -275,7 +277,7 @@ export function Media() {
 
       {dragging && (
         <div className="anim-fade pointer-events-none absolute inset-3 flex items-center justify-center rounded-[12px] border-2 border-dashed border-ink bg-surface/85">
-          <p className="font-medium">Drop to add to your library</p>
+          <p className="font-medium">{t("media.dropToAdd")}</p>
         </div>
       )}
     </div>

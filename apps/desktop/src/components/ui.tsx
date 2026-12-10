@@ -3,6 +3,7 @@ import { Check, Eye, EyeOff, Film, Loader2, X } from "lucide-react";
 import type { Channel, PostStatus } from "../lib/types";
 import { PlatformMark } from "../lib/platforms";
 import { mediaUrl } from "../lib/api";
+import { t } from "../i18n";
 
 // ---------------------------------------------------------------- buttons
 
@@ -53,14 +54,8 @@ export function IconButton({ label, children, className = "", ...rest }: ButtonH
 
 // ---------------------------------------------------------------- status
 
-export const STATUS_LABEL: Record<PostStatus, string> = {
-  draft: "Draft",
-  scheduled: "Scheduled",
-  publishing: "Sending",
-  published: "Published",
-  failed: "Failed",
-  needs_review: "Needs review",
-};
+/** A post status in words ("Scheduled"). */
+export const statusLabel = (status: PostStatus): string => t(`status.${status}`);
 
 const STATUS_COLOR: Record<PostStatus, string> = {
   draft: "bg-st-draft",
@@ -95,14 +90,14 @@ export function Avatar({ channel, size = 24, badge = true }: { channel: Pick<Cha
       ) : (
         <span
           className="flex h-full w-full items-center justify-center rounded-full font-medium text-[#3d3d3b]"
-          style={{ background: tint, fontSize: size * (badge ? 0.34 : 0.38), paddingRight: badge ? size * 0.14 : 0, paddingBottom: badge ? size * 0.1 : 0 }}
+          style={{ background: tint, fontSize: size * (badge ? 0.34 : 0.38), paddingInlineEnd: badge ? size * 0.14 : 0, paddingBottom: badge ? size * 0.1 : 0 }}
           aria-hidden
         >
           {initials}
         </span>
       )}
       {badge && (
-        <span className="absolute -right-[3px] -bottom-[3px] rounded-full bg-surface p-px shadow-[0_0_0_1px_rgba(0,0,0,0.06)]" style={{ lineHeight: 0 }}>
+        <span className="absolute -end-[3px] -bottom-[3px] rounded-full bg-surface p-px shadow-[0_0_0_1px_rgba(0,0,0,0.06)]" style={{ lineHeight: 0 }}>
           <PlatformMark provider={channel.provider} size={badgeSize} />
         </span>
       )}
@@ -211,7 +206,7 @@ export function ModalHeader({ title, onClose, children }: { title: string; onClo
     <div className="flex h-12 shrink-0 items-center gap-3 border-b border-line px-4">
       <h2 className="text-[14px] font-medium">{title}</h2>
       <div className="flex flex-1 items-center gap-2">{children}</div>
-      <IconButton label="Close" onClick={onClose}>
+      <IconButton label={t("common.close")} onClick={onClose}>
         <X size={16} />
       </IconButton>
     </div>
@@ -248,7 +243,7 @@ export function TextField({
         {label}
       </label>
       <div
-        className={`flex h-9 items-center rounded-[8px] border bg-surface pr-1 transition-colors focus-within:border-ink ${invalid ? "border-st-failed" : "border-line-strong"}`}
+        className={`flex h-9 items-center rounded-[8px] border bg-surface pe-1 transition-colors focus-within:border-ink ${invalid ? "border-st-failed" : "border-line-strong"}`}
       >
         <input
           id={id}
@@ -263,7 +258,7 @@ export function TextField({
           className={`h-full min-w-0 flex-1 bg-transparent px-3 outline-none placeholder:text-faint ${kind === "password" ? "font-mono text-[12px]" : ""}`}
         />
         {kind === "password" && (
-          <IconButton label={shown ? `Hide ${label.toLowerCase()}` : `Show ${label.toLowerCase()}`} onClick={() => setShown((s) => !s)}>
+          <IconButton label={shown ? t("ui.hideField", { field: label }) : t("ui.showField", { field: label })} onClick={() => setShown((s) => !s)}>
             {shown ? <EyeOff size={15} /> : <Eye size={15} />}
           </IconButton>
         )}
@@ -304,7 +299,7 @@ export function Toggle({
         onClick={() => onChange(!checked)}
         className={`relative mt-0.5 h-5 w-9 shrink-0 rounded-full transition-colors disabled:opacity-50 ${checked ? "bg-switch-on" : "bg-track"}`}
       >
-        <span className={`absolute top-0.5 left-0.5 h-4 w-4 rounded-full bg-white shadow-sm transition-transform ${checked ? "translate-x-4" : ""}`} />
+        <span className={`absolute top-0.5 start-0.5 h-4 w-4 rounded-full bg-white shadow-sm transition-transform ${checked ? "translate-x-4 rtl:-translate-x-4" : ""}`} />
       </button>
     </div>
   );
@@ -312,7 +307,7 @@ export function Toggle({
 
 // ---------------------------------------------------------------- states
 
-export function Spinner({ label = "Loading" }: { label?: string }) {
+export function Spinner({ label = t("common.loading") }: { label?: string }) {
   return (
     <div className="flex items-center gap-2 text-muted" role="status">
       <Loader2 size={14} className="animate-spin" aria-hidden />
@@ -339,7 +334,7 @@ export function ErrorNote({ message, onRetry }: { message: string; onRetry?: () 
       <p className="min-w-0 flex-1 break-words text-danger-ink">{message}</p>
       {onRetry && (
         <Button size="sm" variant="ghost" onClick={onRetry}>
-          Try again
+          {t("common.tryAgain")}
         </Button>
       )}
     </div>
@@ -370,7 +365,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   return (
     <ToastCtx.Provider value={push}>
       {children}
-      <div className="pointer-events-none fixed right-5 bottom-5 z-50 flex flex-col items-end gap-2" aria-live="polite">
+      <div className="pointer-events-none fixed end-5 bottom-5 z-50 flex flex-col items-end gap-2" aria-live="polite">
         {toasts.map((t) => (
           <div
             key={t.id}
@@ -385,7 +380,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
                   setToasts((all) => all.filter((x) => x.id !== t.id));
                   t.action!.onClick();
                 }}
-                className="pointer-events-auto -my-1 ml-1 rounded-[5px] px-2 py-1 font-medium text-on-ink underline-offset-2 hover:bg-on-ink/15 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-white"
+                className="pointer-events-auto -my-1 ms-1 rounded-[5px] px-2 py-1 font-medium text-on-ink underline-offset-2 hover:bg-on-ink/15 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-white"
               >
                 {t.action.label}
               </button>
@@ -420,9 +415,9 @@ export function MediaThumb({
   const isVideo = media.mime.startsWith("video/");
   if (isVideo && broken) {
     return (
-      <span className={`flex flex-col items-center justify-center gap-1 bg-[#2b2b2b] text-[11px] text-white/80 ${className}`} role="img" aria-label={alt || "Video"}>
+      <span className={`flex flex-col items-center justify-center gap-1 bg-[#2b2b2b] text-[11px] text-white/80 ${className}`} role="img" aria-label={alt || t("media.video")}>
         <Film size={16} aria-hidden />
-        Video
+        {t("media.video")}
       </span>
     );
   }
@@ -437,7 +432,7 @@ export function MediaThumb({
         playsInline
         preload="metadata"
         controls={controls}
-        aria-label={alt || "Video"}
+        aria-label={alt || t("media.video")}
         onError={() => setBroken(true)}
       />
     );
@@ -459,7 +454,7 @@ export function Segmented<T extends string>({
   label: string;
 }) {
   return (
-    <div role="radiogroup" aria-label={label} className="inline-flex h-8 items-center rounded-[7px] border border-line-strong p-0.5">
+    <div role="radiogroup" aria-label={label} className="inline-flex h-8 shrink-0 items-center rounded-[7px] border border-line-strong p-0.5">
       {options.map((o) => (
         <button
           key={o.value}
@@ -467,7 +462,7 @@ export function Segmented<T extends string>({
           role="radio"
           aria-checked={value === o.value}
           onClick={() => onChange(o.value)}
-          className={`h-full rounded-[5px] px-2.5 text-[12px] font-medium transition-colors ${value === o.value ? "bg-hover text-ink" : "text-muted hover:text-ink"}`}
+          className={`h-full whitespace-nowrap rounded-[5px] px-2.5 text-[12px] font-medium transition-colors ${value === o.value ? "bg-hover text-ink" : "text-muted hover:text-ink"}`}
         >
           {o.label}
         </button>

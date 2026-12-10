@@ -28,6 +28,7 @@ import { mentionAs, toEditorHtml, type MentionTarget } from "../lib/text";
 import * as api from "../lib/api";
 import type { MentionCandidate } from "../lib/types";
 import { Button, escapeLayer } from "./ui";
+import { errorText, t } from "../i18n";
 
 /**
  * Store posts with no formatting as plain text; formatted posts are stored as
@@ -309,7 +310,7 @@ function mentionPopup(setup: MentionRef) {
       const list = document.createElement("div");
       list.id = listId;
       list.setAttribute("role", "listbox");
-      list.setAttribute("aria-label", `${cfg?.platformName ?? ""} accounts`);
+      list.setAttribute("aria-label", t("editor.mention.listLabel", { platform: cfg?.platformName ?? "" }));
       items.forEach((it, i) => {
         const row = document.createElement("div");
         row.id = optionId(i);
@@ -383,11 +384,11 @@ function mentionPopup(setup: MentionRef) {
     const mine = ++seq;
     if ([...q].length < MIN_QUERY) {
       items = [];
-      status = `Type a name to search ${cfg.platformName} accounts.`;
+      status = t("editor.mention.typeToSearch", { platform: cfg.platformName });
       draw();
       return;
     }
-    status = items.length ? status : "Searching…";
+    status = items.length ? status : t("editor.mention.searching");
     draw();
     const channelId = cfg.channelId;
     timer = setTimeout(() => {
@@ -397,13 +398,13 @@ function mentionPopup(setup: MentionRef) {
           if (mine !== seq) return;
           items = r.items;
           selected = 0;
-          status = r.message ?? (r.items.length ? null : `No ${cfg.platformName} account found for “${q}”.${cfg.hint ? ` ${cfg.hint}` : ""}`);
+          status = r.message ?? (r.items.length ? null : `${t("editor.mention.noneFound", { platform: cfg.platformName, query: q })}${cfg.hint ? ` ${cfg.hint}` : ""}`);
           draw();
         })
         .catch((e: Error) => {
           if (mine !== seq) return;
           items = [];
-          status = e.message;
+          status = errorText(e);
           draw();
         });
     }, SEARCH_DEBOUNCE_MS);
@@ -494,6 +495,8 @@ export function PostEditor({ id, value, onChange, placeholder, limit, minHeight 
         ...(id ? { id } : {}),
         role: "textbox",
         "aria-multiline": "true",
+        // A post reads in its own direction, whatever the interface language.
+        dir: "auto",
         ...(aria["aria-label"] ? { "aria-label": aria["aria-label"] } : {}),
         ...(aria["aria-describedby"] ? { "aria-describedby": aria["aria-describedby"] } : {}),
         ...(autoFocus ? { "data-autofocus": "" } : {}),
@@ -576,31 +579,31 @@ function Toolbar({ editor }: { editor: Editor }) {
 
   return (
     <div className="relative border-b border-line">
-      <div role="toolbar" aria-label="Formatting" className="flex items-center gap-0.5 px-1.5 py-1">
-        <ToolButton label="Bold" active={state.bold} onClick={() => editor.chain().focus().toggleBold().run()}>
+      <div role="toolbar" aria-label={t("editor.toolbar")} className="flex items-center gap-0.5 px-1.5 py-1">
+        <ToolButton label={t("editor.bold")} active={state.bold} onClick={() => editor.chain().focus().toggleBold().run()}>
           <BoldIcon size={15} />
         </ToolButton>
-        <ToolButton label="Underline" active={state.underline} onClick={() => editor.chain().focus().toggleUnderline().run()}>
+        <ToolButton label={t("editor.underline")} active={state.underline} onClick={() => editor.chain().focus().toggleUnderline().run()}>
           <UnderlineIcon size={15} />
         </ToolButton>
-        <ToolButton label="Heading" active={state.heading} onClick={() => editor.chain().focus().toggleHeading({ level: 2 }).run()}>
+        <ToolButton label={t("editor.heading")} active={state.heading} onClick={() => editor.chain().focus().toggleHeading({ level: 2 }).run()}>
           <Heading2 size={15} />
         </ToolButton>
         <span className="mx-1 h-4 w-px bg-line" aria-hidden />
-        <ToolButton label="Bulleted list" active={state.bullet} onClick={() => editor.chain().focus().toggleBulletList().run()}>
+        <ToolButton label={t("editor.bulletedList")} active={state.bullet} onClick={() => editor.chain().focus().toggleBulletList().run()}>
           <List size={15} />
         </ToolButton>
-        <ToolButton label="Numbered list" active={state.ordered} onClick={() => editor.chain().focus().toggleOrderedList().run()}>
+        <ToolButton label={t("editor.numberedList")} active={state.ordered} onClick={() => editor.chain().focus().toggleOrderedList().run()}>
           <ListOrdered size={15} />
         </ToolButton>
         <span className="mx-1 h-4 w-px bg-line" aria-hidden />
-        <ToolButton label="Link" active={state.link || panel === "link"} onClick={() => setPanel((p) => (p === "link" ? null : "link"))}>
+        <ToolButton label={t("editor.link")} active={state.link || panel === "link"} onClick={() => setPanel((p) => (p === "link" ? null : "link"))}>
           <Link2 size={15} />
         </ToolButton>
-        <ToolButton label="Mention" onClick={() => editor.chain().focus().insertContent(" @").run()}>
+        <ToolButton label={t("editor.mention")} onClick={() => editor.chain().focus().insertContent(" @").run()}>
           <AtSign size={15} />
         </ToolButton>
-        <ToolButton label="Emoji" active={panel === "emoji"} onClick={() => setPanel((p) => (p === "emoji" ? null : "emoji"))}>
+        <ToolButton label={t("editor.emoji")} active={panel === "emoji"} onClick={() => setPanel((p) => (p === "emoji" ? null : "emoji"))}>
           <Smile size={15} />
         </ToolButton>
       </div>
@@ -675,26 +678,27 @@ function LinkPanel({ editor, onClose }: { editor: Editor; onClose: () => void })
       }}
     >
       <label htmlFor={inputId} className="shrink-0 text-[12px] text-muted">
-        Link address
+        {t("editor.linkAddress")}
       </label>
       <input
         id={inputId}
         autoFocus
         value={url}
         onChange={(e) => setUrl(e.target.value)}
+        // i18n-ignore: the start of a web address
         placeholder="https://"
         spellCheck={false}
         className="h-7 min-w-0 flex-1 rounded-[6px] border border-line-strong px-2 text-[13px] outline-none focus:border-ink"
       />
       <Button size="sm" type="submit" variant="primary">
-        Apply
+        {t("editor.applyLink")}
       </Button>
       {editor.isActive("link") && (
         <Button size="sm" variant="ghost" onClick={() => {
           editor.chain().focus().extendMarkRange("link").unsetLink().run();
           onClose();
         }}>
-          Remove
+          {t("common.remove")}
         </Button>
       )}
     </form>
@@ -717,8 +721,8 @@ function EmojiPicker({ onPick, onClose }: { onPick: (e: string) => void; onClose
   return (
     <div
       role="dialog"
-      aria-label="Emoji"
-      className="anim-pop absolute top-full left-1.5 z-20 mt-1 w-[284px] rounded-[8px] border border-line bg-surface p-2 shadow-[0_12px_32px_-8px_rgba(0,0,0,0.18)]"
+      aria-label={t("editor.emoji")}
+      className="anim-pop absolute top-full start-1.5 z-20 mt-1 w-[284px] rounded-[8px] border border-line bg-surface p-2 shadow-[0_12px_32px_-8px_rgba(0,0,0,0.18)]"
       onKeyDown={(e) => {
         // Arrow keys move through the grid.
         const keys: Record<string, number> = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: 8, ArrowUp: -8 };
@@ -738,7 +742,7 @@ function EmojiPicker({ onPick, onClose }: { onPick: (e: string) => void; onClose
             key={e}
             ref={i === 0 ? first : undefined}
             type="button"
-            aria-label={`Insert ${e}`}
+            aria-label={t("editor.insertEmoji", { emoji: e })}
             onMouseDown={(ev) => ev.preventDefault()}
             onClick={() => onPick(e)}
             className="flex h-8 w-8 items-center justify-center rounded-[6px] text-[18px] hover:bg-hover"

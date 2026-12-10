@@ -6,6 +6,8 @@
 
 import type { ReactNode } from "react";
 import type { ProviderInfo } from "./types";
+import { t, type MessageKey } from "../i18n";
+import { formatList } from "../i18n/format";
 
 interface PlatformMeta {
   color: string;
@@ -29,73 +31,85 @@ interface PlatformMeta {
   appSettings?: string;
 }
 
-const META: Record<string, PlatformMeta> = {
+/** A platform's notes as catalogue keys; `platformMeta` puts them in the interface language. */
+interface PlatformKeys {
+  color: string;
+  portal?: { label: string; url: string };
+  needs: MessageKey;
+  intro?: MessageKey[];
+  effort: MessageKey;
+  picker?: MessageKey;
+  ownKeysAdvanced?: boolean;
+  appSettings?: MessageKey;
+}
+
+const META: Record<string, PlatformKeys> = {
   x: {
     color: "#111111",
     portal: { label: "developer.x.com", url: "https://developer.x.com/en/portal/dashboard" },
-    needs: "An X developer account and an app of your own.",
-    appSettings: "Settings and privacy, then Security and account access, then Apps and sessions",
-    effort: "Needs a developer app",
+    needs: "platform.x.needs",
+    appSettings: "platform.x.appSettings",
+    effort: "platform.effort.developerApp",
   },
   linkedin: {
     color: "#0A66C2",
     portal: { label: "linkedin.com/developers", url: "https://www.linkedin.com/developers/apps" },
-    needs: "A LinkedIn developer app. It must be linked to a company page you manage.",
-    appSettings: "Settings, then Data privacy, then Permitted services",
-    effort: "Needs a developer app",
+    needs: "platform.linkedin.needs",
+    appSettings: "platform.linkedin.appSettings",
+    effort: "platform.effort.developerApp",
   },
   facebook: {
     color: "#1877F2",
     portal: { label: "developers.facebook.com", url: "https://developers.facebook.com/apps" },
-    needs: "A Meta developer app, and a Facebook Page you can create content on. The app can stay unpublished.",
-    appSettings: "Settings, then Apps and websites (or Business integrations)",
-    effort: "Needs a developer app",
-    picker: "Choose the Pages to post to",
+    needs: "platform.facebook.needs",
+    appSettings: "platform.meta.appSettings",
+    effort: "platform.effort.developerApp",
+    picker: "platform.facebook.picker",
     ownKeysAdvanced: true,
   },
   instagram: {
     color: "#D62976",
     portal: { label: "developers.facebook.com", url: "https://developers.facebook.com/apps" },
-    needs: "An Instagram professional account linked to a Facebook Page, a Meta developer app, and a storage bucket for photos.",
-    appSettings: "Settings, then Apps and websites (or Business integrations)",
-    effort: "Needs a developer app",
-    picker: "Choose the Instagram accounts",
+    needs: "platform.instagram.needs",
+    appSettings: "platform.meta.appSettings",
+    effort: "platform.effort.developerApp",
+    picker: "platform.instagram.picker",
     ownKeysAdvanced: true,
   },
   tiktok: {
     color: "#111111",
     portal: { label: "developers.tiktok.com", url: "https://developers.tiktok.com/apps" },
-    needs: "A TikTok developer app with Login Kit and the Content Posting API.",
-    appSettings: "Settings and privacy, then Security and permissions, then Apps",
-    effort: "Needs a developer app",
+    needs: "platform.tiktok.needs",
+    appSettings: "platform.tiktok.appSettings",
+    effort: "platform.effort.developerApp",
     ownKeysAdvanced: true,
   },
   bluesky: {
     color: "#1185FE",
     portal: { label: "bsky.app/settings", url: "https://bsky.app/settings/app-passwords" },
-    needs: "Your handle and an app password. No developer account needed.",
-    appSettings: "Settings, then App passwords (delete the one you made for Posta)",
-    effort: "About 2 minutes",
-    intro: ["Open Bluesky in your browser and sign in."],
+    needs: "platform.bluesky.needs",
+    appSettings: "platform.bluesky.appSettings",
+    effort: "platform.effort.twoMinutes",
+    intro: ["platform.bluesky.intro"],
   },
   mastodon: {
     color: "#6364FF",
-    needs: "An access token from your Mastodon server. No developer account needed.",
-    appSettings: "Preferences, then Development (delete the application you made for Posta), or Account, then Authorized apps",
-    effort: "About 2 minutes",
-    intro: ["Sign in to your Mastodon server in the browser."],
+    needs: "platform.mastodon.needs",
+    appSettings: "platform.mastodon.appSettings",
+    effort: "platform.effort.twoMinutes",
+    intro: ["platform.mastodon.intro"],
   },
   mock: {
     color: "#8a8a86",
-    needs: "Nothing. This test platform only exists when Posta runs with POSTA_ENABLE_MOCK=1, and it sends nothing anywhere.",
-    effort: "Instant, for testing",
-    intro: ["Pick any account name. Posts to this channel are marked published without leaving your computer."],
+    needs: "platform.mock.needs",
+    effort: "platform.effort.instant",
+    intro: ["platform.mock.intro"],
   },
   threads: {
     color: "#111111",
     portal: { label: "developers.facebook.com", url: "https://developers.facebook.com/apps" },
-    needs: "A Threads profile and a Meta developer app. Your Threads account must accept the app’s tester invitation before you sign in.",
-    effort: "Needs a developer app",
+    needs: "platform.threads.needs",
+    effort: "platform.effort.developerApp",
   },
 };
 
@@ -110,7 +124,18 @@ export function platformOf(id: string): string {
 const FALLBACK: PlatformMeta = { color: "#6b6b6b", intro: [], needs: "", effort: "" };
 
 export function platformMeta(id: string): PlatformMeta {
-  return META[platformOf(id)] ?? FALLBACK;
+  const m = META[platformOf(id)];
+  if (!m) return FALLBACK;
+  return {
+    color: m.color,
+    portal: m.portal,
+    needs: t(m.needs),
+    intro: m.intro?.map((k) => t(k)),
+    effort: t(m.effort),
+    picker: m.picker && t(m.picker),
+    ownKeysAdvanced: m.ownKeysAdvanced,
+    appSettings: m.appSettings && t(m.appSettings),
+  };
 }
 
 /** Numbered setup steps for paste-a-token platforms: intro steps, then one per field. */
@@ -118,9 +143,10 @@ export function setupSteps(p: ProviderInfo): { text: string; fieldKey?: string }
   const meta = platformMeta(p.id);
   const steps: { text: string; fieldKey?: string }[] = (meta.intro ?? []).map((text) => ({ text }));
   for (const f of p.fields) {
-    steps.push({ text: f.hint ? `${f.label}: ${f.hint}.`.replace(/\.\.$/, ".") : `Copy the ${f.label.toLowerCase()} and paste it here.`, fieldKey: f.key });
+    // The field's label and hint come from the core (English).
+    steps.push({ text: f.hint ? t("platform.step.fieldHint", { label: f.label, hint: f.hint }).replace(/\.\.$/, ".") : t("platform.step.copyField", { field: f.label.toLowerCase() }), fieldKey: f.key });
   }
-  steps.push({ text: "Click Test connection. Posta checks the details before saving them." });
+  steps.push({ text: t("platform.step.testConnection") });
   return steps;
 }
 
@@ -131,12 +157,12 @@ export function setupSteps(p: ProviderInfo): { text: string; fieldKey?: string }
  */
 export function oauthSteps(p: ProviderInfo): { text: string; redirect?: boolean }[] {
   const keys = p.fields.map((f) => f.label.toLowerCase());
-  const keyList = keys.length > 1 ? `${keys.slice(0, -1).join(", ")} and ${keys[keys.length - 1]}` : (keys[0] ?? "keys");
+  const keyList = keys.length > 1 ? formatList(keys) : (keys[0] ?? t("platform.oauth.keys"));
   return [
-    { text: `Create a developer app for ${p.name}.` },
-    { text: "Register this redirect address in the app:", redirect: true },
-    { text: `Copy the app’s ${keyList} and paste ${keys.length > 1 ? "them" : "it"} here.` },
-    { text: p.accountSelection ? `Click Sign in with ${p.name}, approve Posta, then choose the accounts to add.` : `Click Sign in with ${p.name} and approve Posta.` },
+    { text: t("platform.oauth.createApp", { platform: p.name }) },
+    { text: t("platform.oauth.registerRedirect"), redirect: true },
+    { text: keys.length > 1 ? t("platform.oauth.copyKeysMany", { keys: keyList }) : t("platform.oauth.copyKeysOne", { keys: keyList }) },
+    { text: p.accountSelection ? t("platform.oauth.signInChoose", { platform: p.name }) : t("platform.oauth.signIn", { platform: p.name }) },
   ];
 }
 
@@ -219,7 +245,17 @@ export function PlatformMark({ provider, size = 16, className = "" }: { provider
       {g ?? (
         <>
           <rect x="3" y="3" width="18" height="18" rx="5" fill="none" stroke={m.color} strokeWidth="1.8" />
-          <text x="12" y="12" dy="0.36em" textAnchor="middle" fontSize="10" fontWeight={600} fontFamily="-apple-system, system-ui, sans-serif" fill={m.color}>
+          <text
+            x="12"
+            y="12"
+            dy="0.36em"
+            textAnchor="middle"
+            fontSize="10"
+            fontWeight={600}
+            // i18n-ignore: a font list, not words
+            fontFamily="-apple-system, system-ui, sans-serif"
+            fill={m.color}
+          >
             {(provider[0] ?? "?").toUpperCase()}
           </text>
         </>

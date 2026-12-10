@@ -1,5 +1,4 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { format } from "date-fns";
 import { Check, ChevronDown, ChevronRight, ExternalLink, KeyRound, Loader2, Lock, Sparkles } from "lucide-react";
 import * as api from "../lib/api";
 import { navigate, routeHref, useStore } from "../lib/store";
@@ -9,6 +8,8 @@ import { guideFor, visibleSteps, type Guide } from "../lib/guides";
 import { CopyBox, GuideBefore, GuideLimits, GuideSteps, GuideTroubleshooting, StepList, type GuideValues } from "../components/Guide";
 import { Avatar, Button, EmptyState, ErrorNote, PageHeader, Spinner, TextField, useToast } from "../components/ui";
 import { ChannelMenu, GroupsSection, byGroup } from "../components/ChannelOrg";
+import { errorText, t, tr } from "../i18n";
+import { formatDate } from "../i18n/format";
 
 // ---------------------------------------------------------------- list
 
@@ -17,20 +18,20 @@ export function Channels() {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <PageHeader title="Channels" description="The accounts Posta posts to. Keys stay on this computer." />
+      <PageHeader title={t("channels.title")} description={t("channels.description")} />
       <div className="scroll-quiet min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto flex max-w-[760px] flex-col gap-10 px-6 py-8">
-          {loadError && <ErrorNote message={`Couldn’t load channels. ${loadError}`} onRetry={reloadChannels} />}
+          {loadError && <ErrorNote message={t("channels.loadError", { error: loadError })} onRetry={reloadChannels} />}
 
           <section aria-labelledby="connected-h">
             <h2 id="connected-h" className="mb-3 font-medium">
-              Connected
+              {t("channels.connectedHeading")}
             </h2>
             {!channels ? (
               <Spinner />
             ) : channels.length === 0 ? (
               <div className="rounded-[8px] border border-line">
-                <EmptyState title="No channels yet" body="Pick a platform below to connect your first account." />
+                <EmptyState title={t("channels.empty.title")} body={t("channels.empty.body")} />
               </div>
             ) : (
               <div className="flex flex-col gap-5">
@@ -52,9 +53,9 @@ export function Channels() {
 
           <section aria-labelledby="add-h">
             <h2 id="add-h" className="mb-1 font-medium">
-              Add a channel
+              {t("channels.addHeading")}
             </h2>
-            <p className="mb-3 text-muted">Use your own keys from each platform. Posta walks you through getting them.</p>
+            <p className="mb-3 text-muted">{t("channels.addDescription")}</p>
             {providers ? <PlatformList providers={providers} /> : <Spinner />}
           </section>
         </div>
@@ -74,8 +75,10 @@ function ChannelRow({ channel }: { channel: Channel }) {
   const platform = info?.name ?? channel.provider;
   const where = platformMeta(channel.provider).appSettings;
   const removeNote = info?.revokesAccess
-    ? `Removing deletes this channel and its posts from Posta. Posta also asks ${platform} to end its access to this account.`
-    : `Removing deletes this channel and its posts from Posta. ${platform} isn’t told: Posta can still be listed as allowed in your ${platform} account until you remove it there${where ? ` (${where})` : ""}.`;
+    ? t("channels.removeNote.revokes", { platform })
+    : where
+      ? t("channels.removeNote.notToldWhere", { platform, where })
+      : t("channels.removeNote.notTold", { platform });
 
   const remove = async () => {
     if (!confirm) return setConfirm(true);
@@ -83,13 +86,21 @@ function ChannelRow({ channel }: { channel: Channel }) {
     try {
       const r = await api.removeChannel(channel.id);
       if (r.revokeSupported && !r.revoked)
-        toast(`${channel.name} removed. ${platform} didn’t confirm it ended Posta’s access${r.revokeError ? ` (${r.revokeError.replace(/\.$/, "")})` : ""}. Remove Posta in your ${platform} settings${where ? `: ${where}` : ""}.`);
-      else if (r.revoked) toast(`${channel.name} removed, and ${platform} ended Posta’s access`);
-      else toast(`${channel.name} removed from Posta. Remember to remove Posta in your ${platform} settings.`);
+        toast(
+          t("channels.toast.revokeUnconfirmed", {
+            name: channel.name,
+            platform,
+            // The platform's own words, as the core passes them on.
+            detail: r.revokeError ? ` (${r.revokeError.replace(/\.$/, "")})` : "",
+            where: where ? t("channels.toast.revokeWhere", { where }) : "",
+          }),
+        );
+      else if (r.revoked) toast(t("channels.toast.removedRevoked", { name: channel.name, platform }));
+      else toast(t("channels.toast.removed", { name: channel.name, platform }));
       await reloadChannels();
       postsChanged();
     } catch (e) {
-      setError((e as Error).message);
+      setError(errorText(e));
       setBusy(null);
     }
   };
@@ -99,11 +110,11 @@ function ChannelRow({ channel }: { channel: Channel }) {
     setError(null);
     try {
       await api.setChannelDisabled(channel.id, !channel.disabled);
-      toast(channel.disabled ? `${channel.name} turned on` : `${channel.name} turned off`);
+      toast(channel.disabled ? t("channels.toast.turnedOn", { name: channel.name }) : t("channels.toast.turnedOff", { name: channel.name }));
       await reloadChannels();
       postsChanged();
     } catch (e) {
-      setError((e as Error).message);
+      setError(errorText(e));
     } finally {
       setBusy(null);
     }
@@ -117,54 +128,54 @@ function ChannelRow({ channel }: { channel: Channel }) {
       <div className="min-w-0 flex-1">
         <p className="truncate font-medium">
           {channel.name}
-          {channel.customName && <span className="font-normal text-muted"> · {channel.platformName} on {platform}</span>}
+          {channel.customName && <span className="font-normal text-muted"> · {t("channels.row.platformNameOn", { name: channel.platformName ?? "", platform })}</span>}
         </p>
         <p className="truncate text-muted">
           {info?.name ?? channel.provider}
-          {channel.username && ` · ${channel.username}`} · Added {format(new Date(channel.createdAt), "d MMM yyyy")}
+          {channel.username && ` · ${channel.username}`} · {t("channels.row.added", { date: formatDate(new Date(channel.createdAt), "d MMM yyyy") })}
         </p>
         <p className="truncate text-[12px] text-faint">
-          {channel.timeSlots.length ? `Time slots ${channel.timeSlots.map(api.formatSlot).join(", ")}` : "No time slots"}
+          {channel.timeSlots.length ? t("channels.row.timeSlots", { slots: channel.timeSlots.map(api.formatSlot).join(", ") }) : t("channels.row.noTimeSlots")}
         </p>
         {error && <p className="text-st-failed">{error}</p>}
       </div>
       {channel.needsReconnect ? (
         <span className="flex items-center gap-1.5 text-[12px] text-st-review">
           <span className="h-[7px] w-[7px] rounded-full bg-st-review" aria-hidden />
-          Needs reconnecting
+          {t("channels.row.needsReconnecting")}
         </span>
       ) : channel.disabled ? (
         <span className="flex items-center gap-1.5 text-[12px] text-muted">
           <span className="h-[7px] w-[7px] rounded-full bg-st-draft" aria-hidden />
-          Turned off
+          {t("channels.row.turnedOff")}
         </span>
       ) : (
         <span className="flex items-center gap-1.5 text-[12px] text-muted">
           <span className="h-[7px] w-[7px] rounded-full bg-st-published" aria-hidden />
-          Connected
+          {t("channels.row.connected")}
         </span>
       )}
       <div className="flex items-center gap-1">
         {channel.needsReconnect && (
           <Button size="sm" variant="primary" onClick={() => navigate({ name: "channel-setup", provider: channel.provider, reconnect: channel.id })}>
-            Reconnect
+            {t("channels.row.reconnect")}
           </Button>
         )}
-        <Button size="sm" variant="ghost" busy={busy === "toggle"} onClick={toggle} title={channel.disabled ? "Send this channel’s posts again" : "Pause this channel. Its posts wait until you turn it back on."}>
-          {channel.disabled ? "Turn on" : "Turn off"}
+        <Button size="sm" variant="ghost" busy={busy === "toggle"} onClick={toggle} title={channel.disabled ? t("channels.row.turnOnHint") : t("channels.row.turnOffHint")}>
+          {channel.disabled ? t("channels.row.turnOn") : t("channels.row.turnOff")}
         </Button>
         <Button size="sm" variant={confirm ? "danger" : "ghost"} busy={busy === "remove"} onClick={remove} onBlur={() => setConfirm(false)}>
-          {confirm ? "Remove and delete its posts" : "Remove"}
+          {confirm ? t("channels.row.removeConfirm") : t("common.remove")}
         </Button>
         {confirm && (
           <Button size="sm" variant="ghost" onMouseDown={(e) => e.preventDefault()} onClick={() => setConfirm(false)}>
-            Keep
+            {t("channels.row.keep")}
           </Button>
         )}
         <ChannelMenu channel={channel} />
       </div>
       {confirm && (
-        <div className="basis-full pl-11">
+        <div className="basis-full ps-11">
           <p className="rounded-[6px] bg-danger-bg px-3 py-2 text-[12px] text-ink" role="status">
             {removeNote}
           </p>
@@ -209,9 +220,9 @@ export function PlatformList({ providers }: { providers: ProviderInfo[] }) {
             </span>
             <span className="min-w-0 flex-1">
               <span className="block font-medium">{p.name}</span>
-              <span className="block truncate text-[12px] text-muted">{platformMeta(p.id).effort || (p.authKind === "fields" ? "About 2 minutes" : "Needs a developer app")}</span>
+              <span className="block truncate text-[12px] text-muted">{platformMeta(p.id).effort || (p.authKind === "fields" ? t("platform.effort.twoMinutes") : t("platform.effort.developerApp"))}</span>
             </span>
-            <ChevronRight size={16} className="text-faint" aria-hidden />
+            <ChevronRight size={16} className="text-faint rtl:-scale-x-100" aria-hidden />
           </a>
         </li>
       ))}
@@ -241,11 +252,11 @@ export function ChannelSetup({ providerId, reconnect, options }: { providerId: s
   if (!info) {
     return (
       <div className="flex flex-1 flex-col">
-        <PageHeader title="Platform not found" />
+        <PageHeader title={t("channels.notFound.header")} />
         <EmptyState
-          title="Posta doesn’t know this platform"
-          body="Go back to Channels and pick one from the list."
-          action={<Button onClick={() => navigate({ name: "channels" })}>Back to Channels</Button>}
+          title={t("channels.notFound.title")}
+          body={t("channels.notFound.body")}
+          action={<Button onClick={() => navigate({ name: "channels" })}>{t("channels.notFound.back")}</Button>}
         />
       </div>
     );
@@ -254,14 +265,14 @@ export function ChannelSetup({ providerId, reconnect, options }: { providerId: s
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <header className="flex h-14 shrink-0 items-center gap-2 border-b border-line px-6">
-        <nav aria-label="Breadcrumb" className="flex items-center gap-2 text-[15px]">
+        <nav aria-label={t("channels.breadcrumb")} className="flex items-center gap-2 text-[15px]">
           <a href={routeHref({ name: "channels" })} className="text-muted hover:text-ink">
-            Channels
+            {t("channels.title")}
           </a>
-          <ChevronRight size={14} className="text-faint" aria-hidden />
+          <ChevronRight size={14} className="text-faint rtl:-scale-x-100" aria-hidden />
           <h1 className="flex items-center gap-2 font-medium">
             <PlatformMark provider={info.id} size={18} />
-            {reconnecting ? `Reconnect ${reconnecting.name}` : `Connect ${info.name}`}
+            {reconnecting ? t("channels.setup.reconnectTitle", { name: reconnecting.name }) : t("channels.setup.connectTitle", { platform: info.name })}
           </h1>
         </nav>
       </header>
@@ -282,8 +293,8 @@ export function ChannelSetup({ providerId, reconnect, options }: { providerId: s
 function MethodChoice({ name, methods, chosen, onChoose }: { name: string; methods: ProviderInfo[]; chosen: string; onChoose: (id: string) => void }) {
   return (
     <fieldset className="mx-auto max-w-[980px] px-6 pt-8">
-      <legend className="mb-1 font-medium">How to connect {name}</legend>
-      <p className="mb-3 text-muted">Meta offers two setups. Pick the one your Meta app shows. If you are not sure, start with the first.</p>
+      <legend className="mb-1 font-medium">{t("channels.setup.howToConnect", { platform: name })}</legend>
+      <p className="mb-3 text-muted">{t("channels.setup.methodChoiceNote")}</p>
       <div className="grid grid-cols-2 gap-3">
         {methods.map((m) => {
           const on = m.id === chosen;
@@ -332,10 +343,10 @@ function FieldsSetup({ info, reconnecting }: { info: ProviderInfo; reconnecting?
       const fields = Object.fromEntries(info.fields.map((f) => [f.key, (values[f.key] ?? "").trim()]));
       const ch = await api.addChannel(info.id, fields);
       setConnected(ch);
-      toast(reconnecting ? `${ch.name} reconnected` : `1 ${info.name} account added`);
+      toast(reconnecting ? t("channels.toast.reconnected", { name: ch.name }) : t("channels.toast.accountsAdded", { count: 1, platform: info.name }));
       await reloadChannels();
     } catch (e) {
-      setError((e as Error).message);
+      setError(errorText(e));
     } finally {
       setBusy(false);
     }
@@ -345,10 +356,10 @@ function FieldsSetup({ info, reconnecting }: { info: ProviderInfo; reconnecting?
     <div className="mx-auto grid max-w-[980px] grid-cols-[minmax(0,1fr)_400px] gap-10 px-6 py-8">
       <section aria-labelledby="steps-h">
         <h2 id="steps-h" className="font-medium">
-          How to get your keys
+          {t("channels.setup.howToGetKeys")}
         </h2>
-        {meta.needs && <p className="mt-1 text-muted">You need: {meta.needs}</p>}
-        {reconnecting && <p className="mt-1 text-muted">Paste fresh details for {reconnecting.username ?? reconnecting.name}. Its scheduled posts stay as they are.</p>}
+        {meta.needs && <p className="mt-1 text-muted">{t("channels.setup.youNeed", { needs: meta.needs })}</p>}
+        {reconnecting && <p className="mt-1 text-muted">{t("channels.setup.pasteFresh", { name: reconnecting.username ?? reconnecting.name })}</p>}
         <PortalLink meta={meta} />
         <StepList
           items={steps.map((s) => ({
@@ -372,12 +383,12 @@ function FieldsSetup({ info, reconnecting }: { info: ProviderInfo; reconnecting?
               }}
             >
               <h2 id="fields-h" className="font-medium">
-                Paste your details
+                {t("channels.setup.pasteDetails")}
               </h2>
               {info.fields.map((f, i) => (
                 <div key={f.key} onFocus={() => setFocused(f.key)} onBlur={() => setFocused(null)}>
                   <TextField
-                    label={isRequired(f) ? f.label : `${f.label} (optional)`}
+                    label={isRequired(f) ? f.label : t("channels.setup.optionalField", { label: f.label })}
                     kind={f.kind}
                     value={values[f.key] ?? ""}
                     placeholder={f.defaultValue ?? undefined}
@@ -393,14 +404,14 @@ function FieldsSetup({ info, reconnecting }: { info: ProviderInfo; reconnecting?
               {error && <ErrorNote message={error} />}
               <div className="flex items-center gap-3 pt-1">
                 <Button type="submit" variant="primary" busy={busy} disabled={missing.length > 0}>
-                  {busy ? "Testing" : "Test connection"}
+                  {busy ? t("channels.setup.testing") : t("channels.setup.testConnection")}
                 </Button>
-                <p className="text-[12px] text-muted">{missing.length ? `${missing.length} of ${required.length} still to fill in` : "Saved only if the test passes"}</p>
+                <p className="text-[12px] text-muted">{missing.length ? t("channels.setup.stillToFill", { missing: missing.length, total: required.length }) : t("channels.setup.savedIfPasses")}</p>
               </div>
             </form>
           )}
         </div>
-        <p className="mt-3 px-1 text-[12px] text-muted">Your keys are stored on this computer and only sent to {info.name}.</p>
+        <p className="mt-3 px-1 text-[12px] text-muted">{t("channels.setup.keysStored", { platform: info.name })}</p>
       </section>
     </div>
   );
@@ -452,16 +463,16 @@ function OAuthSetup({ info, reconnecting, options }: { info: ProviderInfo; recon
             aria-expanded={open}
             aria-controls="own-keys"
             onClick={() => setOpen((o) => !o)}
-            className="flex w-full items-start gap-3 rounded-[8px] px-4 py-3.5 text-left hover:bg-subtle"
+            className="flex w-full items-start gap-3 rounded-[8px] px-4 py-3.5 text-start hover:bg-subtle"
           >
             <KeyRound size={15} className="mt-0.5 shrink-0 text-muted" aria-hidden />
             <span className="flex-1">
               <span className="flex items-center gap-2 font-medium">
-                Advanced: use my own developer app
-                <span className="rounded-full bg-hover px-1.5 py-px text-[11px] font-medium text-muted">Free</span>
+                {t("channels.setup.advancedOwnApp")}
+                <span className="rounded-full bg-hover px-1.5 py-px text-[11px] font-medium text-muted">{t("channels.setup.free")}</span>
               </span>
               <span className="mt-0.5 block text-muted">
-                You create an app{meta.portal ? ` at ${meta.portal.label}` : ""} and sign in through it. It stays unreviewed, so read the limits above first.
+                {meta.portal ? t("channels.setup.advancedNoteAt", { portal: meta.portal.label }) : t("channels.setup.advancedNote")}
               </span>
             </span>
             <ChevronDown size={16} className={`mt-0.5 shrink-0 text-muted transition-transform ${open ? "rotate-180" : ""}`} aria-hidden />
@@ -532,15 +543,16 @@ function OwnKeys({
   const pageMissing = info.oauth?.signInPageMissing ?? null;
   const site = signInSite(info);
   const redirectNote = info.oauth?.anyPort ? (
-    `The * stands for any port: ${info.name} accepts any port on this address, and Posta picks a free one each time you sign in. Paste it exactly as shown.`
+    t("channels.setup.anyPortNote", { platform: info.name })
   ) : info.oauth?.usesSignInPage ? (
-    <>
-      This is Posta’s sign-in page. {site} only returns to https:// addresses, so this page passes the sign-in back to Posta on this computer. You can change it in{" "}
-      <a href={routeHref({ name: "settings", tab: "general" })} className="underline underline-offset-2">
-        Settings
-      </a>
-      .
-    </>
+    tr("channels.setup.signInPageNote", {
+      site,
+      settings: (
+        <a href={routeHref({ name: "settings", tab: "general" })} className="underline underline-offset-2">
+          {t("channels.setup.settingsLink")}
+        </a>
+      ),
+    })
   ) : null;
   const redirectMissing = pageMissing ? <SignInPageOff info={info} /> : undefined;
   const values_: GuideValues = { redirect_uri: redirect };
@@ -553,7 +565,7 @@ function OwnKeys({
   const finish = async (channels: Channel[]) => {
     sessionRef.current = null;
     setStage({ name: "done", channels });
-    toast(reconnecting ? `${channels[0]?.name ?? info.name} reconnected` : `${channels.length} ${info.name} account${channels.length === 1 ? "" : "s"} added`);
+    toast(reconnecting ? t("channels.toast.reconnected", { name: channels[0]?.name ?? info.name }) : t("channels.toast.accountsAdded", { count: channels.length, platform: info.name }));
     await reloadChannels();
   };
 
@@ -588,11 +600,11 @@ function OwnKeys({
           if (sessionRef.current !== session.id) return;
           sessionRef.current = null;
           setStage({ name: "keys" });
-          setError(e.message);
+          setError(errorText(e));
           setErrorCode(api.errorCode(e));
         });
     } catch (e) {
-      setError((e as Error).message);
+      setError(errorText(e));
       setErrorCode(api.errorCode(e));
     } finally {
       setBusy(false);
@@ -612,9 +624,9 @@ function OwnKeys({
     <div className="grid grid-cols-[minmax(0,1fr)_400px] gap-10">
       <section aria-labelledby="steps-h">
         <h2 id="steps-h" className="font-medium">
-          {reconnecting ? `Sign in to ${info.name} again` : "Set up your own app"}
+          {reconnecting ? t("channels.setup.signInAgain", { platform: info.name }) : t("channels.setup.setUpOwnApp")}
         </h2>
-        {reconnecting && <p className="mt-1 text-muted">{info.name} asked Posta to sign in again. Use the same app keys as before. Scheduled posts stay as they are.</p>}
+        {reconnecting && <p className="mt-1 text-muted">{t("channels.setup.askedToSignIn", { platform: info.name })}</p>}
         {guide ? (
           <>
             <GuideBefore guide={guide} />
@@ -623,12 +635,12 @@ function OwnKeys({
           </>
         ) : (
           <>
-            {meta.needs && <p className="mt-1 text-muted">You need: {meta.needs}</p>}
+            {meta.needs && <p className="mt-1 text-muted">{t("channels.setup.youNeed", { needs: meta.needs })}</p>}
             <PortalLink meta={meta} />
             <StepList
               items={oauthSteps(info).map((s, i, all) => ({
                 text: s.text,
-                extra: s.redirect ? <CopyBox value={redirect} note={redirectNote} label="Copy the redirect address" missing={redirectMissing} /> : null,
+                extra: s.redirect ? <CopyBox value={redirect} note={redirectNote} label={t("channels.setup.copyRedirect")} missing={redirectMissing} /> : null,
                 done: stage.name === "done" || (i < all.length - 1 && stage.name !== "keys"),
                 active: waiting && i === all.length - 1,
               }))}
@@ -654,21 +666,21 @@ function OwnKeys({
               }}
             >
               <h2 id="signin-h" className="font-medium">
-                Paste your app’s keys
+                {t("channels.setup.pasteAppKeys")}
               </h2>
-              {saved?.configured && <p className="-mt-2 text-[12px] text-muted">Keys from your last sign-in are saved. Leave a field empty to use the saved one.</p>}
+              {saved?.configured && <p className="-mt-2 text-[12px] text-muted">{t("channels.setup.keysSaved")}</p>}
               {!saved?.configured && saved?.sharedFrom && (
                 <p className="-mt-2 text-[12px] text-muted">
-                  Using the keys saved for {saved.sharedFrom}: it is the same Meta app. Leave a field empty to use the saved one, or paste other keys.
+                  {t("channels.setup.sharedKeys", { platform: saved.sharedFrom })}
                 </p>
               )}
               {info.fields.map((f, i) => (
                 <TextField
                   key={f.key}
-                  label={isRequired(f) ? f.label : `${f.label} (optional)`}
+                  label={isRequired(f) ? f.label : t("channels.setup.optionalField", { label: f.label })}
                   kind={f.kind}
                   hint={helpFor(f.key) ?? f.hint}
-                  placeholder={hasSaved && f.kind === "password" ? "Saved. Paste a new one to replace it" : (f.defaultValue ?? undefined)}
+                  placeholder={hasSaved && f.kind === "password" ? t("channels.setup.savedPlaceholder") : (f.defaultValue ?? undefined)}
                   value={values[f.key] ?? ""}
                   onChange={(v) => {
                     setValues((x) => ({ ...x, [f.key]: v }));
@@ -700,16 +712,16 @@ function OwnKeys({
               <div className="flex flex-col gap-2 pt-1">
                 <Button type="submit" variant="primary" busy={busy} disabled={missing.length > 0 || !!pageMissing} className="w-full">
                   <PlatformGlyphOnDark provider={site === "Facebook" ? "facebook" : info.id} />
-                  Sign in with {site}
+                  {t("channels.setup.signInWith", { site })}
                 </Button>
                 <p className="text-center text-[12px] text-muted">
                   {pageMissing
-                    ? "Turn Posta’s sign-in page back on to sign in"
+                    ? t("channels.setup.turnPageOn")
                     : missing.length
-                    ? `${missing.length} of ${required.length} still to fill in`
+                    ? t("channels.setup.stillToFill", { missing: missing.length, total: required.length })
                     : info.accountSelection
-                      ? "Opens your browser so you can approve Posta, then you choose the accounts"
-                      : "Opens your browser so you can approve Posta"}
+                      ? t("channels.setup.opensBrowserChoose")
+                      : t("channels.setup.opensBrowser")}
                 </p>
               </div>
             </form>
@@ -717,7 +729,7 @@ function OwnKeys({
         </div>
         <p className="mt-3 flex items-start gap-1.5 px-1 text-[12px] text-muted">
           <Lock size={12} className="mt-0.5 shrink-0" aria-hidden />
-          Your keys and sign-in stay on this computer and are only sent to {keysGoTo(info)}.
+          {t("channels.setup.keysAndSignInStay", { recipient: keysGoTo(info) })}
         </p>
       </section>
     </div>
@@ -728,11 +740,14 @@ function OwnKeys({
 function SignInPageOff({ info }: { info: ProviderInfo }) {
   return (
     <p className="rounded-[6px] bg-warn-bg px-3 py-2 text-[12px] text-ink" role="alert">
-      {signInSite(info)} only sends you back to an https:// address, so Posta signs in through its sign-in page, and that page is turned off. Turn it back on, or enter your own, in{" "}
-      <a href={routeHref({ name: "settings", tab: "general" })} className="font-medium underline underline-offset-2">
-        Settings, Sign-in page
-      </a>
-      .
+      {tr("channels.setup.signInPageOff", {
+        site: signInSite(info),
+        settings: (
+          <a href={routeHref({ name: "settings", tab: "general" })} className="font-medium underline underline-offset-2">
+            {t("channels.setup.signInPageSettingsLink")}
+          </a>
+        ),
+      })}
     </p>
   );
 }
@@ -750,28 +765,28 @@ function ConnectPaths({ info }: { info: ProviderInfo }) {
   const meta = platformMeta(info.id);
   return (
     <fieldset>
-      <legend className="sr-only">How to connect {info.name}</legend>
+      <legend className="sr-only">{t("channels.setup.howToConnect", { platform: info.name })}</legend>
       <div className="grid grid-cols-2 gap-3">
         <label className="flex cursor-default items-start gap-3 rounded-[8px] border border-ink bg-surface px-4 py-3.5">
           <input type="radio" name="connect-path" defaultChecked className="mt-1 accent-ink" />
           <span>
             <span className="flex items-center gap-2 font-medium">
               <KeyRound size={14} aria-hidden />
-              Use my own keys
-              <span className="rounded-full bg-hover px-1.5 py-px text-[11px] font-medium text-muted">Free</span>
+              {t("channels.setup.useOwnKeys")}
+              <span className="rounded-full bg-hover px-1.5 py-px text-[11px] font-medium text-muted">{t("channels.setup.free")}</span>
             </span>
-            <span className="mt-0.5 block text-muted">You make your own developer app{meta.portal ? ` at ${meta.portal.label}` : ""} and sign in through it, once.</span>
+            <span className="mt-0.5 block text-muted">{meta.portal ? t("channels.setup.ownAppNoteAt", { portal: meta.portal.label }) : t("channels.setup.ownAppNote")}</span>
           </span>
         </label>
         <label className="flex items-start gap-3 rounded-[8px] border border-line bg-side px-4 py-3.5 text-muted" aria-disabled="true">
           <input type="radio" name="connect-path" disabled className="mt-1" aria-describedby="paid-why" />
           <span>
             <span className="flex items-center gap-2 font-medium">
-              Connect with Posta
-              <span className="rounded-full border border-line-strong px-1.5 py-px text-[11px] font-medium">Paid · coming soon</span>
+              {t("channels.setup.connectWithPosta")}
+              <span className="rounded-full border border-line-strong px-1.5 py-px text-[11px] font-medium">{t("channels.setup.paidComingSoon")}</span>
             </span>
             <span id="paid-why" className="mt-0.5 block">
-              One click through Posta’s own app. Not available yet.
+              {t("channels.setup.oneClickNote")}
             </span>
           </span>
         </label>
@@ -789,15 +804,15 @@ function ConnectWithPosta({ info }: { info: ProviderInfo }) {
       </span>
       <div className="min-w-0 flex-1">
         <h2 id="posta-connect-h" className="flex items-center gap-2 font-medium">
-          Connect with Posta
-          <span className="rounded-full border border-line-strong px-1.5 py-px text-[11px] font-medium text-muted">Paid · coming soon</span>
+          {t("channels.setup.connectWithPosta")}
+          <span className="rounded-full border border-line-strong px-1.5 py-px text-[11px] font-medium text-muted">{t("channels.setup.paidComingSoon")}</span>
         </h2>
         <p className="mt-0.5 text-muted">
-          Not available yet. It will connect in one click through Posta’s own app, reviewed by {["facebook", "instagram", "threads"].includes(info.id) ? "Meta" : info.name}, so your posts can be public. No developer app to make.
+          {t("channels.setup.connectWithPostaNote", { reviewer: ["facebook", "instagram", "threads"].includes(info.id) ? "Meta" : info.name })}
         </p>
       </div>
-      <Button variant="primary" disabled title="Not available yet">
-        Connect with Posta
+      <Button variant="primary" disabled title={t("channels.setup.notAvailableYet")}>
+        {t("channels.setup.connectWithPosta")}
       </Button>
     </section>
   );
@@ -812,7 +827,7 @@ function PortalLink({ meta }: { meta: ReturnType<typeof platformMeta> }) {
       rel="noreferrer"
       className="mt-3 inline-flex h-8 items-center gap-1.5 rounded-[6px] border border-line-strong px-3 font-medium hover:bg-hover"
     >
-      Open {meta.portal.label}
+      {t("channels.setup.openPortal", { portal: meta.portal.label })}
       <ExternalLink size={13} aria-hidden />
     </a>
   );
@@ -841,7 +856,7 @@ function Waiting({
     try {
       onResult(await api.finishSignInFromUrl(session.id, url.trim()));
     } catch (e) {
-      setError((e as Error).message);
+      setError(errorText(e));
     } finally {
       setBusy(false);
     }
@@ -852,23 +867,23 @@ function Waiting({
       <div className="flex items-start gap-3">
         <Loader2 size={18} className="mt-0.5 shrink-0 animate-spin text-muted" aria-hidden />
         <div>
-          <p className="font-medium">Waiting for you to approve Posta</p>
-          <p className="mt-0.5 text-muted">Your browser opened {signInSite(info)}’s sign-in page. Approve Posta there and this screen moves on by itself.</p>
+          <p className="font-medium">{t("channels.waiting.title")}</p>
+          <p className="mt-0.5 text-muted">{t("channels.waiting.body", { site: signInSite(info) })}</p>
         </div>
       </div>
       <div className="flex gap-2">
         <Button onClick={() => void api.openSignInPage(session)}>
-          Open the page again
+          {t("channels.waiting.openAgain")}
           <ExternalLink size={13} aria-hidden />
         </Button>
         <Button variant="ghost" onClick={onCancel}>
-          Cancel
+          {t("common.cancel")}
         </Button>
       </div>
       <div className="border-t border-line pt-3">
         {!pasting ? (
           <button type="button" className="text-[12px] text-muted underline underline-offset-2 hover:text-ink" onClick={() => setPasting(true)}>
-            Browser didn’t come back? Paste the address instead
+            {t("channels.waiting.pasteInstead")}
           </button>
         ) : (
           <form
@@ -879,9 +894,9 @@ function Waiting({
             }}
           >
             <label htmlFor={inputId} className="text-[13px] font-medium">
-              Address from your browser
+              {t("channels.waiting.addressLabel")}
             </label>
-            <p className="text-[12px] text-muted">After you approve Posta, copy the whole address from the browser’s address bar and paste it here.</p>
+            <p className="text-[12px] text-muted">{t("channels.waiting.addressHelp")}</p>
             <input
               id={inputId}
               autoFocus
@@ -890,6 +905,7 @@ function Waiting({
                 setUrl(e.target.value);
                 setError(null);
               }}
+              // i18n-ignore: an example web address, not words
               placeholder={`${session.redirectUri}?code=…`}
               spellCheck={false}
               aria-invalid={!!error || undefined}
@@ -898,7 +914,7 @@ function Waiting({
             {error && <ErrorNote message={error} />}
             <div>
               <Button type="submit" variant="primary" busy={busy} disabled={!url.trim()}>
-                Continue
+                {t("channels.waiting.continue")}
               </Button>
             </div>
           </form>
@@ -934,7 +950,7 @@ function ChooseAccounts({
     try {
       onDone(await api.chooseAccounts(session.id, chosen));
     } catch (e) {
-      setError((e as Error).message);
+      setError(errorText(e));
       setBusy(false);
     }
   };
@@ -948,11 +964,11 @@ function ChooseAccounts({
       }}
     >
       <fieldset>
-        <legend className="font-medium">{meta.picker ?? "Choose the accounts to add"}</legend>
-        <p className="mt-0.5 text-muted">You’re signed in. Pick where Posta should post. Each one becomes a channel.</p>
+        <legend className="font-medium">{meta.picker ?? t("channels.choose.title")}</legend>
+        <p className="mt-0.5 text-muted">{t("channels.choose.body")}</p>
         {accounts.length === 0 ? (
           <p className="mt-3 rounded-[8px] border border-line px-3 py-3 text-muted">
-            {info.name} didn’t list anything you can post to. Check that you are an admin, then sign in again.
+            {t("channels.choose.nothingListed", { platform: info.name })}
           </p>
         ) : (
           <div className="mt-3 flex flex-col gap-1.5">
@@ -981,10 +997,10 @@ function ChooseAccounts({
       {error && <ErrorNote message={error} />}
       <div className="flex gap-2">
         <Button type="submit" variant="primary" busy={busy} disabled={!chosen.length}>
-          {chosen.length > 1 ? `Connect ${chosen.length}` : "Connect"}
+          {chosen.length > 1 ? t("channels.choose.connectCount", { count: chosen.length }) : t("channels.choose.connect")}
         </Button>
         <Button variant="ghost" onClick={onCancel}>
-          Cancel
+          {t("common.cancel")}
         </Button>
       </div>
     </form>
@@ -1000,17 +1016,21 @@ function Connected({ info, channels, reconnected }: { info: ProviderInfo; channe
       </span>
       <div>
         <p className="font-medium">
-          {reconnected && first ? `${first.name} is connected again` : channels.length > 1 ? `${channels.length} ${info.name} accounts are connected` : `${info.name} is connected`}
+          {reconnected && first
+            ? t("channels.connected.again", { name: first.name })
+            : channels.length > 1
+              ? t("channels.connected.many", { count: channels.length, platform: info.name })
+              : t("channels.connected.one", { platform: info.name })}
         </p>
         <p className="mt-0.5 text-muted">
-          Posting as {channels.map((c) => (c.username ? `${c.name} (${c.username})` : c.name)).join(", ")}.
+          {t("channels.connected.postingAs", { accounts: channels.map((c) => (c.username ? `${c.name} (${c.username})` : c.name)).join(", ") })}
         </p>
       </div>
       <div className="mt-2 flex gap-2">
         <Button variant="primary" onClick={() => navigate({ name: "calendar" })}>
-          Go to calendar
+          {t("channels.connected.goToCalendar")}
         </Button>
-        <Button onClick={() => navigate({ name: "channels" })}>{reconnected ? "Back to channels" : "Add another"}</Button>
+        <Button onClick={() => navigate({ name: "channels" })}>{reconnected ? t("channels.connected.backToChannels") : t("channels.connected.addAnother")}</Button>
       </div>
     </div>
   );

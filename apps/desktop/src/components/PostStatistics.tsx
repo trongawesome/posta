@@ -3,7 +3,8 @@
 // in the composer.
 
 import { useCallback, useEffect, useState } from "react";
-import { format } from "date-fns";
+import { errorText, t } from "../i18n";
+import { formatDate } from "../i18n/format";
 import { ExternalLink } from "lucide-react";
 import * as api from "../lib/api";
 import type { Channel, Post, PostAnalytics } from "../lib/types";
@@ -23,7 +24,7 @@ export function PostStatistics({ post, channel, platform, onClose }: { post: Pos
       try {
         setData(await api.postAnalytics(post.id, refresh));
       } catch (e) {
-        setError((e as Error).message);
+        setError(errorText(e));
       } finally {
         setBusy(false);
       }
@@ -35,8 +36,8 @@ export function PostStatistics({ post, channel, platform, onClose }: { post: Pos
   }, [load]);
 
   return (
-    <Modal label="Post statistics" onClose={onClose} className="w-[640px]">
-      <ModalHeader title="Post statistics" onClose={onClose}>
+    <Modal label={t("stats.title")} onClose={onClose} className="w-[640px]">
+      <ModalHeader title={t("stats.title")} onClose={onClose}>
         <span className="flex-1" />
         <RefreshButton busy={busy} onClick={() => void load(true)} />
       </ModalHeader>
@@ -44,14 +45,14 @@ export function PostStatistics({ post, channel, platform, onClose }: { post: Pos
         <div className="flex items-start gap-3 border-b border-line px-5 py-4">
           <Avatar channel={channel} size={28} />
           <div className="min-w-0 flex-1">
-            <p className="line-clamp-2 text-ink-soft">{post.content || "(no text)"}</p>
+            <p dir="auto" className="line-clamp-2 text-ink-soft">{post.content || t("analytics.noText")}</p>
             <p className="mt-1 text-[12px] text-muted">
-              {channel.name} · {post.publishedAt ? `published ${format(new Date(post.publishedAt), "d MMM yyyy 'at' HH:mm")}` : "not published"}
+              {channel.name} · {post.publishedAt ? t("stats.publishedAt", { when: formatDate(new Date(post.publishedAt), "d MMM yyyy 'at' HH:mm") }) : t("stats.notPublished")}
               {post.releaseUrl && (
                 <>
                   {" · "}
                   <a href={post.releaseUrl} className="inline-flex items-center gap-0.5 text-ink underline-offset-2 hover:underline">
-                    Open on {platform} <ExternalLink size={11} aria-hidden />
+                    {t("stats.openOn", { platform })} <ExternalLink size={11} aria-hidden />
                   </a>
                 </>
               )}
@@ -62,7 +63,7 @@ export function PostStatistics({ post, channel, platform, onClose }: { post: Pos
           {error && <ErrorNote message={error} onRetry={() => void load()} />}
           {!data && !error && (
             <div className="flex justify-center py-12">
-              <Spinner label={`Reading from ${platform}`} />
+              <Spinner label={t("analytics.readingFrom", { platform })} />
             </div>
           )}
           {data && data.status !== "ok" && (
@@ -77,13 +78,13 @@ export function PostStatistics({ post, channel, platform, onClose }: { post: Pos
             />
           )}
           {data?.status === "ok" && data.metrics.length === 0 && (
-            <p className="py-10 text-center text-muted">{platform} has no statistics for this post yet. New posts can take a few hours to show numbers.</p>
+            <p className="py-10 text-center text-muted">{t("stats.noStatsYet", { platform })}</p>
           )}
           {data?.status === "ok" && data.metrics.length > 0 && (
             <>
               <div className="grid grid-cols-3 gap-2.5">
                 {data.metrics.map((m) => (
-                  <MetricCard key={m.label} metric={m} single="Since published" />
+                  <MetricCard key={m.label} metric={m} single={t("stats.sincePublished")} />
                 ))}
               </div>
               {data.metrics.some((m) => m.breakdowns?.length) && (
@@ -91,7 +92,7 @@ export function PostStatistics({ post, channel, platform, onClose }: { post: Pos
                   {data.metrics.flatMap((m) => (m.breakdowns ?? []).map((b) => <Breakdown key={`${m.label}-${b.label}`} metric={m} breakdown={b} />))}
                 </div>
               )}
-              {data.fetchedAt && <p className="mt-5 text-[12px] text-faint">Read from {platform} at {format(new Date(data.fetchedAt), "HH:mm")}. Posta keeps it for an hour.</p>}
+              {data.fetchedAt && <p className="mt-5 text-[12px] text-faint">{t("stats.readAt", { platform, time: formatDate(new Date(data.fetchedAt), "HH:mm") })}</p>}
             </>
           )}
         </div>

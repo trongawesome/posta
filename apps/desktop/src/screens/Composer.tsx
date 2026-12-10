@@ -1,6 +1,8 @@
 import { ThreadStatusList } from "../components/ThreadStatus";
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { addHours, format, startOfHour } from "date-fns";
+import { coreText, errorText, t, tr } from "../i18n";
+import { formatDate, formatNumber } from "../i18n/format";
 import { isTodayZoned, isTomorrowZoned, nowZoned, unzoned, zoned } from "../lib/zone";
 import { ArrowDown, ArrowUp, ChartLine, ChevronDown, Cloud, Copy, ExternalLink, Laptop, Plus, Repeat2, Send, Server, Trash2, TriangleAlert, Upload, X } from "lucide-react";
 import * as api from "../lib/api";
@@ -12,7 +14,7 @@ import { PlatformMark } from "../lib/platforms";
 import { countStored, isBlank, toEditorHtml, type MentionTarget } from "../lib/text";
 import { PostEditor, type MentionSetup } from "../components/PostEditor";
 import { PlatformPreview } from "../components/Previews";
-import { Avatar, Button, ErrorNote, IconButton, MediaThumb, Modal, ModalHeader, STATUS_LABEL, Segmented, Spinner, StatusDot, useToast } from "../components/ui";
+import { Avatar, Button, ErrorNote, IconButton, MediaThumb, Modal, ModalHeader, statusLabel, Segmented, Spinner, StatusDot, useToast } from "../components/ui";
 import type { ComposerRequest } from "./Calendar";
 import { NextFreeSlotButton } from "../components/ChannelOrg";
 import { PostStatistics } from "../components/PostStatistics";
@@ -48,9 +50,9 @@ function defaultTime(at?: Date) {
 }
 
 function whenLabel(d: Date) {
-  if (isTodayZoned(d)) return `today at ${format(d, "HH:mm")}`;
-  if (isTomorrowZoned(d)) return `tomorrow at ${format(d, "HH:mm")}`;
-  return format(d, "EEE d MMM 'at' HH:mm");
+  if (isTodayZoned(d)) return t("composer.whenToday", { time: formatDate(d, "HH:mm") });
+  if (isTomorrowZoned(d)) return t("composer.whenTomorrow", { time: formatDate(d, "HH:mm") });
+  return formatDate(d, "EEE d MMM 'at' HH:mm");
 }
 
 /** Initial values of a provider's setting fields: only the defaults it gives. */
@@ -132,7 +134,7 @@ export function Composer({ request, onClose, onOpen }: { request: ComposerReques
         if (p.publishAt && new Date(p.publishAt).getTime() > Date.now()) setWhen(zoned(p.publishAt));
         else setWhen(defaultTime());
       })
-      .catch((e: Error) => setLoadError(e.message));
+      .catch((e: Error) => setLoadError(errorText(e)));
   }, [request.postId]);
 
   // Statuses move while the window is open (a reply goes out after the post before it).
@@ -205,7 +207,7 @@ export function Composer({ request, onClose, onOpen }: { request: ComposerReques
       )
       .catch(() => {});
     setTags(set.post.tags ?? []);
-    if (ids.length < set.post.channelIds.length) toast("Some channels of this set were removed and are left out");
+    if (ids.length < set.post.channelIds.length) toast(t("composer.setChannelsRemoved"));
   };
 
   useEffect(() => {
@@ -317,8 +319,8 @@ export function Composer({ request, onClose, onOpen }: { request: ComposerReques
     setReplies([]);
     if (moved.length) setMedia((ms) => [...ms, ...moved]);
     setTab(SHARED);
-    toast(`Merged ${before.replies.length + 1} posts into one`, {
-      label: "Undo",
+    toast(t("composer.merged", { count: before.replies.length + 1 }), {
+      label: t("common.undo"),
       onClick: () => {
         setContent(before.content);
         setReplies(before.replies);
@@ -368,16 +370,18 @@ export function Composer({ request, onClose, onOpen }: { request: ComposerReques
 
   const repeating = !editing && mode === "schedule" && !!repeat;
   let blocker: string | null = null;
-  if (!selected.length) blocker = "Choose at least one channel.";
-  else if (empty) blocker = "Write something or add media.";
+  if (!selected.length) blocker = t("composer.blocker.noChannel");
+  else if (empty) blocker = t("composer.blocker.empty");
   else if (overflowing.length)
-    blocker = overflowing.map((o) => `${o.channel.name} on ${infoFor(o.channel)?.name ?? o.channel.provider} is ${o.over} over`).join(", ") + ".";
-  else if (overReplies.length) blocker = `A thread post is over the ${replyLimit?.toLocaleString()} character limit.`;
-  else if (replies.length && !canThread) blocker = `${[...new Set(threadless.map((c) => infoFor(c)?.name ?? c.provider))].join(", ")} can’t take a thread. Remove the extra posts or that channel.`;
-  else if (past) blocker = "That time has passed. Pick a later time or post now.";
+    blocker =
+      overflowing.map((o) => t("composer.blocker.overItem", { channel: o.channel.name, platform: infoFor(o.channel)?.name ?? o.channel.provider, over: String(o.over) })).join(", ") +
+      t("composer.blocker.overListEnd");
+  else if (overReplies.length) blocker = t("composer.blocker.replyOver", { limit: replyLimit != null ? formatNumber(replyLimit) : "" });
+  else if (replies.length && !canThread) blocker = t("composer.blocker.noThread", { platforms: [...new Set(threadless.map((c) => infoFor(c)?.name ?? c.provider))].join(", ") });
+  else if (past) blocker = t("composer.blocker.past");
   else if (repeating && repeatProblem(repeat!)) blocker = repeatProblem(repeat!);
-  else if (mode !== "draft" && needsHosting.length) blocker = "Connect a storage bucket in Settings before posting this media.";
-  else if (shownProblems.length) blocker = shownProblems[0].problem.message.replace(/\.?$/, ".");
+  else if (mode !== "draft" && needsHosting.length) blocker = t("composer.blocker.needsHosting");
+  else if (shownProblems.length) blocker = coreText(shownProblems[0].problem.code, shownProblems[0].problem.message).replace(/\.?$/, ".");
 
   const toggleChannel = (id: string) => {
     if (editing) return;
@@ -416,18 +420,18 @@ export function Composer({ request, onClose, onOpen }: { request: ComposerReques
       }
       toast(
         mode === "draft"
-          ? "Saved as draft"
+          ? t("composer.toast.draft")
           : mode === "now"
-            ? "Sending now"
+            ? t("composer.toast.sendingNow")
             : repeating
-              ? `Repeats ${repeatPhrase(repeat!)}, starting ${whenLabel(when)}`
-              : `Scheduled for ${whenLabel(when)}`,
+              ? t("composer.toast.repeats", { rule: repeatPhrase(repeat!), when: whenLabel(when) })
+              : t("composer.toast.scheduled", { when: whenLabel(when) }),
       );
       postsChanged();
       onClose();
     } catch (e) {
       if (api.errorCode(e) === "media_host_required") setHostingRefused(true);
-      else setError((e as Error).message);
+      else setError(errorText(e));
     } finally {
       setSaving(false);
     }
@@ -440,12 +444,12 @@ export function Composer({ request, onClose, onOpen }: { request: ComposerReques
     setError(null);
     try {
       const made = await api.copyPost(existing.id, { kind });
-      toast(kind === "republish" ? "Copy made to publish again. Pick a time and schedule it." : "Duplicated as a draft");
+      toast(kind === "republish" ? t("composer.toast.republish") : t("composer.toast.duplicated"));
       postsChanged();
       if (made[0] && onOpen) onOpen({ postId: made[0].id });
       else onClose();
     } catch (e) {
-      setError((e as Error).message);
+      setError(errorText(e));
     } finally {
       setSaving(false);
     }
@@ -461,12 +465,11 @@ export function Composer({ request, onClose, onOpen }: { request: ComposerReques
     try {
       const r = await api.stopSeries(series.id);
       const n = r.onPlatform.length;
-      const held = n ? ` ${n} already handed to the platform ${n === 1 ? "stays" : "stay"}; delete ${n === 1 ? "it" : "them"} there.` : "";
-      toast(`Stopped repeating.${held}`);
+      toast(n ? t("composer.toast.stoppedHeld", { count: n }) : t("composer.toast.stopped"));
       postsChanged();
       onClose();
     } catch (e) {
-      setError((e as Error).message);
+      setError(errorText(e));
       setSaving(false);
     }
   };
@@ -480,16 +483,16 @@ export function Composer({ request, onClose, onOpen }: { request: ComposerReques
     setSaving(true);
     try {
       await api.deletePost(existing.id);
-      toast(replies.length ? "Thread deleted" : "Post deleted");
+      toast(replies.length ? t("composer.toast.threadDeleted") : t("composer.toast.postDeleted"));
       postsChanged();
       onClose();
     } catch (e) {
-      setError((e as Error).message);
+      setError(errorText(e));
       setSaving(false);
     }
   };
 
-  const title = editing ? (readOnly ? "Published post" : "Edit post") : "New post";
+  const title = editing ? (readOnly ? t("composer.title.published") : t("composer.title.edit")) : t("composer.title.new");
   const loading = editing && !existing && !loadError;
 
   return (
@@ -499,18 +502,18 @@ export function Composer({ request, onClose, onOpen }: { request: ComposerReques
           {existing && (
             <span className="flex items-center gap-1.5 text-muted">
               <StatusDot status={existing.status} />
-              {STATUS_LABEL[existing.status]}
+              {statusLabel(existing.status)}
             </span>
           )}
         </ModalHeader>
 
         {loading ? (
           <div className="flex flex-1 items-center justify-center">
-            <Spinner label="Opening post" />
+            <Spinner label={t("composer.opening")} />
           </div>
         ) : loadError ? (
           <div className="p-6">
-            <ErrorNote message={`Couldn’t open this post. ${loadError}`} />
+            <ErrorNote message={t("composer.openFailed", { error: loadError })} />
           </div>
         ) : (
           <>
@@ -520,15 +523,15 @@ export function Composer({ request, onClose, onOpen }: { request: ComposerReques
                 {existing && (existing.status === "failed" || existing.status === "needs_review") && <ProblemPanel post={existing} />}
                 {readOnly && (
                   <p className="rounded-[8px] border border-line px-3 py-2.5 text-muted">
-                    This post is already live. Changes here won’t update it on the platform.
+                    {t("composer.liveNote")}
                     {existing?.releaseUrl && (
-                      <a href={existing.releaseUrl} target="_blank" rel="noreferrer" className="ml-2 inline-flex items-center gap-1 text-ink underline underline-offset-2">
-                        View post <ExternalLink size={12} aria-hidden />
+                      <a href={existing.releaseUrl} target="_blank" rel="noreferrer" className="ms-2 inline-flex items-center gap-1 text-ink underline underline-offset-2">
+                        {t("composer.viewPost")} <ExternalLink size={12} aria-hidden />
                       </a>
                     )}
                     {canShowStats && (
-                      <button type="button" onClick={() => setShowStats(true)} className="ml-3 inline-flex items-center gap-1 text-ink underline underline-offset-2">
-                        <ChartLine size={12} aria-hidden /> Statistics
+                      <button type="button" onClick={() => setShowStats(true)} className="ms-3 inline-flex items-center gap-1 text-ink underline underline-offset-2">
+                        <ChartLine size={12} aria-hidden /> {t("composer.statistics")}
                       </button>
                     )}
                   </p>
@@ -536,12 +539,12 @@ export function Composer({ request, onClose, onOpen }: { request: ComposerReques
 
                 <ChannelPicker channels={(channels ?? []).filter((c) => inGroup(c) || selected.includes(c.id))} selected={selected} onToggle={toggleChannel} locked={editing} />
                 {shownProblems.length > 0 && (
-                  <ul className="-mt-2 flex flex-col gap-1" aria-label="Problems to fix before posting">
+                  <ul className="-mt-2 flex flex-col gap-1" aria-label={t("composer.problemsLabel")}>
                     {shownProblems.map(({ channel: c, problem }) => (
                       <li key={c.id} className="flex items-start gap-2 text-[12px] text-st-failed" role="alert">
                         <PlatformMark provider={c.provider} size={12} className="mt-[3px]" />
                         <span>
-                          <span className="font-medium">{c.name}</span> · {problem.message}
+                          <span className="font-medium">{c.name}</span> · {coreText(problem.code, problem.message)}
                         </span>
                       </li>
                     ))}
@@ -552,12 +555,12 @@ export function Composer({ request, onClose, onOpen }: { request: ComposerReques
                   <div className="flex items-center gap-2.5 rounded-[8px] border border-line bg-side px-3 py-2.5" role="note">
                     <Repeat2 size={14} className="shrink-0" aria-hidden />
                     <p className="flex-1 text-ink-soft">
-                      {series.stoppedAt ? "Was part of a recurring post (stopped)." : `Part of a recurring post: ${repeatPhrase(series.repeat)}.`}{" "}
-                      {!series.stoppedAt && !readOnly && "Changes here apply to this post only."}
+                      {series.stoppedAt ? t("composer.series.stopped") : t("composer.series.partOf", { rule: repeatPhrase(series.repeat) })}{" "}
+                      {!series.stoppedAt && !readOnly && t("composer.series.thisOnly")}
                     </p>
                     {!series.stoppedAt && (
                       <Button size="sm" variant={confirmStop ? "danger" : "secondary"} onClick={() => void stopRepeating()} onBlur={() => setConfirmStop(false)} disabled={saving}>
-                        {confirmStop ? "Click again to stop" : "Stop repeating"}
+                        {confirmStop ? t("composer.series.confirmStop") : t("composer.series.stop")}
                       </Button>
                     )}
                   </div>
@@ -572,7 +575,7 @@ export function Composer({ request, onClose, onOpen }: { request: ComposerReques
                     onSaveSet={async (name) => {
                       const { channelIds, content, perChannel, thread, media } = asNewPost("draft");
                       await api.saveSet({ name, post: { channelIds, content, perChannel, thread, media, tags } });
-                      toast(`Saved the set “${name}”`);
+                      toast(t("composer.toast.setSaved", { name }));
                     }}
                   />
                 )}
@@ -586,7 +589,7 @@ export function Composer({ request, onClose, onOpen }: { request: ComposerReques
                     channelIds={selected}
                     shared={tab === SHARED}
                     canThread={canThread}
-                    threadNote={selectedChannels.length ? `${[...new Set(threadless.map((c) => infoFor(c)?.name ?? c.provider))].join(", ")} can’t take a thread.` : "Pick channels first."}
+                    threadNote={selectedChannels.length ? t("composer.threadNote.cantThread", { platforms: [...new Set(threadless.map((c) => infoFor(c)?.name ?? c.provider))].join(", ") }) : t("composer.threadNote.pickChannels")}
                     hasReplies={replies.some((r) => !isBlank(r.content))}
                     hasOwnTexts={selected.some((id) => overrides[id] !== undefined)}
                     onUseDraft={(text, ids) => {
@@ -611,15 +614,15 @@ export function Composer({ request, onClose, onOpen }: { request: ComposerReques
 
                 <div className="rounded-[8px] border border-line focus-within:border-line-strong">
                   {selectedChannels.length > 1 && (
-                    <div role="tablist" aria-label="Edit text for" className="scroll-quiet flex items-center gap-1 overflow-x-auto border-b border-line px-2 pt-1.5">
+                    <div role="tablist" aria-label={t("composer.editTextFor")} className="scroll-quiet flex items-center gap-1 overflow-x-auto border-b border-line px-2 pt-1.5">
                       <TabButton active={tab === SHARED} onClick={() => setTab(SHARED)}>
-                        All channels
+                        {t("composer.allChannels")}
                       </TabButton>
                       {selectedChannels.map((c) => (
                         <TabButton key={c.id} active={tab === c.id} onClick={() => setTab(c.id)}>
                           <PlatformMark provider={c.provider} size={13} />
                           {c.name}
-                          {overrides[c.id] !== undefined && <span className="h-1.5 w-1.5 rounded-full bg-st-scheduled" title="Has its own text" />}
+                          {overrides[c.id] !== undefined && <span className="h-1.5 w-1.5 rounded-full bg-st-scheduled" title={t("composer.hasOwnText")} />}
                         </TabButton>
                       ))}
                     </div>
@@ -633,16 +636,16 @@ export function Composer({ request, onClose, onOpen }: { request: ComposerReques
                     readOnly={readOnly}
                     toolbar
                     mentions={activeMentions}
-                    aria-label={tab === SHARED ? "Post text" : `Text for ${selectedChannels.find((c) => c.id === tab)?.name}`}
+                    aria-label={tab === SHARED ? t("composer.postText") : t("composer.textFor", { channel: selectedChannels.find((c) => c.id === tab)?.name ?? "" })}
                     aria-describedby="composer-counts"
-                    placeholder={tab === SHARED ? "What do you want to share?" : "Write a version just for this channel"}
+                    placeholder={tab === SHARED ? t("composer.placeholder.shared") : t("composer.placeholder.own")}
                   />
                   <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-line px-3.5 py-2" id="composer-counts">
                     {tab !== SHARED && (
-                      <span className="mr-auto text-[12px] text-muted">
+                      <span className="me-auto text-[12px] text-muted">
                         {overrides[tab] !== undefined ? (
                           <>
-                            Own text for this channel.{" "}
+                            {t("composer.ownText")}{" "}
                             <button
                               type="button"
                               className="text-ink underline underline-offset-2"
@@ -654,11 +657,11 @@ export function Composer({ request, onClose, onOpen }: { request: ComposerReques
                                 })
                               }
                             >
-                              Use shared text
+                              {t("composer.useShared")}
                             </button>
                           </>
                         ) : (
-                          "Uses the shared text. Edit here to change it for this channel only."
+                          t("composer.usesShared")
                         )}
                       </span>
                     )}
@@ -669,10 +672,10 @@ export function Composer({ request, onClose, onOpen }: { request: ComposerReques
                         <span
                           key={c.channel.id}
                           className={`flex items-center gap-1.5 text-[12px] tabular-nums ${c.over > 0 ? "font-medium text-st-failed" : "text-muted"}`}
-                          title={`${c.channel.name}: ${c.n} of ${c.max} characters`}
+                          title={t("composer.countTitle", { channel: c.channel.name, n: String(c.n), max: String(c.max) })}
                         >
                           <PlatformMark provider={c.channel.provider} size={12} />
-                          {c.over > 0 ? `${c.over} over` : c.max === Infinity ? c.n : `${c.n} / ${c.max.toLocaleString()}`}
+                          {c.over > 0 ? t("composer.countOver", { over: String(c.over) }) : c.max === Infinity ? c.n : t("composer.countOfLimit", { n: String(c.n), limit: formatNumber(c.max) })}
                         </span>
                       ))}
                   </div>
@@ -684,7 +687,7 @@ export function Composer({ request, onClose, onOpen }: { request: ComposerReques
                   <ShortenLinksOption
                     checked={shorten}
                     onChange={setShorten}
-                    hasLinks={[content, ...Object.values(overrides), ...replies.map((r) => r.content)].some((t) => linksIn(t).length > 0)}
+                    hasLinks={[content, ...Object.values(overrides), ...replies.map((r) => r.content)].some((text) => linksIn(text).length > 0)}
                     onLeave={onClose}
                   />
                 )}
@@ -697,8 +700,7 @@ export function Composer({ request, onClose, onOpen }: { request: ComposerReques
                   <div className="flex items-start gap-2.5 rounded-[8px] border border-line bg-side px-3 py-2.5" role="note">
                     <TriangleAlert size={14} className="mt-0.5 shrink-0 text-st-review" aria-hidden />
                     <p className="flex-1 text-ink-soft">
-                      {[...new Set(needsHosting.map((c) => infoFor(c)?.name ?? c.provider))].join(" and ")} {needsHosting.length > 1 ? "fetch" : "fetches"} media from a public
-                      web address, so Posta needs a storage bucket to put it in.{" "}
+                      {t("composer.needsHosting", { count: needsHosting.length, platforms: [...new Set(needsHosting.map((c) => infoFor(c)?.name ?? c.provider))].join(t("composer.listAnd")) })}{" "}
                       <a
                         href="#/settings/media-hosting"
                         className="font-medium text-ink underline underline-offset-2"
@@ -708,7 +710,7 @@ export function Composer({ request, onClose, onOpen }: { request: ComposerReques
                           navigate({ name: "settings", tab: "media-hosting" });
                         }}
                       >
-                        Set up media hosting
+                        {t("composer.setUpHosting")}
                       </a>
                     </p>
                   </div>
@@ -738,7 +740,7 @@ export function Composer({ request, onClose, onOpen }: { request: ComposerReques
                 )}
                 {readOnly && replies.length > 0 && (
                   <p className="text-[12px] text-muted">
-                    This thread has {replies.length + 1} posts. The preview shows all of them.
+                    {t("composer.threadHasPosts", { count: replies.length + 1 })}
                   </p>
                 )}
                 {chain.length > 1 && chain.some((p) => p.status !== "draft") && <ThreadStatusList chain={chain} />}
@@ -764,18 +766,18 @@ export function Composer({ request, onClose, onOpen }: { request: ComposerReques
               </div>
 
               {/* ------------------------------------------------ preview */}
-              <aside aria-label="Preview" className="scroll-quiet flex w-[392px] shrink-0 flex-col gap-3 overflow-y-auto border-l border-line bg-side px-5 py-5">
+              <aside aria-label={t("composer.preview")} className="scroll-quiet flex w-[392px] shrink-0 flex-col gap-3 overflow-y-auto border-s border-line bg-side px-5 py-5">
                 <div className="flex items-center justify-between">
-                  <h3 className="text-[12px] font-medium text-muted">Preview</h3>
+                  <h3 className="text-[12px] font-medium text-muted">{t("composer.preview")}</h3>
                   {selectedChannels.length > 1 && (
-                    <div className="flex items-center gap-1" role="radiogroup" aria-label="Preview channel">
+                    <div className="flex items-center gap-1" role="radiogroup" aria-label={t("composer.previewChannel")}>
                       {selectedChannels.map((c) => (
                         <button
                           key={c.id}
                           type="button"
                           role="radio"
                           aria-checked={previewId === c.id}
-                          aria-label={`Preview for ${c.name} on ${infoFor(c)?.name ?? c.provider}`}
+                          aria-label={t("composer.previewFor", { channel: c.name, platform: infoFor(c)?.name ?? c.provider })}
                           onClick={() => setPreviewChannel(c.id)}
                           className={`rounded-full p-0.5 ${previewId === c.id ? "ring-1 ring-ink" : "opacity-50 hover:opacity-100"}`}
                         >
@@ -798,13 +800,15 @@ export function Composer({ request, onClose, onOpen }: { request: ComposerReques
                     />
                     {infoFor(preview) && (
                       <p className="text-[12px] text-faint">
-                        {infoFor(preview)!.name} allows {infoFor(preview)!.maxLength.toLocaleString()} characters{infoFor(preview)!.supportsThreads ? " per post" : ""}. Preview is
-                        approximate.
+                        {t(infoFor(preview)!.supportsThreads ? "composer.previewAllowsPerPost" : "composer.previewAllows", {
+                          platform: infoFor(preview)!.name,
+                          max: formatNumber(infoFor(preview)!.maxLength),
+                        })}
                       </p>
                     )}
                   </>
                 ) : (
-                  <p className="py-10 text-center text-muted">Choose a channel to see how the post will look.</p>
+                  <p className="py-10 text-center text-muted">{t("composer.previewEmpty")}</p>
                 )}
               </aside>
             </div>
@@ -814,19 +818,19 @@ export function Composer({ request, onClose, onOpen }: { request: ComposerReques
               {existing && !readOnly && (
                 <Button variant={confirmDelete ? "danger" : "ghost"} onClick={remove} disabled={saving} onBlur={() => setConfirmDelete(false)}>
                   <Trash2 size={14} aria-hidden />
-                  {confirmDelete ? (replies.length ? "Click again to delete the thread" : "Click again to delete") : "Delete"}
+                  {confirmDelete ? (replies.length ? t("composer.confirmDeleteThread") : t("composer.confirmDelete")) : t("common.delete")}
                 </Button>
               )}
               {existing && (
                 <>
-                  <Button variant="ghost" onClick={() => void copy("duplicate")} disabled={saving} title="Make a draft copy of this post">
+                  <Button variant="ghost" onClick={() => void copy("duplicate")} disabled={saving} title={t("composer.duplicateTitle")}>
                     <Copy size={14} aria-hidden />
-                    Duplicate
+                    {t("composer.duplicate")}
                   </Button>
                   {["published", "failed", "needs_review"].includes(existing.status) && (
-                    <Button variant="ghost" onClick={() => void copy("republish")} disabled={saving} title="Make a new post with the same content, to send again">
+                    <Button variant="ghost" onClick={() => void copy("republish")} disabled={saving} title={t("composer.republishTitle")}>
                       <Send size={14} aria-hidden />
-                      Publish again
+                      {t("composer.republish")}
                     </Button>
                   )}
                 </>
@@ -837,27 +841,27 @@ export function Composer({ request, onClose, onOpen }: { request: ComposerReques
               {!readOnly && (
                 <>
                   <Segmented
-                    label="When to post"
+                    label={t("composer.whenToPost")}
                     value={mode}
                     onChange={setMode}
                     options={[
-                      { value: "schedule", label: "Schedule" },
-                      { value: "now", label: "Post now" },
-                      { value: "draft", label: "Draft" },
+                      { value: "schedule", label: t("composer.mode.schedule") },
+                      { value: "now", label: t("composer.mode.now") },
+                      { value: "draft", label: t("composer.mode.draft") },
                     ]}
                   />
                   {mode === "schedule" && !editing && <NextFreeSlotButton channelIds={selected} onPick={setWhen} />}
                   {mode === "schedule" && <DateTimeInput value={when} onChange={setWhen} invalid={past} />}
                   {mode === "schedule" && !editing && <RepeatPicker value={repeat} onChange={setRepeat} first={when} />}
                   <Button variant="primary" onClick={submit} busy={saving} disabled={!!blocker} title={blocker ?? undefined}>
-                    {mode === "draft" ? "Save draft" : mode === "now" ? "Post now" : editing ? "Save" : repeating ? "Schedule repeats" : "Schedule"}
+                    {mode === "draft" ? t("composer.submit.draft") : mode === "now" ? t("composer.mode.now") : editing ? t("common.save") : repeating ? t("composer.submit.repeats") : t("composer.mode.schedule")}
                   </Button>
                 </>
               )}
-              {readOnly && <Button onClick={onClose}>Close</Button>}
+              {readOnly && <Button onClick={onClose}>{t("common.close")}</Button>}
             </footer>
             {blocker && !readOnly && (selected.length > 0 || editing) && !empty && (
-              <p className="-mt-1 px-4 pb-2.5 text-right text-[12px] text-st-failed" role="status">
+              <p className="-mt-1 px-4 pb-2.5 text-end text-[12px] text-st-failed" role="status">
                 {blocker}
               </p>
             )}
@@ -959,11 +963,11 @@ function ChannelPicker({ channels, selected, onToggle, locked }: { channels: Cha
   const shown = locked ? channels.filter((c) => selected.includes(c.id)) : channels;
   return (
     <fieldset className="flex flex-col gap-2">
-      <legend className="mb-2 text-[12px] font-medium text-muted">{locked ? "Channel" : "Post to"}</legend>
+      <legend className="mb-2 text-[12px] font-medium text-muted">{locked ? t("composer.picker.channel") : t("composer.picker.postTo")}</legend>
       <div className="flex flex-wrap gap-2">
         {shown.map((c) => {
           const on = selected.includes(c.id);
-          const note = c.disabled ? "Turned off" : c.needsReconnect ? "Needs reconnecting" : null;
+          const note = c.disabled ? t("composer.picker.turnedOff") : c.needsReconnect ? t("composer.picker.needsReconnect") : null;
           return (
             <button
               key={c.id}
@@ -972,7 +976,7 @@ function ChannelPicker({ channels, selected, onToggle, locked }: { channels: Cha
               disabled={locked || (c.disabled && !on)}
               onClick={() => onToggle(c.id)}
               title={note ?? undefined}
-              className={`flex h-9 items-center gap-2 rounded-full border py-1 pr-3 pl-1 transition-colors ${on ? "border-ink bg-surface" : "border-line text-muted hover:border-line-strong"} ${locked ? "cursor-default" : ""} disabled:opacity-60`}
+              className={`flex h-9 items-center gap-2 rounded-full border py-1 pe-3 ps-1 transition-colors ${on ? "border-ink bg-surface" : "border-line text-muted hover:border-line-strong"} ${locked ? "cursor-default" : ""} disabled:opacity-60`}
             >
               <span className={on ? "" : "opacity-45 grayscale"}>
                 <Avatar channel={c} size={26} />
@@ -980,7 +984,7 @@ function ChannelPicker({ channels, selected, onToggle, locked }: { channels: Cha
               <span className={on ? "text-ink" : ""}>{c.name}</span>
               {note && (
                 <span className={`text-[11px] ${c.needsReconnect ? "text-st-review" : "text-faint"}`}>
-                  {c.needsReconnect ? <TriangleAlert size={12} aria-label={note} /> : "Off"}
+                  {c.needsReconnect ? <TriangleAlert size={12} aria-label={note} /> : t("common.off")}
                 </span>
               )}
             </button>
@@ -1005,12 +1009,12 @@ function mentionSetup(targets: Channel[], infoFor: (c: Channel) => ProviderInfo 
   if (platforms.length > 1) {
     const searchable = targets.filter((c) => infoFor(c)?.mentionSearch);
     if (!searchable.length) return null;
-    const names = [...new Set(searchable.map((c) => infoFor(c)?.name ?? c.provider))].join(" and ");
+    const names = [...new Set(searchable.map((c) => infoFor(c)?.name ?? c.provider))].join(t("composer.listAnd"));
     return {
       channelId: null,
       platform: null,
       platformName: "",
-      hint: `Accounts are searched one platform at a time. To mention someone on ${names}, write that channel’s own text in its tab above. Here, @name goes out as plain text.`,
+      hint: t("composer.mention.severalPlatforms", { platforms: names }),
     };
   }
   const info = infoFor(targets[0]);
@@ -1051,7 +1055,7 @@ function ThreadSection({
   return (
     <section aria-labelledby="thread-h" className="flex flex-col gap-2">
       <h3 id="thread-h" className="text-[12px] font-medium text-muted">
-        Thread
+        {t("composer.thread.title")}
       </h3>
       {replies.map((r, i) => (
         <ReplyEditor
@@ -1069,7 +1073,7 @@ function ThreadSection({
       ))}
       {!hasChannels ? (
         // Shown before any channel is chosen, so people know threads exist.
-        <p className="text-[12px] text-muted">Choose a channel to add more posts</p>
+        <p className="text-[12px] text-muted">{t("composer.thread.chooseChannel")}</p>
       ) : canThread ? (
         <button
           type="button"
@@ -1077,10 +1081,10 @@ function ThreadSection({
           className="flex h-8 items-center gap-1.5 self-start rounded-[6px] px-2 text-muted hover:bg-hover hover:text-ink"
         >
           <Plus size={14} aria-hidden />
-          {replies.length ? "Add another post" : "Add a second post to make a thread"}
+          {replies.length ? t("composer.thread.addAnother") : t("composer.thread.addSecond")}
         </button>
       ) : (
-        <p className="text-[12px] text-muted">{threadless.join(", ")} doesn’t take threads in Posta yet.</p>
+        <p className="text-[12px] text-muted">{t("composer.thread.noThreads", { platforms: threadless.join(", ") })}</p>
       )}
     </section>
   );
@@ -1109,13 +1113,13 @@ function ReplyEditor({
 }) {
   const delayId = useId();
   const n = measure(reply.content);
-  const label = `Post ${index + 2}`;
+  const label = t("composer.reply.label", { n: index + 2 });
   return (
     <div className="rounded-[8px] border border-line focus-within:border-line-strong">
-      <div className="flex items-center gap-2 border-b border-line py-1 pr-1 pl-3.5">
+      <div className="flex items-center gap-2 border-b border-line py-1 pe-1 ps-3.5">
         <span className="text-[12px] font-medium">{label}</span>
-        <label htmlFor={delayId} className="ml-2 text-[12px] text-muted">
-          Wait
+        <label htmlFor={delayId} className="ms-2 text-[12px] text-muted">
+          {t("composer.reply.wait")}
         </label>
         <input
           id={delayId}
@@ -1125,20 +1129,21 @@ function ReplyEditor({
           value={reply.delayMinutes}
           onChange={(e) => onChange({ delayMinutes: Math.max(0, Math.min(1440, Math.round(Number(e.target.value) || 0))) })}
           className="h-6 w-14 rounded-[5px] border border-line-strong px-1.5 text-[12px] tabular-nums outline-none focus:border-ink"
+          // i18n-ignore: an element id, not text
           aria-describedby={`${delayId}-after`}
         />
         <span id={`${delayId}-after`} className="text-[12px] text-muted">
-          minutes after the post before
+          {t("composer.reply.minutesAfter")}
         </span>
         <span className="flex-1" />
-        <span className={`text-[12px] tabular-nums ${limit && n > limit ? "font-medium text-st-failed" : "text-faint"}`}>{limit ? `${n} / ${limit.toLocaleString()}` : n}</span>
-        <IconButton label={`Move ${label.toLowerCase()} up`} disabled={index === 0} onClick={() => onMove(-1)}>
+        <span className={`text-[12px] tabular-nums ${limit && n > limit ? "font-medium text-st-failed" : "text-faint"}`}>{limit ? t("composer.countOfLimit", { n: String(n), limit: formatNumber(limit) }) : n}</span>
+        <IconButton label={t("composer.reply.moveUp", { n: index + 2 })} disabled={index === 0} onClick={() => onMove(-1)}>
           <ArrowUp size={14} />
         </IconButton>
-        <IconButton label={`Move ${label.toLowerCase()} down`} disabled={index === count - 1} onClick={() => onMove(1)}>
+        <IconButton label={t("composer.reply.moveDown", { n: index + 2 })} disabled={index === count - 1} onClick={() => onMove(1)}>
           <ArrowDown size={14} />
         </IconButton>
-        <IconButton label={`Remove ${label.toLowerCase()}`} onClick={onRemove}>
+        <IconButton label={t("composer.reply.remove", { n: index + 2 })} onClick={onRemove}>
           <X size={14} />
         </IconButton>
       </div>
@@ -1149,9 +1154,9 @@ function ReplyEditor({
         limit={limit}
         mentions={mentions}
         aria-label={label}
-        placeholder="Continue the thread"
+        placeholder={t("composer.reply.placeholder")}
       />
-      {reply.media.length > 0 && <p className="px-3.5 pb-2 text-[12px] text-muted">Keeps its {reply.media.length === 1 ? "attachment" : `${reply.media.length} attachments`}.</p>}
+      {reply.media.length > 0 && <p className="px-3.5 pb-2 text-[12px] text-muted">{t("composer.reply.keepsAttachments", { count: reply.media.length })}</p>}
     </div>
   );
 }
@@ -1205,13 +1210,13 @@ function ChannelSettings({
         aria-expanded={open}
         aria-controls={bodyId}
         onClick={() => setOpen((o) => !o)}
-        className="flex h-10 w-full items-center gap-2 rounded-[8px] px-3.5 text-left hover:bg-subtle"
+        className="flex h-10 w-full items-center gap-2 rounded-[8px] px-3.5 text-start hover:bg-subtle"
       >
         <PlatformMark provider={channel.provider} size={14} />
         <span className="font-medium">
-          {info?.name ?? channel.provider} settings
+          {t("composer.settings.title", { platform: info?.name ?? channel.provider })}
         </span>
-        <span className="truncate text-muted">for {channel.name}</span>
+        <span className="truncate text-muted">{t("composer.settings.forChannel", { channel: channel.name })}</span>
         <span className="flex-1" />
         <ChevronDown size={15} className={`text-muted transition-transform ${open ? "rotate-180" : ""}`} aria-hidden />
       </button>
@@ -1226,31 +1231,30 @@ function ChannelSettings({
               value={lockedOff(f.key) ? false : value[f.key]}
               onChange={(v) => set(f.key, v)}
               disabled={disabled || lockedOff(f.key)}
-              lockedNote={lockedOff(f.key) ? `Turned off for this account in its ${info?.name ?? "platform"} settings.` : undefined}
+              lockedNote={lockedOff(f.key) ? t("composer.settings.lockedNote", { platform: info?.name ?? t("composer.settings.platformFallback") }) : undefined}
             />
           ))}
           {problem && problem.code !== "media_host_required" && (
             <p className="text-[12px] text-st-failed" role="alert">
-              {problem.message}
+              {coreText(problem.code, problem.message)}
             </p>
           )}
           {tiktok && (
             <p className="text-[12px] text-muted">
-              By posting, you agree to TikTok’s{" "}
-              <a href="https://www.tiktok.com/legal/page/global/music-usage-confirmation/en" target="_blank" rel="noreferrer" className="underline underline-offset-2">
-                Music Usage Confirmation
-              </a>
-              {value.brand_content_toggle ? (
-                <>
-                  {" "}and{" "}
-                  <a href="https://www.tiktok.com/legal/page/global/bc-policy/en" target="_blank" rel="noreferrer" className="underline underline-offset-2">
-                    Branded Content Policy
+              {tr(value.brand_content_toggle ? "composer.tiktok.agreeBranded" : "composer.tiktok.agree", {
+                music: (
+                  <a href="https://www.tiktok.com/legal/page/global/music-usage-confirmation/en" target="_blank" rel="noreferrer" className="underline underline-offset-2">
+                    {t("composer.tiktok.music")}
                   </a>
-                </>
-              ) : null}
-              .
+                ),
+                branded: (
+                  <a href="https://www.tiktok.com/legal/page/global/bc-policy/en" target="_blank" rel="noreferrer" className="underline underline-offset-2">
+                    {t("composer.tiktok.branded")}
+                  </a>
+                ),
+              })}
               {value.disclose && (value.brand_organic_toggle || value.brand_content_toggle) ? (
-                <> Your post will be labelled “{value.brand_content_toggle ? "Paid partnership" : "Promotional content"}”.</>
+                <> {t("composer.tiktok.labelled", { label: value.brand_content_toggle ? t("composer.tiktok.paidPartnership") : t("composer.tiktok.promotional") })}</>
               ) : null}
             </p>
           )}
@@ -1279,7 +1283,7 @@ function useCreatorInfo(channelId: string, enabled: boolean): CreatorState {
     api
       .creatorInfo(channelId)
       .then((info) => live && setState({ info, error: null, loading: false }))
-      .catch((e: Error) => live && setState({ info: null, error: e.message, loading: false }));
+      .catch((e: Error) => live && setState({ info: null, error: errorText(e), loading: false }));
     return () => {
       live = false;
     };
@@ -1292,33 +1296,40 @@ function CreatorFacts({ state, platform }: { state: CreatorState; platform: stri
   if (state.loading)
     return (
       <p className="text-[12px] text-muted" role="status">
-        Checking your {platform} account…
+        {t("composer.creator.checking", { platform })}
       </p>
     );
   if (state.error || !state.info)
     return (
       <div className="flex items-start justify-between gap-3 rounded-[6px] bg-danger-bg px-3 py-2 text-[12px]" role="alert">
         <p className="text-st-failed">
-          Couldn’t load your {platform} account details, so the choices below may not match what {platform} allows. {state.error}
+          {t("composer.creator.loadFailed", { platform })} {state.error}
         </p>
         <button type="button" onClick={state.retry} className="shrink-0 font-medium underline underline-offset-2">
-          Try again
+          {t("common.tryAgain")}
         </button>
       </div>
     );
   const c = state.info;
-  const off = [c.commentDisabled && "comments", c.duetDisabled && "Duet", c.stitchDisabled && "Stitch"].filter(Boolean) as string[];
+  // i18n-ignore: Duet and Stitch are TikTok feature names
+  const off = [c.commentDisabled && t("composer.creator.comments"), c.duetDisabled && "Duet", c.stitchDisabled && "Stitch"].filter(Boolean) as string[];
   const minutes = c.maxVideoPostDurationSec ? Math.floor(c.maxVideoPostDurationSec / 60) : null;
   return (
     <div className="rounded-[6px] bg-hover px-3 py-2 text-[12px]">
       <p>
-        Posting as <span className="font-medium">{c.nickname ?? c.username ?? "this account"}</span>
+        {tr("composer.creator.postingAs", { name: <span className="font-medium">{c.nickname ?? c.username ?? t("composer.creator.thisAccount")}</span> })}
         {c.username && c.nickname ? <span className="text-muted"> @{c.username}</span> : null}
       </p>
       <p className="mt-0.5 text-muted">
-        {c.privacyLevelOptions.length ? `Who can see it: ${c.privacyLevelOptions.map((o) => o.label).join(", ")}.` : `${platform} offered no privacy choices for this account.`}
-        {off.length ? ` Turned off for this account: ${off.join(", ")}.` : ""}
-        {minutes ? ` Videos up to ${minutes} minute${minutes === 1 ? "" : "s"}${c.maxVideoPostDurationSec! % 60 ? ` ${c.maxVideoPostDurationSec! % 60} s` : ""}.` : ""}
+        {c.privacyLevelOptions.length ? t("composer.creator.whoCanSee", { options: c.privacyLevelOptions.map((o) => o.label).join(", ") }) : t("composer.creator.noPrivacy", { platform })}
+        {off.length ? ` ${t("composer.creator.turnedOff", { features: off.join(", ") })}` : ""}
+        {minutes
+          ? ` ${
+              c.maxVideoPostDurationSec! % 60
+                ? t("composer.creator.videoMaxSeconds", { count: minutes, seconds: c.maxVideoPostDurationSec! % 60 })
+                : t("composer.creator.videoMax", { count: minutes })
+            }`
+          : ""}
       </p>
     </div>
   );
@@ -1333,7 +1344,7 @@ function useToolOptions(channelId: string, tool: string | null | undefined) {
     api
       .settingOptions(channelId, tool)
       .then((options) => live && setState({ options, error: null }))
-      .catch((e: Error) => live && setState({ options: [], error: e.message }));
+      .catch((e: Error) => live && setState({ options: [], error: errorText(e) }));
     return () => {
       live = false;
     };
@@ -1359,7 +1370,7 @@ function SettingInput({
 }) {
   const id = useId();
   const tool = useToolOptions(channelId, field.kind === "select" ? field.optionsTool : null);
-  const hintText = tool.error ? `Couldn’t load the choices. ${tool.error}` : (lockedNote ?? field.hint);
+  const hintText = tool.error ? t("composer.field.choicesFailed", { error: tool.error }) : (lockedNote ?? field.hint);
   const hint = hintText ? (
     <p id={`${id}-hint`} className={`mt-0.5 text-[12px] ${tool.error ? "text-st-failed" : "text-muted"}`}>
       {hintText}
@@ -1387,7 +1398,7 @@ function SettingInput({
           onClick={() => onChange(!on)}
           className={`relative mt-0.5 h-5 w-9 shrink-0 rounded-full transition-colors ${on ? "bg-switch-on" : "bg-track"}`}
         >
-          <span className={`absolute top-0.5 left-0.5 h-4 w-4 rounded-full bg-white shadow-sm transition-transform ${on ? "translate-x-4" : ""}`} />
+          <span className={`absolute top-0.5 start-0.5 h-4 w-4 rounded-full bg-white shadow-sm transition-transform ${on ? "translate-x-4 rtl:-translate-x-4" : ""}`} />
         </button>
       </div>
     );
@@ -1410,7 +1421,7 @@ function SettingInput({
       >
         {(field.defaultValue === undefined || field.defaultValue === null || !text) && (
           <option value="" disabled={field.required}>
-            {loading ? "Loading…" : field.required ? "Choose" : "None"}
+            {loading ? t("composer.field.loading") : field.required ? t("composer.field.choose") : t("composer.field.none")}
           </option>
         )}
         {options.map((o) => (
@@ -1455,7 +1466,7 @@ function SettingInput({
     <div>
       <label htmlFor={id} className="mb-1 block font-medium">
         {field.label}
-        {field.required && <span className="text-muted"> (required)</span>}
+        {field.required && <span className="text-muted">{t("composer.field.required")}</span>}
       </label>
       {control}
       {hint}
@@ -1472,11 +1483,11 @@ function ProblemPanel({ post }: { post: Post }) {
     api
       .attempts(post.id)
       .then(setLog)
-      .catch((e: Error) => setError(e.message));
+      .catch((e: Error) => setError(errorText(e)));
   }, [post.id]);
   const review = post.status === "needs_review";
   const message =
-    post.error ?? (review ? "Posta isn’t sure whether this post went out. Check the platform before sending it again." : "This post couldn’t be sent.");
+    post.error ?? (review ? t("composer.problem.review") : t("composer.problem.failed"));
   return (
     <div className="rounded-[8px] border border-danger-line bg-danger-bg" role="alert">
       <div className="flex items-start gap-3 px-3 py-2.5">
@@ -1484,7 +1495,7 @@ function ProblemPanel({ post }: { post: Post }) {
         <div className="flex-1">
           <p className="text-danger-ink">{message}</p>
           <p className="mt-1 text-[12px] text-danger-ink/80">
-            {review ? "To send it again, pick a time and click Save." : "Fix the problem, then pick a time and click Save to try again."}
+            {review ? t("composer.problem.reviewHint") : t("composer.problem.failedHint")}
           </p>
         </div>
         <button
@@ -1493,23 +1504,23 @@ function ProblemPanel({ post }: { post: Post }) {
           onClick={() => setOpen((o) => !o)}
           className="flex h-6 shrink-0 items-center gap-1 rounded-[5px] px-1.5 text-[12px] font-medium text-danger-ink hover:bg-danger-hover"
         >
-          {log ? `${log.length} attempt${log.length === 1 ? "" : "s"}` : "Attempts"}
+          {log ? t("composer.problem.attemptCount", { count: log.length }) : t("composer.problem.attempts")}
           <ChevronDown size={13} className={`transition-transform ${open ? "rotate-180" : ""}`} aria-hidden />
         </button>
       </div>
       {open && (
         <div className="border-t border-danger-line px-3 py-2.5">
           {error ? (
-            <p className="text-[12px] text-st-failed">Couldn’t load the attempt log. {error}</p>
+            <p className="text-[12px] text-st-failed">{t("composer.problem.logFailed", { error })}</p>
           ) : !log ? (
             <Spinner />
           ) : log.length === 0 ? (
-            <p className="text-[12px] text-muted">No attempts recorded yet.</p>
+            <p className="text-[12px] text-muted">{t("composer.problem.noAttempts")}</p>
           ) : (
             <ol className="flex flex-col gap-1.5">
               {log.map((a, i) => (
                 <li key={i} className="flex gap-3 text-[12px]">
-                  <span className="w-[72px] shrink-0 text-muted tabular-nums">Attempt {a.attempt}</span>
+                  <span className="w-[72px] shrink-0 text-muted tabular-nums">{t("composer.problem.attemptN", { n: String(a.attempt) })}</span>
                   <span className={`w-[58px] shrink-0 font-medium ${a.outcome === "ok" ? "text-st-published" : a.outcome === "failed" ? "text-st-failed" : "text-st-review"}`}>
                     {outcomeLabel(a.outcome)}
                   </span>
@@ -1525,8 +1536,9 @@ function ProblemPanel({ post }: { post: Post }) {
 }
 
 function outcomeLabel(o: string) {
-  const map: Record<string, string> = { ok: "Sent", failed: "Failed", retry: "Retrying", running: "Sending", unknown: "Unclear" };
-  return map[o] ?? o.charAt(0).toUpperCase() + o.slice(1).replace(/_/g, " ");
+  if (o === "ok" || o === "failed" || o === "retry" || o === "running" || o === "unknown") return t(`composer.outcome.${o}`);
+  // An outcome this version doesn't know: the core's own word.
+  return o.charAt(0).toUpperCase() + o.slice(1).replace(/_/g, " ");
 }
 
 const toRef = (m: Media): MediaRef => ({ id: m.id, path: m.path, mime: m.mime, alt: m.alt ?? null, thumbnailId: m.thumbnailId ?? null, thumbnailMs: m.thumbnailMs ?? null });
@@ -1548,7 +1560,7 @@ function MediaSection({
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (open && !library) api.listMedia().then(setLibrary).catch((e: Error) => setError(e.message));
+    if (open && !library) api.listMedia().then(setLibrary).catch((e: Error) => setError(errorText(e)));
   }, [open, library]);
 
   const add = (m: Media) => {
@@ -1563,13 +1575,13 @@ function MediaSection({
       onChange([...media, ...added.map(toRef)]);
       setLibrary(null);
     } catch (e) {
-      setError((e as Error).message);
+      setError(errorText(e));
     }
   };
 
   return (
-    <section aria-label="Media" className="flex flex-col gap-2">
-      <h3 className="text-[12px] font-medium text-muted">Media</h3>
+    <section aria-label={t("composer.media.title")} className="flex flex-col gap-2">
+      <h3 className="text-[12px] font-medium text-muted">{t("composer.media.title")}</h3>
       <div className="flex flex-wrap gap-2">
         {media.map((m) => (
           <div key={m.id} className="group relative h-[72px] w-[72px]">
@@ -1578,9 +1590,9 @@ function MediaSection({
             {!disabled && (
               <button
                 type="button"
-                aria-label="Remove from post"
+                aria-label={t("composer.media.removeFromPost")}
                 onClick={() => onChange(media.filter((x) => x.id !== m.id))}
-                className="absolute -top-1.5 -right-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-ink text-on-ink opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
+                className="absolute -top-1.5 -end-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-ink text-on-ink opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
               >
                 <X size={11} />
               </button>
@@ -1592,28 +1604,28 @@ function MediaSection({
             type="button"
             onClick={() => setOpen((o) => !o)}
             aria-expanded={open}
-            aria-label="Add media"
+            aria-label={t("composer.media.add")}
             className="flex h-[72px] w-[72px] flex-col items-center justify-center gap-1 rounded-[8px] border border-dashed border-line-strong text-[11px] text-muted hover:border-ink hover:text-ink"
           >
             <Plus size={16} aria-hidden />
-            Add
+            {t("common.add")}
           </button>
         )}
       </div>
       {open && (
         <div className="anim-fade rounded-[8px] border border-line p-3">
           <div className="mb-2 flex items-center justify-between">
-            <p className="text-[12px] text-muted">From your library</p>
+            <p className="text-[12px] text-muted">{t("composer.media.fromLibrary")}</p>
             <Button size="sm" variant="ghost" onClick={() => void upload()}>
               <Upload size={13} aria-hidden />
-              Upload from computer
+              {t("composer.media.upload")}
             </Button>
           </div>
           {error && <p className="mb-2 text-[12px] text-st-failed">{error}</p>}
           {!library ? (
             <Spinner />
           ) : library.length === 0 ? (
-            <p className="text-muted">Your library is empty. Upload a photo or video to use it here.</p>
+            <p className="text-muted">{t("composer.media.libraryEmpty")}</p>
           ) : (
             <div className="grid grid-cols-[repeat(auto-fill,minmax(56px,1fr))] gap-1.5">
               {library.map((m) => {
@@ -1623,7 +1635,7 @@ function MediaSection({
                     key={m.id}
                     type="button"
                     aria-pressed={on}
-                    aria-label={m.alt ?? `${m.mime.startsWith("video/") ? "Video" : "Photo"} from ${format(new Date(m.createdAt), "d MMM")}`}
+                    aria-label={m.alt ?? t(m.mime.startsWith("video/") ? "composer.media.videoFrom" : "composer.media.photoFrom", { date: formatDate(new Date(m.createdAt), "d MMM") })}
                     onClick={() => (on ? onChange(media.filter((x) => x.id !== m.id)) : add(m))}
                     className={`aspect-square overflow-hidden rounded-[6px] ${on ? "ring-2 ring-ink ring-offset-1" : "hover:opacity-80"}`}
                   >
@@ -1657,7 +1669,7 @@ function DateTimeInput({ value, onChange, invalid }: { value: Date; onChange: (d
   return (
     <div className="flex items-center gap-1.5">
       <label htmlFor={dateId} className="sr-only">
-        Date
+        {t("composer.date")}
       </label>
       <input
         id={dateId}
@@ -1673,7 +1685,7 @@ function DateTimeInput({ value, onChange, invalid }: { value: Date; onChange: (d
         }}
       />
       <label htmlFor={timeId} className="sr-only">
-        Time
+        {t("composer.time")}
       </label>
       <input
         id={timeId}
@@ -1692,11 +1704,12 @@ function DateTimeInput({ value, onChange, invalid }: { value: Date; onChange: (d
   );
 }
 
-const SEND_FROM: Record<SendFrom, { icon: ReactNode; label: string }> = {
-  this_computer: { icon: <Laptop size={14} aria-hidden />, label: "this computer" },
-  platform: { icon: <Server size={14} aria-hidden />, label: "the platform" },
-  cloud: { icon: <Cloud size={14} aria-hidden />, label: "Posta cloud" },
+const SEND_FROM: Record<SendFrom, { icon: ReactNode }> = {
+  this_computer: { icon: <Laptop size={14} aria-hidden /> },
+  platform: { icon: <Server size={14} aria-hidden /> },
+  cloud: { icon: <Cloud size={14} aria-hidden /> },
 };
+const sendFromPlace = (from: SendFrom): string => t(`composer.sendFrom.place.${from}`);
 
 function SendFromLine({
   channels,
@@ -1723,14 +1736,14 @@ function SendFromLine({
   const parts = [...groups.entries()].map(([from, list]) => {
     const names = list.map((c) => provider(c.provider)?.name ?? c.provider);
     const unique = [...new Set(names)].join(", ");
-    return { from, text: groups.size > 1 ? `${unique} from ${SEND_FROM[from].label}` : `Sends from ${SEND_FROM[from].label}` };
+    return { from, text: groups.size > 1 ? t("composer.sendFrom.group", { platforms: unique, place: sendFromPlace(from) }) : t("composer.sendFrom.single", { place: sendFromPlace(from) }) };
   });
   return (
     <p className="flex min-w-0 items-center gap-2 text-[12px] text-muted" title={groups.size > 1 ? parts.map((p) => p.text).join("; ") : undefined}>
       <span className="shrink-0">{SEND_FROM[parts[0].from].icon}</span>
       <span className="truncate">
-        {groups.size > 1 ? `Sends: ${parts.map((p) => p.text).join("; ")}` : parts[0].text}
-        {needsComputer && `. Keep it on and awake ${whenLabel(when)}.`}
+        {groups.size > 1 ? t("composer.sendFrom.several", { parts: parts.map((p) => p.text).join("; ") }) : parts[0].text}
+        {needsComputer && t("composer.sendFrom.keepAwake", { when: whenLabel(when) })}
       </span>
     </p>
   );

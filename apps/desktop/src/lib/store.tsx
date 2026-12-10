@@ -3,6 +3,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
 import * as api from "./api";
+import { errorText } from "../i18n";
 import type { Channel, Customer, ProviderInfo, SchedulerStatus } from "./types";
 
 interface Store {
@@ -62,7 +63,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       setCustomers(g);
       setLoadError(null);
     } catch (e) {
-      setLoadError((e as Error).message);
+      setLoadError(errorText(e));
     }
   }, []);
 

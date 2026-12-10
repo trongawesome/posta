@@ -8,14 +8,16 @@
 // and otherwise what the value means (latest, average per day, total).
 
 import { useId, useMemo, useState } from "react";
-import { format, parseISO } from "date-fns";
+import { parseISO } from "date-fns";
+import { t, tr } from "../i18n";
+import { formatDate, formatNumber } from "../i18n/format";
 import { ArrowDownRight, ArrowUpRight, RefreshCw } from "lucide-react";
 import type { AnalyticsBreakdown, AnalyticsMetric, AnalyticsStatus, PermissionHint } from "../lib/types";
 import { navigate } from "../lib/store";
 import { Button, EmptyState, IconButton } from "./ui";
 
-const compact = new Intl.NumberFormat(undefined, { notation: "compact", maximumFractionDigits: 1 });
-const full = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 });
+const compact = { format: (v: number) => formatNumber(v, { notation: "compact", maximumFractionDigits: 1 }) };
+const full = { format: (v: number) => formatNumber(v, { maximumFractionDigits: 2 }) };
 
 /** 12.4K, 980, 3.2M; percentages keep one decimal. */
 export function formatValue(v: number | null | undefined, m?: Pick<AnalyticsMetric, "percent">): string {
@@ -30,7 +32,7 @@ export const isSeries = (m: AnalyticsMetric) => m.data.length > 1;
 
 const day = (s: string) => {
   try {
-    return format(parseISO(s), "d MMM");
+    return formatDate(parseISO(s), "d MMM");
   } catch {
     return s;
   }
@@ -42,14 +44,14 @@ function context(m: AnalyticsMetric, single?: string): { text: string; change?: 
   if (m.previous && m.total !== null) {
     const before = m.previous.total;
     const title = `${day(m.previous.from)} – ${day(m.previous.to)}: ${formatValue(before, m)}`;
-    if (before === 0) return { text: m.total === 0 ? "No change" : "New this period", title };
+    if (before === 0) return { text: m.total === 0 ? t("analytics.noChange") : t("analytics.newThisPeriod"), title };
     const change = ((m.total - before) / Math.abs(before)) * 100;
-    return { text: `${Math.abs(change).toFixed(change !== 0 && Math.abs(change) < 10 ? 1 : 0)}% vs. ${formatValue(before, m)}`, change, title };
+    return { text: t("analytics.changeVs", { change: Math.abs(change).toFixed(change !== 0 && Math.abs(change) < 10 ? 1 : 0), before: formatValue(before, m) }), change, title };
   }
-  if (m.aggregation === "latest") return { text: isSeries(m) ? "Latest value" : "As of today" };
-  if (m.aggregation === "average") return { text: isSeries(m) ? "Average per day" : "Average" };
-  if (isSeries(m) && m.total !== null) return { text: `${formatValue(m.total / m.data.length, m)} per day` };
-  return { text: "This period" };
+  if (m.aggregation === "latest") return { text: isSeries(m) ? t("analytics.latestValue") : t("analytics.asOfToday") };
+  if (m.aggregation === "average") return { text: isSeries(m) ? t("analytics.averagePerDay") : t("analytics.average") };
+  if (isSeries(m) && m.total !== null) return { text: t("analytics.valuePerDay", { value: formatValue(m.total / m.data.length, m) }) };
+  return { text: t("analytics.thisPeriod") };
 }
 
 function Sparkline({ data }: { data: { value: number }[] }) {
@@ -99,7 +101,7 @@ export function MetricCard({
       <p className={`mt-1 flex items-center gap-1 text-[12px] ${up ? "text-st-published" : down ? "text-st-failed" : "text-muted"}`} title={c.title}>
         {up && <ArrowUpRight size={13} aria-hidden />}
         {down && <ArrowDownRight size={13} aria-hidden />}
-        {c.change !== undefined && <span className="sr-only">{up ? "Up" : "Down"}</span>}
+        {c.change !== undefined && <span className="sr-only">{up ? t("analytics.up") : t("analytics.down")}</span>}
         {c.text}
       </p>
     </>
@@ -144,6 +146,7 @@ export function LineChart({ metric, height = 220 }: { metric: AnalyticsMetric; h
         viewBox={`0 0 ${w} ${height}`}
         className="h-auto w-full select-none"
         role="img"
+        // i18n-ignore: an element id, not text
         aria-labelledby={`${id}-t`}
         onMouseLeave={() => setHover(null)}
         onMouseMove={(e) => {
@@ -154,7 +157,7 @@ export function LineChart({ metric, height = 220 }: { metric: AnalyticsMetric; h
         }}
       >
         <title id={`${id}-t`}>
-          {metric.label}, {day(data[0].date)} to {day(data[data.length - 1].date)}
+          {t("analytics.chartTitle", { metric: metric.label, from: day(data[0].date), to: day(data[data.length - 1].date) })}
         </title>
         <defs>
           <linearGradient id={`${id}-g`} x1="0" y1="0" x2="0" y2="1">
@@ -189,7 +192,7 @@ export function LineChart({ metric, height = 220 }: { metric: AnalyticsMetric; h
           className="pointer-events-none absolute top-1 rounded-[6px] bg-ink px-2 py-1 text-[12px] whitespace-nowrap text-on-ink tabular-nums"
           style={{ left: `${(x(hover) / w) * 100}%`, transform: `translateX(${hover > data.length / 2 ? "-105%" : "5%"})` }}
         >
-          {day(h.date)}: {formatValue(h.value, metric)}
+          {t("analytics.chartPoint", { day: day(h.date), value: formatValue(h.value, metric) })}
         </div>
       )}
     </figure>
@@ -202,7 +205,7 @@ export function Breakdown({ breakdown, metric }: { breakdown: AnalyticsBreakdown
   const max = Math.max(...breakdown.values.map((v) => v.value), 1);
   return (
     <div>
-      <p className="mb-2 text-[12px] text-muted">{/ by /i.test(metric.label) ? metric.label : `${metric.label} by ${breakdown.label.toLowerCase()}`}</p>
+      <p className="mb-2 text-[12px] text-muted">{/ by /i.test(metric.label) ? metric.label : t("analytics.breakdownBy", { metric: metric.label, breakdown: breakdown.label.toLowerCase() })}</p>
       <ul className="flex flex-col gap-1.5">
         {breakdown.values.map((p) => (
           <li key={p.label} className="grid grid-cols-[110px_1fr_64px] items-center gap-3">
@@ -210,7 +213,7 @@ export function Breakdown({ breakdown, metric }: { breakdown: AnalyticsBreakdown
             <span className="h-1.5 overflow-hidden rounded-full bg-hover">
               <span className="block h-full rounded-full bg-ink" style={{ width: `${(p.value / max) * 100}%`, opacity: p.value ? 1 : 0 }} />
             </span>
-            <span className="text-right text-muted tabular-nums">
+            <span className="text-end text-muted tabular-nums">
               {formatValue(p.value)} <span className="text-faint">{Math.round((p.value / total) * 100)}%</span>
             </span>
           </li>
@@ -242,15 +245,15 @@ export function StatusPanel({
   const reconnect = () =>
     navigate({ name: "channel-setup", provider, reconnect: channelId, options: permission ? [permission.option] : undefined });
   if (status === "notAvailable")
-    return <EmptyState title={`No statistics from ${platform}`} body={reason ?? undefined} />;
+    return <EmptyState title={t("analytics.noStatsFrom", { platform })} body={reason ?? undefined} />;
   if (status === "tryLater")
     return (
       <EmptyState
-        title={`${platform} asked Posta to wait`}
+        title={t("analytics.askedToWait", { platform })}
         body={reason ?? undefined}
         action={
           <Button onClick={onRetry}>
-            <RefreshCw size={13} aria-hidden /> Try again
+            <RefreshCw size={13} aria-hidden /> {t("common.tryAgain")}
           </Button>
         }
       />
@@ -258,50 +261,50 @@ export function StatusPanel({
   if (status === "needsReconnect")
     return (
       <EmptyState
-        title="This channel needs reconnecting"
+        title={t("analytics.needsReconnect")}
         body={reason ?? undefined}
         action={
           <Button variant="primary" onClick={reconnect}>
-            Reconnect channel
+            {t("analytics.reconnectChannel")}
           </Button>
         }
       />
     );
   return (
     <div className="mx-auto my-10 w-full max-w-[460px] rounded-[10px] border border-line p-5">
-      <p className="font-medium">Statistics need one more permission</p>
+      <p className="font-medium">{t("analytics.needsPermissionTitle")}</p>
       <p className="mt-1 text-muted">
-        {permission ? `This channel was connected without the permission ${platform} needs before Posta can read statistics.` : reason}
+        {permission ? t("analytics.needsPermissionBody", { platform }) : reason}
       </p>
       {permission && (
-        <ol className="mt-4 flex list-decimal flex-col gap-1.5 pl-5 text-ink-soft">
+        <ol className="mt-4 flex list-decimal flex-col gap-1.5 ps-5 text-ink-soft">
           <li>
-            Add {permission.permissions.map((p, i) => (
-              <span key={p}>
-                {i > 0 && " and "}
-                <code className="rounded bg-hover px-1 py-px font-mono text-[12px]">{p}</code>
-              </span>
-            ))}{" "}
-            to your {platform} developer app.
+            {tr("analytics.permissionAdd", {
+              platform,
+              permissions: permission.permissions.map((p, i) => (
+                <span key={p}>
+                  {i > 0 && t("analytics.permissionAnd")}
+                  <code className="rounded bg-hover px-1 py-px font-mono text-[12px]">{p}</code>
+                </span>
+              )),
+            })}
           </li>
-          <li>
-            Reconnect the channel with <span className="font-medium">{permission.label || "the statistics choice"}</span> turned on.
-          </li>
+          <li>{tr("analytics.permissionReconnect", { choice: <span className="font-medium">{permission.label || t("analytics.theStatisticsChoice")}</span> })}</li>
         </ol>
       )}
       <div className="mt-5 flex gap-2">
         <Button variant="primary" onClick={reconnect}>
-          Reconnect channel
+          {t("analytics.reconnectChannel")}
         </Button>
         <Button variant="ghost" onClick={onRetry}>
-          Check again
+          {t("analytics.checkAgain")}
         </Button>
       </div>
     </div>
   );
 }
 
-export function RefreshButton({ busy, onClick, label = "Read again from the platform" }: { busy: boolean; onClick: () => void; label?: string }) {
+export function RefreshButton({ busy, onClick, label = t("analytics.readAgain") }: { busy: boolean; onClick: () => void; label?: string }) {
   return (
     <IconButton label={label} onClick={onClick} disabled={busy}>
       <RefreshCw size={14} className={busy ? "animate-spin" : ""} />

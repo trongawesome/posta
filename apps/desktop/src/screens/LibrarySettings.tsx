@@ -3,15 +3,16 @@ import { unzoned, zoned } from "../lib/zone";
 // (tags, templates, signatures, sets).
 
 import { useEffect, useState, type ReactNode } from "react";
-import { format } from "date-fns";
 import { Pencil, Repeat2, Trash2 } from "lucide-react";
 import * as api from "../lib/api";
 import { useStore } from "../lib/store";
-import { REPEAT_PRESETS, WEEKDAYS, WEEKDAYS_SHORT, describeRepeat, repeatProblem } from "../lib/repeat";
+import { REPEAT_PRESETS, describeRepeat, presetLabel, weekdays, repeatProblem } from "../lib/repeat";
 import { PlatformMark } from "../lib/platforms";
 import { isHtml, plainToHtml, previewText, toPlainText } from "../lib/text";
 import type { PostSet, Repeat, Series, Signature, Tag, Template } from "../lib/types";
 import { Button, ErrorNote, IconButton, Spinner, TextField, Toggle, useToast } from "../components/ui";
+import { errorText, t } from "../i18n";
+import { formatDate } from "../i18n/format";
 
 function Section({ title, description, action, children }: { title: string; description?: ReactNode; action?: ReactNode; children: ReactNode }) {
   return (
@@ -38,7 +39,7 @@ function useList<T>(load: () => Promise<T[]>) {
     let live = true;
     load()
       .then((x) => live && setItems(x))
-      .catch((e: Error) => live && setError(e.message));
+      .catch((e: Error) => live && setError(errorText(e)));
     return () => {
       live = false;
     };
@@ -68,7 +69,7 @@ function DeleteButton({ label, onDelete }: { label: string; onDelete: () => Prom
   if (confirm)
     return (
       <Button size="sm" variant="danger" onClick={() => void onDelete()} onBlur={() => setConfirm(false)} autoFocus>
-        Delete
+        {t("common.delete")}
       </Button>
     );
   return (
@@ -85,7 +86,7 @@ export function RecurringPosts() {
   const toast = useToast();
   const { items, error, reload, setError } = useList(api.listSeries);
   const [editing, setEditing] = useState<string | null>(null);
-  if (!items && !error) return <Spinner label="Loading recurring posts" />;
+  if (!items && !error) return <Spinner label={t("librarySettings.loadingRecurring")} />;
   const running = (items ?? []).filter((s) => !s.stoppedAt);
   const stopped = (items ?? []).filter((s) => s.stoppedAt);
 
@@ -93,11 +94,12 @@ export function RecurringPosts() {
     try {
       const r = await api.stopSeries(s.id);
       const n = r.onPlatform.length;
-      toast(`Stopped. ${r.replaced} upcoming post${r.replaced === 1 ? "" : "s"} deleted${n ? `; ${n} already handed to the platform ${n === 1 ? "stays" : "stay"}` : ""}.`);
+      const deleted = t("librarySettings.upcomingDeleted", { count: r.replaced });
+      toast(n ? t("librarySettings.stoppedKept", { deleted, kept: t("librarySettings.handedStay", { count: n }) }) : t("librarySettings.stopped", { deleted }));
       postsChanged();
       reload();
     } catch (e) {
-      setError((e as Error).message);
+      setError(errorText(e));
     }
   };
 
@@ -105,10 +107,10 @@ export function RecurringPosts() {
     <Row key={s.id}>
       <Repeat2 size={15} className="mt-0.5 shrink-0 text-muted" aria-hidden />
       <div className="min-w-0 flex-1">
-        <p className="truncate">{previewText(s.post.content) || "(no text)"}</p>
+        <p dir="auto" className="truncate">{previewText(s.post.content) || t("librarySettings.noText")}</p>
         <p className="mt-0.5 flex flex-wrap items-center gap-x-2 text-[12px] text-muted">
           <span>
-            {describeRepeat(s.repeat)} at {format(zoned(s.startsAt), "HH:mm")}
+            {t("librarySettings.ruleAt", { rule: describeRepeat(s.repeat), time: formatDate(zoned(s.startsAt), "HH:mm") })}
           </span>
           <span className="flex items-center gap-1">
             {s.post.channelIds.map((id) => {
@@ -120,13 +122,15 @@ export function RecurringPosts() {
         </p>
         <p className="mt-0.5 text-[12px] text-muted">
           {s.stoppedAt
-            ? `Stopped ${format(new Date(s.stoppedAt), "d MMM yyyy")}`
-            : `Next: ${[s.lastAt, ...s.upcoming]
-                .map((d) => zoned(d))
-                .filter((d) => unzoned(d).getTime() > Date.now() - 60_000)
-                .slice(0, 3)
-                .map((d) => format(d, "EEE d MMM"))
-                .join(", ")}`}
+            ? t("librarySettings.stoppedOn", { date: formatDate(new Date(s.stoppedAt), "d MMM yyyy") })
+            : t("librarySettings.next", {
+                dates: [s.lastAt, ...s.upcoming]
+                  .map((d) => zoned(d))
+                  .filter((d) => unzoned(d).getTime() > Date.now() - 60_000)
+                  .slice(0, 3)
+                  .map((d) => formatDate(d, "EEE d MMM"))
+                  .join(t("repeat.weekdaySeparator")),
+              })}
         </p>
         {editing === s.id && (
           <SeriesEditor
@@ -140,7 +144,7 @@ export function RecurringPosts() {
       </div>
       {!s.stoppedAt && editing !== s.id && (
         <div className="flex shrink-0 items-center gap-1">
-          <IconButton label="Edit recurring post" onClick={() => setEditing(s.id)}>
+          <IconButton label={t("librarySettings.editRecurring")} onClick={() => setEditing(s.id)}>
             <Pencil size={14} />
           </IconButton>
           <StopButton onStop={() => stop(s)} />
@@ -152,18 +156,18 @@ export function RecurringPosts() {
   return (
     <>
       <Section
-        title="Recurring posts"
-        description="Each time comes as a real post in the calendar. Only the next one is made ahead of time; times missed while this computer was off wait for you, like other late posts."
+        title={t("librarySettings.recurringTitle")}
+        description={t("librarySettings.recurringDescription")}
       >
         {error && <ErrorNote message={error} onRetry={reload} />}
         {running.length ? (
           <ul>{running.map(card)}</ul>
         ) : (
-          <p className="text-muted">No recurring posts. In a new post, pick a time and choose how it repeats next to it.</p>
+          <p className="text-muted">{t("librarySettings.noRecurring")}</p>
         )}
       </Section>
       {stopped.length > 0 && (
-        <Section title="Stopped" description="Posts already sent stay in the calendar.">
+        <Section title={t("librarySettings.stoppedTitle")} description={t("librarySettings.stoppedDescription")}>
           <ul>{stopped.map(card)}</ul>
         </Section>
       )}
@@ -175,7 +179,7 @@ function StopButton({ onStop }: { onStop: () => Promise<void> }) {
   const [confirm, setConfirm] = useState(false);
   return (
     <Button size="sm" variant={confirm ? "danger" : "secondary"} onClick={() => (confirm ? void onStop() : setConfirm(true))} onBlur={() => setConfirm(false)}>
-      {confirm ? "Click again to stop" : "Stop"}
+      {confirm ? t("librarySettings.clickAgainToStop") : t("librarySettings.stop")}
     </Button>
   );
 }
@@ -202,23 +206,23 @@ function SeriesEditor({ series, onDone }: { series: Series; onDone: () => void }
         repeat: JSON.stringify(repeat) !== JSON.stringify(series.repeat) ? repeat : undefined,
       });
       const notes = [
-        r.keptEdited.length ? `${r.keptEdited.length} edited on its own kept as it is` : "",
-        r.onPlatform.length ? `${r.onPlatform.length} already on the platform not changed; change it there` : "",
+        r.keptEdited.length ? t("librarySettings.keptEdited", { count: r.keptEdited.length }) : "",
+        r.onPlatform.length ? t("librarySettings.onPlatformUnchanged", { count: r.onPlatform.length }) : "",
       ].filter(Boolean);
-      toast(`Saved${notes.length ? `. ${notes.join(". ")}.` : ""}`);
+      toast(notes.length ? t("librarySettings.savedWithNotes", { notes: notes.join(t("librarySettings.noteSeparator")) }) : t("librarySettings.saved"));
       postsChanged();
       onDone();
     } catch (e) {
-      setError((e as Error).message);
+      setError(errorText(e));
     } finally {
       setBusy(false);
     }
   };
   return (
     <div className="mt-3 flex flex-col gap-3 rounded-[8px] border border-line p-3">
-      <TextArea label="Text" value={text} onChange={setText} />
+      <TextArea label={t("librarySettings.text")} value={text} onChange={setText} />
       <label className="flex items-center gap-2">
-        <span className="text-[13px] font-medium">Repeats</span>
+        <span className="text-[13px] font-medium">{t("librarySettings.repeats")}</span>
         <select
           value={repeat.kind === "weekly" ? "weekly" : String(presetIndex)}
           onChange={(e) => setRepeat(e.target.value === "weekly" ? { kind: "weekly", weekdays: repeat.kind === "weekly" ? repeat.weekdays : [0] } : REPEAT_PRESETS[Number(e.target.value)].repeat)}
@@ -226,23 +230,23 @@ function SeriesEditor({ series, onDone }: { series: Series; onDone: () => void }
         >
           {presetIndex < 0 && repeat.kind !== "weekly" && <option value="-1">{describeRepeat(repeat)}</option>}
           {REPEAT_PRESETS.map((p, i) => (
-            <option key={p.label} value={String(i)}>
-              {p.label}
+            <option key={p.key} value={String(i)}>
+              {presetLabel(p.repeat)}
             </option>
           ))}
-          <option value="weekly">On days of the week…</option>
+          <option value="weekly">{t("library.onWeekdays")}</option>
         </select>
       </label>
       {repeat.kind === "weekly" && (
-        <div className="flex gap-1" role="group" aria-label="Days of the week">
-          {WEEKDAYS_SHORT.map((d, i) => {
+        <div className="flex gap-1" role="group" aria-label={t("library.daysOfWeek")}>
+          {weekdays("short").map((d, i) => {
             const on = repeat.weekdays.includes(i);
             return (
               <button
                 key={d}
                 type="button"
                 aria-pressed={on}
-                aria-label={WEEKDAYS[i]}
+                aria-label={weekdays()[i]}
                 onClick={() => setRepeat({ kind: "weekly", weekdays: on ? repeat.weekdays.filter((x) => x !== i) : [...repeat.weekdays, i].sort() })}
                 className={`h-7 w-10 rounded-[6px] border text-[12px] ${on ? "border-ink bg-ink text-on-ink" : "border-line-strong bg-surface hover:bg-hover"}`}
               >
@@ -252,14 +256,14 @@ function SeriesEditor({ series, onDone }: { series: Series; onDone: () => void }
           })}
         </div>
       )}
-      <p className="text-[12px] text-muted">Upcoming posts are replaced. Posts you edited on their own, and posts already handed to the platform, stay as they are.</p>
+      <p className="text-[12px] text-muted">{t("librarySettings.seriesNote")}</p>
       {(error || problem) && <ErrorNote message={error ?? problem!} />}
       <div className="flex justify-end gap-2">
         <Button size="sm" variant="ghost" onClick={onDone}>
-          Cancel
+          {t("common.cancel")}
         </Button>
         <Button size="sm" variant="primary" onClick={() => void save()} busy={busy} disabled={!!problem}>
-          Save changes
+          {t("librarySettings.saveChanges")}
         </Button>
       </div>
     </div>
@@ -293,62 +297,62 @@ function Tags() {
       postsChanged();
       reload();
     } catch (e) {
-      setError((e as Error).message);
+      setError(errorText(e));
     }
   };
   return (
-    <Section title="Tags" description="Group posts by campaign or topic. Filter the calendar by a tag.">
+    <Section title={t("librarySettings.tagsTitle")} description={t("librarySettings.tagsDescription")}>
       {error && <ErrorNote message={error} />}
       <ul>
-        {(items ?? []).map((t: Tag) => (
-          <Row key={t.id}>
-            <div className="mt-0.5 flex shrink-0 gap-0.5" role="radiogroup" aria-label={`Colour of ${t.name}`}>
+        {(items ?? []).map((tag: Tag) => (
+          <Row key={tag.id}>
+            <div className="mt-0.5 flex shrink-0 gap-0.5" role="radiogroup" aria-label={t("librarySettings.colourOf", { name: tag.name })}>
               {COLORS.map((c) => (
                 <button
                   key={c}
                   type="button"
                   role="radio"
-                  aria-checked={t.color === c}
+                  aria-checked={tag.color === c}
                   aria-label={c}
-                  onClick={() => void run(() => api.saveTag({ id: t.id, name: t.name, color: c }))}
-                  className={`h-4 w-4 rounded-full ${t.color === c ? "ring-2 ring-ink ring-offset-1" : ""}`}
+                  onClick={() => void run(() => api.saveTag({ id: tag.id, name: tag.name, color: c }))}
+                  className={`h-4 w-4 rounded-full ${tag.color === c ? "ring-2 ring-ink ring-offset-1" : ""}`}
                   style={{ background: c }}
                 />
               ))}
             </div>
             <div className="min-w-0 flex-1">
-              {renaming?.id === t.id ? (
+              {renaming?.id === tag.id ? (
                 <form
                   className="flex gap-1"
                   onSubmit={(e) => {
                     e.preventDefault();
-                    void run(() => api.saveTag({ id: t.id, name: renaming.name, color: t.color })).then(() => setRenaming(null));
+                    void run(() => api.saveTag({ id: tag.id, name: renaming.name, color: tag.color })).then(() => setRenaming(null));
                   }}
                 >
                   <input
                     autoFocus
-                    aria-label="New name"
+                    aria-label={t("librarySettings.newName")}
                     value={renaming.name}
-                    onChange={(e) => setRenaming({ id: t.id, name: e.target.value })}
+                    onChange={(e) => setRenaming({ id: tag.id, name: e.target.value })}
                     className="h-7 flex-1 rounded-[6px] border border-line-strong px-2 outline-none focus:border-ink"
                   />
                   <Button size="sm" type="submit">
-                    Rename
+                    {t("librarySettings.rename")}
                   </Button>
                 </form>
               ) : (
                 <>
-                  <span className="font-medium">{t.name}</span>
-                  <span className="ml-2 text-[12px] text-muted">
-                    {t.posts} post{t.posts === 1 ? "" : "s"}
+                  <span className="font-medium">{tag.name}</span>
+                  <span className="ms-2 text-[12px] text-muted">
+                    {t("librarySettings.tagPosts", { count: tag.posts })}
                   </span>
                 </>
               )}
             </div>
-            <IconButton label={`Rename ${t.name}`} onClick={() => setRenaming({ id: t.id, name: t.name })}>
+            <IconButton label={t("librarySettings.renameItem", { name: tag.name })} onClick={() => setRenaming({ id: tag.id, name: tag.name })}>
               <Pencil size={14} />
             </IconButton>
-            <DeleteButton label={`Delete ${t.name}`} onDelete={() => run(() => api.deleteTag(t.id))} />
+            <DeleteButton label={t("librarySettings.deleteItem", { name: tag.name })} onDelete={() => run(() => api.deleteTag(tag.id))} />
           </Row>
         ))}
       </ul>
@@ -360,14 +364,14 @@ function Tags() {
         }}
       >
         <input
-          aria-label="New tag"
-          placeholder="New tag"
+          aria-label={t("librarySettings.newTag")}
+          placeholder={t("librarySettings.newTag")}
           value={name}
           onChange={(e) => setName(e.target.value)}
           className="h-8 flex-1 rounded-[6px] border border-line-strong bg-surface px-2.5 outline-none focus:border-ink"
         />
         <Button size="sm" type="submit" disabled={!name.trim()}>
-          Add tag
+          {t("librarySettings.addTag")}
         </Button>
       </form>
     </Section>
@@ -391,13 +395,13 @@ function NamedTextForm({
   const [error, setError] = useState<string | null>(null);
   return (
     <div className="flex flex-col gap-3 rounded-[8px] border border-line p-3">
-      <TextField label="Name" value={v.name} onChange={(name) => setV((x) => ({ ...x, name }))} autoFocus />
-      <TextArea label="Text" value={v.content} onChange={(content) => setV((x) => ({ ...x, content }))} />
+      <TextField label={t("librarySettings.name")} value={v.name} onChange={(name) => setV((x) => ({ ...x, name }))} autoFocus />
+      <TextArea label={t("librarySettings.text")} value={v.content} onChange={(content) => setV((x) => ({ ...x, content }))} />
       {extra}
       {error && <ErrorNote message={error} />}
       <div className="flex justify-end gap-2">
         <Button size="sm" variant="ghost" onClick={onCancel}>
-          Cancel
+          {t("common.cancel")}
         </Button>
         <Button
           size="sm"
@@ -410,13 +414,13 @@ function NamedTextForm({
             try {
               await onSave(v);
             } catch (e) {
-              setError((e as Error).message);
+              setError(errorText(e));
             } finally {
               setBusy(false);
             }
           }}
         >
-          Save
+          {t("common.save")}
         </Button>
       </div>
     </div>
@@ -428,11 +432,11 @@ function Templates() {
   const [open, setOpen] = useState<Template | "new" | null>(null);
   return (
     <Section
-      title="Templates"
-      description="Text to start a post from. Insert one from Templates above the post text."
+      title={t("librarySettings.templatesTitle")}
+      description={t("librarySettings.templatesDescription")}
       action={
         <Button size="sm" onClick={() => setOpen("new")}>
-          New template
+          {t("librarySettings.newTemplate")}
         </Button>
       }
     >
@@ -449,32 +453,32 @@ function Templates() {
         />
       )}
       <ul>
-        {(items ?? []).map((t) =>
-          open !== "new" && open?.id === t.id ? (
-            <li key={t.id} className="py-3">
+        {(items ?? []).map((tpl) =>
+          open !== "new" && open?.id === tpl.id ? (
+            <li key={tpl.id} className="py-3">
               <NamedTextForm
-                initial={t}
+                initial={tpl}
                 onCancel={() => setOpen(null)}
                 onSave={async (v) => {
-                  await api.saveTemplate({ id: t.id, ...v });
+                  await api.saveTemplate({ id: tpl.id, ...v });
                   setOpen(null);
                   reload();
                 }}
               />
             </li>
           ) : (
-            <Row key={t.id}>
+            <Row key={tpl.id}>
               <div className="min-w-0 flex-1">
-                <p className="font-medium">{t.name}</p>
-                <p className="truncate text-[12px] text-muted">{t.content}</p>
+                <p className="font-medium">{tpl.name}</p>
+                <p dir="auto" className="truncate text-[12px] text-muted">{tpl.content}</p>
               </div>
-              <IconButton label={`Edit ${t.name}`} onClick={() => setOpen(t)}>
+              <IconButton label={t("librarySettings.editItem", { name: tpl.name })} onClick={() => setOpen(tpl)}>
                 <Pencil size={14} />
               </IconButton>
               <DeleteButton
-                label={`Delete ${t.name}`}
+                label={t("librarySettings.deleteItem", { name: tpl.name })}
                 onDelete={async () => {
-                  await api.deleteTemplate(t.id);
+                  await api.deleteTemplate(tpl.id);
                   reload();
                 }}
               />
@@ -482,7 +486,7 @@ function Templates() {
           ),
         )}
       </ul>
-      {items?.length === 0 && open !== "new" && <p className="text-muted">No templates yet.</p>}
+      {items?.length === 0 && open !== "new" && <p className="text-muted">{t("librarySettings.noTemplates")}</p>}
     </Section>
   );
 }
@@ -492,13 +496,13 @@ function SignatureExtra({ channelId, autoAdd, onChange }: { channelId: string | 
   return (
     <>
       <label className="flex flex-col gap-1.5">
-        <span className="text-[13px] font-medium">For</span>
+        <span className="text-[13px] font-medium">{t("librarySettings.for")}</span>
         <select
           value={channelId ?? ""}
           onChange={(e) => onChange({ channelId: e.target.value || null, autoAdd })}
           className="h-8 rounded-[6px] border border-line-strong bg-surface px-1.5 outline-none focus:border-ink"
         >
-          <option value="">Every channel</option>
+          <option value="">{t("librarySettings.everyChannelOption")}</option>
           {(channels ?? []).map((c) => (
             <option key={c.id} value={c.id}>
               {c.name}
@@ -509,8 +513,8 @@ function SignatureExtra({ channelId, autoAdd, onChange }: { channelId: string | 
       <Toggle
         checked={autoAdd}
         onChange={(v) => onChange({ channelId, autoAdd: v })}
-        label="Add to new posts on its own"
-        description="Only one signature per channel (or for every channel) does this; turning it on here turns it off on the other."
+        label={t("librarySettings.autoAdd")}
+        description={t("librarySettings.autoAddDescription")}
       />
     </>
   );
@@ -539,11 +543,11 @@ function Signatures() {
   );
   return (
     <Section
-      title="Signatures"
-      description="A line to add at the end of a post. Add one from Signatures above the post text, or let one be added on its own."
+      title={t("librarySettings.signaturesTitle")}
+      description={t("librarySettings.signaturesDescription")}
       action={
         <Button size="sm" onClick={() => start("new")}>
-          New signature
+          {t("librarySettings.newSignature")}
         </Button>
       }
     >
@@ -560,17 +564,17 @@ function Signatures() {
               <div className="min-w-0 flex-1">
                 <p className="font-medium">
                   {s.name}
-                  {s.autoAdd && <span className="ml-2 rounded-full bg-hover px-1.5 py-0.5 text-[11px] font-normal text-muted">Added on its own</span>}
+                  {s.autoAdd && <span className="ms-2 rounded-full bg-hover px-1.5 py-0.5 text-[11px] font-normal text-muted">{t("librarySettings.addedOnItsOwn")}</span>}
                 </p>
                 <p className="truncate text-[12px] text-muted">
-                  For {s.channelId ? (channel(s.channelId)?.name ?? "a removed channel") : "every channel"}: {s.content}
+                  {t("library.signatureFor", { channel: s.channelId ? (channel(s.channelId)?.name ?? t("library.removedChannel")) : t("library.everyChannel"), content: s.content })}
                 </p>
               </div>
-              <IconButton label={`Edit ${s.name}`} onClick={() => start(s)}>
+              <IconButton label={t("librarySettings.editItem", { name: s.name })} onClick={() => start(s)}>
                 <Pencil size={14} />
               </IconButton>
               <DeleteButton
-                label={`Delete ${s.name}`}
+                label={t("librarySettings.deleteItem", { name: s.name })}
                 onDelete={async () => {
                   await api.deleteSignature(s.id);
                   reload();
@@ -580,7 +584,7 @@ function Signatures() {
           ),
         )}
       </ul>
-      {items?.length === 0 && open !== "new" && <p className="text-muted">No signatures yet.</p>}
+      {items?.length === 0 && open !== "new" && <p className="text-muted">{t("librarySettings.noSignatures")}</p>}
     </Section>
   );
 }
@@ -589,7 +593,7 @@ function Sets() {
   const { channel } = useStore();
   const { items, error, reload } = useList(api.listSets);
   return (
-    <Section title="Sets" description="Channels, text, settings and tags saved together. Save one with “Save as set” in a new post, and start a post from it with Sets.">
+    <Section title={t("librarySettings.setsTitle")} description={t("librarySettings.setsDescription")}>
       {error && <ErrorNote message={error} />}
       <ul>
         {(items ?? []).map((s: PostSet) => (
@@ -601,11 +605,11 @@ function Sets() {
                   const c = channel(id);
                   return c ? <PlatformMark key={id} provider={c.provider} size={12} /> : null;
                 })}
-                <span className="truncate">{previewText(s.post.content)}</span>
+                <span dir="auto" className="truncate">{previewText(s.post.content)}</span>
               </p>
             </div>
             <DeleteButton
-              label={`Delete ${s.name}`}
+              label={t("librarySettings.deleteItem", { name: s.name })}
               onDelete={async () => {
                 await api.deleteSet(s.id);
                 reload();
@@ -614,7 +618,7 @@ function Sets() {
           </Row>
         ))}
       </ul>
-      {items?.length === 0 && <p className="text-muted">No sets yet.</p>}
+      {items?.length === 0 && <p className="text-muted">{t("librarySettings.noSets")}</p>}
     </Section>
   );
 }

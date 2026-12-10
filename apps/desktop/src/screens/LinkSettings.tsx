@@ -7,28 +7,29 @@ import * as links from "../lib/composerApi";
 import { useStore } from "../lib/store";
 import type { ShortenerService, ShortenerSettings } from "../lib/composerTypes";
 import { Button, ErrorNote, Segmented, Spinner, TextField, useToast } from "../components/ui";
+import { errorText, t } from "../i18n";
 
-const SERVICES: { id: ShortenerService; name: string; keys: string; domain: string; domainHint: string }[] = [
+const SERVICES: { id: ShortenerService; name: string; keys: string; domain: string; domainHint: () => string }[] = [
   {
     id: "dub",
     name: "Dub",
     keys: "https://app.dub.co/settings/tokens",
     domain: "dub.sh",
-    domainHint: "Leave empty to use dub.sh, or enter a domain you added at Dub.",
+    domainHint: () => t("links.domainHintDub"),
   },
   {
     id: "shortio",
     name: "Short.io",
     keys: "https://app.short.io/settings/integrations/api-key",
     domain: "",
-    domainHint: "The domain you set up at Short.io, such as go.example.com.",
+    domainHint: () => t("links.domainHintShortio"),
   },
   {
     id: "kutt",
     name: "Kutt",
     keys: "https://kutt.it/settings",
     domain: "kutt.it",
-    domainHint: "Leave empty to use kutt.it, or enter your own Kutt domain.",
+    domainHint: () => t("links.domainHintKutt"),
   },
 ];
 
@@ -59,7 +60,7 @@ export function LinkSettings() {
         setLoadError(null);
         if (s) setForm({ service: s.service, domain: s.domain === SERVICES.find((x) => x.id === s.service)?.domain ? "" : s.domain, apiUrl: s.apiUrl ?? "", apiKey: "" });
       })
-      .catch((e: Error) => setLoadError(e.message));
+      .catch((e: Error) => setLoadError(errorText(e)));
   }, [postsVersion]);
 
   const service = SERVICES.find((s) => s.id === form.service)!;
@@ -83,12 +84,12 @@ export function LinkSettings() {
         const s = await links.setLinkShortener(input());
         setSaved(s);
         setForm((f) => ({ ...f, apiKey: "" }));
-        toast(`Saved ${s.name} as your link shortener`);
+        toast(t("links.savedToast", { name: s.name }));
       } else {
         setResult({ ok: true, message: await links.testLinkShortener(input()) });
       }
     } catch (e) {
-      setResult({ ok: false, message: (e as Error).message });
+      setResult({ ok: false, message: errorText(e) });
     } finally {
       setBusy(null);
     }
@@ -105,9 +106,9 @@ export function LinkSettings() {
       setSaved(null);
       setForm(blank(form.service));
       setResult(null);
-      toast("Removed the link shortener");
+      toast(t("links.removedToast"));
     } catch (e) {
-      setResult({ ok: false, message: (e as Error).message });
+      setResult({ ok: false, message: errorText(e) });
     } finally {
       setBusy(null);
       setConfirmRemove(false);
@@ -120,47 +121,52 @@ export function LinkSettings() {
   return (
     <div className="flex flex-col gap-6">
       <section>
-        <h2 className="font-medium">Short links</h2>
+        <h2 className="font-medium">{t("links.title")}</h2>
         <p className="mt-1 text-muted">
-          With a link shortener, the composer can swap the links in a post for short ones when it is sent, and the post’s statistics show how often each was clicked.
-          Posta uses your own account: the short links and their clicks live there.
+          {t("links.description")}
         </p>
         {saved && (
           <p className="mt-3 flex items-center gap-1.5 text-[13px]">
             <Check size={14} className="text-st-published" aria-hidden />
-            Using {saved.name} with {saved.domain}
+            {t("links.using", { name: saved.name, domain: saved.domain })}
           </p>
         )}
       </section>
 
       <div className="flex flex-col gap-4">
         <div className="flex flex-col gap-1.5">
-          <span className="text-[13px] font-medium">Service</span>
-          <Segmented label="Link shortener" value={form.service} onChange={(v) => set({ ...blank(v) })} options={SERVICES.map((s) => ({ value: s.id, label: s.name }))} />
+          <span className="text-[13px] font-medium">{t("links.service")}</span>
+          <Segmented label={t("links.shortener")} value={form.service} onChange={(v) => set({ ...blank(v) })} options={SERVICES.map((s) => ({ value: s.id, label: s.name }))} />
         </div>
         <TextField
-          label="API key"
+          label={t("links.apiKey")}
           kind="password"
           value={form.apiKey}
           onChange={(v) => set({ apiKey: v })}
-          placeholder={keySaved ? "Saved. Paste a new key to replace it" : `Paste your ${service.name} API key`}
+          placeholder={keySaved ? t("links.keySaved") : t("links.pasteKey", { name: service.name })}
           hint={
             <>
-              Kept in your computer’s keychain.{" "}
+              {t("links.keptInKeychain")}{" "}
               <a href={service.keys} target="_blank" rel="noreferrer" className="inline-flex items-center gap-0.5 text-ink underline underline-offset-2">
-                Get a key from {service.name} <ExternalLink size={11} aria-hidden />
+                {t("links.getKey", { name: service.name })} <ExternalLink size={11} aria-hidden />
               </a>
             </>
           }
         />
-        <TextField label="Short link domain" value={form.domain} onChange={(v) => set({ domain: v })} placeholder={service.domain || "go.example.com"} hint={service.domainHint} />
+        <TextField
+          label={t("links.domain")}
+          value={form.domain}
+          onChange={(v) => set({ domain: v })}
+          placeholder={service.domain || "go.example.com"} // i18n-ignore: an example domain
+          hint={service.domainHint()}
+        />
         {form.service === "kutt" && (
           <TextField
-            label="Kutt server (optional)"
+            label={t("links.kuttServer")}
             value={form.apiUrl}
             onChange={(v) => set({ apiUrl: v })}
-            placeholder="https://kutt.it/api/v2"
-            hint="Only if you run Kutt yourself: the address of its API."
+            placeholder="https://kutt.it/api/v2" // i18n-ignore: the default address
+            hint={t("links.kuttServerHint")}
           />
         )}
       </div>
@@ -177,20 +183,20 @@ export function LinkSettings() {
 
       <div className="flex items-center gap-2">
         <Button variant="primary" onClick={() => void run("save")} busy={busy === "save"} disabled={!!busy || (!form.apiKey.trim() && !keySaved)}>
-          Save
+          {t("common.save")}
         </Button>
         <Button onClick={() => void run("test")} busy={busy === "test"} disabled={!!busy || (!form.apiKey.trim() && !keySaved)}>
-          Test key
+          {t("links.testKey")}
         </Button>
         <span className="flex-1" />
         {saved && (
           <Button variant={confirmRemove ? "danger" : "ghost"} onClick={() => void remove()} onBlur={() => setConfirmRemove(false)} busy={busy === "remove"} disabled={!!busy && busy !== "remove"}>
-            {confirmRemove ? "Click again to remove" : "Remove"}
+            {confirmRemove ? t("links.removeConfirm") : t("common.remove")}
           </Button>
         )}
       </div>
       <p className="text-[12px] text-faint">
-        Testing asks {service.name} to list your links; it makes no new link. Posts that already have short links keep them.
+        {t("links.testExplains", { name: service.name })}
       </p>
     </div>
   );

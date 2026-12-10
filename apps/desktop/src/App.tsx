@@ -12,6 +12,7 @@ import { Media } from "./screens/Media";
 import { Settings } from "./screens/Settings";
 import { WorkspaceSwitchHost } from "./components/WorkspaceSwitcher";
 import { requestSwitch } from "./lib/workspaceApi";
+import { t } from "./i18n";
 
 function Shell() {
   const route = useRoute();
@@ -51,7 +52,7 @@ function Shell() {
   if (!channels && loadError) {
     main = (
       <div className="m-auto w-[420px]">
-        <ErrorNote message={`Posta couldn’t load your data. ${loadError}`} onRetry={reloadChannels} />
+        <ErrorNote message={t("app.loadFailed", { error: loadError })} onRetry={reloadChannels} />
       </div>
     );
   } else if (!channels) {

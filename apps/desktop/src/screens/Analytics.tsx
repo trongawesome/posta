@@ -4,7 +4,8 @@
 // `render.analytics.tsx`; route `#/analytics[/<channel>[/post/<post>]]`.
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { format } from "date-fns";
+import { errorText, t } from "../i18n";
+import { formatDate } from "../i18n/format";
 import { ChartLine } from "lucide-react";
 import * as api from "../lib/api";
 import { navigate, useStore } from "../lib/store";
@@ -26,7 +27,7 @@ function ChannelList({ channels, selected }: { channels: Channel[]; selected: st
         type="button"
         aria-current={selected === c.id ? "true" : undefined}
         onClick={() => navigate({ name: "analytics", channel: c.id })}
-        className={`flex h-10 w-full items-center gap-2.5 rounded-[6px] px-2 text-left transition-colors ${selected === c.id ? "bg-selected" : "hover:bg-hover"}`}
+        className={`flex h-10 w-full items-center gap-2.5 rounded-[6px] px-2 text-start transition-colors ${selected === c.id ? "bg-selected" : "hover:bg-hover"}`}
       >
         <Avatar channel={c} size={24} />
         <span className="min-w-0 flex-1">
@@ -37,11 +38,11 @@ function ChannelList({ channels, selected }: { channels: Channel[]; selected: st
     </li>
   );
   return (
-    <nav aria-label="Channels" className="scroll-quiet flex w-[232px] shrink-0 flex-col gap-4 overflow-y-auto border-r border-line px-2 py-3">
+    <nav aria-label={t("analytics.channels")} className="scroll-quiet flex w-[232px] shrink-0 flex-col gap-4 overflow-y-auto border-e border-line px-2 py-3">
       <ul className="flex flex-col gap-0.5">{withStats.map((c) => item(c, false))}</ul>
       {without.length > 0 && (
         <div>
-          <p className="px-2 pb-1 text-[11px] font-medium text-faint">No statistics in Posta</p>
+          <p className="px-2 pb-1 text-[11px] font-medium text-faint">{t("analytics.noStatsInPosta")}</p>
           <ul className="flex flex-col gap-0.5">{without.map((c) => item(c, true))}</ul>
         </div>
       )}
@@ -53,24 +54,24 @@ function PublishedPosts({ channel, platform, posts, onOpen }: { channel: Channel
   if (!posts) return null;
   return (
     <section className="mt-8">
-      <h2 className="mb-2 font-medium">Published posts</h2>
+      <h2 className="mb-2 font-medium">{t("analytics.publishedPosts")}</h2>
       {posts.length === 0 ? (
-        <p className="text-muted">Nothing published on this channel from Posta yet. Post statistics appear here once a post goes out.</p>
+        <p className="text-muted">{t("analytics.nothingPublished")}</p>
       ) : (
         <ul className="divide-y divide-line rounded-[8px] border border-line">
           {posts.slice(0, 20).map((p) => (
             <li key={p.id}>
-              <button type="button" onClick={() => onOpen(p)} className="flex w-full items-center gap-3 px-3.5 py-2.5 text-left transition-colors hover:bg-hover">
-                <span className="w-[92px] shrink-0 text-[12px] text-muted tabular-nums">{p.publishedAt ? format(new Date(p.publishedAt), "d MMM, HH:mm") : ""}</span>
-                <span className="min-w-0 flex-1 truncate">{p.content || "(no text)"}</span>
-                <span className="shrink-0 text-[12px] text-muted">Statistics</span>
+              <button type="button" onClick={() => onOpen(p)} className="flex w-full items-center gap-3 px-3.5 py-2.5 text-start transition-colors hover:bg-hover">
+                <span className="w-[92px] shrink-0 text-[12px] text-muted tabular-nums">{p.publishedAt ? formatDate(new Date(p.publishedAt), "d MMM, HH:mm") : ""}</span>
+                <span dir="auto" className="min-w-0 flex-1 truncate">{p.content || t("analytics.noText")}</span>
+                <span className="shrink-0 text-[12px] text-muted">{t("analytics.statistics")}</span>
               </button>
             </li>
           ))}
         </ul>
       )}
       <p className="mt-2 text-[12px] text-faint">
-        Statistics come from {platform} for posts Posta published to {channel.name}.
+        {t("analytics.statsSource", { platform, channel: channel.name })}
       </p>
     </section>
   );
@@ -100,7 +101,7 @@ function ChannelStats({ channel, postId }: { channel: Channel; postId?: string }
       try {
         setData(await api.channelAnalytics(channel.id, days, refresh));
       } catch (e) {
-        setError((e as Error).message);
+        setError(errorText(e));
       } finally {
         setBusy(false);
       }
@@ -146,18 +147,18 @@ function ChannelStats({ channel, postId }: { channel: Channel; postId?: string }
         description={
           data?.status === "ok"
             ? snapshot
-              ? `${platform} · as of ${format(new Date(data.to), "d MMM yyyy")}`
-              : `${platform} · ${format(new Date(data.from), "d MMM")} – ${format(new Date(data.to), "d MMM yyyy")}`
+              ? t("analytics.asOf", { platform, date: formatDate(new Date(data.to), "d MMM yyyy") })
+              : t("analytics.range", { platform, from: formatDate(new Date(data.from), "d MMM"), to: formatDate(new Date(data.to), "d MMM yyyy") })
             : platform
         }
       >
         {support && (
           <>
             <Segmented
-              label="Period"
+              label={t("analytics.period")}
               value={String(days)}
               onChange={(v) => setDays(Number(v))}
-              options={ranges.map((d) => ({ value: String(d), label: `${d} days` }))}
+              options={ranges.map((d) => ({ value: String(d), label: t("analytics.days", { count: d }) }))}
             />
             <RefreshButton busy={busy} onClick={() => void load(true)} />
           </>
@@ -168,7 +169,7 @@ function ChannelStats({ channel, postId }: { channel: Channel; postId?: string }
         {error && <ErrorNote message={error} onRetry={() => void load()} />}
         {!data && !error && (
           <div className="flex justify-center py-16">
-            <Spinner label={`Reading from ${platform}`} />
+            <Spinner label={t("analytics.readingFrom", { platform })} />
           </div>
         )}
         {data && data.status !== "ok" && (
@@ -185,8 +186,8 @@ function ChannelStats({ channel, postId }: { channel: Channel; postId?: string }
         {data?.status === "ok" && metrics.length === 0 && (
           <EmptyState
             icon={<ChartLine size={22} />}
-            title="No statistics for this period"
-            body={`${platform} reported nothing for these ${days} days. New Pages and accounts can take a day or two to show numbers. If you expected some, try reconnecting the channel.`}
+            title={t("analytics.noStatsPeriod")}
+            body={t("analytics.noStatsPeriodBody", { platform, count: days })}
           />
         )}
         {data?.status === "ok" && metrics.length > 0 && (
@@ -202,8 +203,8 @@ function ChannelStats({ channel, postId }: { channel: Channel; postId?: string }
                 <div className="mb-2 flex items-baseline justify-between gap-3">
                   <h2 className="font-medium">{selected.label}</h2>
                   <p className="text-[12px] text-muted tabular-nums">
-                    {selected.aggregation === "average" ? "Average" : "Total"} {formatValue(selected.total, selected)}
-                    {selected.previous && ` · previous ${days} days ${formatValue(selected.previous.total, selected)}`}
+                    {selected.aggregation === "average" ? t("analytics.averageValue", { value: formatValue(selected.total, selected) }) : t("analytics.totalValue", { value: formatValue(selected.total, selected) })}
+                    {selected.previous && t("analytics.previousDays", { count: days, value: formatValue(selected.previous.total, selected) })}
                   </p>
                 </div>
                 <LineChart metric={selected} />
@@ -218,12 +219,12 @@ function ChannelStats({ channel, postId }: { channel: Channel; postId?: string }
 
             {data.fetchedAt && (
               <p className="mt-4 text-[12px] text-faint">
-                Read from {platform} at {format(new Date(data.fetchedAt), "HH:mm")}. Posta keeps it for an hour; use the refresh button to read it again.
+                {t("analytics.readAtRefresh", { platform, time: formatDate(new Date(data.fetchedAt), "HH:mm") })}
                 {snapshot
-                  ? ` ${platform} gives these counts as of now, so the period doesn't change them.`
+                  ? ` ${t("analytics.snapshotNote", { platform })}`
                   : postTotals
-                    ? ` These are the totals of the posts published in these ${days} days.${data.comparesPrevious ? "" : ` ${platform} doesn't give the period before, so there is no comparison.`}`
-                    : !data.comparesPrevious && ` ${platform} doesn't give the period before, so there is no comparison.`}
+                    ? ` ${t("analytics.postTotalsNote", { count: days })}${data.comparesPrevious ? "" : ` ${t("analytics.noComparison", { platform })}`}`
+                    : !data.comparesPrevious && ` ${t("analytics.noComparison", { platform })}`}
               </p>
             )}
           </>
@@ -250,8 +251,8 @@ export function Analytics({ channelId, postId }: { channelId?: string; postId?: 
   if (!channel)
     return (
       <div className="flex flex-1 flex-col">
-        <PageHeader title="Analytics" />
-        <EmptyState icon={<ChartLine size={22} />} title="No channels yet" body="Connect a channel to see its statistics here." />
+        <PageHeader title={t("analytics.title")} />
+        <EmptyState icon={<ChartLine size={22} />} title={t("analytics.noChannels")} body={t("analytics.noChannelsBody")} />
       </div>
     );
 

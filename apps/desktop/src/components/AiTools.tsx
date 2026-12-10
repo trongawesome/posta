@@ -12,6 +12,7 @@ import type { Media } from "../lib/types";
 import { isBlank, plainToHtml, toPlainText } from "../lib/text";
 import { aiProviderName } from "../screens/AiSettings";
 import { Button, ErrorNote, IconButton, Segmented } from "./ui";
+import { errorText, t, tr } from "../i18n";
 
 type Tool = "rewrite" | "write" | "thread" | "picture";
 
@@ -43,18 +44,14 @@ export interface AiToolsProps {
   onOpenSettings: () => void;
 }
 
-const ACTIONS: { id: RewriteAction; label: string }[] = [
-  { id: "improve", label: "Improve" },
-  { id: "shorten", label: "Shorten" },
-  { id: "lengthen", label: "Make longer" },
-  { id: "fix", label: "Fix spelling and grammar" },
-];
-const TONES: { value: AiTone; label: string }[] = [
-  { value: "friendly", label: "Friendly" },
-  { value: "professional", label: "Professional" },
-  { value: "playful", label: "Playful" },
-];
-const LANGUAGES = ["English", "Spanish", "French", "German", "Dutch", "Italian", "Portuguese", "Japanese"];
+const ACTIONS = ["improve", "shorten", "lengthen", "fix"] as const satisfies readonly RewriteAction[];
+const actionLabel = (a: (typeof ACTIONS)[number]) => t(`aiTools.action.${a}`);
+const TONE_VALUES: AiTone[] = ["friendly", "professional", "playful"];
+const tones = (): { value: AiTone; label: string }[] => TONE_VALUES.map((v) => ({ value: v, label: t(`aiTools.tone.${v as "friendly" | "professional" | "playful"}`) }));
+/** Sent to the AI as written (English names); shown in the interface language. */
+// i18n-ignore: values sent to the AI, shown through languageLabel
+const LANGUAGES = ["English", "Spanish", "French", "German", "Dutch", "Italian", "Portuguese", "Japanese"] as const;
+const languageLabel = (l: string) => t(`aiTools.language.${l as (typeof LANGUAGES)[number]}`);
 
 /** Plain text as TipTap inline content: text and line breaks. */
 const inline = (s: string) =>
@@ -83,37 +80,37 @@ export function AiTools(props: AiToolsProps) {
         setSettings(s);
         setLoadError(null);
       })
-      .catch((e: Error) => setLoadError(e.message));
+      .catch((e: Error) => setLoadError(errorText(e)));
   }, [open]);
 
   const tools: { id: Tool; label: string; icon: ReactNode }[] = [
-    { id: "rewrite", label: "Rewrite", icon: <Wand2 size={13} aria-hidden /> },
-    { id: "write", label: "Write a post", icon: <PenLine size={13} aria-hidden /> },
-    { id: "thread", label: "Make a thread", icon: <ListOrdered size={13} aria-hidden /> },
-    { id: "picture", label: "Make a picture", icon: <ImagePlus size={13} aria-hidden /> },
+    { id: "rewrite", label: t("aiTools.rewrite"), icon: <Wand2 size={13} aria-hidden /> },
+    { id: "write", label: t("aiTools.writePost"), icon: <PenLine size={13} aria-hidden /> },
+    { id: "thread", label: t("aiTools.makeThread"), icon: <ListOrdered size={13} aria-hidden /> },
+    { id: "picture", label: t("aiTools.makePicture"), icon: <ImagePlus size={13} aria-hidden /> },
   ];
 
   return (
     <div className="flex flex-col gap-2">
-      <div className="flex flex-wrap items-center gap-1" role="toolbar" aria-label="AI tools">
-        <span className="mr-1 inline-flex items-center gap-1 text-[12px] font-medium text-muted">
+      <div className="flex flex-wrap items-center gap-1" role="toolbar" aria-label={t("aiTools.toolbar")}>
+        <span className="me-1 inline-flex items-center gap-1 text-[12px] font-medium text-muted">
           <Sparkles size={13} aria-hidden />
-          AI
+          {t("aiTools.ai")}
         </span>
-        {tools.map((t) => (
-          <Button key={t.id} size="sm" variant="ghost" aria-pressed={open === t.id} className={open === t.id ? "bg-hover text-ink" : ""} onClick={() => setOpen((o) => (o === t.id ? null : t.id))}>
-            {t.icon}
-            {t.label}
+        {tools.map((tool) => (
+          <Button key={tool.id} size="sm" variant="ghost" aria-pressed={open === tool.id} className={open === tool.id ? "bg-hover text-ink" : ""} onClick={() => setOpen((o) => (o === tool.id ? null : tool.id))}>
+            {tool.icon}
+            {tool.label}
           </Button>
         ))}
       </div>
       {open && (
-        <section aria-label={tools.find((t) => t.id === open)?.label} className="anim-pop rounded-[8px] border border-line bg-side/60 p-3">
+        <section aria-label={tools.find((tool) => tool.id === open)?.label} className="anim-pop rounded-[8px] border border-line bg-side/60 p-3">
           <div className="mb-2 flex items-start gap-2">
             <p className="flex-1 text-[12px] text-muted">
-              {settings?.ready ? `Your text is sent to ${aiProviderName(settings)} only when you press a button here. Nothing is sent otherwise.` : ""}
+              {settings?.ready ? t("aiTools.sentOnlyHere", { provider: aiProviderName(settings) }) : ""}
             </p>
-            <IconButton label="Close AI tools" onClick={() => setOpen(null)}>
+            <IconButton label={t("aiTools.close")} onClick={() => setOpen(null)}>
               <X size={14} />
             </IconButton>
           </div>
@@ -141,13 +138,13 @@ function NeedsSetup({ picture, postIsEmpty, onOpenSettings }: { picture: boolean
     <div className="flex flex-col gap-2">
       <p>
         {picture
-          ? "To make pictures, set up a picture service in Settings → AI. Anthropic doesn’t make pictures; OpenAI and similar services do."
-          : "To use AI writing, add your own AI key in Settings → AI. You pay the AI company directly for what you use, usually a fraction of a cent per post."}
+          ? t("aiTools.setupPictures")
+          : t("aiTools.setupWriting")}
       </p>
-      {!postIsEmpty && <p className="text-[12px] text-muted">Going to Settings closes this post. Save it as a draft first if you want to keep it.</p>}
+      {!postIsEmpty && <p className="text-[12px] text-muted">{t("aiTools.settingsClosesPost")}</p>}
       <div>
         <Button size="sm" onClick={onOpenSettings}>
-          Open Settings → AI
+          {t("aiTools.openSettings")}
         </Button>
       </div>
     </div>
@@ -167,7 +164,7 @@ function useRequest() {
       const v = await f();
       if (n === seq.current) done(v);
     } catch (e) {
-      if (n === seq.current) setError((e as Error).message);
+      if (n === seq.current) setError(errorText(e));
     } finally {
       if (n === seq.current) setBusy(false);
     }
@@ -185,7 +182,7 @@ function Waiting({ onStop, what }: { onStop: () => void; what: string }) {
       <span className="inline-block h-3 w-3 animate-spin rounded-full border-2 border-line-strong border-t-ink" aria-hidden />
       {what}
       <button type="button" className="text-ink underline underline-offset-2" onClick={onStop}>
-        Stop waiting
+        {t("aiTools.stopWaiting")}
       </button>
     </div>
   );
@@ -243,7 +240,7 @@ function Rewrite({ editor, text, textKey, limit, platforms }: AiToolsProps) {
       // The selection must still hold the text the suggestion was made from.
       const now = range.to <= editor.state.doc.content.size ? editor.state.doc.textBetween(range.from, range.to, "\n") : null;
       if (now !== suggestion.original) {
-        req.setError("The text changed since you asked. Ask again to get a new suggestion.");
+        req.setError(t("aiTools.textChanged"));
         return;
       }
       if (how === "replace") editor.chain().focus().insertContentAt(range, inline(suggestion.text)).run();
@@ -261,32 +258,28 @@ function Rewrite({ editor, text, textKey, limit, platforms }: AiToolsProps) {
     <div className="flex flex-col gap-3">
       <p className="text-[13px]">
         {empty ? (
-          "Write something first, or select part of the text, then choose what to do with it."
+          t("aiTools.writeFirst")
         ) : partial ? (
-          <>
-            Works on the <strong className="font-medium">selected text</strong> ({[...selected].length} characters).
-          </>
+          tr("aiTools.worksOnSelection", { selection: <strong className="font-medium">{t("aiTools.selectedTextStrong")}</strong>, count: [...selected].length })
         ) : (
-          <>
-            Works on the <strong className="font-medium">whole post</strong>. Select part of the text to change only that.
-          </>
+          tr("aiTools.worksOnWholePost", { post: <strong className="font-medium">{t("aiTools.wholePostStrong")}</strong> })
         )}
-        {limit && !partial ? ` Keeps it within ${limit.toLocaleString()} characters${platforms.length ? ` (${platforms.join(", ")})` : ""}.` : ""}
+        {limit && !partial ? " " + (platforms.length ? t("aiTools.keepsWithinPlatforms", { count: limit, platforms: platforms.join(", ") }) : t("aiTools.keepsWithin", { count: limit })) : ""}
       </p>
       <div className="flex flex-wrap items-center gap-1.5">
         {ACTIONS.map((a) => (
-          <Button key={a.id} size="sm" disabled={empty || req.busy} onClick={() => ask(a.id, a.label)}>
-            {a.label}
+          <Button key={a} size="sm" disabled={empty || req.busy} onClick={() => ask(a, actionLabel(a))}>
+            {actionLabel(a)}
           </Button>
         ))}
       </div>
       <div className="flex flex-wrap items-center gap-1.5">
-        <Segmented label="Tone" value={tone} onChange={setTone} options={TONES} />
-        <Button size="sm" disabled={empty || req.busy} onClick={() => ask("tone", `${TONES.find((t) => t.value === tone)?.label} tone`)}>
-          Change tone
+        <Segmented label={t("aiTools.tone")} value={tone} onChange={setTone} options={tones()} />
+        <Button size="sm" disabled={empty || req.busy} onClick={() => ask("tone", t("aiTools.toneWhat", { tone: tones().find((o) => o.value === tone)?.label ?? "" }))}>
+          {t("aiTools.changeTone")}
         </Button>
         <label className="sr-only" htmlFor="ai-language">
-          Language
+          {t("aiTools.language")}
         </label>
         <select
           id="ai-language"
@@ -295,32 +288,34 @@ function Rewrite({ editor, text, textKey, limit, platforms }: AiToolsProps) {
           className="h-7 rounded-[6px] border border-line-strong bg-surface px-2 text-[12px] outline-none focus:border-ink"
         >
           {LANGUAGES.map((l) => (
-            <option key={l}>{l}</option>
+            <option key={l} value={l}>
+              {languageLabel(l)}
+            </option>
           ))}
         </select>
-        <Button size="sm" disabled={empty || req.busy} onClick={() => ask("translate", `Translated into ${language}`)}>
-          Translate
+        <Button size="sm" disabled={empty || req.busy} onClick={() => ask("translate", t("aiTools.translatedInto", { language: languageLabel(language) }))}>
+          {t("aiTools.translate")}
         </Button>
       </div>
-      {req.busy && <Waiting onStop={req.stop} what="Asking the AI…" />}
+      {req.busy && <Waiting onStop={req.stop} what={t("aiTools.asking")} />}
       {req.error && <ErrorNote message={req.error} />}
       {suggestion && (
         <div className="flex flex-col gap-2">
           <div className="grid gap-2 sm:grid-cols-2">
-            <Column title={suggestion.range ? "Selected text" : "Your post"}>{suggestion.original}</Column>
-            <Column title={`Suggestion: ${suggestion.what}`} highlight footer={limit && !suggestion.range ? `${count.toLocaleString()} of ${limit.toLocaleString()} characters` : undefined} over={!!limit && !suggestion.range && count > limit}>
+            <Column title={suggestion.range ? t("aiTools.selectedText") : t("aiTools.yourPost")}>{suggestion.original}</Column>
+            <Column title={t("aiTools.suggestion", { what: suggestion.what })} highlight footer={limit && !suggestion.range ? t("aiTools.countOfMax", { count, max: limit }) : undefined} over={!!limit && !suggestion.range && count > limit}>
               {suggestion.text}
             </Column>
           </div>
           <div className="flex flex-wrap items-center gap-1.5">
             <Button size="sm" variant="primary" onClick={() => apply("replace")}>
-              Replace
+              {t("aiTools.replace")}
             </Button>
             <Button size="sm" onClick={() => apply("below")}>
-              Insert below
+              {t("aiTools.insertBelow")}
             </Button>
             <Button size="sm" variant="ghost" onClick={() => setSuggestion(null)}>
-              Discard
+              {t("aiTools.discard")}
             </Button>
           </div>
         </div>
@@ -374,64 +369,64 @@ function Write({ channelIds, text, hasOwnTexts, onUseDraft }: AiToolsProps) {
     >
       <div className="flex flex-col gap-1.5">
         <label htmlFor="ai-topic" className="text-[13px] font-medium">
-          Write a post about…
+          {t("aiTools.writeAbout")}
         </label>
         <textarea
           id="ai-topic"
           value={topic}
           onChange={(e) => setTopic(e.target.value)}
           rows={2}
-          placeholder="Our spring sale starts Monday: 20% off all plants"
+          placeholder={t("aiTools.topicPlaceholder")}
           className="resize-y rounded-[8px] border border-line-strong bg-surface px-3 py-2 outline-none placeholder:text-faint focus:border-ink"
         />
       </div>
       <div className="flex flex-wrap items-end gap-3">
         <div className="flex flex-col gap-1.5">
-          <span className="text-[12px] font-medium">Tone</span>
-          <Segmented label="Tone" value={tone} onChange={setTone} options={[{ value: "any", label: "Any" }, ...TONES]} />
+          <span className="text-[12px] font-medium">{t("aiTools.tone")}</span>
+          <Segmented label={t("aiTools.tone")} value={tone} onChange={setTone} options={[{ value: "any", label: t("aiTools.tone.any") }, ...tones()]} />
         </div>
         <div className="flex min-w-[200px] flex-1 flex-col gap-1.5">
           <label htmlFor="ai-audience" className="text-[12px] font-medium">
-            For whom <span className="font-normal text-muted">(optional)</span>
+            {tr("aiTools.forWhom", { optional: <span className="font-normal text-muted">{t("aiTools.optionalParen")}</span> })}
           </label>
           <input
             id="ai-audience"
             value={audience}
             onChange={(e) => setAudience(e.target.value)}
-            placeholder="Local customers, gardeners…"
+            placeholder={t("aiTools.audiencePlaceholder")}
             className="h-8 rounded-[6px] border border-line-strong bg-surface px-2.5 outline-none placeholder:text-faint focus:border-ink"
           />
         </div>
         <Button type="submit" size="sm" variant="primary" disabled={!topic.trim() || req.busy}>
-          {drafts ? "Write again" : "Write"}
+          {drafts ? t("aiTools.writeAgain") : t("aiTools.write")}
         </Button>
       </div>
       <p className="text-[12px] text-muted">
-        {channelIds.length ? "You get a draft for each platform you picked, sized to its limit." : "Pick channels first to get a draft sized for each platform."}
+        {channelIds.length ? t("aiTools.draftPerPlatform") : t("aiTools.pickChannelsFirst")}
       </p>
-      {req.busy && <Waiting onStop={req.stop} what="Writing…" />}
+      {req.busy && <Waiting onStop={req.stop} what={t("aiTools.writing")} />}
       {req.error && <ErrorNote message={req.error} />}
       {drafts && (
         <div className="flex flex-col gap-2">
           {(!isBlank(text) || hasOwnTexts) && (
             <p className="text-[12px] text-muted">
-              Using a draft replaces the text that’s there now{several ? "; “Use for all channels” also replaces the channels’ own texts" : ""}.
+              {several ? t("aiTools.draftReplacesAll") : t("aiTools.draftReplaces")}
             </p>
           )}
           {drafts.map((d) => (
             <div key={d.platform} className="flex flex-col rounded-[8px] border border-line bg-surface">
               <p className="flex items-center justify-between gap-2 border-b border-line px-3 py-1.5 text-[12px] font-medium text-muted">
                 <span>{d.platform}</span>
-                {d.maxLength && <span className="font-normal">{`${d.count.toLocaleString()} of ${d.maxLength.toLocaleString()} characters`}</span>}
+                {d.maxLength && <span className="font-normal">{t("aiTools.countOfMax", { count: d.count, max: d.maxLength })}</span>}
               </p>
               <p className="max-h-48 overflow-y-auto px-3 py-2 text-[13px] leading-[1.55] break-words whitespace-pre-wrap">{d.text}</p>
               <div className="flex flex-wrap items-center gap-1.5 border-t border-line px-3 py-2">
                 <Button size="sm" variant={several ? "secondary" : "primary"} onClick={() => use(d, null, `${d.platform}:all`)}>
-                  {used.includes(`${d.platform}:all`) ? "Used" : several ? "Use for all channels" : "Use this"}
+                  {used.includes(`${d.platform}:all`) ? t("aiTools.used") : several ? t("aiTools.useForAll") : t("aiTools.useThis")}
                 </Button>
                 {several && d.channelIds.length > 0 && (
                   <Button size="sm" variant="primary" onClick={() => use(d, d.channelIds, `${d.platform}:own`)}>
-                    {used.includes(`${d.platform}:own`) ? "Used" : `Use for ${d.platform} only`}
+                    {used.includes(`${d.platform}:own`) ? t("aiTools.used") : t("aiTools.useForPlatform", { platform: d.platform })}
                   </Button>
                 )}
               </div>
@@ -452,33 +447,33 @@ function Thread({ text, shared, canThread, threadNote, hasReplies, hasOwnTexts, 
   const fits = !!limit && [...plain.trim()].length <= limit;
 
   let blocker: string | null = null;
-  if (!shared) blocker = "Switch to “All channels” to make a thread: a thread goes to every channel.";
-  else if (!canThread) blocker = threadNote ?? "Pick channels that take threads first.";
-  else if (!plain.trim()) blocker = "Write or paste the long text first.";
-  else if (fits) blocker = `The text already fits in one post (${limit!.toLocaleString()} characters).`;
+  if (!shared) blocker = t("aiTools.threadNeedsAll");
+  else if (!canThread) blocker = threadNote ?? t("aiTools.threadPickChannels");
+  else if (!plain.trim()) blocker = t("aiTools.threadWriteFirst");
+  else if (fits) blocker = t("aiTools.alreadyFits", { count: limit! });
 
   useEffect(() => setThread(null), [text]);
 
   return (
     <div className="flex flex-col gap-3">
       <p className="text-[13px]">
-        Splits the post into a thread of posts that each fit{limit ? ` ${limit.toLocaleString()} characters` : " the limit"}. Your wording is kept; the AI only chooses where to break.
+        {limit ? t("aiTools.splitIntroLimit", { count: limit }) : t("aiTools.splitIntro")}
       </p>
       {blocker ? (
         <p className="text-[12px] text-muted">{blocker}</p>
       ) : (
         <div className="flex items-center gap-2">
           <Button size="sm" variant="primary" disabled={req.busy} onClick={() => void req.run(() => api.aiSplit({ text: plain, channelIds }), setThread)}>
-            {thread ? "Split again" : "Split into a thread"}
+            {thread ? t("aiTools.splitAgain") : t("aiTools.split")}
           </Button>
           {(hasReplies || hasOwnTexts) && (
             <span className="text-[12px] text-muted">
-              Using the result replaces {hasReplies && hasOwnTexts ? "the thread posts and the channels’ own texts" : hasReplies ? "the thread posts you have now" : "the channels’ own texts"}.
+              {hasReplies && hasOwnTexts ? t("aiTools.replacesBoth") : hasReplies ? t("aiTools.replacesReplies") : t("aiTools.replacesOwnTexts")}
             </span>
           )}
         </div>
       )}
-      {req.busy && <Waiting onStop={req.stop} what="Splitting…" />}
+      {req.busy && <Waiting onStop={req.stop} what={t("aiTools.splitting")} />}
       {req.error && <ErrorNote message={req.error} />}
       {thread && (
         <div className="flex flex-col gap-2">
@@ -486,9 +481,7 @@ function Thread({ text, shared, canThread, threadNote, hasReplies, hasOwnTexts, 
             {thread.posts.map((p, i) => (
               <li key={i} className="rounded-[8px] border border-line bg-surface px-3 py-2">
                 <p className="mb-1 flex justify-between text-[11px] text-muted">
-                  <span>
-                    {i + 1} of {thread.posts.length}
-                  </span>
+                  <span>{t("aiTools.postOfTotal", { n: i + 1, total: thread.posts.length })}</span>
                   <span>
                     {[...p].length} / {thread.maxLength}
                   </span>
@@ -497,7 +490,7 @@ function Thread({ text, shared, canThread, threadNote, hasReplies, hasOwnTexts, 
               </li>
             ))}
           </ol>
-          {thread.adjusted && <p className="text-[12px] text-muted">Posta moved some breaks itself so every post fits and no words changed.</p>}
+          {thread.adjusted && <p className="text-[12px] text-muted">{t("aiTools.adjusted")}</p>}
           <div className="flex items-center gap-1.5">
             <Button
               size="sm"
@@ -507,10 +500,10 @@ function Thread({ text, shared, canThread, threadNote, hasReplies, hasOwnTexts, 
                 setThread(null);
               }}
             >
-              Use this thread
+              {t("aiTools.useThread")}
             </Button>
             <Button size="sm" variant="ghost" onClick={() => setThread(null)}>
-              Discard
+              {t("aiTools.discard")}
             </Button>
           </div>
         </div>
@@ -522,9 +515,9 @@ function Thread({ text, shared, canThread, threadNote, hasReplies, hasOwnTexts, 
 // ---------------------------------------------------------------- picture
 
 const SIZES = [
-  { value: "1024x1024", label: "Square" },
-  { value: "1536x1024", label: "Wide" },
-  { value: "1024x1536", label: "Tall" },
+  { value: "1024x1024", name: "square" },
+  { value: "1536x1024", name: "wide" },
+  { value: "1024x1536", name: "tall" },
 ] as const;
 
 function Picture({ onPicture }: AiToolsProps) {
@@ -549,27 +542,27 @@ function Picture({ onPicture }: AiToolsProps) {
     >
       <div className="flex flex-col gap-1.5">
         <label htmlFor="ai-picture" className="text-[13px] font-medium">
-          Describe the picture
+          {t("aiTools.describePicture")}
         </label>
         <textarea
           id="ai-picture"
           value={prompt}
           onChange={(e) => setPrompt(e.target.value)}
           rows={2}
-          placeholder="A sunny shop window full of plants, watercolor style"
+          placeholder={t("aiTools.picturePlaceholder")}
           className="resize-y rounded-[8px] border border-line-strong bg-surface px-3 py-2 outline-none placeholder:text-faint focus:border-ink"
         />
       </div>
       <div className="flex items-center gap-2">
-        <Segmented label="Shape" value={size} onChange={setSize} options={SIZES.map((s) => ({ value: s.value, label: s.label }))} />
+        <Segmented label={t("aiTools.shape")} value={size} onChange={setSize} options={SIZES.map((s) => ({ value: s.value, label: t(`aiTools.size.${s.name}`) }))} />
         <Button type="submit" size="sm" variant="primary" disabled={!prompt.trim() || req.busy}>
-          Make picture
+          {t("aiTools.makePictureButton")}
         </Button>
       </div>
-      <p className="text-[12px] text-muted">The picture is added to your media library and to this post. Each picture is charged by the picture service.</p>
-      {req.busy && <Waiting onStop={req.stop} what="Making the picture, this can take a minute…" />}
+      <p className="text-[12px] text-muted">{t("aiTools.pictureNote")}</p>
+      {req.busy && <Waiting onStop={req.stop} what={t("aiTools.makingPicture")} />}
       {req.error && <ErrorNote message={req.error} />}
-      {made && !req.busy && <p className="text-[12px] text-ink">Added the picture to this post and to the media library.</p>}
+      {made && !req.busy && <p className="text-[12px] text-ink">{t("aiTools.pictureAdded")}</p>}
     </form>
   );
 }

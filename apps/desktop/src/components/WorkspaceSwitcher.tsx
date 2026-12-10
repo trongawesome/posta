@@ -9,6 +9,7 @@ import { routeHref } from "../lib/store";
 import { requestSwitch, setSwitchHost, switchWorkspace, useWorkspaces, type SwitchRequest } from "../lib/workspaceApi";
 import { colorDot, type Workspace } from "../lib/workspaceTypes";
 import { Button, Modal, useToast } from "./ui";
+import { errorText, t } from "../i18n";
 
 /** The workspace's emoji, or a small square in its colour with its initial. */
 export function WorkspaceMark({ workspace, size = 20 }: { workspace: Pick<Workspace, "name" | "color" | "emoji">; size?: number }) {
@@ -72,16 +73,16 @@ export function WorkspaceSwitcher() {
         onClick={() => setOpen((o) => !o)}
         aria-haspopup="menu"
         aria-expanded={open}
-        aria-label={`Workspace: ${current.name}. Switch workspace`}
-        className="flex h-9 w-full items-center gap-2 rounded-[6px] px-2 text-left transition-colors hover:bg-hover"
+        aria-label={t("workspaceSwitcher.buttonLabel", { name: current.name })}
+        className="flex h-9 w-full items-center gap-2 rounded-[6px] px-2 text-start transition-colors hover:bg-hover"
       >
         <WorkspaceMark workspace={current} />
         <span className="min-w-0 flex-1 truncate text-[14px] font-semibold tracking-[-0.01em]">{current.name}</span>
         <ChevronsUpDown size={14} className="shrink-0 text-muted" aria-hidden />
       </button>
       {open && (
-        <div role="menu" aria-label="Workspaces" className="anim-pop absolute top-[52px] right-2 left-2 z-30 rounded-[8px] border border-line bg-surface p-1 shadow-[0_12px_32px_-8px_rgba(0,0,0,0.25)]">
-          <p className="px-2 pt-1.5 pb-1 text-[11px] font-medium text-faint">Workspaces</p>
+        <div role="menu" aria-label={t("workspaceSwitcher.title")} className="anim-pop absolute top-[52px] end-2 start-2 z-30 rounded-[8px] border border-line bg-surface p-1 shadow-[0_12px_32px_-8px_rgba(0,0,0,0.25)]">
+          <p className="px-2 pt-1.5 pb-1 text-[11px] font-medium text-faint">{t("workspaceSwitcher.title")}</p>
           {list.map((w) => (
             <button
               key={w.id}
@@ -92,7 +93,7 @@ export function WorkspaceSwitcher() {
                 setOpen(false);
                 if (!w.current) requestSwitch({ id: w.id });
               }}
-              className="flex h-8 w-full items-center gap-2 rounded-[5px] px-2 text-left hover:bg-hover"
+              className="flex h-8 w-full items-center gap-2 rounded-[5px] px-2 text-start hover:bg-hover"
             >
               <WorkspaceMark workspace={w} size={18} />
               <span className="min-w-0 flex-1 truncate">{w.name}</span>
@@ -107,7 +108,7 @@ export function WorkspaceSwitcher() {
             className="flex h-8 items-center gap-2 rounded-[5px] px-2 text-ink-soft hover:bg-hover"
           >
             <Settings2 size={14} className="text-muted" aria-hidden />
-            Manage workspaces…
+            {t("workspaceSwitcher.manage")}
           </a>
         </div>
       )}
@@ -133,12 +134,12 @@ export function WorkspaceSwitchHost({ editorOpen }: { editorOpen: boolean }) {
   const go = async (id: string) => {
     setAsking(null);
     const w = listRef.current?.find((x) => x.id === id) ?? null;
-    setOpening(w ?? { id, name: "the workspace", current: false, isDefault: false, path: "" });
+    setOpening(w ?? { id, name: t("workspaceSwitcher.theWorkspace"), current: false, isDefault: false, path: "" });
     try {
       await switchWorkspace(id);
     } catch (e) {
       setOpening(null);
-      toast(`Couldn’t switch: ${(e as Error).message}`);
+      toast(t("workspaceSwitcher.switchFailed", { error: errorText(e) }));
     }
   };
 
@@ -155,18 +156,18 @@ export function WorkspaceSwitchHost({ editorOpen }: { editorOpen: boolean }) {
   return (
     <>
       {asking && (
-        <Modal label="Switch workspace" onClose={() => setAsking(null)} className="w-[min(420px,100%)]">
+        <Modal label={t("workspaceSwitcher.switchWorkspace")} onClose={() => setAsking(null)} className="w-[min(420px,100%)]">
           <div className="p-5">
-            <h2 className="text-[15px] font-medium">Switch to {target?.name ?? "this workspace"}?</h2>
+            <h2 className="text-[15px] font-medium">{target ? t("workspaceSwitcher.switchTo", { name: target.name }) : t("workspaceSwitcher.switchToThis")}</h2>
             <p className="mt-2 text-muted">
               {editorOpen
-                ? "The post you’re editing hasn’t been saved. Switching closes it and your changes are lost."
-                : "Something happened in this workspace. Posta opens it in place of the one you’re looking at."}
+                ? t("workspaceSwitcher.unsavedWarning")
+                : t("workspaceSwitcher.notificationNote")}
             </p>
             <div className="mt-5 flex justify-end gap-2">
-              <Button onClick={() => setAsking(null)}>{editorOpen ? "Keep editing" : "Not now"}</Button>
+              <Button onClick={() => setAsking(null)}>{editorOpen ? t("workspaceSwitcher.keepEditing") : t("workspaceSwitcher.notNow")}</Button>
               <Button variant={editorOpen ? "danger" : "primary"} onClick={() => void go(asking.id)}>
-                {editorOpen ? "Discard and switch" : "Switch"}
+                {editorOpen ? t("workspaceSwitcher.discardAndSwitch") : t("workspaceSwitcher.switch")}
               </Button>
             </div>
           </div>
@@ -177,7 +178,7 @@ export function WorkspaceSwitchHost({ editorOpen }: { editorOpen: boolean }) {
           <WorkspaceMark workspace={opening} size={32} />
           <p className="flex items-center gap-2 text-[14px] font-medium">
             <Loader2 size={14} className="animate-spin text-muted" aria-hidden />
-            Opening {opening.name}…
+            {t("workspaceSwitcher.opening", { name: opening.name })}
           </p>
         </div>
       )}

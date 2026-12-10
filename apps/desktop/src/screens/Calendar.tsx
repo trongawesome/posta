@@ -1,4 +1,4 @@
-import { ReplyDots, ReplyRows, repliesByRoot, threadStatusLabel } from "../components/ThreadStatus";
+import { ReplyDots, ReplyRows, repliesByRoot } from "../components/ThreadStatus";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type DragEvent, type RefObject } from "react";
 import {
   addDays,
@@ -24,11 +24,13 @@ import { useStore } from "../lib/store";
 import type { Channel, Post, PostStatus, Tag } from "../lib/types";
 import { SlotChip, type FreeSlot } from "../components/ChannelOrg";
 import { PlatformMark } from "../lib/platforms";
-import { Button, ErrorNote, IconButton, MediaThumb, STATUS_LABEL, Segmented, StatusDot, useToast } from "../components/ui";
+import { Button, ErrorNote, IconButton, MediaThumb, statusLabel, Segmented, StatusDot, useToast } from "../components/ui";
 import { previewText } from "../lib/text";
 import { isTodayZoned, nowZoned, unzoned, useZoneVersion, zoned } from "../lib/zone";
 import { MoveDialog, MoveError, PostMenu, canMove, useMovePost } from "../components/MovePost";
-import { LIST_TABS, PostList, type ListTab } from "./PostList";
+import { listTabs, PostList, type ListTab } from "./PostList";
+import { currentLanguage, errorText, t } from "../i18n";
+import { formatDate } from "../i18n/format";
 
 type View = "day" | "week" | "month" | "list";
 const VIEWS: View[] = ["day", "week", "month", "list"];
@@ -43,6 +45,12 @@ export interface ComposerRequest {
   setId?: string;
   /** Channels to start with (a time slot's channels). */
   channelIds?: string[];
+}
+
+/** A short month name ("Dec"); the interface language's own outside English. */
+function monthShort(d: Date): string {
+  const lang = currentLanguage();
+  return lang === "en" ? format(d, "MMM") : new Intl.DateTimeFormat(lang, { month: "short" }).format(d);
 }
 
 function savedView(): View {
@@ -176,7 +184,7 @@ export function Calendar({ channelFilter, onCompose }: { channelFilter: string |
     api
       .listPosts(unzoned(range.from), unzoned(range.to), statusFilter, tagFilter, search)
       .then((p) => live && setPosts(p))
-      .catch((e: Error) => live && setError(e.message));
+      .catch((e: Error) => live && setError(errorText(e)));
     return () => {
       live = false;
     };
@@ -248,14 +256,14 @@ export function Calendar({ channelFilter, onCompose }: { channelFilter: string |
 
   const title =
     view === "list"
-      ? "Posts"
+      ? t("calendar.titleList")
       : view === "day"
-        ? format(cursor, "EEEE d MMMM yyyy")
+        ? formatDate(cursor, "EEEE d MMMM yyyy")
         : view === "week"
           ? isSameMonth(range.from, addDays(range.from, 6))
-            ? format(range.from, "MMMM yyyy")
-            : `${format(range.from, "MMM")} – ${format(addDays(range.from, 6), "MMM yyyy")}`
-          : format(cursor, "MMMM yyyy");
+            ? formatDate(range.from, "MMMM yyyy")
+            : t("calendar.weekSpan", { from: monthShort(range.from), to: formatDate(addDays(range.from, 6), "MMM yyyy") })
+          : formatDate(cursor, "MMMM yyyy");
 
   const step = (dir: 1 | -1) =>
     setCursor((c) => {
@@ -279,41 +287,41 @@ export function Calendar({ channelFilter, onCompose }: { channelFilter: string |
           {view !== "list" && (
             <div className="flex shrink-0 items-center gap-1">
               <Button size="sm" onClick={() => setCursor(nowZoned())}>
-                Today
+                {t("common.today")}
               </Button>
-              <IconButton label={`Previous ${unit}`} onClick={() => step(-1)}>
-                <ChevronLeft size={16} />
+              <IconButton label={unit === "day" ? t("calendar.previousDay") : unit === "week" ? t("calendar.previousWeek") : t("calendar.previousMonth")} onClick={() => step(-1)}>
+                <ChevronLeft size={16} className="rtl:-scale-x-100" />
               </IconButton>
-              <IconButton label={`Next ${unit}`} onClick={() => step(1)}>
-                <ChevronRight size={16} />
+              <IconButton label={unit === "day" ? t("calendar.nextDay") : unit === "week" ? t("calendar.nextWeek") : t("calendar.nextMonth")} onClick={() => step(1)}>
+                <ChevronRight size={16} className="rtl:-scale-x-100" />
               </IconButton>
             </div>
           )}
-          {filtered && <span className="truncate text-muted">Showing {filtered.name} only</span>}
+          {filtered && <span className="truncate text-muted">{t("calendar.showingOnly", { channel: filtered.name })}</span>}
           <div className="flex-1" />
           <SearchBox inputRef={searchRef} value={searchInput} onChange={setSearchInput} />
           <TagFilter value={tagFilter} onChange={setTagFilter} />
           {view !== "list" && <StatusFilter value={statusFilter} onChange={setStatusFilter} />}
           <Segmented
-            label="Calendar view"
+            label={t("calendar.viewLabel")}
             value={view}
             onChange={setView}
             options={[
-              { value: "day", label: "Day" },
-              { value: "week", label: "Week" },
-              { value: "month", label: "Month" },
-              { value: "list", label: "List" },
+              { value: "day", label: t("calendar.viewDay") },
+              { value: "week", label: t("calendar.viewWeek") },
+              { value: "month", label: t("calendar.viewMonth") },
+              { value: "list", label: t("calendar.viewList") },
             ]}
           />
           <Button variant="primary" onClick={() => onCompose({})} className="shrink-0">
             <Plus size={14} aria-hidden />
-            New post
+            {t("calendar.newPost")}
           </Button>
         </header>
 
         {view === "list" && (
           <div className="flex shrink-0 items-center gap-3 border-b border-line px-6 py-2">
-            <Segmented label="Show" value={listTab} onChange={setListTab} options={LIST_TABS} />
+            <Segmented label={t("calendar.listShow")} value={listTab} onChange={setListTab} options={listTabs()} />
           </div>
         )}
 
@@ -322,16 +330,26 @@ export function Calendar({ channelFilter, onCompose }: { channelFilter: string |
           <div className="flex items-center gap-2 border-b border-line bg-side px-6 py-2 text-[12px] text-muted" role="status">
             <Search size={13} aria-hidden />
             <span className="min-w-0 truncate">
-              {visible.length === 0 ? "No posts" : visible.length === 1 ? "1 post" : `${visible.length} posts`} in this {unit} match “{search}”.
+              {visible.length === 0
+                ? unit === "day"
+                  ? t("calendar.searchNoneDay", { search })
+                  : unit === "week"
+                    ? t("calendar.searchNoneWeek", { search })
+                    : t("calendar.searchNoneMonth", { search })
+                : unit === "day"
+                  ? t("calendar.searchMatchesDay", { count: visible.length, search })
+                  : unit === "week"
+                    ? t("calendar.searchMatchesWeek", { count: visible.length, search })
+                    : t("calendar.searchMatchesMonth", { count: visible.length, search })}
             </span>
             <button type="button" onClick={() => setView("list")} className="font-medium text-ink underline-offset-2 hover:underline">
-              See every match
+              {t("calendar.seeEveryMatch")}
             </button>
           </div>
         )}
         {(error || moveError) && (
           <div className="flex flex-col gap-2 px-6 pt-4">
-            {error && <ErrorNote message={`Couldn’t load posts. ${error}`} onRetry={() => setReload((r) => r + 1)} />}
+            {error && <ErrorNote message={t("calendar.loadFailed", { error })} onRetry={() => setReload((r) => r + 1)} />}
             {moveError && <MoveError message={moveError} onDismiss={() => setMoveError(null)} />}
           </div>
         )}
@@ -372,8 +390,8 @@ export function Calendar({ channelFilter, onCompose }: { channelFilter: string |
 /** Finds posts by words in their text, a reply's text, the channel's name or a tag (case ignored). Esc clears it. */
 function SearchBox({ value, onChange, inputRef }: { value: string; onChange: (v: string) => void; inputRef: RefObject<HTMLInputElement | null> }) {
   return (
-    <div className="relative flex h-8 w-[190px] shrink items-center rounded-[6px] border border-line-strong bg-surface focus-within:border-ink">
-      <Search size={14} className="pointer-events-none absolute left-2.5 text-faint" aria-hidden />
+    <div className="relative flex h-8 w-[190px] min-w-[120px] shrink items-center rounded-[6px] border border-line-strong bg-surface focus-within:border-ink">
+      <Search size={14} className="pointer-events-none absolute start-2.5 text-faint" aria-hidden />
       <input
         ref={inputRef}
         type="search"
@@ -386,20 +404,20 @@ function SearchBox({ value, onChange, inputRef }: { value: string; onChange: (v:
             onChange("");
           }
         }}
-        placeholder="Search posts"
-        aria-label="Search posts"
+        placeholder={t("calendar.searchPosts")}
+        aria-label={t("calendar.searchPosts")}
         spellCheck={false}
-        className="h-full min-w-0 flex-1 bg-transparent pr-7 pl-8 text-[13px] outline-none placeholder:text-faint [&::-webkit-search-cancel-button]:hidden"
+        className="h-full min-w-0 flex-1 bg-transparent pe-7 ps-8 text-[13px] outline-none placeholder:text-faint [&::-webkit-search-cancel-button]:hidden"
       />
       {value && (
         <button
           type="button"
-          aria-label="Clear search"
+          aria-label={t("calendar.clearSearch")}
           onClick={() => {
             onChange("");
             inputRef.current?.focus();
           }}
-          className="absolute right-1 flex h-6 w-6 items-center justify-center rounded-[4px] text-muted hover:bg-hover hover:text-ink"
+          className="absolute end-1 flex h-6 w-6 items-center justify-center rounded-[4px] text-muted hover:bg-hover hover:text-ink"
         >
           <X size={13} />
         </button>
@@ -427,14 +445,14 @@ function StatusFilter({ value, onChange }: { value: PostStatus | null; onChange:
 
   const options: (PostStatus | null)[] = [null, "draft", "scheduled", "published", "failed", "needs_review"];
   return (
-    <div ref={ref} className="relative">
-      <Button size="sm" onClick={() => setOpen((o) => !o)} aria-haspopup="menu" aria-expanded={open} className="h-8">
+    <div ref={ref} className="relative min-w-0 shrink-[0.01]">
+      <Button size="sm" onClick={() => setOpen((o) => !o)} aria-haspopup="menu" aria-expanded={open} className="h-8 max-w-full">
         {value && <StatusDot status={value} />}
-        {value ? STATUS_LABEL[value] : "All statuses"}
+        <span className="truncate">{value ? statusLabel(value) : t("calendar.allStatuses")}</span>
         <ChevronDown size={14} className="text-muted" aria-hidden />
       </Button>
       {open && (
-        <div role="menu" aria-label="Filter by status" className="anim-pop absolute right-0 z-30 mt-1 w-48 rounded-[8px] border border-line bg-surface p-1 shadow-[0_12px_32px_-8px_rgba(0,0,0,0.18)]">
+        <div role="menu" aria-label={t("calendar.filterByStatus")} className="anim-pop absolute end-0 z-30 mt-1 w-48 rounded-[8px] border border-line bg-surface p-1 shadow-[0_12px_32px_-8px_rgba(0,0,0,0.18)]">
           {options.map((o) => (
             <button
               key={o ?? "all"}
@@ -446,10 +464,10 @@ function StatusFilter({ value, onChange }: { value: PostStatus | null; onChange:
                 onChange(o);
                 setOpen(false);
               }}
-              className="flex h-8 w-full items-center gap-2 rounded-[5px] px-2 text-left hover:bg-hover focus:bg-hover focus:outline-none"
+              className="flex h-8 w-full items-center gap-2 rounded-[5px] px-2 text-start hover:bg-hover focus:bg-hover focus:outline-none"
             >
               {o ? <StatusDot status={o} /> : <span className="w-[7px]" />}
-              <span className="flex-1">{o ? STATUS_LABEL[o] : "All statuses"}</span>
+              <span className="flex-1">{o ? statusLabel(o) : t("calendar.allStatuses")}</span>
               {value === o && <Check size={14} aria-hidden />}
             </button>
           ))}
@@ -496,31 +514,31 @@ function TagFilter({ value, onChange }: { value: string | null; onChange: (v: st
   if (!tags.length && !value) return null;
   const current = tags.find((t) => t.name === value);
   return (
-    <div ref={ref} className="relative">
-      <Button size="sm" onClick={() => setOpen((o) => !o)} aria-haspopup="menu" aria-expanded={open} className="h-8">
-        {current ? <span className="h-2 w-2 rounded-full" style={{ background: current.color }} aria-hidden /> : <TagIcon size={13} className="text-muted" aria-hidden />}
-        {value ?? "All tags"}
+    <div ref={ref} className="relative min-w-0 shrink-[0.01]">
+      <Button size="sm" onClick={() => setOpen((o) => !o)} aria-haspopup="menu" aria-expanded={open} className="h-8 max-w-full">
+        {current ? <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: current.color }} aria-hidden /> : <TagIcon size={13} className="shrink-0 text-muted" aria-hidden />}
+        <span className="truncate">{value ?? t("calendar.allTags")}</span>
         <ChevronDown size={14} className="text-muted" aria-hidden />
       </Button>
       {open && (
-        <div role="menu" aria-label="Filter by tag" className="anim-pop absolute right-0 z-30 mt-1 max-h-80 w-52 overflow-y-auto rounded-[8px] border border-line bg-surface p-1 shadow-[0_12px_32px_-8px_rgba(0,0,0,0.18)]">
-          {[null, ...tags].map((t) => (
+        <div role="menu" aria-label={t("calendar.filterByTag")} className="anim-pop absolute end-0 z-30 mt-1 max-h-80 w-52 overflow-y-auto rounded-[8px] border border-line bg-surface p-1 shadow-[0_12px_32px_-8px_rgba(0,0,0,0.18)]">
+          {[null, ...tags].map((tg) => (
             <button
-              key={t?.id ?? "all"}
+              key={tg?.id ?? "all"}
               type="button"
               role="menuitemradio"
-              aria-checked={value === (t?.name ?? null)}
-              autoFocus={value === (t?.name ?? null)}
+              aria-checked={value === (tg?.name ?? null)}
+              autoFocus={value === (tg?.name ?? null)}
               onClick={() => {
-                onChange(t?.name ?? null);
+                onChange(tg?.name ?? null);
                 setOpen(false);
               }}
-              className="flex h-8 w-full items-center gap-2 rounded-[5px] px-2 text-left hover:bg-hover focus:bg-hover focus:outline-none"
+              className="flex h-8 w-full items-center gap-2 rounded-[5px] px-2 text-start hover:bg-hover focus:bg-hover focus:outline-none"
             >
-              {t ? <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: t.color }} aria-hidden /> : <span className="w-2" />}
-              <span className="min-w-0 flex-1 truncate">{t ? t.name : "All tags"}</span>
-              {t && <span className="text-[11px] text-faint tabular-nums">{t.posts}</span>}
-              {value === (t?.name ?? null) && <Check size={14} aria-hidden />}
+              {tg ? <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: tg.color }} aria-hidden /> : <span className="w-2" />}
+              <span className="min-w-0 flex-1 truncate">{tg ? tg.name : t("calendar.allTags")}</span>
+              {tg && <span className="text-[11px] text-faint tabular-nums">{tg.posts}</span>}
+              {value === (tg?.name ?? null) && <Check size={14} aria-hidden />}
             </button>
           ))}
         </div>
@@ -540,7 +558,7 @@ function LateNotice() {
   const { postsVersion } = useStore();
 
   useEffect(() => {
-    api.latePosts().then(setLate).catch((e: Error) => setError(e.message));
+    api.latePosts().then(setLate).catch((e: Error) => setError(errorText(e)));
   }, [postsVersion]);
 
   if (!late.length && !error) return null;
@@ -549,23 +567,23 @@ function LateNotice() {
     setBusy(p.id + action);
     try {
       await api.resolveLate(p.id, action);
-      toast(action === "send" ? "Sent" : "Moved to drafts");
+      toast(action === "send" ? t("calendar.lateSent") : t("calendar.lateMovedToDrafts"));
       postsChanged();
     } catch (e) {
-      setError((e as Error).message);
+      setError(errorText(e));
     } finally {
       setBusy(null);
     }
   };
 
   return (
-    <section aria-label="Late posts" className="mx-6 mt-4 rounded-[8px] border border-line">
+    <section aria-label={t("calendar.lateLabel")} className="mx-6 mt-4 rounded-[8px] border border-line">
       <div className="flex items-center gap-2 border-b border-line px-4 py-2.5">
         <StatusDot status="needs_review" />
         <p className="font-medium">
-          {late.length === 1 ? "1 post was due while Posta wasn’t running" : `${late.length} posts were due while Posta wasn’t running`}
+          {t("calendar.lateTitle", { count: late.length })}
         </p>
-        <p className="text-muted">Send it now, or skip it and keep it as a draft.</p>
+        <p className="text-muted">{t("calendar.lateHelp")}</p>
       </div>
       {error && <p className="px-4 py-2 text-st-failed">{error}</p>}
       <ul>
@@ -574,13 +592,13 @@ function LateNotice() {
           return (
             <li key={p.id} className="flex items-center gap-3 px-4 py-2">
               {ch && <PlatformMark provider={ch.provider} size={16} />}
-              <span className="shrink-0 text-muted">Due {p.publishAt && format(zoned(p.publishAt), "EEE HH:mm")}</span>
-              <span className="min-w-0 flex-1 truncate">{previewText(p.content)}</span>
+              <span className="shrink-0 text-muted">{t("calendar.lateDue", { when: p.publishAt ? formatDate(zoned(p.publishAt), "EEE HH:mm") : "" })}</span>
+              <span dir="auto" className="min-w-0 flex-1 truncate">{previewText(p.content)}</span>
               <Button size="sm" variant="primary" busy={busy === p.id + "send"} onClick={() => resolve(p, "send")}>
-                Send now
+                {t("calendar.lateSendNow")}
               </Button>
               <Button size="sm" variant="ghost" busy={busy === p.id + "skip"} onClick={() => resolve(p, "skip")}>
-                Skip
+                {t("calendar.lateSkip")}
               </Button>
             </li>
           );
@@ -647,17 +665,17 @@ function TimeGrid({
         {days.map((d) => {
           const label = (
             <>
-              <span className="text-[12px] text-muted">{format(d, single ? "EEEE" : "EEE")}</span>
+              <span className="text-[12px] text-muted">{formatDate(d, single ? "EEEE" : "EEE")}</span>
               <span
                 className={`flex h-6 min-w-6 items-center justify-center rounded-full px-1 text-[13px] font-medium ${isTodayZoned(d) ? "bg-ink text-on-ink" : "text-ink"}`}
                 aria-current={isTodayZoned(d) ? "date" : undefined}
               >
-                {format(d, "d")}
+                {formatDate(d, "d")}
               </span>
             </>
           );
           return single ? (
-            <div key={d.toISOString()} className="flex items-center gap-1.5 border-l border-line px-2.5 py-2">
+            <div key={d.toISOString()} className="flex items-center gap-1.5 border-s border-line px-2.5 py-2">
               {label}
             </div>
           ) : (
@@ -665,8 +683,8 @@ function TimeGrid({
               key={d.toISOString()}
               type="button"
               onClick={() => onOpenDay(d)}
-              aria-label={`Show ${format(d, "EEEE d MMMM")}`}
-              className="flex items-center gap-1.5 border-l border-line px-2.5 py-2 text-left hover:bg-hover"
+              aria-label={t("calendar.showDay", { day: formatDate(d, "EEEE d MMMM") })}
+              className="flex items-center gap-1.5 border-s border-line px-2.5 py-2 text-start hover:bg-hover"
             >
               {label}
             </button>
@@ -677,7 +695,7 @@ function TimeGrid({
       <div ref={scrollRef} className="scroll-quiet relative min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]" aria-busy={loading}>
         {HOURS.map((h) => (
           <div key={h} data-hour={h} className={`grid ${cols} border-b border-line`}>
-            <div className="pt-1.5 pr-2 text-right text-[11px] text-faint">{format(setHours(startOfDay(days[0]), h), "HH:mm")}</div>
+            <div className="pt-1.5 pe-2 text-end text-[11px] text-faint">{formatDate(setHours(startOfDay(days[0]), h), "HH:mm")}</div>
             {days.map((d) => (
               <HourCell
                 key={d.toISOString()}
@@ -723,7 +741,7 @@ function HourCell({
   return (
     <div
       {...target.props}
-      className={`group relative flex min-h-[52px] flex-col gap-1 border-l border-line p-1 transition-colors ${past ? "bg-subtle" : ""} ${target.over ? "bg-drop outline-1 -outline-offset-1 outline-st-scheduled outline-dashed" : ""}`}
+      className={`group relative flex min-h-[52px] flex-col gap-1 border-s border-line p-1 transition-colors ${past ? "bg-subtle" : ""} ${target.over ? "bg-drop outline-1 -outline-offset-1 outline-st-scheduled outline-dashed" : ""}`}
     >
       <div className={roomy ? "grid grid-cols-[repeat(auto-fill,minmax(260px,1fr))] gap-1" : "flex flex-col gap-1"}>
         {posts.map((p) => (
@@ -739,11 +757,11 @@ function HourCell({
           onClick={() => onCompose({ at: slot })}
           // 168 empty slots would swamp Tab order; keyboard users use "New post" or N.
           tabIndex={-1}
-          aria-label={`New post on ${format(slot, "EEEE d MMMM 'at' HH:mm")}`}
+          aria-label={t("calendar.newPostOn", { when: formatDate(slot, "EEEE d MMMM 'at' HH:mm") })}
           className={`flex min-h-[20px] flex-1 items-center justify-center gap-1 rounded-[5px] text-[12px] text-faint opacity-0 transition-opacity group-hover:opacity-100 hover:bg-hover hover:text-muted focus-visible:opacity-100 ${filled ? "" : "min-h-[42px]"} ${target.active ? "invisible" : ""}`}
         >
           <Plus size={12} aria-hidden />
-          {filled ? "" : format(slot, "HH:mm")}
+          {filled ? "" : formatDate(slot, "HH:mm")}
         </button>
       )}
     </div>
@@ -777,16 +795,23 @@ function PostCard({ post, replies = [], onOpen, compact, roomy }: { post: Post; 
   const ch = channel(post.channelId);
   const when = zoned(post.publishAt ?? post.createdAt);
   const thumb = post.media[0];
-  const thread = replies.length ? `, with ${replies.length} ${replies.length === 1 ? "reply" : "replies"}: ${replies.map((r, i) => `reply ${i + 1} ${threadStatusLabel(r.status, true).toLowerCase()}`).join(", ")}` : "";
-  const repeating = post.seriesId ? ", repeating" : "";
-  const tags = post.tags?.length ? `, tagged ${post.tags.join(", ")}` : "";
-  const label = `${STATUS_LABEL[post.status]} post${ch ? ` for ${ch.name}` : ""} at ${format(when, "HH:mm")}${repeating}${tags}${thread}: ${previewText(post.content)}`;
+  const thread = replies.length
+    ? t("calendar.cardThread", {
+        count: replies.length,
+        replies: replies.map((r, i) => t("calendar.cardReply", { number: i + 1, state: r.status === "scheduled" ? t("calendar.replyState.waiting") : t(`calendar.replyState.${r.status}`) })).join(", "),
+      })
+    : "";
+  const repeating = post.seriesId ? t("calendar.cardRepeating") : "";
+  const tags = post.tags?.length ? t("calendar.cardTagged", { tags: post.tags.join(", ") }) : "";
+  const time = formatDate(when, "HH:mm");
+  const head = ch ? t("calendar.cardLabelChannel", { status: statusLabel(post.status), channel: ch.name, time }) : t("calendar.cardLabel", { status: statusLabel(post.status), time });
+  const label = t("calendar.cardText", { label: `${head}${repeating}${tags}${thread}`, text: previewText(post.content) });
   const menu = (
     <PostMenu
       post={post}
       onOpen={onOpen}
       onMove={() => drag.moveTo(post)}
-      className={`absolute z-10 opacity-0 transition-opacity group-focus-within/card:opacity-100 group-hover/card:opacity-100 ${compact ? "top-0 right-0" : "top-1 right-1"}`}
+      className={`absolute z-10 opacity-0 transition-opacity group-focus-within/card:opacity-100 group-hover/card:opacity-100 ${compact ? "top-0 end-0" : "top-1 end-1"}`}
     />
   );
   const wrap = `group/card relative ${draggable.dragging ? "opacity-40" : ""} ${draggable.props.draggable ? "cursor-grab active:cursor-grabbing" : ""}`;
@@ -801,13 +826,13 @@ function PostCard({ post, replies = [], onOpen, compact, roomy }: { post: Post; 
             onOpen();
           }}
           aria-label={label}
-          className="flex h-6 w-full items-center gap-1.5 rounded-[5px] px-1.5 text-left text-[12px] hover:bg-hover"
+          className="flex h-6 w-full items-center gap-1.5 rounded-[5px] px-1.5 text-start text-[12px] hover:bg-hover"
         >
           <StatusDot status={post.status} />
           {ch && <PlatformMark provider={ch.provider} size={12} />}
-          <span className="shrink-0 text-muted tabular-nums">{format(when, "HH:mm")}</span>
+          <span className="shrink-0 text-muted tabular-nums">{formatDate(when, "HH:mm")}</span>
           {post.seriesId && <Repeat2 size={11} className="shrink-0 text-muted" aria-hidden />}
-          <span className="min-w-0 flex-1 truncate">{previewText(post.content)}</span>
+          <span dir="auto" className="min-w-0 flex-1 truncate">{previewText(post.content)}</span>
           <ReplyDots replies={replies} />
         </button>
         {menu}
@@ -821,19 +846,19 @@ function PostCard({ post, replies = [], onOpen, compact, roomy }: { post: Post; 
         type="button"
         onClick={onOpen}
         aria-label={label}
-        className={`flex w-full items-start gap-1.5 rounded-[6px] border bg-surface p-1.5 text-left transition-colors hover:border-line-strong hover:bg-subtle ${post.status === "failed" ? "border-danger-line" : "border-line"} ${post.status === "draft" ? "border-dashed" : ""}`}
+        className={`flex w-full items-start gap-1.5 rounded-[6px] border bg-surface p-1.5 text-start transition-colors hover:border-line-strong hover:bg-subtle ${post.status === "failed" ? "border-danger-line" : "border-line"} ${post.status === "draft" ? "border-dashed" : ""}`}
       >
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-1.5">
             {ch && <PlatformMark provider={ch.provider} size={13} />}
-            <span className="text-[11px] text-muted tabular-nums">{format(when, "HH:mm")}</span>
+            <span className="text-[11px] text-muted tabular-nums">{formatDate(when, "HH:mm")}</span>
             {roomy && ch && <span className="min-w-0 truncate text-[11px] text-muted">{ch.name}</span>}
             {post.seriesId && <Repeat2 size={11} className="text-muted" aria-hidden />}
             <span className="flex-1" />
             <TagDots names={post.tags ?? []} />
             <StatusDot status={post.status} />
           </div>
-          <p className={`mt-1 text-[12px] leading-[1.35] ${roomy ? "line-clamp-3" : "truncate"}`}>{previewText(post.content)}</p>
+          <p dir="auto" className={`mt-1 text-[12px] leading-[1.35] ${roomy ? "line-clamp-3" : "truncate"}`}>{previewText(post.content)}</p>
           <ReplyRows replies={replies} />
         </div>
         {thumb && <MediaThumb media={thumb} className={`${roomy ? "h-[52px] w-[52px]" : "h-[34px] w-[34px]"} shrink-0 rounded-[4px] object-cover`} />}
@@ -850,7 +875,7 @@ function TagDots({ names }: { names: string[] }) {
   const colors = useTagColors(postsVersion);
   if (!names.length) return null;
   return (
-    <span className="mr-0.5 flex items-center gap-0.5" title={`Tags: ${names.join(", ")}`}>
+    <span className="me-0.5 flex items-center gap-0.5" title={t("calendar.tagsTitle", { tags: names.join(", ") })}>
       {names.slice(0, 3).map((n) => (
         <span key={n} className="h-[5px] w-2.5 rounded-[2px]" style={{ background: colors[n] ?? "#a1a1aa" }} aria-hidden />
       ))}
@@ -915,8 +940,8 @@ function MonthGrid({
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="grid shrink-0 grid-cols-7 border-b border-line">
         {days.slice(0, 7).map((d) => (
-          <div key={d.toISOString()} className="border-l border-line px-2.5 py-2 text-[12px] text-muted first:border-l-0">
-            {format(d, "EEE")}
+          <div key={d.toISOString()} className="border-s border-line px-2.5 py-2 text-[12px] text-muted first:border-s-0">
+            {formatDate(d, "EEE")}
           </div>
         ))}
       </div>
@@ -960,19 +985,19 @@ function DayCell({
   return (
     <div
       {...target.props}
-      className={`group flex min-h-0 flex-col gap-0.5 overflow-hidden border-b border-l border-line p-1 transition-colors [&:nth-child(7n+1)]:border-l-0 ${isSameMonth(d, month) ? "" : "bg-subtle"} ${target.over ? "bg-drop outline-1 -outline-offset-1 outline-st-scheduled outline-dashed" : ""}`}
+      className={`group flex min-h-0 flex-col gap-0.5 overflow-hidden border-b border-s border-line p-1 transition-colors [&:nth-child(7n+1)]:border-s-0 ${isSameMonth(d, month) ? "" : "bg-subtle"} ${target.over ? "bg-drop outline-1 -outline-offset-1 outline-st-scheduled outline-dashed" : ""}`}
     >
       <div className="flex items-center justify-between px-1">
         <button
           type="button"
           onClick={() => onOpenDay(d)}
-          aria-label={`Show ${format(d, "EEEE d MMMM")}`}
+          aria-label={t("calendar.showDay", { day: formatDate(d, "EEEE d MMMM") })}
           className={`flex h-6 min-w-6 items-center justify-center rounded-full px-1 text-[12px] font-medium ${isTodayZoned(d) ? "bg-ink text-on-ink" : isSameMonth(d, month) ? "text-ink hover:bg-hover" : "text-faint hover:bg-hover"}`}
         >
-          {format(d, "d")}
+          {formatDate(d, "d")}
         </button>
         {!past && (
-          <IconButton label={`New post on ${format(d, "EEEE d MMMM")}`} onClick={() => onCompose({ at: slot })} className="h-6 w-6 opacity-0 group-hover:opacity-100 focus-visible:opacity-100">
+          <IconButton label={t("calendar.newPostOn", { when: formatDate(d, "EEEE d MMMM") })} onClick={() => onCompose({ at: slot })} className="h-6 w-6 opacity-0 group-hover:opacity-100 focus-visible:opacity-100">
             <Plus size={13} />
           </IconButton>
         )}
@@ -982,7 +1007,7 @@ function DayCell({
       ))}
       {list.length > MAX && (
         <button type="button" onClick={() => onOpenDay(d)} className="self-start rounded-[4px] px-1.5 text-[12px] text-muted hover:bg-hover hover:text-ink">
-          {list.length - MAX} more
+          {t("calendar.moreInDay", { count: list.length - MAX })}
         </button>
       )}
     </div>

@@ -5,7 +5,7 @@
 // every post, not only upcoming ones.
 
 import { useEffect, useMemo, useState } from "react";
-import { addDays, format, startOfDay } from "date-fns";
+import { addDays, startOfDay } from "date-fns";
 import { isTodayZoned, isTomorrowZoned, zoned } from "../lib/zone";
 import { Repeat2, Search } from "lucide-react";
 import * as api from "../lib/api";
@@ -13,18 +13,20 @@ import { useStore } from "../lib/store";
 import type { Post, PostQuery, PostStatus } from "../lib/types";
 import { PlatformMark } from "../lib/platforms";
 import { previewText } from "../lib/text";
-import { Button, EmptyState, ErrorNote, MediaThumb, STATUS_LABEL, Spinner, StatusDot } from "../components/ui";
+import { Button, EmptyState, ErrorNote, MediaThumb, statusLabel, Spinner, StatusDot } from "../components/ui";
 import { MoveDialog, MoveError, PostMenu, isOverdue, useMovePost } from "../components/MovePost";
 import type { ComposerRequest } from "./Calendar";
+import { errorText, t } from "../i18n";
+import { formatDate } from "../i18n/format";
 
 export type ListTab = "all" | "scheduled" | "draft" | "published" | "attention";
 
-export const LIST_TABS: { value: ListTab; label: string }[] = [
-  { value: "all", label: "All" },
-  { value: "scheduled", label: "Scheduled" },
-  { value: "draft", label: "Drafts" },
-  { value: "published", label: "Published" },
-  { value: "attention", label: "Failed or late" },
+export const listTabs = (): { value: ListTab; label: string }[] => [
+  { value: "all", label: t("postList.tabAll") },
+  { value: "scheduled", label: t("status.scheduled") },
+  { value: "draft", label: t("postList.tabDrafts") },
+  { value: "published", label: t("status.published") },
+  { value: "attention", label: t("postList.tabAttention") },
 ];
 
 /** Posts loaded per "Show more". */
@@ -46,19 +48,26 @@ function tabQuery(tab: ListTab): Pick<PostQuery, "status" | "needsAttention" | "
   }
 }
 
-const EMPTY: Record<ListTab, string> = {
-  all: "No posts yet",
-  scheduled: "Nothing scheduled",
-  draft: "No drafts",
-  published: "Nothing published yet",
-  attention: "Nothing needs your attention",
-};
+function emptyTitle(tab: ListTab): string {
+  switch (tab) {
+    case "all":
+      return t("postList.emptyAll");
+    case "scheduled":
+      return t("postList.emptyScheduled");
+    case "draft":
+      return t("postList.emptyDrafts");
+    case "published":
+      return t("postList.emptyPublished");
+    case "attention":
+      return t("postList.emptyAttention");
+  }
+}
 
 function dayLabel(d: Date) {
-  if (isTodayZoned(d)) return "Today";
-  if (isTomorrowZoned(d)) return "Tomorrow";
-  if (isTodayZoned(addDays(d, 1))) return "Yesterday";
-  return format(d, "EEEE d MMMM yyyy");
+  if (isTodayZoned(d)) return t("common.today");
+  if (isTomorrowZoned(d)) return t("postList.tomorrow");
+  if (isTodayZoned(addDays(d, 1))) return t("postList.yesterday");
+  return formatDate(d, "EEEE d MMMM yyyy");
 }
 
 export function PostList({
@@ -94,7 +103,7 @@ export function PostList({
     api
       .queryPosts({ ...tabQuery(tab), rootsOnly: true, search: search || null, tag, channelId: channelFilter, limit: PAGE * pages, offset: 0 })
       .then((r) => live && setResult(r))
-      .catch((e: Error) => live && setError(e.message));
+      .catch((e: Error) => live && setError(errorText(e)));
     return () => {
       live = false;
     };
@@ -118,7 +127,7 @@ export function PostList({
       <div className="mx-auto flex max-w-[820px] flex-col gap-6 px-6 py-5">
         {moveError && <MoveError message={moveError} onDismiss={() => setMoveError(null)} />}
         {error ? (
-          <ErrorNote message={`Couldn’t load posts. ${error}`} onRetry={() => setReload((r) => r + 1)} />
+          <ErrorNote message={t("calendar.loadFailed", { error })} onRetry={() => setReload((r) => r + 1)} />
         ) : !result ? (
           <Spinner />
         ) : groups.length === 0 ? (
@@ -126,12 +135,12 @@ export function PostList({
             {search ? (
               <EmptyState
                 icon={<Search size={24} />}
-                title={`No posts match “${search}”`}
-                body="Search looks in the text of posts and replies, channel names and tags."
-                action={<Button onClick={onSearchClear}>Clear search</Button>}
+                title={t("postList.noMatchTitle", { search })}
+                body={t("postList.noMatchBody")}
+                action={<Button onClick={onSearchClear}>{t("calendar.clearSearch")}</Button>}
               />
             ) : (
-              <EmptyState title={EMPTY[tab]} />
+              <EmptyState title={emptyTitle(tab)} />
             )}
           </div>
         ) : (
@@ -149,9 +158,9 @@ export function PostList({
         {result && result.items.length < result.total && (
           <div className="flex items-center justify-center gap-3 pb-4">
             <span className="text-[12px] text-muted">
-              {result.items.length} of {result.total}
+              {t("postList.shownOfTotal", { shown: result.items.length, total: result.total })}
             </span>
-            <Button onClick={() => setPages((n) => n + 1)}>Show more</Button>
+            <Button onClick={() => setPages((n) => n + 1)}>{t("postList.showMore")}</Button>
           </div>
         )}
       </div>
@@ -168,21 +177,30 @@ function ListRow({ post, onOpen, onMove }: { post: Post; onOpen: () => void; onM
   // A scheduled post whose time passed shows as late, as in the late notice.
   const late = isOverdue(post);
   const status: PostStatus = late ? "needs_review" : post.status;
-  const label = late ? "Late" : STATUS_LABEL[status];
+  const label = late ? t("postList.late") : statusLabel(status);
+  const text = previewText(post.content);
+  const time = post.publishAt ? formatDate(when, "HH:mm") : "";
+  const rowLabel = post.publishAt
+    ? ch
+      ? t("postList.rowLabelChannel", { status: label, channel: ch.name, time, text })
+      : t("postList.rowLabel", { status: label, time, text })
+    : ch
+      ? t("postList.rowLabelChannelNoDate", { status: label, channel: ch.name, text })
+      : t("postList.rowLabelNoDate", { status: label, text });
   return (
     <li className="group relative flex items-start gap-3 px-3 py-2.5 hover:bg-subtle">
       <button
         type="button"
         onClick={onOpen}
-        aria-label={`${label} post${ch ? ` for ${ch.name}` : ""} ${post.publishAt ? `at ${format(when, "HH:mm")}` : "with no date"}: ${previewText(post.content)}`}
+        aria-label={rowLabel}
         className="absolute inset-0 rounded-[8px] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ink"
       />
-      <span className="w-11 shrink-0 pt-px text-[12px] text-muted tabular-nums">{post.publishAt ? format(when, "HH:mm") : "No date"}</span>
+      <span className="w-11 shrink-0 pt-px text-[12px] text-muted tabular-nums">{post.publishAt ? formatDate(when, "HH:mm") : t("postList.noDate")}</span>
       <div className="pointer-events-none min-w-0 flex-1">
         <div className="flex items-center gap-1.5 text-[12px]">
           {ch && <PlatformMark provider={ch.provider} size={13} />}
-          <span className="truncate font-medium">{ch?.name ?? "Removed channel"}</span>
-          {post.seriesId && <Repeat2 size={12} className="shrink-0 text-muted" aria-label="Repeating" />}
+          <span className="truncate font-medium">{ch?.name ?? t("postList.removedChannel")}</span>
+          {post.seriesId && <Repeat2 size={12} className="shrink-0 text-muted" aria-label={t("postList.repeating")} />}
           <span className="flex items-center gap-1 text-muted">
             <StatusDot status={status} />
             {label}
@@ -193,7 +211,7 @@ function ListRow({ post, onOpen, onMove }: { post: Post; onOpen: () => void; onM
             </span>
           ))}
         </div>
-        <p className="mt-0.5 line-clamp-2 text-[13px] leading-[1.4]">{previewText(post.content) || <span className="text-faint">Empty post</span>}</p>
+        <p dir="auto" className="mt-0.5 line-clamp-2 text-[13px] leading-[1.4]">{previewText(post.content) || <span className="text-faint">{t("postList.emptyPost")}</span>}</p>
         {post.error && (post.status === "failed" || post.status === "needs_review") && <p className="mt-0.5 line-clamp-1 text-[12px] text-st-failed">{post.error}</p>}
       </div>
       {thumb && <MediaThumb media={thumb} className="pointer-events-none h-10 w-10 shrink-0 rounded-[5px] object-cover" />}

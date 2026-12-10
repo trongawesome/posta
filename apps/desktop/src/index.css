@@ -198,7 +198,7 @@
 .post-editor ul,
 .post-editor ol {
   margin: 0.15em 0;
-  padding-left: 1.35em;
+  padding-inline-start: 1.35em;
 }
 .post-editor ul { list-style: disc; }
 .post-editor ol { list-style: decimal; }
@@ -216,7 +216,7 @@
 }
 .post-editor .is-editor-empty:first-child::before {
   content: attr(data-placeholder);
-  float: left;
+  float: inline-start;
   height: 0;
   pointer-events: none;
   color: var(--color-faint);
@@ -301,4 +301,10 @@
   border-top: 1px solid var(--color-line);
   margin-top: 4px;
   padding-top: 6px;
+}
+
+/* What people type (addresses, keys, posts) sets its own direction, so an English address reads correctly in a right-to-left interface. */
+input,
+textarea {
+  unicode-bidi: plaintext;
 }

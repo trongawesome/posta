@@ -8,6 +8,7 @@ import * as api from "../lib/api";
 import { useStore } from "../lib/store";
 import type { AiProvider, AiSettings, AiSettingsInput } from "../lib/aiTypes";
 import { Button, ErrorNote, Segmented, Spinner, TextField, useToast } from "../components/ui";
+import { errorText, t, tr } from "../i18n";
 
 const ANTHROPIC_KEYS = "https://console.anthropic.com/settings/keys";
 const ANTHROPIC_PRICING = "https://www.anthropic.com/pricing";
@@ -40,7 +41,7 @@ export function AiPrivacyNote({ provider }: { provider: string }) {
     <div className="flex items-start gap-2.5 rounded-[8px] border border-line bg-side px-3 py-2.5" role="note">
       <ShieldCheck size={14} className="mt-0.5 shrink-0" aria-hidden />
       <p className="flex-1 text-ink-soft">
-        Your text is sent to {provider} only when you press an AI button in the composer. Nothing is sent otherwise, and Posta never sends your channels’ passwords or keys.
+        {t("ai.privacyNote", { provider })}
       </p>
     </div>
   );
@@ -49,9 +50,9 @@ export function AiPrivacyNote({ provider }: { provider: string }) {
 export function aiProviderName(s: Pick<AiSettings, "provider" | "baseUrl"> | null | undefined): string {
   if (!s || s.provider === "anthropic") return "Anthropic";
   try {
-    return s.baseUrl ? new URL(s.baseUrl).host : "the AI service";
+    return s.baseUrl ? new URL(s.baseUrl).host : t("ai.theAiService");
   } catch {
-    return "the AI service";
+    return t("ai.theAiService");
   }
 }
 
@@ -75,21 +76,21 @@ export function AiSettingsTab() {
         setSaved(s);
         setLoadError(null);
       })
-      .catch((e: Error) => setLoadError(e.message));
+      .catch((e: Error) => setLoadError(errorText(e)));
   }, [postsVersion]);
 
   return (
     <>
       <Section
-        title="AI writing"
-        description="Posta can help you write: improve or shorten a post, fix spelling, change its tone, translate it, draft a post for each platform, or split long text into a thread. It uses your own AI account, so you pay the AI company directly for what you use."
+        title={t("ai.writingTitle")}
+        description={t("ai.writingDescription")}
       >
         {loadError ? <ErrorNote message={loadError} /> : !saved ? <Spinner /> : <TextForm saved={saved} onSaved={setSaved} />}
       </Section>
       {saved && (
         <Section
-          title="Pictures"
-          description="Optional. Make a picture from a description and add it to your media library. This needs a service with an OpenAI-compatible image endpoint, such as OpenAI. Anthropic doesn’t make pictures."
+          title={t("ai.picturesTitle")}
+          description={t("ai.picturesDescription")}
         >
           <ImageForm saved={saved} onSaved={setSaved} />
         </Section>
@@ -139,10 +140,10 @@ function TextForm({ saved, onSaved }: { saved: AiSettings; onSaved: (s: AiSettin
         const s = await api.saveAiSettings(input());
         onSaved(s);
         setForm((f) => ({ ...f, apiKey: "" }));
-        toast("AI settings saved");
+        toast(t("ai.settingsSaved"));
       }
     } catch (e) {
-      setResult({ ok: false, message: (e as Error).message });
+      setResult({ ok: false, message: errorText(e) });
     } finally {
       setBusy(null);
     }
@@ -158,9 +159,9 @@ function TextForm({ saved, onSaved }: { saved: AiSettings; onSaved: (s: AiSettin
       setForm(initial(s));
       setResult(null);
       setConfirmForget(false);
-      toast("AI settings and keys forgotten");
+      toast(t("ai.settingsForgotten"));
     } catch (e) {
-      setResult({ ok: false, message: (e as Error).message });
+      setResult({ ok: false, message: errorText(e) });
     } finally {
       setBusy(null);
     }
@@ -174,17 +175,17 @@ function TextForm({ saved, onSaved }: { saved: AiSettings; onSaved: (s: AiSettin
         if (!missing) void run("save");
       }}
     >
-      <AiPrivacyNote provider={anthropic ? "Anthropic" : "the AI service you set up here"} />
+      <AiPrivacyNote provider={anthropic ? "Anthropic" : t("ai.theAiServiceSetUpHere")} />
       <div className="flex flex-col gap-1.5">
-        <span className="text-[13px] font-medium">AI service</span>
+        <span className="text-[13px] font-medium">{t("ai.service")}</span>
         <div>
           <Segmented
-            label="AI service"
+            label={t("ai.service")}
             value={form.provider}
             onChange={set("provider")}
             options={[
-              { value: "anthropic", label: "Anthropic (Claude)" },
-              { value: "openai", label: "OpenAI or another service" },
+              { value: "anthropic", label: t("ai.serviceAnthropic") },
+              { value: "openai", label: t("ai.serviceOpenai") },
             ]}
           />
         </div>
@@ -193,28 +194,32 @@ function TextForm({ saved, onSaved }: { saved: AiSettings; onSaved: (s: AiSettin
       {anthropic ? (
         <>
           <TextField
-            label="Anthropic API key"
+            label={t("ai.anthropicKey")}
             kind="password"
             value={form.apiKey}
             onChange={set("apiKey")}
-            placeholder={keySaved ? "Saved. Paste a new one to replace it" : "sk-ant-…"}
+            // i18n-ignore: sample value
+            placeholder={keySaved ? t("ai.keySavedPlaceholder") : "sk-ant-…"}
             hint={
               <>
-                Make one in the{" "}
-                <a href={ANTHROPIC_KEYS} target="_blank" rel="noreferrer" className="inline-flex items-center gap-0.5 text-ink underline underline-offset-2">
-                  Anthropic Console <ExternalLink size={11} aria-hidden />
-                </a>{" "}
-                under API keys. Anthropic charges per use; see their{" "}
-                <a href={ANTHROPIC_PRICING} target="_blank" rel="noreferrer" className="inline-flex items-center gap-0.5 text-ink underline underline-offset-2">
-                  pricing page <ExternalLink size={11} aria-hidden />
-                </a>
-                .
+                {tr("ai.anthropicKeyHint", {
+                  console: (
+                    <a href={ANTHROPIC_KEYS} target="_blank" rel="noreferrer" className="inline-flex items-center gap-0.5 text-ink underline underline-offset-2">
+                      {t("ai.anthropicConsole")} <ExternalLink size={11} aria-hidden />
+                    </a>
+                  ),
+                  pricing: (
+                    <a href={ANTHROPIC_PRICING} target="_blank" rel="noreferrer" className="inline-flex items-center gap-0.5 text-ink underline underline-offset-2">
+                      {t("ai.pricingPage")} <ExternalLink size={11} aria-hidden />
+                    </a>
+                  ),
+                })}
               </>
             }
           />
           <div className="flex flex-col gap-1.5">
             <label htmlFor="ai-model" className="text-[13px] font-medium">
-              Model
+              {t("ai.model")}
             </label>
             <select
               id="ai-model"
@@ -229,25 +234,26 @@ function TextForm({ saved, onSaved }: { saved: AiSettings; onSaved: (s: AiSettin
               ))}
               {!saved.models.some((m) => m.id === form.model) && <option value={form.model}>{form.model}</option>}
             </select>
-            <p className="text-[12px] text-muted">Sonnet is a good start for social posts. You can change this any time.</p>
+            <p className="text-[12px] text-muted">{t("ai.modelHint")}</p>
           </div>
         </>
       ) : (
         <>
           <TextField
-            label="Address"
+            label={t("ai.address")}
             value={form.baseUrl}
             onChange={set("baseUrl")}
+            // i18n-ignore: sample value
             placeholder="https://api.openai.com/v1"
-            hint="Any service that works like OpenAI’s. For Ollama on this computer, use http://localhost:11434/v1."
+            hint={t("ai.addressHint")}
           />
-          <TextField label="Model name" value={form.openaiModel} onChange={set("openaiModel")} placeholder="gpt-4o-mini, llama3.2…" hint="As the service names it." />
+          <TextField label={t("ai.modelName")} value={form.openaiModel} onChange={set("openaiModel")} placeholder="gpt-4o-mini, llama3.2…" hint={t("ai.modelNameHint")} /* i18n-ignore: sample value */ />
           <TextField
-            label="API key (optional for a model on this computer)"
+            label={t("ai.apiKeyOptional")}
             kind="password"
             value={form.apiKey}
             onChange={set("apiKey")}
-            placeholder={keySaved ? "Saved. Paste a new one to replace it" : undefined}
+            placeholder={keySaved ? t("ai.keySavedPlaceholder") : undefined}
           />
         </>
       )}
@@ -255,31 +261,31 @@ function TextForm({ saved, onSaved }: { saved: AiSettings; onSaved: (s: AiSettin
       <Outcome result={result} />
       <div className="flex items-center gap-2 pt-1">
         <Button onClick={() => void run("test")} busy={busy === "test"} disabled={missing}>
-          Test
+          {t("ai.test")}
         </Button>
         <Button type="submit" variant="primary" busy={busy === "save"} disabled={missing}>
-          Save
+          {t("common.save")}
         </Button>
-        <p className="ml-1 text-[12px] text-muted">
-          {missing ? (anthropic ? "Paste your API key first." : "Fill in the address and the model name.") : "The test sends one tiny message, which costs a fraction of a cent."}
+        <p className="ms-1 text-[12px] text-muted">
+          {missing ? (anthropic ? t("ai.pasteKeyFirst") : t("ai.fillAddressAndModel")) : t("ai.testCost")}
         </p>
       </div>
-      <p className="text-[12px] text-muted">The key is stored in this computer’s keychain. Posta only uses it to send the requests you ask for.</p>
+      <p className="text-[12px] text-muted">{t("ai.keyStored")}</p>
       {(saved.hasKey || saved.ready || saved.image.ready) && (
         <div className="flex flex-col gap-2">
           <div className="flex items-center gap-2">
             <Button variant={confirmForget ? "danger" : "ghost"} busy={busy === "forget"} onClick={() => void forget()}>
-              {confirmForget ? "Forget the AI settings and keys" : "Forget AI settings"}
+              {confirmForget ? t("ai.forgetConfirm") : t("ai.forget")}
             </Button>
             {confirmForget && (
               <Button variant="ghost" onClick={() => setConfirmForget(false)}>
-                Keep them
+                {t("ai.keepThem")}
               </Button>
             )}
           </div>
           {confirmForget && (
             <p className="text-[12px] text-ink" role="status">
-              Posta deletes the keys and settings for writing and pictures from this computer. The keys still work in your AI account until you delete them there.
+              {t("ai.forgetExplain")}
             </p>
           )}
         </div>
@@ -310,16 +316,16 @@ function ImageForm({ saved, onSaved }: { saved: AiSettings; onSaved: (s: AiSetti
       else if (what === "save") {
         onSaved(await api.saveImageAiSettings(input()));
         setApiKey("");
-        toast("Picture settings saved");
+        toast(t("ai.pictureSettingsSaved"));
       } else {
         onSaved(await api.clearImageAiSettings());
         setBaseUrl("");
         setModel("");
         setApiKey("");
-        toast("Picture settings forgotten");
+        toast(t("ai.pictureSettingsForgotten"));
       }
     } catch (e) {
-      setResult({ ok: false, message: (e as Error).message });
+      setResult({ ok: false, message: errorText(e) });
     } finally {
       setBusy(null);
     }
@@ -333,30 +339,30 @@ function ImageForm({ saved, onSaved }: { saved: AiSettings; onSaved: (s: AiSetti
         if (!missing) void run("save");
       }}
     >
-      <TextField label="Address" value={baseUrl} onChange={change(setBaseUrl)} placeholder="https://api.openai.com/v1" />
-      <TextField label="Picture model" value={model} onChange={change(setModel)} placeholder="gpt-image-1" hint="As the service names it." />
+      <TextField label={t("ai.address")} value={baseUrl} onChange={change(setBaseUrl)} placeholder="https://api.openai.com/v1" /* i18n-ignore: sample value */ />
+      <TextField label={t("ai.pictureModel")} value={model} onChange={change(setModel)} placeholder="gpt-image-1" hint={t("ai.modelNameHint")} /* i18n-ignore: sample value */ />
       <TextField
-        label="API key"
+        label={t("ai.apiKey")}
         kind="password"
         value={apiKey}
         onChange={change(setApiKey)}
-        placeholder={saved.image.hasKey ? "Saved. Paste a new one to replace it" : undefined}
-        hint="Leave empty to use the key above when it’s the same address."
+        placeholder={saved.image.hasKey ? t("ai.keySavedPlaceholder") : undefined}
+        hint={t("ai.imageKeyHint")}
       />
       <Outcome result={result} />
       <div className="flex items-center gap-2 pt-1">
         <Button onClick={() => void run("test")} busy={busy === "test"} disabled={missing}>
-          Test
+          {t("ai.test")}
         </Button>
         <Button type="submit" variant="primary" busy={busy === "save"} disabled={missing}>
-          Save
+          {t("common.save")}
         </Button>
         {saved.image.ready && (
           <Button variant="ghost" busy={busy === "forget"} onClick={() => void run("forget")}>
-            Forget
+            {t("ai.forgetShort")}
           </Button>
         )}
-        <p className="ml-1 text-[12px] text-muted">The test checks the key and model without making a picture. Each picture you make is charged by the service.</p>
+        <p className="ms-1 text-[12px] text-muted">{t("ai.imageTestNote")}</p>
       </div>
     </form>
   );

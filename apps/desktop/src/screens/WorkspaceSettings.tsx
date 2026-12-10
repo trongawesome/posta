@@ -8,13 +8,14 @@ import { WORKSPACE_COLORS, type Workspace, type WorkspaceColor, type WorkspaceIn
 import { WorkspaceMark } from "../components/WorkspaceSwitcher";
 import { Button, ErrorNote, Modal, ModalHeader, Spinner, TextField, useToast } from "../components/ui";
 import { SettingsSection } from "./AppearanceSettings";
+import { errorText, t, tr } from "../i18n";
 
 /** "For the Client A workspace…" under the Settings title once there are several workspaces. */
 export function useWorkspaceScope(): string | undefined {
   const list = useWorkspaces();
   const current = list?.find((w) => w.current);
   if (!list || list.length < 2 || !current) return undefined;
-  return `For the ${current.name} workspace. The theme in Appearance applies to all of them.`;
+  return t("workspaces.scope", { name: current.name });
 }
 
 /** The MCP server name `posta-mcp --print-config --workspace` uses (config.rs `server_name`). */
@@ -37,8 +38,8 @@ export function WorkspaceSettings() {
   return (
     <>
       <SettingsSection
-        title="Workspaces"
-        description="Keep clients, or personal and work, completely apart. Each workspace has its own channels, posts, media and settings, including the time zone, notifications, AI keys, link shortener and storage bucket. The theme is the same everywhere."
+        title={t("workspaces.title")}
+        description={t("workspaces.description")}
       >
         {!list ? (
           <Spinner />
@@ -50,28 +51,28 @@ export function WorkspaceSettings() {
                 <div className="min-w-0 flex-1">
                   <p className="truncate font-medium">{w.name}</p>
                   <p className="text-[12px] text-muted">
-                    {w.current ? "Open now" : "Its posts still go out while Posta is open"}
-                    {w.isDefault && " · Your original Posta data"}
+                    {w.current ? t("workspaces.openNow") : t("workspaces.stillSends")}
+                    {w.isDefault && ` · ${t("workspaces.originalData")}`}
                   </p>
                 </div>
                 {!w.current && (
                   <Button size="sm" onClick={() => requestSwitch({ id: w.id })}>
-                    Switch
+                    {t("workspaces.switch")}
                   </Button>
                 )}
                 <Button size="sm" variant="ghost" onClick={() => setEditing(w)}>
-                  Edit
+                  {t("common.edit")}
                 </Button>
                 {!w.isDefault && (
                   <Button
                     size="sm"
                     variant="ghost"
                     disabled={w.current}
-                    title={w.current ? "Switch to another workspace to delete this one" : undefined}
+                    title={w.current ? t("workspaces.deleteOpenHint") : undefined}
                     onClick={() => setDeleting(w)}
                     className="text-st-failed"
                   >
-                    Delete…
+                    {t("workspaces.deleteMenu")}
                   </Button>
                 )}
               </li>
@@ -81,24 +82,22 @@ export function WorkspaceSettings() {
         <div className="mt-4">
           <Button onClick={() => setEditing("new")}>
             <Plus size={14} aria-hidden />
-            New workspace…
+            {t("workspaces.newMenu")}
           </Button>
         </div>
       </SettingsSection>
       <SettingsSection
-        title="Assistants and the command line"
-        description={
-          <>
-            The <code className="font-mono text-[12px]">posta</code> command and AI assistants work in the workspace that was open last unless you name another with{" "}
-            <code className="font-mono text-[12px]">--workspace</code>. An assistant connection reaches one workspace; add one for each workspace it should work in.
-          </>
-        }
+        title={t("workspaces.cliTitle")}
+        description={tr("workspaces.cliDescription", {
+          command: <code className="font-mono text-[12px]">posta</code>,
+          flag: <code className="font-mono text-[12px]">--workspace</code>,
+        })}
       >
         {open && !open.isDefault && (
           <div>
-            <p className="text-[12px] text-muted">For Claude Code and {open.name}:</p>
+            <p className="text-[12px] text-muted">{t("workspaces.forClaudeCode", { name: open.name })}</p>
             <code className="mt-1.5 block overflow-x-auto rounded-[6px] bg-hover px-3 py-2 font-mono text-[12px] whitespace-nowrap select-all">
-              claude mcp add {mcpName(open.name)} -- posta-mcp --workspace {shellQuote(open.name)}
+              {`claude mcp add ${mcpName(open.name)} -- posta-mcp --workspace ${shellQuote(open.name)}` /* i18n-ignore: a command to paste */}
             </code>
           </div>
         )}
@@ -124,19 +123,19 @@ function WorkspaceDialog({ workspace, onClose }: { workspace: Workspace | null; 
     try {
       if (workspace) {
         const w = await updateWorkspace(workspace.id, form);
-        toast(`Saved ${w.name}`);
+        toast(t("workspaces.savedToast", { name: w.name }));
       } else {
         const w = await createWorkspace(form);
-        toast(`Created ${w.name}`);
+        toast(t("workspaces.createdToast", { name: w.name }));
       }
       onClose();
     } catch (e) {
-      setError((e as Error).message);
+      setError(errorText(e));
     } finally {
       setBusy(false);
     }
   };
-  const title = workspace ? "Edit workspace" : "New workspace";
+  const title = workspace ? t("workspaces.editTitle") : t("workspaces.newTitle");
   return (
     <Modal label={title} onClose={onClose} className="w-[min(440px,100%)]">
       <ModalHeader title={title} onClose={onClose} />
@@ -147,11 +146,11 @@ function WorkspaceDialog({ workspace, onClose }: { workspace: Workspace | null; 
           void save();
         }}
       >
-        <TextField label="Name" value={form.name} onChange={(name) => setForm({ ...form, name })} placeholder="Client A" autoFocus />
+        <TextField label={t("workspaces.name")} value={form.name} onChange={(name) => setForm({ ...form, name })} placeholder={t("workspaces.namePlaceholder")} autoFocus />
         <div className="flex items-end gap-6">
           <fieldset>
-            <legend className="text-[13px] font-medium">Colour</legend>
-            <div role="radiogroup" aria-label="Colour" className="mt-2 flex gap-1.5">
+            <legend className="text-[13px] font-medium">{t("workspaces.colour")}</legend>
+            <div role="radiogroup" aria-label={t("workspaces.colour")} className="mt-2 flex gap-1.5">
               {WORKSPACE_COLORS.map((c) => {
                 const on = (form.color ?? null) === c.id;
                 return (
@@ -160,8 +159,8 @@ function WorkspaceDialog({ workspace, onClose }: { workspace: Workspace | null; 
                     type="button"
                     role="radio"
                     aria-checked={on}
-                    aria-label={c.label}
-                    title={c.label}
+                    aria-label={t(`workspaces.color.${c.id}`)}
+                    title={t(`workspaces.color.${c.id}`)}
                     onClick={() => setForm({ ...form, color: on ? null : (c.id as WorkspaceColor) })}
                     className={`flex h-7 w-7 items-center justify-center rounded-full ${c.dot} ${on ? "ring-2 ring-ink ring-offset-2 ring-offset-surface" : ""}`}
                   >
@@ -172,19 +171,19 @@ function WorkspaceDialog({ workspace, onClose }: { workspace: Workspace | null; 
             </div>
           </fieldset>
           <div className="w-[120px]">
-            <TextField label="Emoji (optional)" value={form.emoji ?? ""} onChange={(v) => setForm({ ...form, emoji: v || null })} />
+            <TextField label={t("workspaces.emoji")} value={form.emoji ?? ""} onChange={(v) => setForm({ ...form, emoji: v || null })} />
           </div>
         </div>
         <div className="flex items-center gap-3 rounded-[8px] bg-subtle px-3 py-2.5">
           <WorkspaceMark workspace={{ name: form.name || "?", color: form.color, emoji: form.emoji }} size={22} />
-          <span className="truncate font-medium">{form.name.trim() || "Workspace name"}</span>
+          <span className="truncate font-medium">{form.name.trim() || t("workspaces.namePreview")}</span>
         </div>
-        {!workspace && <p className="text-[12px] text-muted">It starts empty: connect its channels after switching to it.</p>}
+        {!workspace && <p className="text-[12px] text-muted">{t("workspaces.startsEmpty")}</p>}
         {error && <ErrorNote message={error} />}
         <div className="flex justify-end gap-2">
-          <Button onClick={onClose}>Cancel</Button>
+          <Button onClick={onClose}>{t("common.cancel")}</Button>
           <Button type="submit" variant="primary" busy={busy} disabled={!form.name.trim()}>
-            {workspace ? "Save" : "Create workspace"}
+            {workspace ? t("common.save") : t("workspaces.create")}
           </Button>
         </div>
       </form>
@@ -203,17 +202,17 @@ function DeleteDialog({ workspace, onClose }: { workspace: Workspace; onClose: (
     setError(null);
     try {
       await deleteWorkspace(workspace.id, typed);
-      toast(`Deleted ${workspace.name}`);
+      toast(t("workspaces.deletedToast", { name: workspace.name }));
       onClose();
     } catch (e) {
-      setError((e as Error).message);
+      setError(errorText(e));
     } finally {
       setBusy(false);
     }
   };
   return (
-    <Modal label={`Delete ${workspace.name}`} onClose={onClose} className="w-[min(440px,100%)]">
-      <ModalHeader title={`Delete ${workspace.name}?`} onClose={onClose} />
+    <Modal label={t("workspaces.deleteLabel", { name: workspace.name })} onClose={onClose} className="w-[min(440px,100%)]">
+      <ModalHeader title={t("workspaces.deleteTitle", { name: workspace.name })} onClose={onClose} />
       <form
         className="flex flex-col gap-4 p-5"
         onSubmit={(e) => {
@@ -222,14 +221,14 @@ function DeleteDialog({ workspace, onClose }: { workspace: Workspace; onClose: (
         }}
       >
         <p className="text-ink-soft">
-          This deletes the workspace’s channels, posts, media and settings, and removes its saved sign-ins and keys from this computer. Nothing is deleted on the social platforms. It can’t be undone.
+          {t("workspaces.deleteBody")}
         </p>
-        <TextField label={`Type ${workspace.name} to confirm`} value={typed} onChange={setTyped} autoFocus />
+        <TextField label={t("workspaces.typeToConfirm", { name: workspace.name })} value={typed} onChange={setTyped} autoFocus />
         {error && <ErrorNote message={error} />}
         <div className="flex justify-end gap-2">
-          <Button onClick={onClose}>Cancel</Button>
+          <Button onClick={onClose}>{t("common.cancel")}</Button>
           <Button type="submit" variant="danger" busy={busy} disabled={!matches} className="disabled:opacity-45">
-            Delete workspace
+            {t("workspaces.delete")}
           </Button>
         </div>
       </form>

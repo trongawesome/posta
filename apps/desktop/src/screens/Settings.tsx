@@ -11,37 +11,28 @@ import { Automation } from "./AutomationSettings";
 import { LinkSettings } from "./LinkSettings";
 import { WorkspaceSettings, useWorkspaceScope } from "./WorkspaceSettings";
 import { Button, ErrorNote, IconButton, PageHeader, Spinner, TextField, Toggle, useToast } from "../components/ui";
+import { errorText, t, tr } from "../i18n";
 
-const TABS: { id: Tab; label: string }[] = [
-  { id: "general", label: "General" },
-  { id: "recurring", label: "Recurring posts" },
-  { id: "library", label: "Library" },
-  { id: "media-hosting", label: "Media hosting" },
-  { id: "ai", label: "AI" },
-  { id: "automation", label: "Automation" },
-  { id: "links", label: "Links" },
-  { id: "assistants", label: "Assistants" },
-  { id: "appearance", label: "Appearance" },
-  { id: "notifications", label: "Notifications" },
-  { id: "workspaces", label: "Workspaces" },
-  { id: "about", label: "About" },
-];
+const TABS: Tab[] = ["general", "recurring", "library", "media-hosting", "ai", "automation", "links", "assistants", "appearance", "notifications", "workspaces", "about"];
+
+/** A tab's name in the side list. */
+const tabLabel = (tab: Tab): string => t(`settings.tab.${tab}`);
 
 export function Settings({ tab }: { tab: Tab }) {
   const scope = useWorkspaceScope();
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <PageHeader title="Settings" description={scope} />
+      <PageHeader title={t("settings.title")} description={scope} />
       <div className="flex min-h-0 flex-1">
-        <nav aria-label="Settings sections" className="w-[180px] shrink-0 border-r border-line px-2 py-4">
-          {TABS.map((t) => (
+        <nav aria-label={t("settings.sectionsLabel")} className="w-[180px] shrink-0 border-e border-line px-2 py-4">
+          {TABS.map((id) => (
             <a
-              key={t.id}
-              href={routeHref({ name: "settings", tab: t.id })}
-              aria-current={tab === t.id ? "page" : undefined}
-              className={`flex h-8 items-center rounded-[6px] px-2.5 ${tab === t.id ? "bg-hover font-medium" : "text-ink-soft hover:bg-hover"}`}
+              key={id}
+              href={routeHref({ name: "settings", tab: id })}
+              aria-current={tab === id ? "page" : undefined}
+              className={`flex min-h-8 items-center rounded-[6px] px-2.5 py-1.5 leading-[1.3] ${tab === id ? "bg-hover font-medium" : "text-ink-soft hover:bg-hover"}`}
             >
-              {t.label}
+              {tabLabel(id)}
             </a>
           ))}
         </nav>
@@ -84,7 +75,7 @@ function General() {
     api
       .getLaunchAtLogin()
       .then(setLaunch)
-      .catch((e: Error) => setLaunchError(`Couldn’t read the start-up setting. ${e.message ?? e}`));
+      .catch((e: Error) => setLaunchError(t("settings.general.launchReadError", { error: errorText(e) })));
   }, []);
   const changeLaunch = async (on: boolean) => {
     const before = launch;
@@ -94,14 +85,14 @@ function General() {
       await api.setLaunchAtLogin(on);
     } catch (e) {
       setLaunch(before);
-      setLaunchError(`Couldn’t change the start-up setting. ${(e as Error).message ?? e}`);
+      setLaunchError(t("settings.general.launchChangeError", { error: errorText(e) }));
     }
   };
   // The late window lives in core, where the scheduler reads it.
   const [lateWindow, setLateWindow] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
-    api.lateWindowMinutes().then(setLateWindow).catch((e: Error) => setError(e.message));
+    api.lateWindowMinutes().then(setLateWindow).catch((e: Error) => setError(errorText(e)));
   }, []);
   const changeLateWindow = async (minutes: number) => {
     const before = lateWindow;
@@ -111,7 +102,7 @@ function General() {
       await api.setLateWindowMinutes(minutes);
     } catch (e) {
       setLateWindow(before);
-      setError((e as Error).message);
+      setError(errorText(e));
     }
   };
   const choices = [5, 10, 15, 30, 60, 120];
@@ -120,11 +111,11 @@ function General() {
   return (
     <>
       <Section
-        title="Late posts"
-        description="When your computer was off or asleep at post time, Posta sends a post that is only a little late. Anything later waits for you to decide."
+        title={t("settings.general.lateTitle")}
+        description={t("settings.general.lateDescription")}
       >
         <label htmlFor="late-threshold" className="font-medium">
-          Ask me when a post is more than
+          {t("settings.general.lateAsk")}
         </label>
         <div className="mt-2 flex items-center gap-2">
           <select
@@ -134,14 +125,14 @@ function General() {
             onChange={(e) => void changeLateWindow(Number(e.target.value))}
             className="h-8 rounded-[6px] border border-line-strong bg-surface px-2 outline-none focus:border-ink"
           >
-            {lateWindow === null && <option value="">Loading</option>}
+            {lateWindow === null && <option value="">{t("common.loading")}</option>}
             {choices.map((m) => (
               <option key={m} value={m}>
-                {m < 60 ? `${m} minute${m === 1 ? "" : "s"}` : m === 60 ? "1 hour" : m % 60 === 0 ? `${m / 60} hours` : `${m} minutes`}
+                {m % 60 === 0 ? t("settings.general.hours", { count: m / 60 }) : t("settings.general.minutes", { count: m })}
               </option>
             ))}
           </select>
-          <span className="text-muted">late</span>
+          <span className="text-muted">{t("settings.general.lateSuffix")}</span>
         </div>
         {error && (
           <div className="mt-2">
@@ -149,10 +140,10 @@ function General() {
           </div>
         )}
       </Section>
-      <Section title="Start up">
+      <Section title={t("settings.general.startUpTitle")}>
         <Toggle
-          label="Open Posta when I log in"
-          description="Scheduled posts only go out from this computer while Posta is running. Closing the window keeps Posta running in the menu bar (the system tray on Windows and Linux). Quit it from there."
+          label={t("settings.general.openAtLogin")}
+          description={t("settings.general.openAtLoginDescription")}
           checked={!!launch}
           disabled={launch === null}
           onChange={(v) => void changeLaunch(v)}
@@ -195,7 +186,7 @@ function SignInPage() {
         currentRef.current = u;
         setCurrent(u);
       })
-      .catch((e: Error) => live && setError(e.message));
+      .catch((e: Error) => live && setError(errorText(e)));
     return () => {
       live = false;
     };
@@ -210,9 +201,9 @@ function SignInPage() {
       setDraft(now ?? "");
       setConfirmOff(false);
       void reloadChannels();
-      toast(kind === "off" ? "Sign-in page turned off" : kind === "reset" ? "Using the built-in sign-in page" : "Sign-in page saved");
+      toast(kind === "off" ? t("settings.signInPage.turnedOffToast") : kind === "reset" ? t("settings.signInPage.builtInToast") : t("settings.signInPage.savedToast"));
     } catch (e) {
-      setError((e as Error).message);
+      setError(errorText(e));
     } finally {
       setBusy(null);
     }
@@ -220,8 +211,8 @@ function SignInPage() {
   const changed = current !== undefined && draft.trim() !== (current ?? "") && !!draft.trim();
   return (
     <Section
-      title="Advanced: sign-in page"
-      description="LinkedIn, Facebook, Instagram and Threads only send you back to an https:// address after you sign in. That address is a small page that passes the sign-in to Posta on this computer. It is the redirect address you register in those developer apps."
+      title={t("settings.signInPage.title")}
+      description={t("settings.signInPage.description")}
     >
       {current === undefined && !error ? (
         <Spinner />
@@ -235,31 +226,31 @@ function SignInPage() {
         >
           <p className="text-[12px]" role="status">
             {current === null ? (
-              <span className="text-st-review">Turned off. LinkedIn, Facebook, Instagram and Threads can’t be connected until you set an address.</span>
+              <span className="text-st-review">{t("settings.signInPage.offNote")}</span>
             ) : current === BUILT_IN_SIGN_IN_PAGE ? (
-              <span className="text-muted">Using the built-in page.</span>
+              <span className="text-muted">{t("settings.signInPage.usingBuiltIn")}</span>
             ) : (
-              <span className="text-muted">Using your own page.</span>
+              <span className="text-muted">{t("settings.signInPage.usingOwn")}</span>
             )}
           </p>
           <TextField
-            label="Address"
+            label={t("settings.signInPage.address")}
             value={draft}
             onChange={(v) => {
               setDraft(v);
               setError(null);
             }}
             placeholder={BUILT_IN_SIGN_IN_PAGE}
-            hint="If you change it, change the redirect address in each of those developer apps too, or sign-in fails. Channels already connected keep working."
+            hint={t("settings.signInPage.addressHint")}
             invalid={!!error}
           />
           {error && <ErrorNote message={error} />}
           <div className="flex flex-wrap items-center gap-2">
             <Button type="submit" variant="primary" busy={busy === "save"} disabled={!changed}>
-              Save
+              {t("common.save")}
             </Button>
             <Button busy={busy === "reset"} disabled={current === BUILT_IN_SIGN_IN_PAGE} onClick={() => void apply("reset", null)}>
-              Use the built-in page
+              {t("settings.signInPage.useBuiltIn")}
             </Button>
             {current !== null && (
               <Button
@@ -268,7 +259,7 @@ function SignInPage() {
                 onBlur={() => setConfirmOff(false)}
                 onClick={() => (confirmOff ? void apply("off", "") : setConfirmOff(true))}
               >
-                {confirmOff ? "Turn off: those platforms can’t connect" : "Turn off"}
+                {confirmOff ? t("settings.signInPage.turnOffConfirm") : t("settings.signInPage.turnOff")}
               </Button>
             )}
           </div>
@@ -303,7 +294,7 @@ function MediaHosting() {
         setLoadError(null);
         if (!dirty) setForm(s ? { ...EMPTY_STORAGE, ...s, publicUrl: s.publicUrl ?? "" } : EMPTY_STORAGE);
       })
-      .catch((e: Error) => live && setLoadError(e.message));
+      .catch((e: Error) => live && setLoadError(errorText(e)));
     return () => {
       live = false;
     };
@@ -335,7 +326,7 @@ function MediaHosting() {
       const r = await api.testStorage(clean());
       setTest({ ok: true, message: r.message });
     } catch (e) {
-      setTest({ ok: false, message: (e as Error).message });
+      setTest({ ok: false, message: errorText(e) });
     } finally {
       setBusy(null);
     }
@@ -347,9 +338,9 @@ function MediaHosting() {
       setSaved(clean());
       setForm((f) => ({ ...f, secretKey: "" }));
       setDirty(false);
-      toast("Media hosting saved");
+      toast(t("settings.mediaHosting.savedToast"));
     } catch (e) {
-      setTest({ ok: false, message: (e as Error).message });
+      setTest({ ok: false, message: errorText(e) });
     } finally {
       setBusy(null);
     }
@@ -365,9 +356,9 @@ function MediaHosting() {
       setDirty(false);
       setTest(null);
       setConfirmForget(false);
-      toast("Bucket forgotten");
+      toast(t("settings.mediaHosting.forgottenToast"));
     } catch (e) {
-      setTest({ ok: false, message: (e as Error).message });
+      setTest({ ok: false, message: errorText(e) });
     } finally {
       setBusy(null);
     }
@@ -375,8 +366,8 @@ function MediaHosting() {
 
   return (
     <Section
-      title="Media hosting"
-      description="Instagram and Threads don’t accept uploads: they fetch each photo or video from a public web address at the moment of posting, and so do TikTok photo posts. Posta puts the file in your own storage bucket for that moment and deletes it afterwards. Text posts don’t need a bucket."
+      title={t("settings.mediaHosting.title")}
+      description={t("settings.mediaHosting.description")}
     >
       {loadError ? (
         <ErrorNote message={loadError} />
@@ -391,28 +382,45 @@ function MediaHosting() {
           }}
         >
           <p className="text-muted">
-            Any S3-compatible bucket works, for example Cloudflare R2, Backblaze B2, AWS S3 or DigitalOcean Spaces.
-            {saved && <span className="text-ink"> A bucket is set up: {saved.bucket}.</span>}
+            {t("settings.mediaHosting.anyBucket")}
+            {saved && <span className="text-ink"> {t("settings.mediaHosting.bucketSetUp", { bucket: saved.bucket })}</span>}
           </p>
-          <TextField label="Endpoint" value={form.endpoint} onChange={set("endpoint")} placeholder="https://<account>.r2.cloudflarestorage.com" hint="The S3 API address from your storage provider." />
-          <div className="grid grid-cols-2 gap-3">
-            <TextField label="Region" value={form.region} onChange={set("region")} placeholder="auto" hint="Use auto for R2." />
-            <TextField label="Bucket" value={form.bucket} onChange={set("bucket")} placeholder="posta-media" />
-          </div>
-          <TextField label="Access key" value={form.accessKey} onChange={set("accessKey")} />
           <TextField
-            label="Secret key"
+            label={t("settings.mediaHosting.endpoint")}
+            value={form.endpoint}
+            onChange={set("endpoint")}
+            placeholder="https://<account>.r2.cloudflarestorage.com" // i18n-ignore: an example address
+            hint={t("settings.mediaHosting.endpointHint")}
+          />
+          <div className="grid grid-cols-2 gap-3">
+            <TextField
+              label={t("settings.mediaHosting.region")}
+              value={form.region}
+              onChange={set("region")}
+              placeholder="auto" // i18n-ignore: the value R2 needs
+              hint={t("settings.mediaHosting.regionHint")}
+            />
+            <TextField
+              label={t("settings.mediaHosting.bucket")}
+              value={form.bucket}
+              onChange={set("bucket")}
+              placeholder="posta-media" // i18n-ignore: an example bucket name
+            />
+          </div>
+          <TextField label={t("settings.mediaHosting.accessKey")} value={form.accessKey} onChange={set("accessKey")} />
+          <TextField
+            label={t("settings.mediaHosting.secretKey")}
             kind="password"
             value={form.secretKey}
             onChange={set("secretKey")}
-            placeholder={saved ? "Saved. Paste a new one to replace it" : undefined}
+            placeholder={saved ? t("settings.mediaHosting.secretSaved") : undefined}
           />
           <TextField
-            label="Public address (optional)"
+            label={t("settings.mediaHosting.publicAddress")}
             value={form.publicUrl ?? ""}
             onChange={set("publicUrl")}
-            placeholder="https://media.example.com"
-            hint="If your bucket is served from its own web address, put it here. Otherwise Posta uses the endpoint."
+            placeholder="https://media.example.com" // i18n-ignore: an example address
+            hint={t("settings.mediaHosting.publicAddressHint")}
           />
           {test &&
             (test.ok ? (
@@ -425,29 +433,29 @@ function MediaHosting() {
             ))}
           <div className="flex items-center gap-2 pt-1">
             <Button onClick={() => void runTest()} busy={busy === "test"} disabled={missing}>
-              Test
+              {t("settings.mediaHosting.test")}
             </Button>
             <Button type="submit" variant="primary" busy={busy === "save"} disabled={missing}>
-              Save
+              {t("common.save")}
             </Button>
-            <p className="ml-1 text-[12px] text-muted">{missing ? "Fill in the endpoint, region, bucket and both keys." : "The test uploads a tiny file, fetches it and deletes it."}</p>
+            <p className="ms-1 text-[12px] text-muted">{missing ? t("settings.mediaHosting.fillIn") : t("settings.mediaHosting.testExplains")}</p>
           </div>
-          <p className="text-[12px] text-muted">The keys are stored on this computer. Posta only uses them to upload and delete files in this bucket.</p>
+          <p className="text-[12px] text-muted">{t("settings.mediaHosting.keysStored")}</p>
           {saved && (
             <div className="flex flex-col gap-2 border-t border-line pt-4">
               <div className="flex items-center gap-2">
                 <Button variant={confirmForget ? "danger" : "ghost"} busy={busy === "forget"} onClick={() => void forget()}>
-                  {confirmForget ? "Forget the bucket and its keys" : "Forget this bucket"}
+                  {confirmForget ? t("settings.mediaHosting.forgetConfirm") : t("settings.mediaHosting.forget")}
                 </Button>
                 {confirmForget && (
                   <Button variant="ghost" onClick={() => setConfirmForget(false)}>
-                    Keep it
+                    {t("settings.mediaHosting.keepIt")}
                   </Button>
                 )}
               </div>
               {confirmForget && (
                 <p className="text-[12px] text-ink" role="status">
-                  Posta deletes these settings and keys from this computer. Files already in the bucket stay there, and the bucket and its keys still exist with your storage provider. Posts with media for platforms that need a bucket can’t be sent until you set one up again.
+                  {t("settings.mediaHosting.forgetExplains")}
                 </p>
               )}
             </div>
@@ -463,10 +471,10 @@ function CopyBlock({ label, code }: { label: string; code: string }) {
   return (
     <div className="mt-2">
       <p className="mb-1.5 text-[12px] text-muted">{label}</p>
-      <div className="flex items-center gap-2 rounded-[8px] border border-line bg-side py-1 pr-1 pl-3">
+      <div className="flex items-center gap-2 rounded-[8px] border border-line bg-side py-1 pe-1 ps-3">
         <code className="min-w-0 flex-1 overflow-x-auto font-mono text-[12px] whitespace-nowrap">{code}</code>
         <IconButton
-          label={copied ? "Copied" : `Copy: ${label}`}
+          label={copied ? t("common.copied") : t("settings.copyLabel", { label })}
           onClick={async () => {
             try {
               await navigator.clipboard.writeText(code);
@@ -488,20 +496,20 @@ function Assistants() {
   return (
     <>
       <Section
-        title="Use Posta from an AI assistant"
-        description="Posta comes with a command-line tool and an MCP server, so assistants like Claude Code and Codex can draft and schedule posts for you. Everything they create shows up in your calendar."
+        title={t("settings.assistants.title")}
+        description={t("settings.assistants.description")}
       >
-        <p className="text-muted">One-click setup is coming. For now, run one of these in a terminal.</p>
+        <p className="text-muted">{t("settings.assistants.comingSoon")}</p>
       </Section>
       <Section title="Claude Code">
-        <CopyBlock label="Add Posta as an MCP server" code="claude mcp add posta -- posta-mcp" />
-        <CopyBlock label="Or let Claude use the command-line tool. This lists what it can do" code="posta --help" />
+        <CopyBlock label={t("settings.assistants.addMcp")} code="claude mcp add posta -- posta-mcp" />
+        <CopyBlock label={t("settings.assistants.useCli")} code="posta --help" />
       </Section>
       <Section title="Codex">
-        <CopyBlock label="Add Posta as an MCP server" code="codex mcp add posta -- posta-mcp" />
+        <CopyBlock label={t("settings.assistants.addMcp")} code="codex mcp add posta -- posta-mcp" />
       </Section>
-      <Section title="Activity" description="Posts created by an assistant will be listed here.">
-        <p className="rounded-[8px] border border-line px-4 py-6 text-center text-muted">No assistant activity yet.</p>
+      <Section title={t("settings.assistants.activityTitle")} description={t("settings.assistants.activityDescription")}>
+        <p className="rounded-[8px] border border-line px-4 py-6 text-center text-muted">{t("settings.assistants.noActivity")}</p>
       </Section>
     </>
   );
@@ -512,23 +520,25 @@ function About() {
     <>
       <Section title="Posta">
         <dl className="grid grid-cols-[120px_1fr] gap-y-2">
-          <dt className="text-muted">Version</dt>
+          <dt className="text-muted">{t("settings.about.version")}</dt>
           <dd>0.1.0</dd>
-          <dt className="text-muted">Licence</dt>
+          <dt className="text-muted">{t("settings.about.licence")}</dt>
           <dd>GNU Affero General Public License v3.0 (AGPL-3.0)</dd>
-          <dt className="text-muted">Data</dt>
-          <dd>Stored on this computer only</dd>
-          <dt className="text-muted">Mode</dt>
-          <dd>{api.inTauri ? "Desktop app" : "Browser preview with sample data"}</dd>
+          <dt className="text-muted">{t("settings.about.data")}</dt>
+          <dd>{t("settings.about.dataValue")}</dd>
+          <dt className="text-muted">{t("settings.about.mode")}</dt>
+          <dd>{api.inTauri ? t("settings.about.desktopApp") : t("settings.about.browserPreview")}</dd>
         </dl>
       </Section>
-      <Section title="Credits">
+      <Section title={t("settings.about.creditsTitle")}>
         <p className="text-ink-soft">
-          Posta is a local-first scheduler built with{" "}
-          <a href="https://github.com/gitroomhq/postiz-app" target="_blank" rel="noreferrer" className="underline underline-offset-2">
-            Postiz
-          </a>{" "}
-          as its reference project. Thank you to the Postiz authors and contributors.
+          {tr("settings.about.credits", {
+            postiz: (
+              <a href="https://github.com/gitroomhq/postiz-app" target="_blank" rel="noreferrer" className="underline underline-offset-2">
+                Postiz
+              </a>
+            ),
+          })}
         </p>
       </Section>
     </>

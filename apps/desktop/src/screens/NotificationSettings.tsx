@@ -7,23 +7,27 @@ import * as api from "../lib/api";
 import type { EmailSettings, NoticeKinds, NotificationSettings as Settings, SmtpSecurity } from "../lib/types";
 import { Button, ErrorNote, Modal, ModalHeader, Spinner, TextField, Toggle, useToast } from "../components/ui";
 import { SettingsSection } from "./AppearanceSettings";
+import { errorText, t } from "../i18n";
 
-const KINDS: { key: keyof NoticeKinds; label: string; description: string }[] = [
-  { key: "failed", label: "A post couldn’t be sent", description: "With what went wrong." },
-  { key: "attention", label: "A post needs you", description: "It was due while Posta wasn’t running, or Posta can’t tell whether it went out." },
-  { key: "reconnect", label: "A channel needs reconnecting", description: "Posta was signed out, so its posts can’t go out." },
-  { key: "published", label: "A post went out", description: "When many go out at once, you get one notification for all of them." },
+const KINDS = (): { key: keyof NoticeKinds; label: string; description: string }[] => [
+  { key: "failed", label: t("notifications.kind.failed"), description: t("notifications.kind.failedDescription") },
+  { key: "attention", label: t("notifications.kind.attention"), description: t("notifications.kind.attentionDescription") },
+  { key: "reconnect", label: t("notifications.kind.reconnect"), description: t("notifications.kind.reconnectDescription") },
+  { key: "published", label: t("notifications.kind.published"), description: t("notifications.kind.publishedDescription") },
 ];
 
 const anyOn = (k: NoticeKinds) => k.published || k.failed || k.attention || k.reconnect;
 
 const EMPTY_EMAIL: EmailSettings = { host: "", port: 0, security: "starttls", username: "", password: "", from: "", to: "" };
 
-const SECURITY: { value: SmtpSecurity; label: string; port: number }[] = [
-  { value: "starttls", label: "STARTTLS (usually port 587)", port: 587 },
-  { value: "tls", label: "TLS (usually port 465)", port: 465 },
-  { value: "none", label: "None (not recommended)", port: 25 },
+const SECURITY: { value: SmtpSecurity; port: number }[] = [
+  { value: "starttls", port: 587 },
+  { value: "tls", port: 465 },
+  { value: "none", port: 25 },
 ];
+
+const securityLabel = (v: SmtpSecurity): string =>
+  v === "starttls" ? t("notifications.email.securityStarttls") : v === "tls" ? t("notifications.email.securityTls") : t("notifications.email.securityNone");
 
 export function NotificationSettings() {
   const toast = useToast();
@@ -38,7 +42,7 @@ export function NotificationSettings() {
         setSettings(s);
         setEmail(e);
       })
-      .catch((e: Error) => setError(e.message));
+      .catch((e: Error) => setError(errorText(e)));
   }, []);
 
   const save = async (next: Settings) => {
@@ -49,7 +53,7 @@ export function NotificationSettings() {
       setSettings(await api.setNotificationSettings(next));
     } catch (e) {
       setSettings(before);
-      setError((e as Error).message);
+      setError(errorText(e));
     }
   };
 
@@ -68,9 +72,9 @@ export function NotificationSettings() {
     await save(next);
     try {
       await api.sendTestNotification();
-      toast("Sent a test notification");
+      toast(t("notifications.testSent"));
     } catch (e) {
-      setError(`Couldn’t show a notification. ${(e as Error).message} Check that notifications for Posta are allowed in your computer’s settings.`);
+      setError(t("notifications.testFailed", { error: errorText(e) }));
     }
   };
 
@@ -86,11 +90,11 @@ export function NotificationSettings() {
   return (
     <>
       <SettingsSection
-        title="Desktop notifications"
-        description="Posta can tell you in a notification when something happens to your posts. Click one to open the post. Posta has to be running, even in the background."
+        title={t("notifications.desktopTitle")}
+        description={t("notifications.desktopDescription")}
       >
         <div className="flex flex-col gap-4">
-          {KINDS.map((k) => (
+          {KINDS().map((k) => (
             <Toggle key={k.key} label={k.label} description={k.description} checked={settings.desktop[k.key]} onChange={(on) => changeDesktop(k.key, on)} />
           ))}
         </div>
@@ -101,11 +105,11 @@ export function NotificationSettings() {
               onClick={() =>
                 api
                   .sendTestNotification()
-                  .then(() => toast("Sent a test notification"))
-                  .catch((e: Error) => setError(e.message))
+                  .then(() => toast(t("notifications.testSent")))
+                  .catch((e: Error) => setError(errorText(e)))
               }
             >
-              Send a test notification
+              {t("notifications.sendTest")}
             </Button>
           </div>
         )}
@@ -117,8 +121,8 @@ export function NotificationSettings() {
       </SettingsSection>
 
       <SettingsSection
-        title="Email"
-        description="Posta can also email you, through your own mail account. Your password is kept in this computer’s keychain."
+        title={t("notifications.email.title")}
+        description={t("notifications.email.description")}
       >
         {email === undefined ? (
           <Spinner />
@@ -132,26 +136,26 @@ export function NotificationSettings() {
               await api.clearEmailSettings();
               setEmail(null);
               if (anyOn(settings.email)) await save({ ...settings, email: { published: false, failed: false, attention: false, reconnect: false } });
-              toast("Email settings removed");
+              toast(t("notifications.email.removedToast"));
             }}
           />
         )}
       </SettingsSection>
 
       {asking && (
-        <Modal label="Turn on notifications" onClose={() => setAsking(null)} className="w-[420px]">
-          <ModalHeader title="Turn on notifications" onClose={() => setAsking(null)} />
+        <Modal label={t("notifications.turnOnTitle")} onClose={() => setAsking(null)} className="w-[420px]">
+          <ModalHeader title={t("notifications.turnOnTitle")} onClose={() => setAsking(null)} />
           <div className="flex flex-col gap-3 px-5 py-4">
             <span className="flex h-9 w-9 items-center justify-center rounded-full bg-hover text-ink" aria-hidden>
               <Bell size={16} />
             </span>
-            <p>Posta will send you a test notification now. Your computer may ask whether Posta can show notifications: choose Allow.</p>
-            <p className="text-muted">If you said no before, turn them on for Posta in your computer’s notification settings.</p>
+            <p>{t("notifications.turnOnBody")}</p>
+            <p className="text-muted">{t("notifications.turnOnSaidNo")}</p>
           </div>
           <div className="flex justify-end gap-2 border-t border-line px-5 py-3">
-            <Button onClick={() => setAsking(null)}>Not now</Button>
+            <Button onClick={() => setAsking(null)}>{t("notifications.notNow")}</Button>
             <Button variant="primary" onClick={() => void confirmDesktop()}>
-              Turn on
+              {t("notifications.turnOn")}
             </Button>
           </div>
         </Modal>
@@ -186,7 +190,7 @@ function EmailForm({
     try {
       await f();
     } catch (e) {
-      setError((e as Error).message);
+      setError(errorText(e));
     } finally {
       setBusy(null);
     }
@@ -197,23 +201,23 @@ function EmailForm({
       <div className="flex flex-col gap-4">
         <div className="flex items-start justify-between gap-4 rounded-[8px] border border-line px-4 py-3">
           <div className="min-w-0">
-            <p className="font-medium">Emails go to {saved.to}</p>
+            <p className="font-medium">{t("notifications.email.goTo", { to: saved.to })}</p>
             <p className="mt-0.5 truncate text-muted">
-              From {saved.from}, through {saved.host}:{saved.port}
+              {t("notifications.email.fromThrough", { from: saved.from, server: `${saved.host}:${saved.port}` })}
             </p>
           </div>
           <div className="flex shrink-0 gap-2">
-            <Button size="sm" busy={busy === "test"} onClick={() => void run("test", async () => toast(`Sent a test email to ${await api.sendTestEmail(null)}`))}>
-              Send test
+            <Button size="sm" busy={busy === "test"} onClick={() => void run("test", async () => toast(t("notifications.email.testSent", { to: await api.sendTestEmail(null) })))}>
+              {t("notifications.email.sendTest")}
             </Button>
             <Button size="sm" onClick={() => setEditing(true)}>
-              Change
+              {t("notifications.email.change")}
             </Button>
           </div>
         </div>
         {error && <ErrorNote message={error} />}
         <div className="flex flex-col gap-4">
-          {KINDS.map((k) => (
+          {KINDS().map((k) => (
             <Toggle key={k.key} label={k.label} description={k.description} checked={kinds[k.key]} onChange={(on) => onKind(k.key, on)} />
           ))}
         </div>
@@ -231,15 +235,21 @@ function EmailForm({
           onSaved(s);
           setForm({ ...s, password: "" });
           setEditing(false);
-          toast("Email settings saved");
+          toast(t("notifications.email.savedToast"));
         });
       }}
     >
-      <TextField label="Mail server" value={form.host} onChange={(host) => set({ host })} placeholder="smtp.example.com" hint="Your email provider lists it as the SMTP or outgoing server." />
+      <TextField
+        label={t("notifications.email.server")}
+        value={form.host}
+        onChange={(host) => set({ host })}
+        placeholder="smtp.example.com" // i18n-ignore: an example address
+        hint={t("notifications.email.serverHint")}
+      />
       <div className="flex gap-3">
         <div className="flex flex-1 flex-col gap-1.5">
           <label htmlFor="smtp-security" className="text-[13px] font-medium">
-            Security
+            {t("notifications.email.security")}
           </label>
           <select
             id="smtp-security"
@@ -249,42 +259,52 @@ function EmailForm({
           >
             {SECURITY.map((s) => (
               <option key={s.value} value={s.value}>
-                {s.label}
+                {securityLabel(s.value)}
               </option>
             ))}
           </select>
         </div>
         <div className="w-[96px]">
           <TextField
-            label="Port"
+            label={t("notifications.email.port")}
             value={form.port ? String(form.port) : ""}
             onChange={(v) => set({ port: Number(v.replace(/\D/g, "")) || 0 })}
             placeholder={String(SECURITY.find((s) => s.value === form.security)?.port ?? "")}
           />
         </div>
       </div>
-      <TextField label="User name" value={form.username} onChange={(username) => set({ username })} placeholder="Often your email address" />
+      <TextField label={t("notifications.email.userName")} value={form.username} onChange={(username) => set({ username })} placeholder={t("notifications.email.userNamePlaceholder")} />
       <TextField
-        label="Password"
+        label={t("notifications.email.password")}
         kind="password"
         value={form.password}
         onChange={(password) => set({ password })}
-        hint={saved?.passwordSaved ? "Leave empty to keep the saved password." : "Some providers (Gmail, iCloud, Outlook) need an app password made for Posta."}
+        hint={saved?.passwordSaved ? t("notifications.email.passwordKeep") : t("notifications.email.passwordAppHint")}
       />
-      <TextField label="Send from" value={form.from} onChange={(from) => set({ from })} placeholder="you@example.com" />
-      <TextField label="Send to" value={form.to} onChange={(to) => set({ to })} placeholder="you@example.com" />
+      <TextField
+        label={t("notifications.email.sendFrom")}
+        value={form.from}
+        onChange={(from) => set({ from })}
+        placeholder="you@example.com" // i18n-ignore: an example address
+      />
+      <TextField
+        label={t("notifications.email.sendTo")}
+        value={form.to}
+        onChange={(to) => set({ to })}
+        placeholder="you@example.com" // i18n-ignore: an example address
+      />
       {error && <ErrorNote message={error} />}
       <div className="flex flex-wrap gap-2">
         <Button type="submit" variant="primary" busy={busy === "save"}>
-          Save
+          {t("common.save")}
         </Button>
-        <Button busy={busy === "test"} onClick={() => void run("test", async () => toast(`Sent a test email to ${await api.sendTestEmail(form)}`))}>
-          Send test
+        <Button busy={busy === "test"} onClick={() => void run("test", async () => toast(t("notifications.email.testSent", { to: await api.sendTestEmail(form) })))}>
+          {t("notifications.email.sendTest")}
         </Button>
-        {saved && <Button onClick={() => setEditing(false)}>Cancel</Button>}
+        {saved && <Button onClick={() => setEditing(false)}>{t("common.cancel")}</Button>}
         {saved && (
           <Button variant="ghost" busy={busy === "forget"} onClick={() => void run("forget", onForget)}>
-            Forget email settings
+            {t("notifications.email.forget")}
           </Button>
         )}
       </div>

@@ -5,47 +5,56 @@
 
 import { addDays, addMonths, differenceInCalendarDays, getDate, lastDayOfMonth, setDate } from "date-fns";
 import type { Repeat } from "./types";
+import { t } from "../i18n";
+import { weekdayName } from "../i18n/format";
 
-export const WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
-export const WEEKDAYS_SHORT = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+/** Weekday names, Monday first: `weekdays()[0]` is "Monday". */
+export const weekdays = (width: "long" | "short" = "long"): string[] => [0, 1, 2, 3, 4, 5, 6].map((i) => weekdayName(i, width));
 
 /** The choices the composer offers, as in Postiz (repeat.component.tsx), plus weekdays and months. */
-export const REPEAT_PRESETS: { label: string; repeat: Repeat }[] = [
-  { label: "Every day", repeat: { kind: "days", every: 1 } },
-  { label: "Every two days", repeat: { kind: "days", every: 2 } },
-  { label: "Every three days", repeat: { kind: "days", every: 3 } },
-  { label: "Every week", repeat: { kind: "days", every: 7 } },
-  { label: "Every two weeks", repeat: { kind: "days", every: 14 } },
-  { label: "Every month", repeat: { kind: "monthly" } },
+export const REPEAT_PRESETS: { key: string; repeat: Repeat }[] = [
+  { key: "day", repeat: { kind: "days", every: 1 } },
+  { key: "two-days", repeat: { kind: "days", every: 2 } },
+  { key: "three-days", repeat: { kind: "days", every: 3 } },
+  { key: "week", repeat: { kind: "days", every: 7 } },
+  { key: "two-weeks", repeat: { kind: "days", every: 14 } },
+  { key: "month", repeat: { kind: "monthly" } },
 ];
+
+/** A preset's name in the repeat menu: "Every two days" (where `describeRepeat` says "Every 2 days"). */
+export function presetLabel(r: Repeat): string {
+  if (r.kind === "days" && r.every === 2) return t("repeat.preset.everyTwoDays");
+  if (r.kind === "days" && r.every === 3) return t("repeat.preset.everyThreeDays");
+  return describeRepeat(r);
+}
 
 /** Monday = 0 ... Sunday = 6, like the core. */
 export const weekdayOf = (d: Date) => (d.getDay() + 6) % 7;
 
-export function describeRepeat(r: Repeat): string {
+/** A rule in words: "Every two weeks", "Every Monday, Thursday". */
+export const describeRepeat = (r: Repeat): string => words(r, "rule");
+
+/** The rule inside a sentence: "every Monday, Thursday". */
+export const repeatPhrase = (r: Repeat): string => words(r, "phrase");
+
+function words(r: Repeat, form: "rule" | "phrase"): string {
   switch (r.kind) {
     case "days":
-      if (r.every === 1) return "Every day";
-      if (r.every === 7) return "Every week";
-      if (r.every === 14) return "Every two weeks";
-      return `Every ${r.every} days`;
+      if (r.every === 1) return t(`repeat.${form}.everyDay`);
+      if (r.every === 7) return t(`repeat.${form}.everyWeek`);
+      if (r.every === 14) return t(`repeat.${form}.everyTwoWeeks`);
+      return t(`repeat.${form}.everyNDays`, { count: r.every });
     case "weekly":
-      return `Every ${r.weekdays.map((d) => WEEKDAYS[d]).join(", ")}`;
+      return t(`repeat.${form}.everyWeekdays`, { days: r.weekdays.map((d) => weekdayName(d)).join(t("repeat.weekdaySeparator")) });
     case "monthly":
-      return "Every month";
+      return t(`repeat.${form}.everyMonth`);
   }
 }
 
-/** The rule inside a sentence: "every Monday, Thursday". */
-export const repeatPhrase = (r: Repeat) => {
-  const s = describeRepeat(r);
-  return s[0].toLowerCase() + s.slice(1);
-};
-
 /** A problem with a rule, in words, or null. */
 export function repeatProblem(r: Repeat): string | null {
-  if (r.kind === "days" && (r.every < 1 || r.every > 365 || !Number.isInteger(r.every))) return "Repeat every 1 to 365 days.";
-  if (r.kind === "weekly" && !r.weekdays.length) return "Pick at least one day of the week.";
+  if (r.kind === "days" && (r.every < 1 || r.every > 365 || !Number.isInteger(r.every))) return t("repeat.problem.everyDays");
+  if (r.kind === "weekly" && !r.weekdays.length) return t("repeat.problem.noWeekday");
   return null;
 }
 

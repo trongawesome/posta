@@ -3,7 +3,6 @@
 // No platform artwork beyond the simple marks in ../lib/platforms.tsx.
 
 import { createContext, useContext, type ReactNode } from "react";
-import { format } from "date-fns";
 import {
   BarChart2,
   Bookmark,
@@ -24,6 +23,8 @@ import { toPlainText, type MentionTarget } from "../lib/text";
 import { PlatformMark } from "../lib/platforms";
 import { Avatar, MediaThumb } from "./ui";
 import { LinkedInCard } from "./LinkOptions";
+import { t } from "../i18n";
+import { formatDate } from "../i18n/format";
 
 export interface PreviewProps {
   channel: Channel;
@@ -78,7 +79,7 @@ function PreviewFor(props: PreviewProps) {
 // ---------------------------------------------------------------- shared bits
 
 /** Plain text with links, mentions and hashtags tinted the way platforms do. */
-function Body({ stored, tint = "#1d9bf0", className = "", limit, placeholder = "Your post will appear here." }: { stored: string; tint?: string; className?: string; limit?: number; placeholder?: string }) {
+function Body({ stored, tint = "#1d9bf0", className = "", limit, placeholder = t("preview.emptyPost") }: { stored: string; tint?: string; className?: string; limit?: number; placeholder?: string }) {
   const target = useContext(Target);
   let text = usePlain()(stored);
   if (!text.trim()) return <p className={`text-faint ${className}`}>{placeholder}</p>;
@@ -101,7 +102,7 @@ function Body({ stored, tint = "#1d9bf0", className = "", limit, placeholder = "
           p
         ),
       )}
-      {more && <span className="text-muted">… more</span>}
+      {more && <span className="text-muted">{t("preview.more")}</span>}
     </p>
   );
 }
@@ -151,17 +152,17 @@ function XPost({ channel, text, media, when, line, first }: { channel: Channel; 
         <div className="flex items-center gap-1 text-[14px]">
           <span className="truncate font-bold">{channel.name}</span>
           <span className="truncate text-muted">{handleFor(channel)}</span>
-          <span className="shrink-0 text-muted">· {format(when, "d MMM")}</span>
+          <span className="shrink-0 text-muted">· {formatDate(when, "d MMM")}</span>
           <span className="flex-1" />
           <Ellipsis size={16} className="text-muted" aria-hidden />
         </div>
-        <Body stored={text} className="mt-0.5 text-[14.5px] leading-[1.4]" placeholder={first ? "Your post will appear here." : "Empty reply"} />
+        <Body stored={text} className="mt-0.5 text-[14.5px] leading-[1.4]" placeholder={first ? t("preview.emptyPost") : t("preview.emptyReply")} />
         {media.length > 0 && (
           <div className="mt-3">
             <MediaGrid media={media} />
           </div>
         )}
-        <div className="mt-3 flex items-center justify-between pr-4" aria-hidden>
+        <div className="mt-3 flex items-center justify-between pe-4" aria-hidden>
           <Action icon={<MessageCircle size={16} strokeWidth={1.6} />} />
           <Action icon={<Repeat2 size={17} strokeWidth={1.6} />} />
           <Action icon={<Heart size={16} strokeWidth={1.6} />} />
@@ -180,8 +181,8 @@ function XPreview({ channel, text, media, thread, when }: PreviewProps) {
   return (
     <Frame className="px-4 pt-3 pb-3">
       <XPost channel={channel} text={text} media={media} when={when} line={thread.length > 0} first />
-      {thread.map((t, i) => (
-        <XPost key={i} channel={channel} text={t} media={[]} when={when} line={i < thread.length - 1} first={false} />
+      {thread.map((reply, i) => (
+        <XPost key={i} channel={channel} text={reply} media={[]} when={when} line={i < thread.length - 1} first={false} />
       ))}
     </Frame>
   );
@@ -195,7 +196,7 @@ function Comment({ channel, text, size = 32 }: { channel: Channel; text: string;
       <Avatar channel={channel} size={size} badge={false} />
       <div className="min-w-0 flex-1 rounded-[8px] bg-[#f2f2f0] px-3 py-2">
         <p className="text-[12px] font-semibold">{channel.name}</p>
-        <Body stored={text} className="text-[13px]" tint="#0a66c2" placeholder="Empty comment" />
+        <Body stored={text} className="text-[13px]" tint="#0a66c2" placeholder={t("preview.emptyComment")} />
       </div>
     </div>
   );
@@ -208,9 +209,9 @@ function LinkedInPreview({ channel, text, media, thread }: PreviewProps) {
         <Avatar channel={channel} size={44} badge={false} />
         <div className="min-w-0 flex-1 leading-tight">
           <p className="truncate text-[14px] font-semibold">{channel.name}</p>
-          <p className="truncate text-[12px] text-muted">{channel.username ? `linkedin.com/in/${channel.username}` : "LinkedIn member"}</p>
+          <p className="truncate text-[12px] text-muted">{channel.username ? `linkedin.com/in/${channel.username}` : t("preview.linkedin.member")}</p>
           <p className="flex items-center gap-1 text-[12px] text-muted">
-            Now · <Globe size={11} aria-label="Anyone" />
+            {t("preview.linkedin.now")} <Globe size={11} aria-label={t("preview.linkedin.anyone")} />
           </p>
         </div>
         <Ellipsis size={18} className="text-muted" aria-hidden />
@@ -225,13 +226,13 @@ function LinkedInPreview({ channel, text, media, thread }: PreviewProps) {
           </span>
           0
         </span>
-        <span>{thread[0] ? "1 comment" : ""}</span>
+        <span>{thread[0] ? t("preview.oneComment") : ""}</span>
       </div>
       <div className="flex items-center justify-around px-2 py-1.5" aria-hidden>
-        <Action icon={<ThumbsUp size={16} strokeWidth={1.6} />} label="Like" />
-        <Action icon={<MessageSquare size={16} strokeWidth={1.6} />} label="Comment" />
-        <Action icon={<Repeat2 size={17} strokeWidth={1.6} />} label="Repost" />
-        <Action icon={<Send size={16} strokeWidth={1.6} />} label="Send" />
+        <Action icon={<ThumbsUp size={16} strokeWidth={1.6} />} label={t("preview.linkedin.like")} />
+        <Action icon={<MessageSquare size={16} strokeWidth={1.6} />} label={t("preview.linkedin.comment")} />
+        <Action icon={<Repeat2 size={17} strokeWidth={1.6} />} label={t("preview.linkedin.repost")} />
+        <Action icon={<Send size={16} strokeWidth={1.6} />} label={t("preview.linkedin.send")} />
       </div>
       {thread[0] !== undefined && <Comment channel={channel} text={thread[0]} />}
     </Frame>
@@ -248,7 +249,7 @@ function FacebookPreview({ channel, text, media, thread }: PreviewProps) {
         <div className="min-w-0 flex-1 leading-tight">
           <p className="truncate text-[14px] font-semibold">{channel.name}</p>
           <p className="flex items-center gap-1 text-[12px] text-muted">
-            Just now · <Globe size={11} aria-label="Public" />
+            {t("preview.facebook.justNow")} <Globe size={11} aria-label={t("preview.facebook.public")} />
           </p>
         </div>
         <Ellipsis size={18} className="text-muted" aria-hidden />
@@ -262,12 +263,12 @@ function FacebookPreview({ channel, text, media, thread }: PreviewProps) {
           </span>
           0
         </span>
-        <span>{thread[0] ? "1 comment" : ""}</span>
+        <span>{thread[0] ? t("preview.oneComment") : ""}</span>
       </div>
       <div className="flex items-center justify-around px-2 py-1.5" aria-hidden>
-        <Action icon={<ThumbsUp size={16} strokeWidth={1.6} />} label="Like" />
-        <Action icon={<MessageCircle size={16} strokeWidth={1.6} />} label="Comment" />
-        <Action icon={<Share2 size={16} strokeWidth={1.6} />} label="Share" />
+        <Action icon={<ThumbsUp size={16} strokeWidth={1.6} />} label={t("preview.facebook.like")} />
+        <Action icon={<MessageCircle size={16} strokeWidth={1.6} />} label={t("preview.facebook.comment")} />
+        <Action icon={<Share2 size={16} strokeWidth={1.6} />} label={t("preview.facebook.share")} />
       </div>
       {thread[0] !== undefined && <Comment channel={channel} text={thread[0]} />}
     </Frame>
@@ -297,12 +298,12 @@ function InstagramPreview({ channel, text, media, thread, settings }: PreviewPro
         <div className="relative">
           <MediaThumb media={media[0]} alt={media[0].alt ?? ""} className={`block w-full object-cover ${tall ? "aspect-[9/16]" : "aspect-[4/5]"}`} />
           {media.length > 1 && (
-            <span className="absolute top-2.5 right-2.5 rounded-full bg-black/60 px-2 py-0.5 text-[11px] text-white">1/{media.length}</span>
+            <span className="absolute top-2.5 end-2.5 rounded-full bg-black/60 px-2 py-0.5 text-[11px] text-white">1/{media.length}</span>
           )}
         </div>
       ) : (
         <div className={`flex items-center justify-center bg-[#f2f2f0] px-8 text-center text-[13px] text-muted ${tall ? "aspect-[9/16]" : "aspect-[4/5]"}`}>
-          Instagram needs a photo or video. Add one under Media.
+          {t("preview.instagram.needsMedia")}
         </div>
       )}
       <div className="relative flex items-center gap-3.5 px-3 pt-2.5" aria-hidden>
@@ -321,7 +322,7 @@ function InstagramPreview({ channel, text, media, thread, settings }: PreviewPro
       </div>
       <p className="px-3 pt-2 pb-3 text-[13px] leading-[1.4] break-words whitespace-pre-wrap">
         <span className="font-semibold">{username}</span>{" "}
-        {caption.trim() ? ([...caption].length > 125 ? <>{[...caption].slice(0, 125).join("")}<span className="text-muted">… more</span></> : caption) : <span className="text-faint">Your caption will appear here.</span>}
+        {caption.trim() ? ([...caption].length > 125 ? <>{[...caption].slice(0, 125).join("")}<span className="text-muted">{t("preview.more")}</span></> : caption) : <span className="text-faint">{t("preview.emptyCaption")}</span>}
         {thread[0] && (
           <span className="mt-1.5 block">
             <span className="font-semibold">{username}</span> {plain(thread[0])}
@@ -342,14 +343,14 @@ function TikTokPreview({ channel, text, media }: PreviewProps) {
       {v ? (
         <MediaThumb media={v} alt={v.alt ?? ""} className="absolute inset-0 h-full w-full object-cover" />
       ) : (
-        <div className="absolute inset-0 flex items-center justify-center px-10 text-center text-[13px] text-white/60">TikTok needs a video. Add one under Media.</div>
+        <div className="absolute inset-0 flex items-center justify-center px-10 text-center text-[13px] text-white/60">{t("preview.tiktok.needsVideo")}</div>
       )}
       <div className="absolute inset-x-0 bottom-0 h-1/2 bg-gradient-to-t from-black/70 to-transparent" aria-hidden />
       <div className="absolute top-3 inset-x-0 flex justify-center gap-4 text-[13px] font-semibold" aria-hidden>
-        <span className="text-white/60">Following</span>
-        <span className="border-b-2 border-white pb-0.5">For You</span>
+        <span className="text-white/60">{t("preview.tiktok.following")}</span>
+        <span className="border-b-2 border-white pb-0.5">{t("preview.tiktok.forYou")}</span>
       </div>
-      <div className="absolute right-2 bottom-20 flex flex-col items-center gap-4 text-[11px] font-semibold" aria-hidden>
+      <div className="absolute end-2 bottom-20 flex flex-col items-center gap-4 text-[11px] font-semibold" aria-hidden>
         <span className="rounded-full ring-2 ring-white">
           <Avatar channel={channel} size={36} badge={false} />
         </span>
@@ -364,14 +365,14 @@ function TikTokPreview({ channel, text, media }: PreviewProps) {
         </span>
         <span className="flex flex-col items-center gap-0.5">
           <Share size={24} strokeWidth={1.6} />
-          Share
+          {t("preview.tiktok.share")}
         </span>
       </div>
-      <div className="absolute right-16 bottom-4 left-3">
+      <div className="absolute end-16 bottom-4 start-3">
         <p className="text-[14px] font-semibold">{username}</p>
-        <Body stored={text} className="mt-1 text-[13px] leading-[1.35] text-white" tint="#ffffff" limit={90} placeholder="Your caption will appear here." />
+        <Body stored={text} className="mt-1 text-[13px] leading-[1.35] text-white" tint="#ffffff" limit={90} placeholder={t("preview.emptyCaption")} />
         <p className="mt-2 flex items-center gap-1.5 text-[12px] text-white/90">
-          <Music2 size={12} aria-hidden /> original sound · {username}
+          <Music2 size={12} aria-hidden /> {t("preview.tiktok.originalSound", { username })}
         </p>
       </div>
     </article>
@@ -396,7 +397,7 @@ function GenericPreview({ channel, info, text, media, thread, when }: PreviewPro
             <div className="flex items-center gap-1.5 text-[13px]">
               <span className="truncate font-semibold">{channel.name}</span>
               <span className="truncate text-muted">{handle}</span>
-              <span className="shrink-0 text-muted">· {format(when, "d MMM")}</span>
+              <span className="shrink-0 text-muted">· {formatDate(when, "d MMM")}</span>
               <span className="flex-1" />
               <PlatformMark provider={channel.provider} size={14} />
             </div>
@@ -413,16 +414,16 @@ function GenericPreview({ channel, info, text, media, thread, when }: PreviewPro
               <Action icon={<Ellipsis size={15} strokeWidth={1.6} />} />
             </div>
             {!isComment &&
-              thread.map((t, i) => (
+              thread.map((reply, i) => (
                 <div key={i} className="mt-4 border-t border-line pt-3">
-                  <Body stored={t} className="text-[14px] leading-[1.5]" tint={tint} placeholder="Empty reply" />
+                  <Body stored={reply} className="text-[14px] leading-[1.5]" tint={tint} placeholder={t("preview.emptyReply")} />
                 </div>
               ))}
           </div>
         </div>
       </Frame>
       {isComment && thread[0] && (
-        <div className="mt-2 ml-6 flex gap-2.5 rounded-[10px] border border-line bg-white p-3">
+        <div className="mt-2 ms-6 flex gap-2.5 rounded-[10px] border border-line bg-white p-3">
           <Avatar channel={channel} size={24} badge={false} />
           <div className="min-w-0">
             <p className="text-[12px] font-semibold">{channel.name}</p>

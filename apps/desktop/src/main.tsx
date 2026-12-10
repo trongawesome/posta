@@ -4,6 +4,7 @@ import App from "./App";
 import { routeExternalLinks, timeZone } from "./lib/api";
 import { applyTheme, followSystemTheme } from "./lib/theme";
 import { setZone } from "./lib/zone";
+import { loadLanguage } from "./i18n";
 import "./index.css";
 
 routeExternalLinks();
@@ -16,7 +17,10 @@ const zoneLoaded = timeZone()
   .then((s) => setZone(s.zone ? s.effective : null))
   .catch(() => {});
 
-zoneLoaded.then(() =>
+// The interface language's words, so the first paint is already in it.
+const languageLoaded = loadLanguage();
+
+Promise.all([zoneLoaded, languageLoaded]).then(() =>
   createRoot(document.getElementById("root")!).render(
     <StrictMode>
       <App />
