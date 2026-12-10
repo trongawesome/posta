@@ -678,6 +678,14 @@ pub async fn import_media(posta: State<'_, Posta>, args: ImportMediaArgs) -> Cmd
     ops::import_media(&posta, args).await
 }
 
+/// The extensions the file picker offers: the core's list, so the app never
+/// offers a file the core refuses.
+#[tauri::command]
+pub fn media_extensions(args: NoArgs) -> Vec<&'static str> {
+    let _ = args;
+    posta_core::media::PICKER_EXTENSIONS.to_vec()
+}
+
 #[tauri::command]
 pub async fn list_media(posta: State<'_, Posta>, args: NoArgs) -> CmdResult<Vec<Media>> {
     let _ = args;

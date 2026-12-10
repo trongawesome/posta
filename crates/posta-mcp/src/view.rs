@@ -255,7 +255,7 @@ pub fn next_step(p: &Post) -> Option<&'static str> {
             "Publishing failed; `error` and `attempts` say why. Fix the cause (edit it with update_post, or ask the user to reconnect the channel in the Posta app if the sign-in expired), then call update_post with status \"scheduled\" and a publishAt to try again.",
         ),
         PostStatus::NeedsReview => Some(
-            "Posta could not confirm whether this was published. Ask the user to check the account on the platform. If it is not there, update_post with status \"scheduled\" sends it again; if it is, delete_post with confirm: true removes Posta's record.",
+            "Posta could not confirm whether this was published. Ask the user to check the account on the platform. If it is not there, update_post with status \"scheduled\" sends it again; if it is, delete_post (after confirmation) removes Posta's record.",
         ),
         PostStatus::Publishing => {
             Some("Being sent right now; it can't be edited or deleted until that finishes.")

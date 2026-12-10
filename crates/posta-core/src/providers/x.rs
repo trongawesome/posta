@@ -157,10 +157,10 @@ impl X {
         token: &str,
         m: &MediaFile,
     ) -> Result<Uploaded, ProviderError> {
-        let bytes = ctx.media_bytes(m).await?;
         if is_video(m) {
-            return self.upload_video(token, &m.mime, bytes).await;
+            return self.upload_video(ctx, token, m).await;
         }
+        let bytes = ctx.media_bytes(m).await?;
         // Postiz re-encodes every picture as a GIF of width 1000 with sharp
         // (x.provider.ts:763-775); Posta sends the file as it is.
         let category = if m.mime == "image/gif" {
@@ -183,17 +183,18 @@ impl X {
     }
 
     /// INIT, APPEND per 1 MB, FINALIZE (Postiz `uploadVideoInChunks`,
-    /// x.provider.ts:589-656).
+    /// x.provider.ts:589-656). The file is read one chunk at a time.
     async fn upload_video(
         &self,
+        ctx: &ProviderContext,
         token: &str,
-        mime: &str,
-        bytes: Vec<u8>,
+        m: &MediaFile,
     ) -> Result<Uploaded, ProviderError> {
+        let size = ctx.media_len(m)?;
         let url = format!("{}/2/media/upload/initialize", self.api);
         let init = json!({
-            "media_type": mime,
-            "total_bytes": bytes.len(),
+            "media_type": m.mime,
+            "total_bytes": size,
             "media_category": "tweet_video",
         });
         let v: Value = self
@@ -210,12 +211,19 @@ impl X {
             .to_string();
 
         let url = format!("{}/2/media/upload/{id}/append", self.api);
-        for (i, chunk) in bytes.chunks(CHUNK_SIZE).enumerate() {
+        let mut offset = 0u64;
+        let mut i = 0usize;
+        while offset < size {
+            let len = (size - offset).min(CHUNK_SIZE as u64) as usize;
+            let chunk = ctx.media_chunk(m, offset, len).await?;
+            offset += len as u64;
+            let index = i;
+            i += 1;
             self.http
                 .send(Effect::Safe, classify, |c| {
                     let form = Form::new()
-                        .text("segment_index", i.to_string())
-                        .part("media", media_part(chunk.to_vec(), "application/octet-stream"));
+                        .text("segment_index", index.to_string())
+                        .part("media", media_part(chunk.clone(), "application/octet-stream"));
                     c.post(&url).bearer_auth(token).multipart(form)
                 })
                 .await?;

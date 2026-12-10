@@ -55,11 +55,34 @@ pub fn run() {
             let workspaces = posta_core::Workspaces::from_env();
             let shown = workspace_commands::shown_workspace(&workspaces);
             let dir = shown.path.clone();
-            let posta = Posta::open(&dir)
-                .map_err(|e| format!("Could not open Posta's data in {}: {e}", dir.display()))?;
+            let posta = match Posta::open(&dir) {
+                Ok(p) => p,
+                Err(posta_core::Error::NewerData) => {
+                    // A newer Posta changed this data: say so plainly and
+                    // quit, leaving the data as it is.
+                    use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
+                    for w in app.webview_windows().values() {
+                        let _ = w.hide();
+                    }
+                    let handle = app.handle().clone();
+                    app.dialog()
+                        .message(posta_core::error::NEWER_DATA_MESSAGE)
+                        .title("Posta")
+                        .kind(MessageDialogKind::Error)
+                        .show(move |_| handle.exit(1));
+                    return Ok(());
+                }
+                Err(e) => {
+                    return Err(
+                        format!("Could not open Posta's data in {}: {e}", dir.display()).into(),
+                    );
+                }
+            };
 
-            // Media thumbnails load through the asset protocol; allow the
-            // media folder wherever the data dir is (POSTA_DATA_DIR included).
+            // Media thumbnails load through the asset protocol. Only the
+            // shown workspace's media folder is allowed (the app restarts
+            // when another workspace is shown); nothing is allowed in the
+            // configuration file.
             let media = dir.join("media");
             let media = media.canonicalize().unwrap_or(media);
             app.asset_protocol_scope().allow_directory(&media, true)?;
@@ -126,6 +149,7 @@ pub fn run() {
             commands::list_posts,
             commands::import_media,
             commands::list_media,
+            commands::media_extensions,
             commands::delete_media,
             commands::scheduler_status,
             commands::late_posts,

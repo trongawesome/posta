@@ -1331,3 +1331,40 @@ async fn analytics_commands_answer_not_available_for_the_mock() {
     .unwrap_err();
     assert_eq!(err.code, "not_found");
 }
+
+/// The file picker offers exactly the core's list (every extension one the
+/// core imports), the app keeps no list of its own, and no media folder is
+/// readable through the asset protocol until the app allows the shown
+/// workspace's folder at run time.
+#[test]
+fn the_picker_list_comes_from_the_core_and_no_media_is_exposed_statically() {
+    let offered = posta_desktop_lib::commands::media_extensions(Default::default());
+    assert_eq!(offered, posta_core::media::PICKER_EXTENSIONS);
+    for ext in &offered {
+        let as_stored = match *ext {
+            "jpeg" => "jpg",
+            "m4v" => "mp4",
+            e => e,
+        };
+        assert!(
+            posta_core::media::ALLOWED
+                .iter()
+                .any(|(_, e)| *e == as_stored),
+            "the picker offers .{ext}, which the core refuses"
+        );
+    }
+    let dir = env!("CARGO_MANIFEST_DIR");
+    let api = std::fs::read_to_string(format!("{dir}/../src/lib/api.ts")).unwrap();
+    assert!(
+        !api.contains("MEDIA_EXTENSIONS"),
+        "api.ts keeps its own list"
+    );
+    let conf: Value =
+        serde_json::from_str(&std::fs::read_to_string(format!("{dir}/tauri.conf.json")).unwrap())
+            .unwrap();
+    assert_eq!(
+        conf["app"]["security"]["assetProtocol"]["scope"],
+        json!([]),
+        "media folders are allowed at run time, for the shown workspace only"
+    );
+}

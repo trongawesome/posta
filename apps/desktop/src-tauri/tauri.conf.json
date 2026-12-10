@@ -37,9 +37,7 @@
       "dangerousDisableAssetCspModification": ["style-src"],
       "assetProtocol": {
         "enable": true,
-        "scope": [
-          "$DATA/posta/media/**"
-        ]
+        "scope": []
       }
     }
   },

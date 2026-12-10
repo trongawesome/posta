@@ -1481,6 +1481,11 @@ export const mock = {
     return structuredClone(media);
   },
 
+  /** The file extensions the picker offers (core: media::PICKER_EXTENSIONS). */
+  async media_extensions(): Promise<string[]> {
+    return ["jpg", "jpeg", "png", "gif", "webp", "mp4", "m4v"];
+  },
+
   async delete_media(args: { id: string }): Promise<void> {
     await delay();
     if (!media.some((m) => m.id === args.id)) throw new Error(`Could not find media ${args.id}. It may have been deleted.`);

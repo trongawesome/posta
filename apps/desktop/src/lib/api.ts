@@ -495,7 +495,8 @@ export function mediaUrl(m: { path: string }): string {
   return convertFileSrc(m.path);
 }
 
-const MEDIA_EXTENSIONS = ["jpg", "jpeg", "png", "gif", "webp", "mp4", "mov", "m4v", "webm"];
+/** The extensions Posta can import, from the core (one list for every app). */
+export const mediaExtensions = (): Promise<string[]> => call("media_extensions");
 
 /**
  * Asks for photos or videos and imports them into the library. Inside Tauri
@@ -509,7 +510,7 @@ export async function pickAndImportMedia(): Promise<Media[]> {
       multiple: true,
       directory: false,
       title: t("dialog.addMedia"),
-      filters: [{ name: t("dialog.photosAndVideos"), extensions: MEDIA_EXTENSIONS }],
+      filters: [{ name: t("dialog.photosAndVideos"), extensions: await mediaExtensions() }],
     });
     const paths = picked === null ? [] : Array.isArray(picked) ? picked : [picked];
     const out: Media[] = [];

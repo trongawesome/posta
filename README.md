@@ -169,7 +169,8 @@ Tools:
 Rules the server enforces:
 
 - Times must carry a timezone offset (`2026-12-24T09:00:00+01:00` or `2026-12-24T08:00:00Z`). A time without one is rejected, and the error suggests the same time in your computer's timezone.
-- Publishing right away (mode `now`, a time less than a minute away, or sending a late post) and deleting a scheduled, published or needs-review post need `confirm: true`, which the assistant should only send after you said yes.
+- A call that publishes now or within 15 minutes, changes a post that is about to go out, sends a failed, needs-review or late post again, deletes anything, or creates or changes something that posts by itself (a recurring post, a plug rule) is refused the first time, with a one-time `confirmationToken` and a sentence saying exactly what would happen. The assistant should show you that and call again with the token only after you agree. The token works once, for 5 minutes, and only for that exact call. This cannot prove you agreed (the assistant holds the token); it makes each such step a second, deliberate call that you can see.
+- `import_media` reads only files in your home folder, not in hidden folders (names starting with a dot) and not in Posta's own data folder; images up to 50 MB and videos up to 1 GB, regular files only. To let it read another folder, add `--allow-import-from <folder>` (repeatable) to the server's command.
 - Connecting accounts, signing in to platforms and setting up a storage bucket are only possible in the desktop app. The server never returns credentials.
 
 Build it (see above), then ask it for the exact setup for your assistant. It prints commands that contain the full path to the program you ran:

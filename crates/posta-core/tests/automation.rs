@@ -903,27 +903,54 @@ async fn the_api_follows_the_confirm_rules() {
     assert_eq!(s, 200);
     assert_eq!(list[0]["id"], json!(ch.id));
 
-    // Publishing now needs confirm.
-    let now_post = json!({"channelIds": [ch.id], "content": "Now!", "mode": "now"});
+    // Publishing now needs a confirmation token; "confirm": true alone is
+    // not enough, and nothing is saved by the refusal.
+    let refused = |s: u16, b: &Value| -> String {
+        assert_eq!(
+            (s, b["error"]["code"].as_str()),
+            (409, Some("confirm_required")),
+            "{b}"
+        );
+        assert!(
+            b["error"]["message"]
+                .as_str()
+                .unwrap()
+                .contains("Nothing was done"),
+            "{b}"
+        );
+        b["error"]["confirmationToken"]
+            .as_str()
+            .unwrap()
+            .to_string()
+    };
+    let now_post =
+        json!({"channelIds": [ch.id], "content": "Now!", "mode": "now", "confirm": true});
     let (s, b) = api.call("POST", "/v1/posts", Some(now_post.clone())).await;
-    assert_eq!(
-        (s, b["error"]["code"].as_str()),
-        (409, Some("confirm_required"))
-    );
+    let token = refused(s, &b);
+    assert_eq!(api.call("GET", "/v1/posts", None).await.1["total"], 0);
+    // Bound to the body: another body is refused with a new token.
+    let mut other = now_post.clone();
+    other["content"] = json!("Something else");
+    other["confirmationToken"] = json!(token);
+    let (s, b) = api.call("POST", "/v1/posts", Some(other)).await;
+    assert_ne!(refused(s, &b), token);
     let mut confirmed = now_post.clone();
-    confirmed["confirm"] = json!(true);
-    let (s, b) = api.call("POST", "/v1/posts", Some(confirmed)).await;
+    confirmed["confirmationToken"] = json!(token);
+    let (s, b) = api.call("POST", "/v1/posts", Some(confirmed.clone())).await;
     assert_eq!(s, 201, "{b}");
-    // A time less than a minute away too.
-    let soon = (t0() + Dur::seconds(30)).to_rfc3339();
-    let (s, _) = api
+    // Once only.
+    let (s, b) = api.call("POST", "/v1/posts", Some(confirmed)).await;
+    refused(s, &b);
+    // A time within 15 minutes too.
+    let soon = (t0() + Dur::minutes(14)).to_rfc3339();
+    let (s, b) = api
         .call(
             "POST",
             "/v1/posts",
             Some(json!({"channelIds": [ch.id], "content": "Soon", "mode": "schedule", "publishAt": soon})),
         )
         .await;
-    assert_eq!(s, 409);
+    refused(s, &b);
     let later = (t0() + Dur::hours(2)).to_rfc3339();
     let (s, b) = api
         .call(
@@ -958,15 +985,15 @@ async fn the_api_follows_the_confirm_rules() {
         .await;
     assert_eq!(s, 400);
 
-    // Moving it to 10 seconds from now needs confirm.
-    let (s, _) = api
+    // Moving it to 10 minutes from now needs confirming.
+    let (s, b) = api
         .call(
             "PATCH",
             &format!("/v1/posts/{id}"),
-            Some(json!({"publishAt": (t0() + Dur::seconds(10)).to_rfc3339()})),
+            Some(json!({"publishAt": (t0() + Dur::minutes(10)).to_rfc3339()})),
         )
         .await;
-    assert_eq!(s, 409);
+    refused(s, &b);
     let (s, b) = api
         .call(
             "PATCH",
@@ -978,16 +1005,23 @@ async fn the_api_follows_the_confirm_rules() {
         (s, b["post"]["content"].as_str()),
         (200, Some("Later, edited"))
     );
-    // Deleting a scheduled post needs confirm.
-    let (s, _) = api.call("DELETE", &format!("/v1/posts/{id}"), None).await;
-    assert_eq!(s, 409);
-    let (s, _) = api
+    // Deleting needs confirming; ?confirm=true is not enough.
+    let (s, b) = api
         .call("DELETE", &format!("/v1/posts/{id}?confirm=true"), None)
+        .await;
+    let token = refused(s, &b);
+    let (s, _) = api
+        .call(
+            "DELETE",
+            &format!("/v1/posts/{id}?confirmationToken={token}"),
+            None,
+        )
         .await;
     assert_eq!(s, 200);
     let (s, b) = api.call("GET", &format!("/v1/posts/{id}"), None).await;
     assert_eq!((s, b["error"]["code"].as_str()), (404, Some("not_found")));
-    // A draft is deleted without confirm.
+    // A draft too; the token may also come in the body, and works for its
+    // post only.
     let (_, b) = api
         .call(
             "POST",
@@ -996,10 +1030,16 @@ async fn the_api_follows_the_confirm_rules() {
         )
         .await;
     let d = b["posts"][0]["id"].as_str().unwrap().to_string();
-    assert_eq!(
-        api.call("DELETE", &format!("/v1/posts/{d}"), None).await.0,
-        200
-    );
+    let (s, b) = api.call("DELETE", &format!("/v1/posts/{d}"), None).await;
+    let token = refused(s, &b);
+    let (s, b) = api
+        .call(
+            "DELETE",
+            &format!("/v1/posts/{d}"),
+            Some(json!({ "confirmationToken": token })),
+        )
+        .await;
+    assert_eq!(s, 200, "{b}");
 
     let (s, b) = api.call("GET", "/v1/posts?limit=10", None).await;
     assert_eq!(s, 200);

@@ -33,9 +33,15 @@ impl Client {
     }
 
     async fn start_with(data_dir: &Path, args: &[&str]) -> Self {
+        Self::start_home(data_dir, data_dir, args).await
+    }
+
+    /// With `home` as the home folder (import_media reads from there).
+    async fn start_home(data_dir: &Path, home: &Path, args: &[&str]) -> Self {
         let mut child = Command::new(env!("CARGO_BIN_EXE_posta-mcp"))
             .args(args)
             .env("POSTA_DATA_DIR", data_dir)
+            .env("HOME", home)
             .env("POSTA_ENABLE_MOCK", "1")
             .env("POSTA_SECRETS", "file")
             .env("TZ", TZ)
@@ -66,7 +72,11 @@ impl Client {
         assert_eq!(init["serverInfo"]["name"], "posta");
         assert!(init["capabilities"]["tools"].is_object());
         let instructions = init["instructions"].as_str().unwrap();
-        assert!(instructions.contains("confirm: true"), "{instructions}");
+        assert!(
+            instructions.contains("confirmationToken")
+                && instructions.contains("cannot prove the user agreed"),
+            "{instructions}"
+        );
         assert!(instructions.contains("offset"), "{instructions}");
         c.send(json!({ "jsonrpc": "2.0", "method": "notifications/initialized" }))
             .await;
@@ -137,6 +147,54 @@ impl Client {
             "errors are sentences, not JSON: {text}"
         );
         text
+    }
+
+    /// Calls a tool that needs confirmation without a token: it must be
+    /// refused with a sentence saying nothing was done, and a token. Returns
+    /// the refusal and the token.
+    async fn refused(&mut self, name: &str, arguments: Value) -> (String, String) {
+        let result = self
+            .request(
+                "tools/call",
+                json!({ "name": name, "arguments": arguments }),
+            )
+            .await;
+        let text = result["content"][0]["text"]
+            .as_str()
+            .unwrap_or_default()
+            .to_string();
+        assert_eq!(
+            result["isError"],
+            json!(true),
+            "{name} went through: {text}"
+        );
+        let token = result["structuredContent"]["confirmationToken"]
+            .as_str()
+            .unwrap_or_else(|| panic!("{name} refusal without a token: {result}"))
+            .to_string();
+        assert!(
+            text.contains("Nothing was done") && text.contains(&token),
+            "{text}"
+        );
+        assert_eq!(result["structuredContent"]["tool"], name);
+        (text, token)
+    }
+
+    /// Calls a tool that needs confirmation: refused first, then called
+    /// again with the token. Returns the refusal and the second result.
+    async fn confirmed(&mut self, name: &str, arguments: Value) -> (String, Value) {
+        let (text, token) = self.refused(name, arguments.clone()).await;
+        let mut again = arguments;
+        again["confirmationToken"] = json!(token);
+        (text, self.call(name, again).await)
+    }
+
+    /// Like `confirmed`, for a call that fails after the confirmation.
+    async fn confirmed_fail(&mut self, name: &str, arguments: Value) -> String {
+        let (_, token) = self.refused(name, arguments.clone()).await;
+        let mut again = arguments;
+        again["confirmationToken"] = json!(token);
+        self.fail(name, again).await
     }
 
     async fn stop(mut self) {
@@ -285,7 +343,8 @@ async fn every_tool_over_stdio() {
     let dir = tempfile::tempdir().unwrap();
     let seed = seed(dir.path()).await;
     let (alice, bob) = (seed.alice.clone(), seed.bob.clone());
-    let mut c = Client::start(dir.path()).await;
+    let home = tempfile::Builder::new().prefix("home").tempdir().unwrap();
+    let mut c = Client::start_home(dir.path(), home.path(), &[]).await;
 
     // ---- tools/list: names, annotations, schemas
     let tools = c.request("tools/list", json!({})).await;
@@ -396,8 +455,10 @@ async fn every_tool_over_stdio() {
             .unwrap()
             .contains("offset")
     );
-    assert!(schema["properties"]["confirm"].is_object());
-    assert!(find(&tools, "delete_post")["inputSchema"]["properties"]["confirm"].is_object());
+    assert!(schema["properties"]["confirmationToken"].is_object());
+    assert!(
+        find(&tools, "delete_post")["inputSchema"]["properties"]["confirmationToken"].is_object()
+    );
 
     // ---- list_channels: channels, platform rules, current time
     let ch = c.call("list_channels", json!({})).await;
@@ -633,40 +694,89 @@ async fn every_tool_over_stdio() {
     let msg = bad.to_string();
     assert!(msg.contains("later") && msg.contains("schedule"), "{msg}");
 
-    // ---- confirm guard for publishing now
-    let e = c
-        .fail(
-            "create_post",
-            json!({ "channelIds": [alice], "content": "Right away", "mode": "now" }),
+    // ---- confirmation tokens: publishing now or within 15 minutes
+    let total = async |c: &mut Client| {
+        c.call("list_posts", json!({ "includeReplies": true }))
+            .await["total"]
+            .clone()
+    };
+    let before = total(&mut c).await;
+    let right_away = json!({ "channelIds": [alice], "content": "Right away", "mode": "now" });
+    // confirm: true alone is not enough any more.
+    let mut with_confirm = right_away.clone();
+    with_confirm["confirm"] = json!(true);
+    let (e, token) = c.refused("create_post", with_confirm).await;
+    assert!(
+        e.contains("right away") && e.contains("Show the user"),
+        "{e}"
+    );
+    // Nothing was saved by the refusal.
+    assert_eq!(total(&mut c).await, before);
+    // The token is bound to the exact arguments and to the tool.
+    let mut other = right_away.clone();
+    other["content"] = json!("Something else");
+    other["confirmationToken"] = json!(token);
+    let (e, _) = c.refused("create_post", other).await;
+    assert!(e.contains("does not fit this call"), "{e}");
+    let (e, _) = c
+        .refused(
+            "delete_post",
+            json!({ "id": seed.failed, "confirmationToken": token }),
         )
         .await;
-    assert!(e.contains("confirm: true"), "{e}");
-    let soon = (Utc::now() + Span::seconds(20)).to_rfc3339();
-    let e = c
-        .fail(
+    assert!(e.contains("does not fit"), "{e}");
+    // 14 minutes away needs confirming; 16 minutes away does not.
+    let soon = (Utc::now() + Span::minutes(14)).to_rfc3339();
+    let (e, _) = c
+        .refused(
             "create_post",
             json!({ "channelIds": [alice], "content": "Soon", "mode": "schedule", "publishAt": soon }),
         )
         .await;
-    assert!(
-        e.contains("less than a minute away") && e.contains("confirm: true"),
-        "{e}"
-    );
+    assert!(e.contains("within 15 minutes"), "{e}");
+    let past = (Utc::now() - Span::minutes(5)).to_rfc3339();
+    let (e, _) = c
+        .refused(
+            "create_post",
+            json!({ "channelIds": [alice], "content": "Late", "mode": "schedule", "publishAt": past }),
+        )
+        .await;
+    assert!(e.contains("has passed"), "{e}");
+    let later = (Utc::now() + Span::minutes(16)).to_rfc3339();
+    let fine = c
+        .call(
+            "create_post",
+            json!({ "channelIds": [alice], "content": "Later", "mode": "schedule", "publishAt": later }),
+        )
+        .await;
+    let later_id = fine["posts"][0]["id"].as_str().unwrap().to_string();
     let e = c
         .fail(
             "create_post",
-            json!({ "channelIds": [alice], "content": "x", "mode": "now", "publishAt": soon, "confirm": true }),
+            json!({ "channelIds": [alice], "content": "x", "mode": "now", "publishAt": soon }),
         )
         .await;
     assert!(e.contains("takes no publishAt"), "{e}");
-    let now = c
-        .call(
-            "create_post",
-            json!({ "channelIds": [alice], "content": "Right away", "mode": "now", "confirm": true }),
-        )
-        .await;
+    // The token from the first refusal works once, for its own call.
+    let mut again = right_away.clone();
+    again["confirmationToken"] = json!(token);
+    let now = c.call("create_post", again.clone()).await;
     assert_eq!(now["posts"][0]["status"], "scheduled");
     let now_id = now["posts"][0]["id"].as_str().unwrap().to_string();
+    let (e, _) = c.refused("create_post", again).await;
+    assert!(e.contains("already used"), "{e}");
+    // A post 16 minutes out: a text change goes through; moving it close does not.
+    c.call(
+        "update_post",
+        json!({ "id": later_id, "content": "Later, edited" }),
+    )
+    .await;
+    c.refused(
+        "update_post",
+        json!({ "id": later_id, "publishAt": (Utc::now() + Span::minutes(3)).to_rfc3339() }),
+    )
+    .await;
+    c.confirmed("delete_post", json!({ "id": later_id })).await;
 
     // ---- drafts are saved even with problems, which are reported
     let draft = c
@@ -694,11 +804,11 @@ async fn every_tool_over_stdio() {
     let e = c
         .fail(
             "import_media",
-            json!({ "path": dir.path().join("missing.png") }),
+            json!({ "path": home.path().join("missing.png") }),
         )
         .await;
     assert!(e.contains("There is no file"), "{e}");
-    let png = dir.path().join("photo.png");
+    let png = home.path().join("photo.png");
     std::fs::write(&png, PNG).unwrap();
     let media = c.call("import_media", json!({ "path": png })).await;
     assert_eq!(media["mime"], "image/png");
@@ -828,25 +938,25 @@ async fn every_tool_over_stdio() {
     assert_eq!(st["lateCount"], 1);
     assert!(st["now"]["local"].as_str().unwrap().ends_with("+07:00"));
 
-    // ---- resolve_late_post: send needs confirm; skip makes a draft
-    let e = c
-        .fail(
+    // ---- resolve_late_post: send and skip both need confirmation
+    let (e, _) = c
+        .refused(
             "resolve_late_post",
-            json!({ "id": seed.late, "action": "send" }),
+            json!({ "id": seed.late, "action": "send", "confirm": true }),
         )
         .await;
-    assert!(e.contains("confirm: true"), "{e}");
-    let skipped = c
-        .call(
+    assert!(e.contains("late") && e.contains("published now"), "{e}");
+    let (_, skipped) = c
+        .confirmed(
             "resolve_late_post",
             json!({ "id": seed.late, "action": "skip" }),
         )
         .await;
     assert_eq!(skipped["post"]["status"], "draft");
     let e = c
-        .fail(
+        .confirmed_fail(
             "resolve_late_post",
-            json!({ "id": seed.late, "action": "send", "confirm": true }),
+            json!({ "id": seed.late, "action": "send" }),
         )
         .await;
     assert!(e.contains("not scheduled"), "{e}");
@@ -868,16 +978,13 @@ async fn every_tool_over_stdio() {
         )
         .await;
     assert!(e.contains("500 characters"), "{e}");
-    let e = c
-        .fail(
+    let (e, _) = c
+        .refused(
             "update_post",
             json!({ "id": launch_alice, "publishAt": "2001-01-01T00:00:00Z" }),
         )
         .await;
-    assert!(
-        e.contains("in the past") && e.contains("confirm: true"),
-        "{e}"
-    );
+    assert!(e.contains("has passed"), "{e}");
     let e = c
         .fail(
             "update_post",
@@ -910,21 +1017,34 @@ async fn every_tool_over_stdio() {
         .fail("update_post", json!({ "id": reply_id, "thread": [] }))
         .await;
     assert!(e.contains("first post"), "{e}");
-    // Retrying a failed post at its old (past) time is "publish now".
-    let e = c
-        .fail(
+    // Retrying a failed post needs confirming, at its old (past) time or later.
+    let (e, _) = c
+        .refused(
             "update_post",
             json!({ "id": seed.failed, "status": "scheduled" }),
         )
         .await;
-    assert!(e.contains("confirm: true"), "{e}");
-    let retried = c
-        .call(
+    assert!(e.contains("failed") && e.contains("has passed"), "{e}");
+    // So does a needs_review post, even far in the future.
+    let (e, _) = c
+        .refused(
+            "update_post",
+            json!({ "id": seed.review, "status": "scheduled", "publishAt": "2030-03-01T09:00:00Z" }),
+        )
+        .await;
+    assert!(e.contains("needs_review"), "{e}");
+    let (_, retried) = c
+        .confirmed(
             "update_post",
             json!({ "id": seed.failed, "status": "scheduled", "publishAt": "2030-03-01T09:00:00Z" }),
         )
         .await;
     assert_eq!(retried["post"]["status"], "scheduled");
+    // Deleting replies of a thread needs confirming.
+    let (e, _) = c
+        .refused("update_post", json!({ "id": launch_alice, "thread": [] }))
+        .await;
+    assert!(e.contains("2 replies"), "{e}");
     let e = c
         .fail(
             "update_post",
@@ -940,29 +1060,23 @@ async fn every_tool_over_stdio() {
         .await;
     assert!(e.contains("needs a publishAt"), "{e}");
 
-    // ---- delete_post: confirm for scheduled/published/needs_review only
-    let e = c.fail("delete_post", json!({ "id": now_id })).await;
+    // ---- delete_post: always needs confirmation
+    let (e, del) = c.confirmed("delete_post", json!({ "id": now_id })).await;
     assert!(
-        e.contains("scheduled") && e.contains("Right away") && e.contains("confirm: true"),
+        e.contains("scheduled") && e.contains("Right away") && e.contains("not sent"),
         "{e}"
     );
-    let del = c
-        .call("delete_post", json!({ "id": now_id, "confirm": true }))
-        .await;
     assert_eq!(del["deleted"], json!(now_id));
     assert_eq!(del["was"], "scheduled");
-    let e = c.fail("delete_post", json!({ "id": seed.published })).await;
-    assert!(e.contains("stays live"), "{e}");
-    let del = c
-        .call(
-            "delete_post",
-            json!({ "id": seed.published, "confirm": true }),
-        )
+    let (e, del) = c
+        .confirmed("delete_post", json!({ "id": seed.published }))
         .await;
+    assert!(e.contains("stays live"), "{e}");
     assert!(del["note"].as_str().unwrap().contains("still live"));
-    let e = c.fail("delete_post", json!({ "id": seed.review })).await;
+    let (e, _) = c.refused("delete_post", json!({ "id": seed.review })).await;
     assert!(e.contains("needs_review"), "{e}");
-    let del = c.call("delete_post", json!({ "id": draft_id })).await;
+    let (e, del) = c.confirmed("delete_post", json!({ "id": draft_id })).await;
+    assert!(e.contains("draft"), "{e}");
     assert_eq!(del["was"], "draft");
     let e = c.fail("delete_post", json!({ "id": draft_id })).await;
     assert!(e.contains("Could not find"), "{e}");
@@ -1009,8 +1123,8 @@ async fn recurring_posts_tags_copies_and_library_over_stdio() {
     let mut c = Client::start(dir.path()).await;
     let first = (Utc::now() + Span::days(2)).to_rfc3339();
 
-    let made = c
-        .call(
+    let (e, made) = c
+        .confirmed(
             "create_post",
             json!({
                 "channelIds": [seed.alice],
@@ -1022,6 +1136,7 @@ async fn recurring_posts_tags_copies_and_library_over_stdio() {
             }),
         )
         .await;
+    assert!(e.contains("recurring post"), "{e}");
     assert_eq!(made["saved"], "recurring", "{made}");
     let sid = made["recurringPost"]["id"].as_str().unwrap().to_string();
     assert_eq!(made["posts"][0]["tags"][0], "Tips");
@@ -1047,12 +1162,16 @@ async fn recurring_posts_tags_copies_and_library_over_stdio() {
     let tagged = c.call("list_posts", json!({ "tag": "tips" })).await;
     assert_eq!(tagged["total"], 1, "{tagged}");
 
-    let changed = c
-        .call(
+    let (e, changed) = c
+        .confirmed(
             "update_recurring_post",
             json!({ "id": sid, "content": "Weekly tip, edited", "repeat": { "kind": "days", "every": 1 } }),
         )
         .await;
+    assert!(
+        e.contains("sends by itself") && e.contains("every day"),
+        "{e}"
+    );
     assert_eq!(changed["replaced"], 1, "{changed}");
     assert_eq!(changed["recurringPost"]["repeats"], "every day");
 
@@ -1084,11 +1203,10 @@ async fn recurring_posts_tags_copies_and_library_over_stdio() {
         .collect();
     assert!(names.contains(&"Again") && names.contains(&"Tips"), "{lib}");
 
-    let e = c.fail("stop_recurring_post", json!({ "id": sid })).await;
-    assert!(e.contains("confirm: true"), "{e}");
-    let stopped = c
-        .call("stop_recurring_post", json!({ "id": sid, "confirm": true }))
+    let (e, stopped) = c
+        .confirmed("stop_recurring_post", json!({ "id": sid }))
         .await;
+    assert!(e.contains("deletes its unsent posts"), "{e}");
     assert!(
         stopped["recurringPost"]["stoppedAt"].is_string(),
         "{stopped}"
@@ -1378,25 +1496,99 @@ async fn plug_tools() {
     let v: Value = serde_json::from_str(&text).unwrap();
     assert_eq!(v["rules"], json!([]));
     assert_eq!(v["actions"], json!([]));
-    let (is_error, text) = c
-        .tool(
-            "save_plug_rule",
-            json!({ "channelId": s.alice, "action": "repost", "likes": 10 }),
-        )
-        .await;
-    assert!(is_error);
-    assert!(text.contains("confirm: true"), "{text}");
-    // The test platform has no plugs: refused by the core, nothing saved.
-    let (is_error, text) = c
-        .tool(
+    let (text, _) = c
+        .refused(
             "save_plug_rule",
             json!({ "channelId": s.alice, "action": "repost", "likes": 10, "confirm": true }),
         )
         .await;
-    assert!(is_error);
+    assert!(
+        text.contains("by itself") && text.contains("10 likes"),
+        "{text}"
+    );
+    // The test platform has no plugs: refused by the core, nothing saved.
+    let text = c
+        .confirmed_fail(
+            "save_plug_rule",
+            json!({ "channelId": s.alice, "action": "repost", "likes": 10 }),
+        )
+        .await;
     assert!(text.contains("can't repost"), "{text}");
     let (_, text) = c.tool("list_plugs", json!({ "channelId": s.alice })).await;
     let v: Value = serde_json::from_str(&text).unwrap();
     assert_eq!(v["rules"], json!([]));
     c.stop().await;
+}
+
+/// import_media reads only from the home folder, outside hidden folders and
+/// Posta's data, or from a folder allowed with --allow-import-from; never a
+/// FIFO or other special file.
+#[tokio::test(flavor = "multi_thread")]
+async fn import_media_reads_only_allowed_folders() {
+    let home = tempfile::Builder::new().prefix("home").tempdir().unwrap();
+    let data = home.path().join("Posta data");
+    std::fs::create_dir_all(&data).unwrap();
+    let outside = tempfile::Builder::new()
+        .prefix("outside")
+        .tempdir()
+        .unwrap();
+    let put = |dir: &Path, name: &str| {
+        std::fs::create_dir_all(dir).unwrap();
+        let p = dir.join(name);
+        std::fs::write(&p, PNG).unwrap();
+        p
+    };
+    let ok = put(home.path(), "photo.png");
+    let hidden = put(&home.path().join(".ssh"), "photo.png");
+    let dotfile = put(home.path(), ".photo.png");
+    let in_data = put(&data, "photo.png");
+    let elsewhere = put(outside.path(), "photo.png");
+    let link = home.path().join("link.png");
+    std::os::unix::fs::symlink(&elsewhere, &link).unwrap();
+    let fifo = home.path().join("pipe.png");
+    let made = std::process::Command::new("mkfifo")
+        .arg(&fifo)
+        .status()
+        .unwrap();
+    assert!(made.success());
+
+    let mut c = Client::start_home(&data, home.path(), &[]).await;
+    let m = c.call("import_media", json!({ "path": ok })).await;
+    assert_eq!(m["mime"], "image/png");
+    for p in [&hidden, &dotfile] {
+        let e = c.fail("import_media", json!({ "path": p })).await;
+        assert!(e.contains("hidden"), "{e}");
+    }
+    let e = c.fail("import_media", json!({ "path": in_data })).await;
+    assert!(e.contains("Posta's own data folder"), "{e}");
+    for p in [&elsewhere, &link] {
+        let e = c.fail("import_media", json!({ "path": p })).await;
+        assert!(
+            e.contains("outside the user's home folder") && e.contains("--allow-import-from"),
+            "{e}"
+        );
+    }
+    // A FIFO is refused at once, without waiting for a writer.
+    let started = std::time::Instant::now();
+    let e = c.fail("import_media", json!({ "path": fifo })).await;
+    assert!(e.contains("not a regular file"), "{e}");
+    assert!(started.elapsed() < Duration::from_secs(5));
+    c.stop().await;
+
+    let allowed = outside.path().to_str().unwrap().to_string();
+    let mut c = Client::start_home(&data, home.path(), &["--allow-import-from", &allowed]).await;
+    c.call("import_media", json!({ "path": elsewhere })).await;
+    c.call("import_media", json!({ "path": link })).await;
+    let e = c.fail("import_media", json!({ "path": hidden })).await;
+    assert!(e.contains("hidden"), "{e}");
+    c.stop().await;
+
+    // A folder that does not exist is a usage error.
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_posta-mcp"))
+        .args(["--allow-import-from", "/no/such/folder"])
+        .env("POSTA_DATA_DIR", &data)
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&out.stderr).contains("not a folder"));
 }

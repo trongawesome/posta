@@ -7,7 +7,8 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use chrono::{DateTime, Duration, Utc};
+use chrono::{DateTime, Utc};
+use posta_core::confirm::{self, Confirmations, PostEdit};
 use posta_core::{
     Channel, ChannelOverride, CopyKind, CopyPost, LateAction, NewPost, PostMode, PostPatch,
     PostQuery, PostStatus, Posta, ProviderInfo, Repeat, SeriesPatch, ThreadItem,
@@ -40,18 +41,19 @@ time, use the timezone list_channels reports unless they name another, and tell 
 time back in their own timezone.
 - Before scheduling, show the user the exact text, media, channels and time. When unsure, \
 save a draft (mode \"draft\"), which never publishes.
-- Publishing immediately (mode \"now\", a time less than a minute away, or sending a late \
-post) and deleting a scheduled or published post need the user's explicit yes and \
-confirm: true.
+- A call that publishes now or within 15 minutes, changes a post about to go out, sends \
+again a failed, needs_review or late post, deletes anything, or creates or changes something \
+that posts by itself (a recurring post, a plug rule) is refused the first time with a \
+confirmationToken and nothing is done. Show the user exactly what will happen; only after \
+they agree, call again with the same arguments plus that confirmationToken (once, within 5 \
+minutes). This cannot prove the user agreed: it makes the step a second, deliberate call. \
+Never pass a token the user has not agreed to.
 - This server never publishes by itself: the Posta desktop app or `posta daemon` sends \
 scheduled posts. Results say when neither is running; tell the user.
 - Connecting accounts, platform sign-in and storage bucket setup happen only in the Posta \
 app. If something needs them, tell the user to do it there.
 - This server works in one Posta workspace (list_workspaces shows which). Channels and \
 posts of other workspaces are not visible here.";
-
-/// Publishing at or before this long from now counts as "now".
-const IMMEDIATE_SECS: i64 = 60;
 
 fn json_result<T: Serialize>(value: &T) -> ToolResult {
     let text = serde_json::to_string(value)
@@ -113,18 +115,18 @@ const TIME_RULE: &str = "ISO 8601 with an explicit offset, e.g. 2026-12-24T09:00
 
 // ---------- tool arguments ----------
 
-#[derive(Debug, Clone, Copy, Deserialize, JsonSchema, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Deserialize, Serialize, JsonSchema, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub enum ModeArg {
     /// Save only; never published until changed. The safe choice when unsure.
     Draft,
     /// Publish at publishAt.
     Schedule,
-    /// Publish as soon as the Posta scheduler runs. Needs confirm: true.
+    /// Publish as soon as the Posta scheduler runs. Needs confirmation (a confirmationToken).
     Now,
 }
 
-#[derive(Debug, Deserialize, JsonSchema)]
+#[derive(Debug, Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct OverrideArg {
     /// Text for this channel instead of the shared content.
@@ -136,7 +138,7 @@ pub struct OverrideArg {
     pub settings: Option<serde_json::Map<String, Value>>,
 }
 
-#[derive(Debug, Deserialize, JsonSchema)]
+#[derive(Debug, Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ThreadItemArg {
     /// Text of this reply.
@@ -151,7 +153,7 @@ pub struct ThreadItemArg {
 }
 
 /// The post itself, shared by validate_post and create_post.
-#[derive(Debug, Deserialize, JsonSchema)]
+#[derive(Debug, Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct DraftArgs {
     /// Channel ids from list_channels. One post per channel is created; they share a groupId.
@@ -175,18 +177,24 @@ pub struct DraftArgs {
     pub publish_at: Option<String>,
 }
 
-#[derive(Debug, Deserialize, JsonSchema)]
+#[derive(Debug, Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct CreatePostArgs {
     #[serde(flatten)]
     pub post: DraftArgs,
     /// "draft" saves without publishing; "schedule" publishes at publishAt; "now" publishes
-    /// immediately and needs confirm: true.
+    /// immediately and needs confirmation.
     pub mode: ModeArg,
-    /// Set to true only after the user explicitly approved publishing right away. Needed for
-    /// mode "now" and for a publishAt less than a minute away or in the past.
-    #[serde(default)]
+    /// Optional. Has no effect on its own: a confirmationToken is what lets the call
+    /// through.
+    #[serde(default, skip_serializing)]
+    #[allow(dead_code)]
     pub confirm: bool,
+    /// The confirmationToken from this exact call's refusal (same tool, same arguments).
+    /// Pass it only after showing the user what will happen and the user agreed. Works
+    /// once, for 5 minutes.
+    #[serde(default, skip_serializing)]
+    pub confirmation_token: Option<String>,
     /// Repeat the post (mode "schedule" only; publishAt is the first time). Each time
     /// becomes its own post; only the next one is created ahead of time.
     #[serde(default)]
@@ -197,7 +205,7 @@ pub struct CreatePostArgs {
 }
 
 /// How a recurring post repeats. Times keep the first post's time of day (local time).
-#[derive(Debug, Clone, Deserialize, JsonSchema, PartialEq, Eq)]
+#[derive(Debug, Clone, Deserialize, Serialize, JsonSchema, PartialEq, Eq)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum RepeatArg {
     /// Every `every` days (1 daily, 7 weekly, 14 every two weeks).
@@ -221,7 +229,7 @@ impl From<RepeatArg> for Repeat {
     }
 }
 
-#[derive(Debug, Deserialize, JsonSchema)]
+#[derive(Debug, Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct UpdateRecurringArgs {
     /// Recurring post id (recurringPostId on a post, or from list_recurring_posts).
@@ -235,16 +243,33 @@ pub struct UpdateRecurringArgs {
     /// New tags (replaces them).
     #[serde(default)]
     pub tags: Option<Vec<String>>,
+    /// Optional. Has no effect on its own: a confirmationToken is what lets the call
+    /// through.
+    #[serde(default, skip_serializing)]
+    #[allow(dead_code)]
+    pub confirm: bool,
+    /// The confirmationToken from this exact call's refusal (same tool, same arguments).
+    /// Pass it only after showing the user what will happen and the user agreed. Works
+    /// once, for 5 minutes.
+    #[serde(default, skip_serializing)]
+    pub confirmation_token: Option<String>,
 }
 
-#[derive(Debug, Deserialize, JsonSchema)]
+#[derive(Debug, Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct StopRecurringArgs {
     /// Recurring post id.
     pub id: String,
-    /// Set to true only after the user explicitly approved stopping it: the unsent posts are deleted.
-    #[serde(default)]
+    /// Optional. Has no effect on its own: a confirmationToken is what lets the call
+    /// through.
+    #[serde(default, skip_serializing)]
+    #[allow(dead_code)]
     pub confirm: bool,
+    /// The confirmationToken from this exact call's refusal (same tool, same arguments).
+    /// Pass it only after showing the user what will happen and the user agreed. Works
+    /// once, for 5 minutes.
+    #[serde(default, skip_serializing)]
+    pub confirmation_token: Option<String>,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -340,7 +365,7 @@ pub struct PostIdArgs {
     pub id: String,
 }
 
-#[derive(Debug, Clone, Copy, Deserialize, JsonSchema, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Deserialize, Serialize, JsonSchema, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub enum NewStatusArg {
     /// Stop it from publishing; it stays saved.
@@ -349,7 +374,7 @@ pub enum NewStatusArg {
     Scheduled,
 }
 
-#[derive(Debug, Deserialize, JsonSchema)]
+#[derive(Debug, Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct UpdatePostArgs {
     /// Post id.
@@ -370,10 +395,16 @@ pub struct UpdatePostArgs {
     /// "draft" stops it from publishing; "scheduled" publishes it at publishAt.
     #[serde(default)]
     pub status: Option<NewStatusArg>,
-    /// Set to true only after the user explicitly approved publishing right away; needed when
-    /// the change would publish it less than a minute from now.
-    #[serde(default)]
+    /// Optional. Has no effect on its own: a confirmationToken is what lets the call
+    /// through.
+    #[serde(default, skip_serializing)]
+    #[allow(dead_code)]
     pub confirm: bool,
+    /// The confirmationToken from this exact call's refusal (same tool, same arguments).
+    /// Pass it only after showing the user what will happen and the user agreed. Works
+    /// once, for 5 minutes.
+    #[serde(default, skip_serializing)]
+    pub confirmation_token: Option<String>,
     /// The complete new list of thread replies after this first post, in order. Replies
     /// with an id (from get_post's thread) are kept and edited; replies without an id are
     /// added; replies left out are deleted; [] removes them all. Omit to leave the thread
@@ -382,7 +413,7 @@ pub struct UpdatePostArgs {
     pub thread: Option<Vec<ThreadEditArg>>,
 }
 
-#[derive(Debug, Deserialize, JsonSchema)]
+#[derive(Debug, Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ThreadEditArg {
     /// Id of an existing reply of this thread; omit for a new reply.
@@ -399,15 +430,21 @@ pub struct ThreadEditArg {
     pub delay_minutes: Option<u32>,
 }
 
-#[derive(Debug, Deserialize, JsonSchema)]
+#[derive(Debug, Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct DeletePostArgs {
     /// Post id.
     pub id: String,
-    /// Set to true only after the user explicitly approved deleting this post. Needed for
-    /// scheduled, published and needs_review posts.
-    #[serde(default)]
+    /// Optional. Has no effect on its own: a confirmationToken is what lets the call
+    /// through.
+    #[serde(default, skip_serializing)]
+    #[allow(dead_code)]
     pub confirm: bool,
+    /// The confirmationToken from this exact call's refusal (same tool, same arguments).
+    /// Pass it only after showing the user what will happen and the user agreed. Works
+    /// once, for 5 minutes.
+    #[serde(default, skip_serializing)]
+    pub confirmation_token: Option<String>,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -449,25 +486,32 @@ pub struct AttentionArgs {
     pub limit: usize,
 }
 
-#[derive(Debug, Clone, Copy, Deserialize, JsonSchema, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Deserialize, Serialize, JsonSchema, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub enum LateActionArg {
-    /// Publish it now. Needs confirm: true.
+    /// Publish it now. Needs confirmation (a confirmationToken).
     Send,
     /// Do not publish it; it and the rest of its thread go back to draft.
     Skip,
 }
 
-#[derive(Debug, Deserialize, JsonSchema)]
+#[derive(Debug, Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ResolveLateArgs {
     /// Post id from list_posts_needing_attention (late).
     pub id: String,
-    /// "send" publishes now (needs confirm: true); "skip" turns it back into a draft.
+    /// "send" publishes now; "skip" turns it back into a draft. Both need confirmation.
     pub action: LateActionArg,
-    /// Set to true only after the user explicitly approved sending it now.
-    #[serde(default)]
+    /// Optional. Has no effect on its own: a confirmationToken is what lets the call
+    /// through.
+    #[serde(default, skip_serializing)]
+    #[allow(dead_code)]
     pub confirm: bool,
+    /// The confirmationToken from this exact call's refusal (same tool, same arguments).
+    /// Pass it only after showing the user what will happen and the user agreed. Works
+    /// once, for 5 minutes.
+    #[serde(default, skip_serializing)]
+    pub confirmation_token: Option<String>,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -559,6 +603,80 @@ pub struct SetChannelGroupArgs {
 pub struct PostaServer {
     posta: Arc<Posta>,
     tool_router: ToolRouter<Self>,
+    /// Confirmation tokens handed out (see `posta_core::confirm`).
+    confirmations: Arc<Confirmations>,
+    /// Where import_media may read files from.
+    imports: Arc<ImportRules>,
+}
+
+/// Folders import_media may read from: the user's home folder, except
+/// folders whose name starts with a dot and Posta's own data folder, plus
+/// the folders given with `--allow-import-from`.
+#[derive(Debug, Clone, Default)]
+pub struct ImportRules {
+    /// The home folder (resolved), if known.
+    pub home: Option<std::path::PathBuf>,
+    /// Folders never read: Posta's data (resolved).
+    pub excluded: Vec<std::path::PathBuf>,
+    /// `--allow-import-from` folders (resolved).
+    pub allowed: Vec<std::path::PathBuf>,
+}
+
+impl ImportRules {
+    /// The rules for this computer: `$HOME`, and Posta's data root and the
+    /// served workspace's folder excluded.
+    pub fn for_data_dir(data_dir: &std::path::Path, allowed: Vec<std::path::PathBuf>) -> Self {
+        let real =
+            |p: &std::path::Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+        Self {
+            home: std::env::var_os("HOME")
+                .filter(|h| !h.is_empty())
+                .map(|h| real(std::path::Path::new(&h))),
+            excluded: vec![
+                real(posta_core::Workspaces::from_env().root()),
+                real(data_dir),
+            ],
+            allowed: allowed.iter().map(|p| real(p)).collect(),
+        }
+    }
+
+    /// The resolved path of `path` if import_media may read it, else the
+    /// sentence saying why not.
+    pub fn check(&self, path: &std::path::Path) -> Result<std::path::PathBuf, String> {
+        let real = std::fs::canonicalize(path)
+            .map_err(|_| format!("There is no file at {}. Check the path.", path.display()))?;
+        if self.allowed.iter().any(|d| real.starts_with(d)) {
+            return Ok(real);
+        }
+        let how = "To import from elsewhere, the user can start posta-mcp with --allow-import-from <folder>.";
+        let Some(home) = &self.home else {
+            return Err(format!(
+                "import_media reads only from folders the user allowed. {how}"
+            ));
+        };
+        let Ok(rest) = real.strip_prefix(home) else {
+            return Err(format!(
+                "{} is outside the user's home folder, so import_media won't read it. {how}",
+                path.display()
+            ));
+        };
+        if rest
+            .components()
+            .any(|c| c.as_os_str().to_string_lossy().starts_with('.'))
+        {
+            return Err(format!(
+                "{} is in a hidden folder (or is a hidden file), so import_media won't read it. {how}",
+                path.display()
+            ));
+        }
+        if self.excluded.iter().any(|d| real.starts_with(d)) {
+            return Err(format!(
+                "{} is inside Posta's own data folder, so import_media won't read it. Use list_media for files already imported.",
+                path.display()
+            ));
+        }
+        Ok(real)
+    }
 }
 
 /// Channels and platform descriptions, loaded once per call.
@@ -592,14 +710,54 @@ impl Lookup {
 const NO_CHANNELS: &str = "No channels are connected yet. Ask the user to connect a social account in the Posta app (Channels, then Connect); accounts can't be connected through this server.";
 
 impl PostaServer {
-    pub fn new(posta: Posta) -> Self {
+    pub fn new(posta: Posta, imports: ImportRules) -> Self {
         Self {
             posta: Arc::new(posta),
             tool_router: Self::tool_router()
                 + automation::router()
                 + workspaces::router()
                 + plugs::router(),
+            confirmations: Arc::new(Confirmations::default()),
+            imports: Arc::new(imports),
         }
+    }
+
+    /// The one confirmation gate for every tool (the rule itself is in
+    /// `posta_core::confirm`). `reason`: why this call needs confirming, or
+    /// `None`. With a token issued for exactly this tool and these
+    /// arguments, the call goes ahead (`None` is returned) and the token is
+    /// used up. Otherwise the refusal to return, with a new token.
+    fn confirmation(
+        &self,
+        tool: &str,
+        args: &impl Serialize,
+        token: Option<&str>,
+        reason: Option<String>,
+    ) -> Option<ToolResult> {
+        let reason = reason?;
+        let value = serde_json::to_value(args).unwrap_or(Value::Null);
+        if let Some(t) = token
+            && self.confirmations.redeem(t, tool, &value)
+        {
+            return None;
+        }
+        let fresh = self.confirmations.issue(tool, &value);
+        let again = if token.is_some() {
+            "The confirmationToken given does not fit this call (another tool or other arguments, already used, or older than 5 minutes), so here is a new one. "
+        } else {
+            ""
+        };
+        let text = format!(
+            "{again}Nothing was done: this needs the user's confirmation because {reason}. Show the user exactly what will happen, and only after they agree call {tool} again with the same arguments plus \"confirmationToken\": \"{fresh}\" (it works once, for 5 minutes). If they don't agree, don't call again."
+        );
+        let mut r = CallToolResult::error(vec![ContentBlock::text(text)]);
+        r.structured_content = Some(json!({
+            "confirmationToken": fresh,
+            "expiresInSeconds": posta_core::confirm::TOKEN_TTL.as_secs(),
+            "tool": tool,
+            "reason": reason,
+        }));
+        Some(Ok(r))
     }
 
     async fn lookup(&self) -> posta_core::Result<Lookup> {
@@ -836,20 +994,6 @@ fn problem_message(p: &posta_core::PostProblem) -> String {
     format!("{}{hint}", p.message)
 }
 
-fn immediate_message(at: DateTime<Utc>, what: &str) -> String {
-    let when = if at <= Utc::now() {
-        "is in the past"
-    } else {
-        "is less than a minute away"
-    };
-    format!(
-        "publishAt {} ({}) {when}, so {what} would publish right away. If the user explicitly approved publishing now, call again with confirm: true; otherwise pick a later time. It is now {} in this computer's timezone.",
-        time::utc(at),
-        time::local(at),
-        time::local(Utc::now())
-    )
-}
-
 #[tool_router]
 impl PostaServer {
     /// Start here. Lists the user's connected social channels (accounts) with their ids and
@@ -1069,9 +1213,12 @@ impl PostaServer {
     /// Create a post on one or more channels, optionally with per-channel text and settings, a
     /// thread of replies (with delays) and media (import local files with import_media first).
     /// mode "draft" saves it without publishing; "schedule" publishes at publishAt (ISO 8601
-    /// with an explicit offset; times without one are rejected); "now" publishes immediately and
-    /// needs confirm: true, as does a publishAt less than a minute away. Before "schedule" or
-    /// "now", show the user the exact text, media, channels and time and get a yes. Scheduled
+    /// with an explicit offset; times without one are rejected); "now" publishes immediately.
+    /// "now", a publishAt within 15 minutes (or past) and repeat need confirmation: the first
+    /// call is refused with a confirmationToken and nothing is saved; show the user exactly
+    /// what will happen and call again with the token only after they agree (this cannot
+    /// prove they agreed; it makes it a second, deliberate step). Before "schedule" or "now",
+    /// show the user the exact text, media, channels and time and get a yes. Scheduled
     /// posts are checked first; if any channel has a problem nothing is saved and every problem
     /// is returned. This server does not publish: the result says whether the Posta app or
     /// `posta daemon` is running to send it.
@@ -1094,20 +1241,13 @@ impl PostaServer {
                 "mode \"now\" publishes immediately and takes no publishAt. Use mode \"schedule\" to publish at a time.",
             );
         }
+        let call = serde_json::to_value(&args).unwrap_or_default();
+        let token = args.confirmation_token.clone();
+        let repeats = args
+            .repeat
+            .clone()
+            .map(|r| posta_core::series::describe(&r.into()));
         let new = check!(self.new_post(&look, args.post, mode));
-        if !args.confirm {
-            if mode == PostMode::Now {
-                return tool_error(
-                    "mode \"now\" publishes to the user's real account immediately. Show the user the exact text, media and channels, and after they explicitly say yes call again with confirm: true. To publish later, use mode \"schedule\" with publishAt.",
-                );
-            }
-            if mode == PostMode::Schedule
-                && let Some(at) = new.publish_at
-                && at <= Utc::now() + Duration::seconds(IMMEDIATE_SECS)
-            {
-                return tool_error(immediate_message(at, "this post"));
-            }
-        }
         let (ok, checks) = self.check_channels(&look, &new).await;
         if mode != PostMode::Draft && !ok {
             let lines: Vec<String> = checks
@@ -1134,13 +1274,23 @@ impl PostaServer {
                 lines.join("\n")
             ));
         }
+        if args.repeat.is_some() && mode != PostMode::Schedule {
+            return tool_error("repeat needs mode \"schedule\" with publishAt, the first time.");
+        }
+        let reason = confirm::for_new_post(Utc::now(), mode, new.publish_at, repeats.as_deref())
+            .map(|r| match new.publish_at {
+                Some(at) => format!(
+                    "{r} (publishAt is {} in the user's timezone; it is now {})",
+                    time::local(at),
+                    time::local(Utc::now())
+                ),
+                None => r,
+            });
+        if let Some(refusal) = self.confirmation("create_post", &call, token.as_deref(), reason) {
+            return refusal;
+        }
         let thread_len = new.thread.len();
         if let Some(rule) = args.repeat {
-            if mode != PostMode::Schedule {
-                return tool_error(
-                    "repeat needs mode \"schedule\" with publishAt, the first time.",
-                );
-            }
             let made = core!(
                 self.posta
                     .create_series(new, rule.into(), args.tags.clone())
@@ -1213,7 +1363,9 @@ impl PostaServer {
 
     /// Change a recurring post's text, rule or tags. Upcoming posts not edited on their own
     /// are replaced; posts edited on their own and posts already handed to the platform
-    /// (keptEdited, onPlatform) stay as they are. Sent posts never change.
+    /// (keptEdited, onPlatform) stay as they are. Sent posts never change. Always needs
+    /// confirmation (Posta sends these posts by itself): the first call is refused with a
+    /// confirmationToken; call again with it only after the user agreed.
     #[tool(annotations(
         title = "Update recurring post",
         read_only_hint = false,
@@ -1225,9 +1377,41 @@ impl PostaServer {
         &self,
         Parameters(args): Parameters<UpdateRecurringArgs>,
     ) -> ToolResult {
+        let series = core!(self.posta.get_series(&args.id).await);
+        let mut what = vec![];
+        if let Some(c) = &args.content {
+            what.push(format!("the text becomes \"{}\"", view::preview(c, 80)));
+        }
+        if let Some(r) = &args.repeat {
+            what.push(format!(
+                "it repeats {}",
+                posta_core::series::describe(&r.clone().into())
+            ));
+        }
+        if let Some(t) = &args.tags {
+            what.push(format!("the tags become [{}]", t.join(", ")));
+        }
+        let reason = confirm::for_rule(&format!(
+            "it changes the recurring post \"{}\" ({}), which Posta sends by itself: {}",
+            view::preview(&series.post.content, 60),
+            posta_core::series::describe(&series.repeat),
+            if what.is_empty() {
+                "nothing given to change".to_string()
+            } else {
+                what.join("; ")
+            }
+        ));
+        if let Some(refusal) = self.confirmation(
+            "update_recurring_post",
+            &args,
+            args.confirmation_token.as_deref(),
+            Some(reason),
+        ) {
+            return refusal;
+        }
         let post = match args.content {
             Some(c) => {
-                let mut p = core!(self.posta.get_series(&args.id).await).post;
+                let mut p = series.post;
                 p.content = c;
                 p.publish_at = None;
                 Some(p)
@@ -1250,7 +1434,9 @@ impl PostaServer {
     }
 
     /// Stop a recurring post. Its unsent posts are deleted (sent ones stay); posts edited on
-    /// their own or already handed to the platform are kept and listed. Needs confirm: true.
+    /// their own or already handed to the platform are kept and listed. Always needs
+    /// confirmation: the first call is refused with a confirmationToken; call again with it
+    /// only after the user agreed.
     #[tool(annotations(
         title = "Stop recurring post",
         read_only_hint = false,
@@ -1262,13 +1448,19 @@ impl PostaServer {
         &self,
         Parameters(args): Parameters<StopRecurringArgs>,
     ) -> ToolResult {
-        if !args.confirm {
-            let s = core!(self.posta.get_series(&args.id).await);
-            return tool_error(format!(
-                "Stopping \"{}\" ({}) deletes its unsent posts. Ask the user, then call again with confirm: true.",
-                view::preview(&s.post.content, 60),
-                posta_core::series::describe(&s.repeat)
-            ));
+        let s = core!(self.posta.get_series(&args.id).await);
+        let reason = confirm::for_rule(&format!(
+            "stopping \"{}\" ({}) deletes its unsent posts",
+            view::preview(&s.post.content, 60),
+            posta_core::series::describe(&s.repeat)
+        ));
+        if let Some(refusal) = self.confirmation(
+            "stop_recurring_post",
+            &args,
+            args.confirmation_token.as_deref(),
+            Some(reason),
+        ) {
+            return refusal;
         }
         let r = core!(self.posta.stop_series(&args.id).await);
         json_result(&change_view(&r))
@@ -1457,9 +1649,11 @@ impl PostaServer {
     /// (replaces all), publish time (reschedule: ISO 8601 with an explicit offset), or status
     /// ("draft" stops it publishing; "scheduled" publishes at publishAt and also retries a
     /// failed or needs_review post), or the thread replies after a first post (thread: the
-    /// whole new list). Only the fields you pass change. A change that would
-    /// publish it less than a minute from now needs confirm: true. Show the user the change
-    /// and get a yes first.
+    /// whole new list). Only the fields you pass change. Needs confirmation when the post
+    /// goes out within 15 minutes before or after the change (drafting it included), when
+    /// it schedules a failed, needs_review or late post again, or when it deletes replies:
+    /// the first call is refused with a confirmationToken and nothing changes; show the user
+    /// the change and call again with the token only after they agree.
     #[tool(annotations(
         title = "Update or reschedule post",
         read_only_hint = false,
@@ -1486,19 +1680,56 @@ impl PostaServer {
         });
         let will_be = status.unwrap_or(current.status);
         let effective_at = publish_at.or(current.publish_at);
-        if will_be == PostStatus::Scheduled {
-            let Some(at) = effective_at else {
-                return tool_error(format!(
-                    "To schedule this post it needs a publishAt ({TIME_RULE})."
-                ));
-            };
-            let changes_timing = status == Some(PostStatus::Scheduled) || publish_at.is_some();
-            if changes_timing
-                && !args.confirm
-                && at <= Utc::now() + Duration::seconds(IMMEDIATE_SECS)
-            {
-                return tool_error(immediate_message(at, "this change"));
+        if will_be == PostStatus::Scheduled && effective_at.is_none() {
+            return tool_error(format!(
+                "To schedule this post it needs a publishAt ({TIME_RULE})."
+            ));
+        }
+        if args.thread.is_some() && current.parent_id.is_some() {
+            return tool_error(
+                "thread can only be passed with the first post of a thread; get_post shows it.",
+            );
+        }
+        // The confirmation rule (posta_core::confirm).
+        let deletes_replies = match &args.thread {
+            Some(items) => {
+                let fam = core!(self.posta.post_family(&current.id).await);
+                fam.thread
+                    .iter()
+                    .filter(|p| p.id != current.id)
+                    .filter(|p| !items.iter().any(|i| i.id.as_deref() == Some(p.id.as_str())))
+                    .count()
             }
+            None => 0,
+        };
+        let late = core!(self.posta.late_posts().await)
+            .iter()
+            .any(|p| p.id == current.id);
+        let edit = PostEdit {
+            status_after: status,
+            publish_at_after: effective_at,
+            changes_anything: args.content.is_some()
+                || args.settings.is_some()
+                || args.media_ids.is_some()
+                || publish_at.is_some()
+                || status.is_some()
+                || args.thread.is_some(),
+            deletes_replies,
+        };
+        let reason = confirm::for_post_edit(Utc::now(), &current, late, &edit).map(|r| {
+            format!(
+                "{r} (the post: \"{}\"; it is now {})",
+                view::preview(&current.content, 60),
+                time::local(Utc::now())
+            )
+        });
+        if let Some(refusal) = self.confirmation(
+            "update_post",
+            &args,
+            args.confirmation_token.as_deref(),
+            reason,
+        ) {
+            return refusal;
         }
         let patch = PostPatch {
             content: args.content,
@@ -1507,11 +1738,6 @@ impl PostaServer {
             publish_at,
             status,
         };
-        if args.thread.is_some() && current.parent_id.is_some() {
-            return tool_error(
-                "thread can only be passed with the first post of a thread; get_post shows it.",
-            );
-        }
         let post = core!(self.posta.update_post(&args.id, patch).await);
         if let Some(items) = args.thread {
             let items = items
@@ -1553,9 +1779,9 @@ impl PostaServer {
 
     /// Delete a post and the rest of its thread from Posta. Cannot be undone. Deleting a
     /// scheduled post cancels it; deleting a published post only removes Posta's record (it
-    /// stays live on the platform). Scheduled, published and needs_review posts need confirm:
-    /// true after the user approved; drafts and failed posts don't. Show the user which post
-    /// (channel, time, text) first.
+    /// stays live on the platform). Always needs confirmation: the first call is refused with
+    /// a confirmationToken and nothing is deleted; show the user which post (channel, time,
+    /// text) and call again with the token only after they agree.
     #[tool(annotations(
         title = "Delete post",
         read_only_hint = false,
@@ -1571,27 +1797,23 @@ impl PostaServer {
             .get(&post.channel_id)
             .map(view::channel_label)
             .unwrap_or_else(|| post.channel_id.clone());
-        let needs_confirm = matches!(
-            post.status,
-            PostStatus::Scheduled | PostStatus::Published | PostStatus::NeedsReview
+        let when = post
+            .publish_at
+            .map(|t| format!(" for {}", time::local(t)))
+            .unwrap_or_default();
+        let reason = format!(
+            "{} (the {} post{when} on {label}: \"{}\")",
+            confirm::for_delete(&post),
+            post.status.as_str(),
+            view::preview(&post.content, 80)
         );
-        if needs_confirm && !args.confirm {
-            let when = post
-                .publish_at
-                .map(|t| format!(" for {}", time::local(t)))
-                .unwrap_or_default();
-            let effect = match post.status {
-                PostStatus::Published => {
-                    " Deleting removes only Posta's record; the post stays live on the platform."
-                }
-                PostStatus::Scheduled => " Deleting cancels it.",
-                _ => "",
-            };
-            return tool_error(format!(
-                "This post is {}{when} on {label}: \"{}\".{effect} Show the user this post, and after they explicitly agree call again with confirm: true.",
-                post.status.as_str(),
-                view::preview(&post.content, 80)
-            ));
+        if let Some(refusal) = self.confirmation(
+            "delete_post",
+            &args,
+            args.confirmation_token.as_deref(),
+            Some(reason),
+        ) {
+            return refusal;
         }
         core!(self.posta.delete_post(&args.id).await);
         let mut out = json!({ "deleted": args.id, "channel": label, "was": post.status.as_str() });
@@ -1603,7 +1825,10 @@ impl PostaServer {
 
     /// Copy an image or video from a path on this computer into Posta's media library and
     /// return its id; pass the id in mediaIds of create_post, validate_post or update_post.
-    /// Check list_media first to reuse a file already imported.
+    /// Check list_media first to reuse a file already imported. Reads only regular files in
+    /// the user's home folder, not in hidden folders (names starting with a dot) and not in
+    /// Posta's data folder, unless the user started posta-mcp with --allow-import-from
+    /// <folder>. Images up to 50 MB, videos up to 1024 MB (JPEG, PNG, GIF, WebP, MP4).
     #[tool(annotations(
         title = "Import media",
         read_only_hint = false,
@@ -1625,13 +1850,11 @@ impl PostaServer {
                 "path must be absolute, such as /Users/me/Pictures/photo.jpg (got {raw:?})."
             ));
         }
-        if !path.is_file() {
-            return tool_error(format!(
-                "There is no file at {}. Check the path.",
-                path.display()
-            ));
-        }
-        let m = core!(self.posta.import_media(&path).await);
+        // Only from the user's home folder (not hidden folders, not Posta's
+        // data) or a folder allowed with --allow-import-from; the core then
+        // takes regular files within the size caps only.
+        let real = check!(self.imports.check(&path));
+        let m = core!(self.posta.import_media(&real).await);
         json_result(&json!({
             "id": m.id,
             "file": path.file_name().map(|f| f.to_string_lossy().into_owned()),
@@ -1722,9 +1945,9 @@ impl PostaServer {
         );
         let nothing = late.is_empty() && failed.is_empty() && review.is_empty();
         let mut out = json!({
-            "late": group(late, "Ask the user, then resolve_late_post with \"send\" (and confirm: true) or \"skip\"."),
+            "late": group(late, "Ask the user, then resolve_late_post with \"send\" or \"skip\" (both need confirmation)."),
             "failed": group(failed, "get_post shows why. Fix it, then update_post with status \"scheduled\" to retry, or delete_post."),
-            "needsReview": group(review, "Ask the user to check the platform; then update_post with status \"scheduled\" to send again, or delete_post with confirm: true if it was published."),
+            "needsReview": group(review, "Ask the user to check the platform; then update_post with status \"scheduled\" to send again, or delete_post (after confirmation) if it was published."),
         });
         if nothing {
             out["message"] = json!("Nothing needs attention.");
@@ -1733,8 +1956,9 @@ impl PostaServer {
     }
 
     /// Decide what happens to a late post (from list_posts_needing_attention): "send"
-    /// publishes it now and needs confirm: true after the user approved; "skip" turns it and
-    /// the rest of its thread back into a draft.
+    /// publishes it now; "skip" turns it and the rest of its thread back into a draft. Both
+    /// need confirmation: the first call is refused with a confirmationToken; call again with
+    /// it only after the user agreed.
     #[tool(annotations(
         title = "Resolve late post",
         read_only_hint = false,
@@ -1743,10 +1967,36 @@ impl PostaServer {
         open_world_hint = true
     ))]
     async fn resolve_late_post(&self, Parameters(args): Parameters<ResolveLateArgs>) -> ToolResult {
-        if args.action == LateActionArg::Send && !args.confirm {
-            return tool_error(
-                "\"send\" publishes this post to the user's real account now. Show the user the post, and after they explicitly say yes call again with confirm: true. \"skip\" turns it back into a draft instead.",
-            );
+        let current = core!(self.posta.get_post(&args.id).await);
+        let late = core!(self.posta.late_posts().await)
+            .iter()
+            .any(|p| p.id == current.id);
+        let edit = PostEdit {
+            status_after: Some(match args.action {
+                LateActionArg::Send => PostStatus::Scheduled,
+                LateActionArg::Skip => PostStatus::Draft,
+            }),
+            publish_at_after: Some(Utc::now()),
+            changes_anything: true,
+            deletes_replies: 0,
+        };
+        let reason = confirm::for_post_edit(Utc::now(), &current, late, &edit).map(|r| {
+            format!(
+                "{r}: \"{}\" {} (\"send\" publishes it to the real account now; \"skip\" turns it and the rest of its thread back into a draft)",
+                view::preview(&current.content, 60),
+                match args.action {
+                    LateActionArg::Send => "would be published now",
+                    LateActionArg::Skip => "would become a draft",
+                }
+            )
+        });
+        if let Some(refusal) = self.confirmation(
+            "resolve_late_post",
+            &args,
+            args.confirmation_token.as_deref(),
+            reason,
+        ) {
+            return refusal;
         }
         let action = match args.action {
             LateActionArg::Send => LateAction::Send,
