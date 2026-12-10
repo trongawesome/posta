@@ -26,6 +26,7 @@ Version 1 scope, decided 2026-12-10: everything that works locally or with a key
 | AI image generation | Done | Small | OpenAI-compatible images endpoint only (Anthropic has none); the picture goes into the media library |
 | Link shortening with click statistics | Done | Medium | Your own Dub, Short.io or Kutt key (Settings → Links). Made at schedule time and stored, so a retry reuses them. LinkDrip left out (Postiz reads no clicks from it) |
 | Link preview cards on LinkedIn | Done | Small | Posta reads the page's Open Graph tags and sends an article card with an uploaded picture (Postiz doesn't); plain text if the page can't be read |
+| Posting while the computer is off | Partly | Large | 0.19, Posta Relay: a Worker Posta deploys to the person's own Cloudflare account (free plan) with a pasted API token, instead of Postiz's always-on server. Relayed: X text posts and threads, Bluesky text posts and threads (no mentions), Mastodon threads; Facebook and single Mastodon posts are held by the platform. Pictures and video, recurring posts, LinkedIn, Threads, Instagram and TikTok stay on the computer, with the reason shown. Each post is sent by one side only (hand-over, take-back, unclear answers become "needs review"). Guide in docs/guides/relay.md. Tested against the Worker under Node and stand-ins for Cloudflare and the platforms: nothing has been deployed to Cloudflare or run against a real platform |
 | AI video generation | Later | Large | Needs two paid services |
 | Design editor (Polotno) | Skipped | Large | Needs a commercial licence |
 
