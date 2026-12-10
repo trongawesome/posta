@@ -45,6 +45,7 @@ export function PlatformPreview(props: PreviewProps) {
     case "facebook":
       return <FacebookPreview {...props} />;
     case "instagram":
+    case "instagram-facebook":
       return <InstagramPreview {...props} />;
     case "tiktok":
       return <TikTokPreview {...props} />;

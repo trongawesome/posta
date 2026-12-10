@@ -128,6 +128,32 @@ pub struct ProviderInfo {
     /// Addition (0.3).
     #[serde(default)]
     pub counted_as: String,
+    /// Set when this provider is one of several ways to connect the same
+    /// platform (Instagram through Facebook Login or through Instagram
+    /// Login). The UI shows one entry per `group` and offers the methods,
+    /// lowest `rank` first (`Provider::connection_method`). Addition (0.4).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub connection_method: Option<ConnectionMethod>,
+    /// The provider whose saved app credentials sign-in falls back to when
+    /// none are saved for this one (`Provider::shares_app_with`). Addition
+    /// (0.4).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shares_app_with: Option<String>,
+}
+
+/// One way to connect a platform that can be connected in more than one way.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct ConnectionMethod {
+    /// The platform these methods belong to (a provider id, for example
+    /// `instagram`). Every method of a platform has the same group.
+    pub group: String,
+    /// Short name of the method, for example "Through Facebook".
+    pub label: String,
+    /// One or two plain sentences: when to pick this method.
+    pub description: String,
+    /// Order among the group's methods, lowest first.
+    pub rank: u32,
 }
 
 /// What the user needs to know to create their developer app.
@@ -606,6 +632,12 @@ pub struct AppCredentialStatus {
     pub configured: bool,
     /// Saved non-secret values (the client id), to pre-fill the form.
     pub fields: Fields,
+    /// When nothing is saved for this provider but its
+    /// `ProviderInfo.sharesAppWith` provider has app credentials saved: that
+    /// provider's name. Sign-in then uses those credentials for any field
+    /// left empty, and `fields` holds their non-secret values. Addition (0.4).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shared_from: Option<String>,
 }
 
 /// S3-compatible bucket for media the platforms fetch by URL (Cloudflare R2,

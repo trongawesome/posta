@@ -94,10 +94,18 @@ const META: Record<string, PlatformMeta> = {
   threads: { color: "#111111", needs: "", effort: "Needs a developer app" },
 };
 
+/** Providers that are another way to connect the same platform (ProviderInfo.connectionMethod.group) look like it. */
+const SAME_AS: Record<string, string> = { "instagram-facebook": "instagram" };
+
+/** The platform a provider belongs to, for its look: `instagram-facebook` is Instagram. */
+export function platformOf(id: string): string {
+  return SAME_AS[id] ?? id;
+}
+
 const FALLBACK: PlatformMeta = { color: "#6b6b6b", intro: [], needs: "", effort: "" };
 
 export function platformMeta(id: string): PlatformMeta {
-  return META[id] ?? FALLBACK;
+  return META[platformOf(id)] ?? FALLBACK;
 }
 
 /** Numbered setup steps for paste-a-token platforms: intro steps, then one per field. */
@@ -131,7 +139,7 @@ export function oauthSteps(p: ProviderInfo): { text: string; redirect?: boolean 
 
 /** Line and fill glyphs on a 24 unit grid. Simple shapes, not official logos. */
 function glyph(provider: string, color: string): ReactNode {
-  switch (provider) {
+  switch (platformOf(provider)) {
     case "x":
       return (
         <>

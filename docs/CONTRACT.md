@@ -118,3 +118,13 @@ Tauri commands added: `save_thread {rootId, items}`, `post_family {id}`, `valida
 MCP: `list_posts` and `list_media` now page in the database (`query_posts`, `list_media_page`) with the same `limit`/`offset`/`total`; `get_post` shows reply `delayMinutes` and the other channels' copies; `update_post` takes `thread: [{id?, content, mediaIds?, delayMinutes?}]` on the first post of a thread (applied after the other changes, not in the same transaction); `validate_post` returns every problem; character counts come from the core.
 
 CLI: `posta bucket show | set | test | clear`. `set` takes the secret from `--secret-from-stdin` or `POSTA_BUCKET_SECRET_ACCESS_KEY` (never a flag); nothing prints the secret.
+
+## Additions 0.4
+
+All additive; existing calls and JSON keep their shape.
+
+- New provider `instagram-facebook`: Instagram professional accounts through Facebook Login (main Meta App ID and secret, Posta's sign-in page, account selection among the Instagram accounts linked to the person's Pages). `ProviderInfo.name` is "Instagram"; `instagram` stays as it was.
+- `ProviderInfo.connectionMethod: {group, label, description, rank} | absent`: set when a provider is one of several ways to connect the same platform. Both Instagram providers have `group: "instagram"`; `instagram-facebook` is "Through Facebook" (rank 1), `instagram` "Through Instagram" (rank 2). The UI shows one entry per group and offers the methods, lowest rank first.
+- `ProviderInfo.sharesAppWith: string | absent`: the provider whose saved app credentials sign-in falls back to when none are saved for this one (`instagram-facebook` -> `facebook`).
+- `AppCredentialStatus.sharedFrom: string | absent`: when nothing is saved for the provider but its `sharesAppWith` provider has credentials saved, that provider's name; `fields` then holds their non-secret values and `configured` stays false. `begin_connect` uses them for fields left empty.
+- `Provider::connection_method()` and `Provider::shares_app_with()` (default `None`). Existing providers compile unchanged.

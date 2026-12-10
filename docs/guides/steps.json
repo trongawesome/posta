@@ -409,6 +409,7 @@
   },
   "instagram": {
     "limits": [
+      "This method only works if your Meta app's Instagram use case shows \"API setup with Instagram login\". If it shows \"API setup with Facebook login\" (most apps today), choose Through Facebook above.",
       "You can: Publish photos, videos and carousels (up to 20 items) to your Instagram professional account from Posta.",
       "You can: Add text comments under your post, such as a first comment: each reply in a Posta thread becomes a comment.",
       "You can: Post up to 100 times in 24 hours. That is Instagram's limit for posts made through its API.",
@@ -543,6 +544,148 @@
       {
         "problem": "\"access_denied\"",
         "fix": "You cancelled the Instagram screen. Start again and approve."
+      }
+    ]
+  },
+  "instagram-facebook": {
+    "limits": [
+      "You can: Publish photos, videos (as Reels), carousels (up to 20 items) and Stories to your Instagram professional account from Posta.",
+      "You can: Add text comments under your post, such as a first comment: each reply in a Posta thread becomes a comment.",
+      "You can: Post up to 100 times in 24 hours. That is Instagram's limit for posts made through its API.",
+      "You can't: Post without a storage bucket (online file storage Instagram can fetch from). Instagram only takes photos and videos from a public web address, and photos only as JPEG. Set up a bucket first: see storage-bucket.md.",
+      "You can't: Count on the public seeing your posts. Your app stays unpublished (Meta's development mode). Meta does not say whether posts from an unreviewed app are public.",
+      "You can't: Post when your computer is off. Instagram has no way to hold a post until later, so Posta sends it at the scheduled time from your computer.",
+      "You can't: Stay signed in for more than about 60 days. Facebook sign-ins can't be renewed automatically. Posta asks you to reconnect when it ends.",
+      "You can't: Add shopping tags, collaborators or music.",
+      "If you would rather skip this setup, \"Connect with Posta\" will connect Instagram in one click, with no bucket needed. It is coming later and will be part of the paid service."
+    ],
+    "before": [
+      "You will use a developer app: a registration that lets Posta post for you. It lives in your own Meta developer account. If you already made one for Facebook Pages in Posta, use the same app.",
+      "An Instagram professional account (Business or Creator). A personal account will not work. To switch, search \"switch to a professional account\" in the Instagram Help Center.",
+      "A Facebook Page you manage, with your Instagram account linked to it. To link them, search \"connect Instagram to a Facebook Page\" in the Facebook Help Center.",
+      "A Facebook account, to sign in to Meta for Developers. It must be the account that manages the Page.",
+      "A storage bucket connected in Posta. See storage-bucket.md.",
+      "Posta open on this screen, with Through Facebook selected, so you can copy the values it shows you."
+    ],
+    "steps": [
+      {
+        "title": "Go to developers.facebook.com/apps and sign in with Facebook.",
+        "body": "",
+        "link": "https://developers.facebook.com/apps/"
+      },
+      {
+        "title": "Open the app you made for Facebook Pages in Posta.",
+        "body": "If you have none, click Create app, enter an app name, for example Posta for <your name>, and your contact email, and click Next.",
+        "link": null
+      },
+      {
+        "title": "Add the Instagram use case.",
+        "body": "In an existing app, click Add use case on the Dashboard. In a new app, it is the use case list you see next. Choose Manage messaging and content on Instagram, then follow the screens to the dashboard.",
+        "link": null
+      },
+      {
+        "title": "In the left menu, open the Instagram use case, then API setup with Facebook login.",
+        "body": "The screen also shows API setup with Unified login. Posta does not use it.",
+        "link": null
+      },
+      {
+        "title": "Click Add next to instagram_basic, instagram_content_publish, instagram_manage_comments, pages_show_list, pages_read_engagement and pages_read_user_content.",
+        "body": "Some may already be added.",
+        "link": null
+      },
+      {
+        "title": "Check that every permission in the step before says it is added.",
+        "body": "Meta refuses the sign-in if Posta asks for one that is missing. Meta also needs pages_read_user_content before it accepts instagram_basic, even though Posta does not ask for it.",
+        "link": null
+      },
+      {
+        "title": "In the left menu, click Facebook Login for Business, then Settings.",
+        "body": "",
+        "link": null
+      },
+      {
+        "title": "Under Client OAuth settings, check that Valid OAuth Redirect URIs contains {{redirect_uri}}.",
+        "body": "If it is not there yet, paste it exactly as Posta shows it, with the slash at the end, and click Save changes. If you set up Facebook Pages in Posta with this app, it is already there.",
+        "link": null
+      },
+      {
+        "title": "Leave the app unpublished.",
+        "body": "It works for you and anyone with a role on it.",
+        "link": null
+      },
+      {
+        "title": "In the left menu, open App settings, then Basic. Copy the App ID.",
+        "body": "",
+        "link": null
+      },
+      {
+        "title": "Click Show next to App secret, enter your Facebook password if asked, and copy it.",
+        "body": "",
+        "link": null
+      },
+      {
+        "title": "In Posta, paste both values.",
+        "body": "If Posta already has them saved for Facebook Pages, it offers to use those: leave the fields empty.",
+        "link": null
+      },
+      {
+        "title": "Click the button to sign in, then choose your Instagram account.",
+        "body": "Your browser opens Facebook. Select the Page your Instagram account is linked to and approve every permission. Back in Posta, choose the Instagram account.",
+        "link": null
+      }
+    ],
+    "fields": [
+      {
+        "key": "client_id",
+        "platformLabel": "App ID",
+        "help": "The App ID from App settings, Basic: the same one as for Facebook Pages, not the Instagram App ID."
+      },
+      {
+        "key": "client_secret",
+        "platformLabel": "App secret",
+        "help": "The App secret from App settings, Basic. Keep it private."
+      }
+    ],
+    "troubleshooting": [
+      {
+        "problem": "Facebook shows \"Invalid Scopes\" followed by a permission name when you sign in",
+        "fix": "That permission is not added to your app. Go back to step 5, click Add next to the permission Facebook named, then sign in again. If Facebook then names another one, add that one too."
+      },
+      {
+        "problem": "Facebook says the address is not allowed",
+        "fix": "The address in Valid OAuth Redirect URIs differs from Posta's. Copy {{redirect_uri}} from Posta again and paste it exactly."
+      },
+      {
+        "problem": "Posta says Facebook shared no Pages",
+        "fix": "Sign in again and, on Facebook's screen, select the Page your Instagram account is linked to."
+      },
+      {
+        "problem": "Posta says none of your Pages has an Instagram account linked",
+        "fix": "Link your Instagram professional account to one of your Pages, then sign in again. A personal Instagram account cannot be linked this way: switch it to professional first."
+      },
+      {
+        "problem": "Posta says a permission is missing",
+        "fix": "Go back to step 5 and check that every permission is added, then sign in again and approve every permission."
+      },
+      {
+        "problem": "Posta refuses a first comment and names instagram_manage_comments",
+        "fix": "You did not allow comments when you signed in. Add instagram_manage_comments (step 5), then reconnect the channel. Posts without comments still work."
+      },
+      {
+        "problem": "Posta says you have no permission to manage the Page",
+        "fix": "Ask a Page admin to give your Facebook account full access to the Page, then reconnect."
+      },
+      {
+        "problem": "Posta cannot post an image",
+        "fix": "Check your storage bucket in Posta. The image must be reachable at a public address."
+      },
+      {
+        "problem": "Posta asks you to reconnect after about two months",
+        "fix": "Facebook sign-ins last about 60 days. Reconnect the channel from Posta's Channels screen."
+      },
+      {
+        "problem": "\"access_denied\"",
+        "fix": "You cancelled the Facebook screen. Start again and approve."
       }
     ]
   },

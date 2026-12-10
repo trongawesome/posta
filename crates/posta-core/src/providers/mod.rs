@@ -23,7 +23,8 @@ pub use crate::oauth::{
 pub use posta_text::{Editor, MentionFormat};
 
 use crate::types::{
-    AccountOption, Fields, PlatformScheduling, ProviderInfo, SettingField, ToolSpec,
+    AccountOption, ConnectionMethod, Fields, PlatformScheduling, ProviderInfo, SettingField,
+    ToolSpec,
 };
 
 /// Declares the built-in provider modules and registers them. Each module
@@ -48,6 +49,7 @@ providers! {
     bluesky,
     linkedin,
     instagram,
+    instagram_facebook,
     threads,
     mastodon,
     facebook,
@@ -562,6 +564,21 @@ pub trait Provider: Send + Sync {
         ))
     }
 
+    /// One of several ways to connect the same platform (Instagram through
+    /// Facebook Login or through Instagram Login): the UI shows the group
+    /// once and offers its methods. Default: `None`, a platform of its own.
+    fn connection_method(&self) -> Option<ConnectionMethod> {
+        None
+    }
+
+    /// Another provider whose saved app credentials this one can use when
+    /// none are saved for it (both sign in with the same developer app).
+    /// `begin_connect` falls back to them for fields left empty. Default:
+    /// `None`.
+    fn shares_app_with(&self) -> Option<&'static str> {
+        None
+    }
+
     /// After sign-in the user picks which accounts to add (Facebook Pages).
     fn needs_account_selection(&self) -> bool {
         false
@@ -789,6 +806,8 @@ pub fn describe(p: &dyn Provider) -> ProviderInfo {
     info.account_selection = p.needs_account_selection();
     info.revokes_access = p.supports_revoke();
     info.counted_as = p.length_rule();
+    info.connection_method = p.connection_method();
+    info.shares_app_with = p.shares_app_with().map(String::from);
     if let Some(spec) = p.oauth() {
         info.auth_kind = crate::types::AuthKind::Oauth;
         info.oauth = Some(spec.public_info());
