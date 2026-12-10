@@ -80,6 +80,18 @@ export interface ProviderInfo {
   revokesAccess?: boolean;
   /** How the platform counts characters, in words. */
   countedAs?: string;
+  /** Set when this provider is one of several ways to connect the same platform (group = that platform's id). */
+  connectionMethod?: ConnectionMethod;
+  /** Sign-in falls back to the app keys saved for this provider (instagram-facebook: facebook). */
+  sharesAppWith?: string;
+}
+
+/** One way to connect a platform. The setup screen offers the methods of a group, lowest rank first. */
+export interface ConnectionMethod {
+  group: string;
+  label: string;
+  description: string;
+  rank: number;
 }
 
 export interface Channel {
@@ -243,6 +255,8 @@ export interface AppCredentialStatus {
   configured: boolean;
   /** Saved non-secret values (the client id), to pre-fill the form. */
   fields: Record<string, unknown>;
+  /** Nothing saved for this provider, but these values come from the keys saved for this platform (by name); the secret is used without being shown. */
+  sharedFrom?: string;
 }
 
 /** S3-compatible bucket for media the platforms fetch by URL, as the core stores it. */

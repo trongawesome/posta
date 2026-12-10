@@ -1,5 +1,7 @@
 # Connect Instagram to Posta
 
+> **Check this first.** This guide (Posta's "Through Instagram" method) only works if your Meta app's Instagram use case shows **API setup with Instagram login**. Many Meta apps now show only **API setup with Facebook login** and **API setup with Unified login**. If yours does, follow [instagram-facebook.md](instagram-facebook.md) instead, and choose **Through Facebook** in Posta.
+
 ## What you'll be able to do
 
 - Publish photos, videos and carousels (up to 20 items) to your Instagram professional account from Posta.

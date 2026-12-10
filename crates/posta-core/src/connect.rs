@@ -125,11 +125,15 @@ impl Posta {
                 *url = page;
             }
         }
-        let mut fields = self
-            .inner
-            .secrets
-            .get(&app_key(provider))?
-            .unwrap_or_default();
+        let mut fields = match self.inner.secrets.get(&app_key(provider))? {
+            Some(f) => f,
+            // Nothing saved yet: the credentials saved for a provider that
+            // signs in with the same developer app, if any.
+            None => match p.shares_app_with() {
+                Some(other) => self.inner.secrets.get(&app_key(other))?.unwrap_or_default(),
+                None => Fields::new(),
+            },
+        };
         for (k, v) in app_fields {
             if v.as_str().is_some_and(|s| !s.trim().is_empty()) {
                 fields.insert(k, v);
@@ -427,8 +431,27 @@ impl Posta {
     pub async fn oauth_app(&self, provider: &str) -> Result<AppCredentialStatus> {
         let p = self.provider(provider)?;
         let saved = self.inner.secrets.get(&app_key(provider))?;
+        // Nothing saved for this provider: the one it shares an app with.
+        let mut shared_from = None;
+        let source = match &saved {
+            Some(s) => Some(s.clone()),
+            None => match p.shares_app_with() {
+                Some(other) => {
+                    let s = self.inner.secrets.get(&app_key(other))?;
+                    if s.is_some() {
+                        shared_from = Some(
+                            self.provider(other)
+                                .map(|o| o.info().name)
+                                .unwrap_or_else(|_| other.to_string()),
+                        );
+                    }
+                    s
+                }
+                None => None,
+            },
+        };
         let mut fields = Fields::new();
-        if let Some(s) = &saved {
+        if let Some(s) = &source {
             for f in p.info().fields {
                 if f.kind != FieldKind::Password
                     && let Some(v) = s.get(&f.key)
@@ -441,6 +464,7 @@ impl Posta {
             provider: provider.into(),
             configured: saved.is_some(),
             fields,
+            shared_from,
         })
     }
 

@@ -147,22 +147,7 @@ impl Facebook {
     }
 
     fn spec(&self) -> OAuthSpec {
-        let mut spec = OAuthSpec::new(
-            &format!("{}/{GRAPH_VERSION}/dialog/oauth", self.hosts.www),
-            &self.graph("/oauth/access_token"),
-            SCOPES,
-            Pkce::None,
-            RedirectStyle::Bounce {
-                url: self.bounce_url.clone(),
-                path: "/callback".into(),
-            },
-        );
-        // Postiz joins scopes with "," and asks again for declined
-        // permissions with `auth_type=rerequest` (facebook.provider.ts
-        // generateAuthUrl).
-        spec.scope_separator = ",".into();
-        spec.extra_auth_params
-            .push(("auth_type".into(), "rerequest".into()));
+        let mut spec = login_spec(&self.hosts, &self.bounce_url, SCOPES);
         spec.optional_scopes.push(ScopeOption {
             key: COMMENTS_OPTION.into(),
             label: "Also post thread replies as comments".into(),
@@ -173,40 +158,18 @@ impl Facebook {
     }
 
     async fn get(&self, url: &str, query: &[(&str, &str)]) -> Result<Value, ProviderError> {
-        self.http
-            .send_json(Effect::Safe, classify, |c| c.get(url).query(query))
-            .await
+        graph_get(&self.http, classify, url, query).await
     }
 
-    /// Every Page in `/me/accounts`, following `paging.next`. Pages listed
-    /// without an `access_token` were not granted to the app (Postiz marks
-    /// them `not_granted`); they are kept here so `select_account` can say so.
+    /// Every Page in `/me/accounts` (see [`pages`]).
     async fn pages(&self, user_token: &str) -> Result<Vec<Value>, ProviderError> {
-        let mut out: Vec<Value> = Vec::new();
-        let first = self.graph("/me/accounts");
-        let mut v = self
-            .get(
-                &first,
-                &[
-                    ("fields", "id,username,name,access_token,picture.type(large)"),
-                    ("limit", "100"),
-                    ("access_token", user_token),
-                ],
-            )
-            .await?;
-        for _ in 0..50 {
-            for p in v["data"].as_array().cloned().unwrap_or_default() {
-                if !out.iter().any(|o| o["id"] == p["id"]) {
-                    out.push(p);
-                }
-            }
-            match v["paging"]["next"].as_str() {
-                // `next` is a full URL with the token and fields already in it.
-                Some(next) => v = self.get(next, &[]).await?,
-                None => break,
-            }
-        }
-        Ok(out)
+        pages(
+            &self.http,
+            &self.hosts,
+            user_token,
+            "id,username,name,access_token,picture.type(large)",
+        )
+        .await
     }
 
     /// Uploads one photo unpublished (Postiz `postNonStory`, which posts
@@ -387,6 +350,148 @@ impl Facebook {
             meta: Value::Null,
         })
     }
+}
+
+// ------------------------------------------- Facebook Login, shared with
+// `instagram-facebook` (Postiz's `instagram` provider signs in the same way).
+
+/// The Facebook Login dialog through Posta's sign-in page. Postiz joins
+/// scopes with "," and asks again for declined permissions with
+/// `auth_type=rerequest` (facebook.provider.ts and instagram.provider.ts
+/// generateAuthUrl).
+pub(crate) fn login_spec(hosts: &Hosts, bounce_url: &str, scopes: &[&str]) -> OAuthSpec {
+    let mut spec = OAuthSpec::new(
+        &format!("{}/{GRAPH_VERSION}/dialog/oauth", hosts.www),
+        &format!("{}/{GRAPH_VERSION}/oauth/access_token", hosts.graph),
+        scopes,
+        Pkce::None,
+        RedirectStyle::Bounce {
+            url: bounce_url.into(),
+            path: "/callback".into(),
+        },
+    );
+    spec.scope_separator = ",".into();
+    spec.extra_auth_params
+        .push(("auth_type".into(), "rerequest".into()));
+    spec
+}
+
+pub(crate) async fn graph_get(
+    http: &HttpClient,
+    classify: fn(&str, u16) -> Option<Classified>,
+    url: &str,
+    query: &[(&str, &str)],
+) -> Result<Value, ProviderError> {
+    http.send_json(Effect::Safe, classify, |c| c.get(url).query(query))
+        .await
+}
+
+/// Postiz `authenticate` (facebook.provider.ts; instagram.provider.ts:521-543):
+/// the code for a short-lived user token, then that for a long-lived one
+/// (`fb_exchange_token`), stored as valid for 59 days.
+pub(crate) async fn exchange_long_lived(
+    http: &HttpClient,
+    spec: &OAuthSpec,
+    app: &AppCredentials,
+    code: &str,
+    redirect_uri: &str,
+) -> Result<TokenSet, ProviderError> {
+    let secret = app.client_secret().ok_or_else(|| {
+        ProviderError::BadBody("Enter the App secret of your Facebook app".into())
+    })?;
+    let short = graph_get(
+        http,
+        classify,
+        &spec.token_url,
+        &[
+            ("client_id", app.client_id()),
+            ("redirect_uri", redirect_uri),
+            ("client_secret", secret),
+            ("code", code),
+        ],
+    )
+    .await?;
+    let short = TokenSet::from_json(short)?;
+    let long = graph_get(
+        http,
+        classify,
+        &spec.token_url,
+        &[
+            ("grant_type", "fb_exchange_token"),
+            ("client_id", app.client_id()),
+            ("client_secret", secret),
+            ("fb_exchange_token", &short.access_token),
+        ],
+    )
+    .await?;
+    let mut long = TokenSet::from_json(long)?;
+    long.refresh_token = None;
+    long.expires_in = Some(TOKEN_DAYS * 24 * 3600);
+    Ok(long)
+}
+
+/// The permissions the person granted (`GET /me/permissions`, status
+/// `granted`), as Postiz reads them before `checkScopes`.
+pub(crate) async fn granted_permissions(
+    http: &HttpClient,
+    hosts: &Hosts,
+    token: &str,
+) -> Result<Vec<String>, ProviderError> {
+    let perms = graph_get(
+        http,
+        classify,
+        &format!("{}/{GRAPH_VERSION}/me/permissions", hosts.graph),
+        &[("access_token", token)],
+    )
+    .await?;
+    Ok(perms["data"]
+        .as_array()
+        .map(|a| {
+            a.iter()
+                .filter(|p| p["status"] == "granted")
+                .filter_map(|p| p["permission"].as_str())
+                .map(String::from)
+                .collect()
+        })
+        .unwrap_or_default())
+}
+
+/// Every Page in `/me/accounts` with `fields`, following `paging.next`.
+/// Pages listed without an `access_token` were not granted to the app
+/// (Postiz marks them `not_granted`); they are kept so `select_account` can
+/// say so.
+pub(crate) async fn pages(
+    http: &HttpClient,
+    hosts: &Hosts,
+    user_token: &str,
+    fields: &str,
+) -> Result<Vec<Value>, ProviderError> {
+    let mut out: Vec<Value> = Vec::new();
+    let first = format!("{}/{GRAPH_VERSION}/me/accounts", hosts.graph);
+    let mut v = graph_get(
+        http,
+        classify,
+        &first,
+        &[
+            ("fields", fields),
+            ("limit", "100"),
+            ("access_token", user_token),
+        ],
+    )
+    .await?;
+    for _ in 0..50 {
+        for p in v["data"].as_array().cloned().unwrap_or_default() {
+            if !out.iter().any(|o| o["id"] == p["id"]) {
+                out.push(p);
+            }
+        }
+        match v["paging"]["next"].as_str() {
+            // `next` is a full URL with the token and fields already in it.
+            Some(next) => v = graph_get(http, classify, next, &[]).await?,
+            None => break,
+        }
+    }
+    Ok(out)
 }
 
 /// Postiz `handleErrors` (facebook.provider.ts), in the same order, mapped to
@@ -715,35 +820,7 @@ impl Provider for Facebook {
         _code_verifier: Option<&str>,
         redirect_uri: &str,
     ) -> Result<TokenSet, ProviderError> {
-        let secret = app.client_secret().ok_or_else(|| {
-            ProviderError::BadBody("Enter the App secret of your Facebook app".into())
-        })?;
-        let short = self
-            .get(
-                &spec.token_url,
-                &[
-                    ("client_id", app.client_id()),
-                    ("redirect_uri", redirect_uri),
-                    ("client_secret", secret),
-                    ("code", code),
-                ],
-            )
-            .await?;
-        let short = TokenSet::from_json(short)?;
-        let long = self
-            .get(
-                &spec.token_url,
-                &[
-                    ("grant_type", "fb_exchange_token"),
-                    ("client_id", app.client_id()),
-                    ("client_secret", secret),
-                    ("fb_exchange_token", &short.access_token),
-                ],
-            )
-            .await?;
-        let mut long = TokenSet::from_json(long)?;
-        long.refresh_token = None;
-        long.expires_in = Some(TOKEN_DAYS * 24 * 3600);
+        let mut long = exchange_long_lived(&self.http, spec, app, code, redirect_uri).await?;
         // What this sign-in asked for (base plus chosen options), checked
         // against what was granted in `oauth_connect`.
         long.scope = Some(spec.scopes.join(","));
@@ -758,18 +835,7 @@ impl Provider for Facebook {
     ) -> Result<Connected, ProviderError> {
         let token = tokens.access_token.clone();
         // Postiz `checkScopes(this.scopes, permissions)`.
-        let perms = self
-            .get(&self.graph("/me/permissions"), &[("access_token", &token)])
-            .await?;
-        let granted: Vec<&str> = perms["data"]
-            .as_array()
-            .map(|a| {
-                a.iter()
-                    .filter(|p| p["status"] == "granted")
-                    .filter_map(|p| p["permission"].as_str())
-                    .collect()
-            })
-            .unwrap_or_default();
+        let granted = granted_permissions(&self.http, &self.hosts, &token).await?;
         let requested: Vec<String> = match &tokens.scope {
             Some(s) => s
                 .split(',')
@@ -781,7 +847,7 @@ impl Provider for Facebook {
         let missing: Vec<&str> = requested
             .iter()
             .map(String::as_str)
-            .filter(|s| !granted.contains(s))
+            .filter(|s| !granted.iter().any(|g| g == s))
             .collect();
         if !missing.is_empty() {
             return Err(ProviderError::BadBody(format!(

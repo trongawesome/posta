@@ -157,10 +157,31 @@ function ChannelRow({ channel }: { channel: Channel }) {
   );
 }
 
+/**
+ * The providers that are ways to connect the same platform as `info`
+ * (ProviderInfo.connectionMethod.group), lowest rank first. Just `info` when
+ * it is the only way.
+ */
+function methodsOf(info: ProviderInfo, providers: ProviderInfo[]): ProviderInfo[] {
+  const group = info.connectionMethod?.group;
+  if (!group) return [info];
+  return providers.filter((p) => p.connectionMethod?.group === group).sort((a, b) => (a.connectionMethod?.rank ?? 0) - (b.connectionMethod?.rank ?? 0));
+}
+
+/** One entry per platform: of several ways to connect one, the entry is the provider with the platform's own id, if there is one. */
+function listed(providers: ProviderInfo[]): ProviderInfo[] {
+  return providers.filter((p) => {
+    const group = p.connectionMethod?.group;
+    if (!group || group === p.id) return true;
+    if (providers.some((q) => q.id === group)) return false;
+    return methodsOf(p, providers)[0]?.id === p.id;
+  });
+}
+
 export function PlatformList({ providers }: { providers: ProviderInfo[] }) {
   return (
     <ul className="grid grid-cols-2 gap-2">
-      {providers.map((p) => (
+      {listed(providers).map((p) => (
         <li key={p.id}>
           <a
             href={routeHref({ name: "channel-setup", provider: p.id })}
@@ -187,6 +208,10 @@ export function ChannelSetup({ providerId, reconnect }: { providerId: string; re
   const { provider, providers, channel } = useStore();
   const info = provider(providerId);
   const reconnecting = reconnect ? channel(reconnect) : undefined;
+  const methods = info && providers ? methodsOf(info, providers) : [];
+  // Opened from the platform list (the platform's own id): the first method. Opened for one method (a reconnect): that one.
+  const [methodId, setMethodId] = useState<string | null>(null);
+  const chosen = methods.find((m) => m.id === methodId) ?? (info?.connectionMethod?.group === info?.id ? methods[0] : info) ?? info;
 
   if (!providers) {
     return (
@@ -223,9 +248,42 @@ export function ChannelSetup({ providerId, reconnect }: { providerId: string; re
         </nav>
       </header>
       <div className="scroll-quiet min-h-0 flex-1 overflow-y-auto">
-        {info.authKind === "oauth" ? <OAuthSetup info={info} reconnecting={reconnecting} /> : <FieldsSetup info={info} reconnecting={reconnecting} />}
+        {methods.length > 1 && !reconnecting && chosen && <MethodChoice name={info.name} methods={methods} chosen={chosen.id} onChoose={setMethodId} />}
+        {chosen &&
+          (chosen.authKind === "oauth" ? (
+            <OAuthSetup key={chosen.id} info={chosen} reconnecting={reconnecting} />
+          ) : (
+            <FieldsSetup key={chosen.id} info={chosen} reconnecting={reconnecting} />
+          ))}
       </div>
     </div>
+  );
+}
+
+/** A platform with more than one way to connect (Instagram): pick one. Each has its own guide below. */
+function MethodChoice({ name, methods, chosen, onChoose }: { name: string; methods: ProviderInfo[]; chosen: string; onChoose: (id: string) => void }) {
+  return (
+    <fieldset className="mx-auto max-w-[980px] px-6 pt-8">
+      <legend className="mb-1 font-medium">How to connect {name}</legend>
+      <p className="mb-3 text-muted">Meta offers two setups. Pick the one your Meta app shows. If you are not sure, start with the first.</p>
+      <div className="grid grid-cols-2 gap-3">
+        {methods.map((m) => {
+          const on = m.id === chosen;
+          return (
+            <label
+              key={m.id}
+              className={`flex cursor-pointer items-start gap-3 rounded-[8px] border px-4 py-3.5 ${on ? "border-ink bg-white" : "border-line hover:border-line-strong hover:bg-[#fcfcfb]"}`}
+            >
+              <input type="radio" name="connect-method" checked={on} onChange={() => onChoose(m.id)} className="mt-1 accent-ink" />
+              <span>
+                <span className="block font-medium">{m.connectionMethod?.label ?? m.name}</span>
+                {m.connectionMethod?.description && <span className="mt-0.5 block text-muted">{m.connectionMethod.description}</span>}
+              </span>
+            </label>
+          );
+        })}
+      </div>
+    </fieldset>
   );
 }
 
@@ -392,7 +450,7 @@ function OwnKeys({ info, guide, reconnecting }: { info: ProviderInfo; guide?: Gu
   const toast = useToast();
   const meta = platformMeta(info.id);
   const [values, setValues] = useState<Record<string, string>>({});
-  const [saved, setSaved] = useState<{ configured: boolean; fields: Record<string, unknown> } | null>(null);
+  const [saved, setSaved] = useState<{ configured: boolean; fields: Record<string, unknown>; sharedFrom?: string } | null>(null);
   const [stage, setStage] = useState<Stage>({ name: "keys" });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -409,7 +467,7 @@ function OwnKeys({ info, guide, reconnecting }: { info: ProviderInfo; guide?: Gu
       .oauthApp(info.id)
       .then((st) => {
         setSaved(st);
-        if (st.configured) setValues((v) => ({ ...Object.fromEntries(Object.entries(st.fields).map(([k, x]) => [k, String(x)])), ...v }));
+        if (st.configured || st.sharedFrom) setValues((v) => ({ ...Object.fromEntries(Object.entries(st.fields).map(([k, x]) => [k, String(x)])), ...v }));
       })
       .catch(() => setSaved({ configured: false, fields: {} }));
   }, [info.id]);
@@ -439,7 +497,9 @@ function OwnKeys({ info, guide, reconnecting }: { info: ProviderInfo; guide?: Gu
   const values_: GuideValues = { redirect_uri: redirect };
   const helpFor = (key: string) => guide?.fields.find((f) => f.key === key)?.help;
   const required = info.fields.filter(isRequired);
-  const missing = required.filter((f) => !values[f.key]?.trim() && !saved?.configured);
+  // Saved keys (this method's own, or those of the platform it shares a Meta app with) fill empty fields.
+  const hasSaved = !!saved?.configured || !!saved?.sharedFrom;
+  const missing = required.filter((f) => !values[f.key]?.trim() && !hasSaved);
 
   const finish = async (channels: Channel[]) => {
     sessionRef.current = null;
@@ -540,13 +600,18 @@ function OwnKeys({ info, guide, reconnecting }: { info: ProviderInfo; guide?: Gu
                 Paste your app’s keys
               </h2>
               {saved?.configured && <p className="-mt-2 text-[12px] text-muted">Keys from your last sign-in are saved. Leave a field empty to use the saved one.</p>}
+              {!saved?.configured && saved?.sharedFrom && (
+                <p className="-mt-2 text-[12px] text-muted">
+                  Using the keys saved for {saved.sharedFrom}: it is the same Meta app. Leave a field empty to use the saved one, or paste other keys.
+                </p>
+              )}
               {info.fields.map((f, i) => (
                 <TextField
                   key={f.key}
                   label={isRequired(f) ? f.label : `${f.label} (optional)`}
                   kind={f.kind}
                   hint={helpFor(f.key) ?? f.hint}
-                  placeholder={saved?.configured && f.kind === "password" ? "Saved. Paste a new one to replace it" : (f.defaultValue ?? undefined)}
+                  placeholder={hasSaved && f.kind === "password" ? "Saved. Paste a new one to replace it" : (f.defaultValue ?? undefined)}
                   value={values[f.key] ?? ""}
                   onChange={(v) => {
                     setValues((x) => ({ ...x, [f.key]: v }));

@@ -68,7 +68,7 @@ let savedSignInPage: string | null = (() => {
 const signInPage = (): string | null => (savedSignInPage === null ? DEFAULT_SIGN_IN_PAGE : savedSignInPage || null);
 
 /** Platforms that refuse http:// redirects and go through Posta's sign-in page (the core's RedirectStyle::Bounce). */
-const SIGN_IN_PAGE_PLATFORMS = ["linkedin", "facebook", "instagram", "threads"];
+const SIGN_IN_PAGE_PLATFORMS = ["linkedin", "facebook", "instagram", "instagram-facebook", "threads"];
 
 /** The core's `optionalScopes` (facebook.rs and instagram.rs `oauth()`). */
 const OPTIONAL_SCOPES: Record<string, NonNullable<ProviderInfo["oauth"]>["optionalScopes"]> = {
@@ -209,6 +209,33 @@ const providers: ProviderInfo[] = [
       sf("postType", "Post as", "select", { defaultValue: "post", options: opts(["post", "Post"], ["reel", "Reel"], ["story", "Story"]) }),
       sf("collaborators", "Collaborators", "text", { hint: "Up to 3 usernames, separated by commas" }),
     ],
+    connectionMethod: {
+      group: "instagram",
+      label: "Through Instagram",
+      description: 'Only if your Meta app\'s Instagram use case shows "API setup with Instagram login". Uses the Instagram App ID and Instagram app secret. No Facebook Page needed.',
+      rank: 2,
+    },
+  }),
+  // Instagram through Facebook Login (core provider `instagram-facebook`): the main Meta app keys, shared with Facebook Page.
+  base({
+    id: "instagram-facebook",
+    name: "Instagram",
+    authKind: "oauth",
+    maxLength: 2200,
+    supportsThreads: true,
+    supportsMedia: true,
+    fields: app("App ID", "App secret"),
+    accountSelection: true,
+    needsMediaHost: true,
+    settingsFields: [sf("post_type", "Post as", "select", { defaultValue: "post", options: opts(["post", "Post"], ["story", "Story"]) })],
+    connectionMethod: {
+      group: "instagram",
+      label: "Through Facebook",
+      description:
+        'Works with most Meta apps today: the Instagram use case shows "API setup with Facebook login". Uses your Meta App ID and App secret, the same as for Facebook Pages. The Instagram account must be linked to a Facebook Page you manage.',
+      rank: 1,
+    },
+    sharesAppWith: "facebook",
   }),
   base({
     id: "threads",
@@ -521,7 +548,7 @@ function accountsFor(provider: string): AccountOption[] {
       { id: "page-1", name: "Lindqvist Studio", username: null },
       { id: "page-2", name: "Winter Market Collective", username: null },
     ];
-  if (provider === "instagram")
+  if (provider === "instagram" || provider === "instagram-facebook")
     return [
       { id: "ig-1", name: "Lindqvist Studio", username: "lindqvist.studio" },
       { id: "ig-2", name: "Maya makes", username: "maya.makes" },
@@ -944,8 +971,8 @@ export const mock = {
     }
     if (p.authKind !== "oauth") throw new PostaError("invalid", `${p.name} connects with fields, not through the browser`);
     if (SIGN_IN_PAGE_PLATFORMS.includes(p.id) && !signInPage()) throw new PostaError("sign_in_page_missing", `Sign-in for ${p.name} needs Posta's sign-in page, which is not set up yet.`);
-    // Empty values fall back to the ones saved from an earlier sign-in.
-    const fields: Record<string, unknown> = { ...(savedApps.get(p.id) ?? {}) };
+    // Empty values fall back to the ones saved from an earlier sign-in (or, like the core, to the platform it shares an app with).
+    const fields: Record<string, unknown> = { ...(savedApps.get(p.id) ?? (p.sharesAppWith ? savedApps.get(p.sharesAppWith) : undefined) ?? {}) };
     for (const [k, v] of Object.entries(args.appFields ?? {})) if (typeof v === "string" && v.trim()) fields[k] = v;
     for (const f of p.fields) {
       const v = fields[f.key];
@@ -1011,10 +1038,13 @@ export const mock = {
     await delay(60);
     const p = infoOf(args.provider);
     if (!p) throw new PostaError("invalid", `Unknown platform \`${args.provider}\``);
-    const saved = savedApps.get(p.id);
+    const own = savedApps.get(p.id);
+    const shared = !own && p.sharesAppWith ? savedApps.get(p.sharesAppWith) : undefined;
+    const saved = own ?? shared;
     const fields: Record<string, unknown> = {};
     for (const f of p.fields) if (saved && f.kind !== "password" && saved[f.key] !== undefined) fields[f.key] = saved[f.key];
-    return { provider: p.id, configured: !!saved, fields };
+    const sharedFrom = shared ? infoOf(p.sharesAppWith!)?.name : undefined;
+    return { provider: p.id, configured: !!own, fields, ...(sharedFrom ? { sharedFrom } : {}) };
   },
 
   async media_bucket(): Promise<BucketConfig | null> {

@@ -4,7 +4,7 @@ What Posta's core does for each of the five priority platforms (and Threads), wh
 
 "Stand-in server" means a local `wiremock` server that answers like the platform, as the platform's docs and Postiz's provider describe it. No test talks to a real platform. Every row under "Implemented" is covered by a test against a stand-in server unless the row says otherwise; the test file is `crates/posta-core/tests/<platform>.rs`.
 
-"Needs a real account" lists what only a run against the real platform can settle. The setup guides in `docs/guides/` also carry `<!-- unverified label -->` markers where a button or menu name comes from the docs, not from the real screen (X 7, LinkedIn 4, Facebook 5, Instagram 3, Threads 6, TikTok 10).
+"Needs a real account" lists what only a run against the real platform can settle. The setup guides in `docs/guides/` also carry `<!-- unverified label -->` markers where a button or menu name comes from the docs, not from the real screen (X 7, LinkedIn 4, Facebook 5, Instagram 3, Instagram through Facebook 7, Threads 6, TikTok 10).
 
 ## Live test results
 
@@ -17,7 +17,7 @@ First run against the real platforms, 2026-12-10, with an unpublished Meta devel
 
 Found during the test: Facebook rejects sign-in with "Invalid Scopes" until every requested permission is added to the app's use case, and `pages_manage_engagement` also needs `pages_read_user_content` to be added. Since then Posta asks for those two comment permissions only when "Also post thread replies as comments" is turned on at connect time, and refuses a thread on a channel connected without them; the Facebook guide marks the step as optional. Instagram's `instagram_business_manage_comments` is handled the same way. Not yet re-run live.
 
-Nothing else in this document has been run against a live platform.
+Nothing else in this document has been run against a live platform. The same test found that the tester's Meta app offers no Instagram Login setup, which led to the Instagram through Facebook method below (not yet run live).
 
 ## Sign-in addresses
 
@@ -27,7 +27,7 @@ Nothing else in this document has been run against a live platform.
 | TikTok | `http://127.0.0.1:*/callback/` | Loopback, any port (Login Kit for Desktop wildcard) |
 | LinkedIn | `https://posta.undivided.app/oauth/` | Posta's sign-in page (`docs/bounce/`), which forwards to the loopback port named in `state` |
 | Facebook | `https://posta.undivided.app/oauth/` | Same page |
-| Instagram | `https://posta.undivided.app/oauth/` | Same page |
+| Instagram (both methods) | `https://posta.undivided.app/oauth/` | Same page (for "Through Facebook", the same Facebook Login setting as Facebook Pages) |
 | Threads | `https://posta.undivided.app/oauth/` | Same page |
 
 The sign-in page address is a setting (`Posta::set_sign_in_page_url`, or `POSTA_OAUTH_BOUNCE_URL`); the built-in value is the temporary domain above. The page itself is tested only by running its script against sample addresses; it is not deployed by this repository.
@@ -61,12 +61,25 @@ The sign-in page address is a setting (`Posta::set_sign_in_page_url`, or `POSTA_
 
 ## Instagram (Instagram Login)
 
+Shown in the app as Instagram, "Through Instagram". Usable only when the Meta app's Instagram use case offers "API setup with Instagram login"; a tester's app on 2026-12-10 did not (see the next section).
+
 | | |
 |---|---|
 | Implemented | Browser sign-in through Posta's sign-in page, permission check of what was requested (`instagram_business_basic`, `instagram_business_content_publish`; plus `instagram_business_manage_comments` with the `comments` sign-in choice), granted permissions kept with the channel, long-lived token refreshed in its last week. Single image (PNG, GIF, WebP converted to JPEG), Reels, carousels up to 20 items, image and video Stories, all from the storage bucket by URL. Containers polled, then published; restart while polling resumes; a container already published is not published again. Thread replies as text comments (a first comment), refused when scheduling if the channel is known to lack the comment permission. A post with media is refused at scheduling time when no bucket is set up. |
 | Covered by stand-in tests | All of the above (`tests/instagram.rs`). |
 | Not verifiable from official docs | The use case name in the app wizard (guide step 3). Whether posts from an unreviewed app are public (PLATFORM-RULES.md). Whether Meta keeps or changes the trailing slash of the redirect address. |
 | Needs a real account | That Instagram fetches from the bucket's presigned or public URLs; that the sign-in page forward completes; comment posting with `instagram_business_manage_comments` on an unreviewed app. |
+
+## Instagram (through Facebook Login)
+
+Added 2026-12-10 after a tester's Meta app offered only "API setup with Unified login" and "API setup with Facebook login" in its Instagram use case. Provider `instagram-facebook` (`src/providers/instagram_facebook.rs`), ported from Postiz `instagram.provider.ts`; publishing shares `IgGraph` with `instagram`, sign-in shares Facebook Login code with `facebook`. The UI shows one Instagram entry with two methods, "Through Facebook" first.
+
+| | |
+|---|---|
+| Implemented | Browser sign-in with the main Meta App ID and secret through Posta's sign-in page (Facebook dialog, `auth_type=rerequest`), short-lived then long-lived user token stored as 59 days, permission check. Requested: `instagram_basic`, `pages_show_list`, `pages_read_engagement`, `instagram_content_publish`, `instagram_manage_comments`; required: all but `instagram_manage_comments`. Account choice among the Instagram accounts linked to the person's Pages (`/me/accounts` with `instagram_business_account`), with plain messages for no Pages and for Pages without a linked account. Page token stored for publishing, user token for status checks and permalinks (as Postiz). Single image (PNG, GIF, WebP converted to JPEG), Reels, carousels up to 20 items, image and video Stories, from the storage bucket by URL; containers polled, then published; restart while polling resumes. First comments as text comments; refused at scheduling time when the sign-in did not grant `instagram_manage_comments`. Postiz's error texts (as `instagram`), plus "Error validating access token" as a reconnect and Postiz's Page-specific `(#200)` text. No automatic renewal: the channel asks for a reconnect at 59 days (Postiz `refreshToken` returns nothing). Reuses the App ID and secret saved for Facebook Pages when none are saved for this method. |
+| Covered by stand-in tests | All of the above (`tests/instagram_facebook.rs`, 22 tests). |
+| Not verifiable from official docs | Whether container creation and `media_publish` need the Page token or accept the user token (Meta's page says both in different places; Posta follows Postiz: the Page token). The dashboard labels in the guide (use case name, "API setup with Facebook login", where the Add buttons are). Whether `pages_read_user_content` must be added for `instagram_basic` in this use case (Meta's permissions reference lists it as a dependency; not asked for in the sign-in). People whose Page role comes through Business Manager: Meta says they also need `ads_management` and `ads_read`, which Posta does not ask for; and Pages reachable only through Business Manager are not listed (Postiz walks `/me/businesses`, which needs `business_management`). The 100 versus 50 posts per 24 hours figure (Meta's page gives both). |
+| Needs a real account | Everything: sign-in, the account list, posting, comments, the token lifetime. Nothing here has been run against Meta. |
 
 ## Threads
 
