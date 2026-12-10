@@ -91,7 +91,13 @@ impl Posta {
         }
 
         let (send_from, handoff_at) = if root.status == PostStatus::Scheduled {
-            plan_send_from(p.as_ref(), root.publish_at, !items.is_empty(), self.now())
+            plan_send_from(
+                p.as_ref(),
+                &root.settings,
+                root.publish_at,
+                !items.is_empty(),
+                self.now(),
+            )
         } else {
             (root.send_from, None)
         };

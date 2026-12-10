@@ -5,6 +5,7 @@
 - Publish posts with text, photos and videos to a Facebook Page you manage.
 - Add comments under your post, if you turn on "Also post thread replies as comments" when you connect: each reply in a Posta thread becomes a comment from the Page, with text and at most one photo. It needs two more permissions in your app.
 - Let Facebook hold a scheduled post, from 10 minutes to 30 days ahead, so it goes out even when your computer is off.
+- Post a story instead of a post, give a short text-only post a coloured background, or mark a post as made with AI. These use the permissions you already give and need no extra setup. Stories and posts marked as made with AI are sent from your computer at their time, so it must be on. A video story also needs a storage bucket: see [storage-bucket.md](storage-bucket.md).
 
 ## What you won't
 

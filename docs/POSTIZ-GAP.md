@@ -33,14 +33,14 @@ Version 1 scope, decided 2026-12-10: everything that works locally or with a key
 
 | Platform | Missing | Status | Size |
 |---|---|---|---|
-| X | Articles | Queued | Small |
-| LinkedIn | PDF carousel | Queued | Medium |
+| X | Articles | Queued. Postiz signs `/2/articles` with OAuth 1.0a keys; Posta's X sign-in is OAuth 2.0, and neither codebase shows which OAuth 2.0 permission those endpoints take. Articles also need a formatted body, and Posta's X editor is plain text | Small |
+| LinkedIn | PDF carousel | Done (0.15). "Post images as a carousel" and a title: the images become one PDF (one page per image, sized to the largest), uploaded through LinkedIn's Documents API and posted as a document. Not run live | Medium |
 | LinkedIn | Company pages | Later | Large; needs LinkedIn's review |
-| Facebook | Stories, background presets, AI label | Queued | Small |
-| Instagram | Collaborators, trial reels, AI label | Queued | Small |
-| Instagram | Audio selection | Queued | Medium |
-| TikTok | Finding a post TikTok published without telling us | Queued | Small |
-| Mastodon | Sign-in per instance in place of a pasted token | Queued | Small |
+| Facebook | Stories, background presets, AI label | Done (0.15). Photo and video stories (video needs a storage bucket), the 74 Postiz backgrounds for short text-only posts (dropped if Facebook refuses one), "Made with AI". Stories and labelled posts are sent from this computer, not handed to Facebook's scheduler. Not run live | Small |
+| Instagram | Collaborators, trial reels, AI label | Done (0.15), for both sign-in methods. Not run live | Small |
+| Instagram | Audio selection | Queued. Postiz finds music with an `ig_audio` search that works only through Facebook Login, and neither codebase shows which permission it needs; it also needs a search picker the settings don't have | Medium |
+| TikTok | Finding a post TikTok published without telling us | Queued. Postiz rewrites a published post's stored id afterwards (`resolveReleaseId`, called from its posts service); that needs a step in the core scheduler, not only in the TikTok provider | Small |
+| Mastodon | Sign-in per instance in place of a pasted token | Queued. It registers an app on the person's server before the sign-in page opens (Postiz `externalUrl`); Posta's connect flow and Channels setup screen have no step for that yet, so it needs core and UI work beyond the provider | Small |
 | TikTok for Business | Whole provider | Later | Medium |
 
 ## Calendar and lists

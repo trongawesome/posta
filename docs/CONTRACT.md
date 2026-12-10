@@ -422,6 +422,20 @@ All additive; existing calls and JSON keep their shape. No database migration. E
 
 Desktop: when every metric is a single period total (X), the Analytics screen adds "These are the totals of the posts published in these N days". The channel list heading for platforms without statistics reads "No statistics in Posta", and the not-available panel "No statistics from <platform>".
 
+## Additions 0.15: per-platform extras
+
+All additive; existing calls and JSON keep their shape. No database migration and no new permission or sign-in choice. Each provider file cites the Postiz lines it follows.
+
+- `Provider::platform_scheduling_for(settings) -> Option<PlatformScheduling>` (default: `platform_scheduling()`): the platform's own scheduler for one post, by its settings. Facebook answers `None` for stories and posts labelled "Made with AI", so those are sent from this computer at their time. `plan_send_from` (and so `create_post`, `update_post`, `predict_send_from` and series) now passes the post's settings to it.
+- New post settings (`ProviderInfo.settingsFields`):
+  - `facebook`: `post_type` (`post` default, or `story`), `text_format_preset_id` (select of Postiz's 74 backgrounds), `made_with_ai` (checkbox). `url` and `title` stay. A story needs at least one photo or video, MP4 for videos, no thread replies; a video story needs a storage bucket (`needs_media_host_for`). A background goes only with text-only posts of at most 130 characters.
+  - `instagram`, `instagram-facebook`: `collaborators` (text, comma-separated, at most 3; a list of strings or `{label}` objects is accepted too), `is_trial_reel` (checkbox; exactly one video), `graduation_strategy` (`MANUAL` default or `SS_PERFORMANCE`), `made_with_ai` (checkbox).
+  - `linkedin`: `post_as_images_carousel` (checkbox; two or more images, no video), `carousel_name` (text; empty means "slides").
+- `linkedin::images_to_pdf(&[Vec<u8>]) -> Result<Vec<u8>>`: the carousel PDF.
+- Facebook stories and AI-labelled videos use the pending flow (`check_status` / `finalize`). Pending data shapes are internal.
+
+Desktop: the settings render through the existing generic settings form; the browser mock lists the same fields.
+
 ## Additions 0.16: plugs
 
 All additive; existing calls and JSON keep their shape. One migration step (last in `MIGRATIONS`, only new tables: `plug_rules`, `plug_watch`, `plug_jobs`). Ported from Postiz's `@Plug` and `@PostPlug` (module docs of `crates/posta-core/src/plugs.rs`); no new permission.

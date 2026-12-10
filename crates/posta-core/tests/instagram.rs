@@ -1531,3 +1531,199 @@ async fn container_already_published_after_a_crash_is_not_published_again() {
     );
     assert!(log.iter().all(|r| !r.path.ends_with("media_publish")));
 }
+
+// --------------------------------------- additions 0.15: per-platform extras
+//
+// Postiz instagram.provider.ts postPending (799-943), finalizePost
+// (1073-1084), checkValidity (73-110), stripHandle (693-697); InstagramDto.
+// Postiz puts these in the query string; Posta's container calls send a
+// JSON body, so the same values go there (`collaborators` and
+// `trial_params` as the JSON text Postiz encodes).
+
+#[tokio::test]
+async fn single_reel_carries_collaborators_trial_and_ai_label() {
+    let e = IEnv::new().await;
+    let ch = e.connect().await;
+    e.fake.set(|s| s.in_progress = 0);
+    let m = e.media(e.mp4("t.mp4")).await;
+    let p = e
+        .create(e.new_post(
+            &ch.id,
+            "trial",
+            vec![m],
+            json!({
+                "collaborators": "@ana.b, @@cole",
+                "is_trial_reel": true,
+                "graduation_strategy": "SS_PERFORMANCE",
+                "made_with_ai": true,
+            }),
+        ))
+        .await;
+    e.posta.tick().await.unwrap();
+    assert_graph(
+        &e.fake.log()[0],
+        "POST",
+        &format!("/v27.0/{IG}/media"),
+        "long-1",
+        &[],
+        json!({
+            "video_url": e.url_of(0),
+            "media_type": "REELS",
+            "collaborators": "[\"ana.b\",\"cole\"]",
+            "is_ai_generated": true,
+            "trial_params": "{\"graduation_strategy\":\"SS_PERFORMANCE\"}",
+            "caption": "trial",
+        }),
+    );
+    e.next().await;
+    assert_eq!(e.post(&p.id).await.status, PostStatus::Published);
+}
+
+#[tokio::test]
+async fn carousel_puts_collaborators_and_ai_label_on_the_parent() {
+    let e = IEnv::new().await;
+    let ch = e.connect().await;
+    e.fake.set(|s| s.in_progress = 0);
+    let a = e.media(e.image("a.jpg", image::ImageFormat::Jpeg)).await;
+    let b = e.media(e.image("b.jpg", image::ImageFormat::Jpeg)).await;
+    let p = e
+        .create(e.new_post(
+            &ch.id,
+            "two",
+            vec![a, b],
+            json!({"collaborators": ["@ana.b"], "made_with_ai": true}),
+        ))
+        .await;
+    e.posta.tick().await.unwrap();
+    let media = format!("/v27.0/{IG}/media");
+    // Neither goes on a carousel item.
+    for (i, r) in e.fake.log()[..2].iter().enumerate() {
+        assert_graph(
+            r,
+            "POST",
+            &media,
+            "long-1",
+            &[],
+            json!({"image_url": e.url_of(i), "is_carousel_item": true}),
+        );
+    }
+    e.next().await;
+    let log = e.fake.log();
+    assert_graph(
+        &log[4],
+        "POST",
+        &media,
+        "long-1",
+        &[],
+        json!({
+            "media_type": "CAROUSEL",
+            "children": "c1,c2",
+            "caption": "two",
+            "collaborators": "[\"ana.b\"]",
+            "is_ai_generated": true,
+        }),
+    );
+    e.next().await;
+    assert_eq!(e.post(&p.id).await.status, PostStatus::Published);
+}
+
+#[tokio::test]
+async fn story_takes_the_ai_label_but_no_collaborators() {
+    let e = IEnv::new().await;
+    let ch = e.connect().await;
+    let a = e.media(e.image("s.jpg", image::ImageFormat::Jpeg)).await;
+    e.create(e.new_post(
+        &ch.id,
+        "",
+        vec![a],
+        json!({"post_type": "story", "collaborators": "ana.b", "made_with_ai": true}),
+    ))
+    .await;
+    e.posta.tick().await.unwrap();
+    assert_graph(
+        &e.fake.log()[0],
+        "POST",
+        &format!("/v27.0/{IG}/media"),
+        "long-1",
+        &[],
+        json!({"image_url": e.url_of(0), "media_type": "STORIES", "is_ai_generated": true, "caption": ""}),
+    );
+}
+
+#[tokio::test]
+async fn refused_collaborator_fails_with_postiz_text() {
+    let e = IEnv::new().await;
+    let ch = e.connect().await;
+    e.fake.set(|s| {
+        s.fail_create = Some((
+            400,
+            json!({"error": {"message": "Invalid parameter", "code": 100, "error_subcode": 2207018}}),
+        ))
+    });
+    let m = e.media(e.image("c.jpg", image::ImageFormat::Jpeg)).await;
+    let p = e
+        .create(e.new_post(&ch.id, "x", vec![m], json!({"collaborators": "nobody"})))
+        .await;
+    e.posta.tick().await.unwrap();
+    let got = e.post(&p.id).await;
+    assert_eq!(got.status, PostStatus::Failed);
+    assert!(
+        got.error
+            .unwrap()
+            .contains("collaborators could not be tagged"),
+        "Postiz handleErrors 2207018"
+    );
+}
+
+#[tokio::test]
+async fn ai_label_without_permission_says_so() {
+    let e = IEnv::new().await;
+    let ch = e.connect().await;
+    e.fake.set(|s| {
+        s.fail_create = Some((
+            403,
+            json!({"error": {"message": "(#200) Requires permission", "code": 200}}),
+        ))
+    });
+    let m = e.media(e.image("d.jpg", image::ImageFormat::Jpeg)).await;
+    let p = e
+        .create(e.new_post(&ch.id, "x", vec![m], json!({"made_with_ai": true})))
+        .await;
+    e.posta.tick().await.unwrap();
+    let got = e.post(&p.id).await;
+    assert_eq!(got.status, PostStatus::Failed);
+    assert!(got.error.unwrap().contains("missing permissions"));
+}
+
+#[tokio::test]
+async fn trial_reel_and_collaborator_rules() {
+    let e = IEnv::new().await;
+    let ch = e.connect().await;
+    let img = e.media(e.image("r.jpg", image::ImageFormat::Jpeg)).await;
+    let v = e.media(e.mp4("r.mp4")).await;
+    let cases = [
+        // Postiz 83-93.
+        (
+            json!({"is_trial_reel": true}),
+            vec![img.clone()],
+            "must be a video",
+        ),
+        (
+            json!({"is_trial_reel": true}),
+            vec![v.clone(), img.clone()],
+            "only have one video",
+        ),
+        // Postiz composer: "Collaborators (max 3)".
+        (
+            json!({"collaborators": "a, b, c, d"}),
+            vec![img],
+            "at most 3 collaborators",
+        ),
+    ];
+    for (settings, media, want) in cases {
+        let new = e.new_post(&ch.id, "x", media, settings);
+        let err = e.posta.create_post(new).await.unwrap_err().to_string();
+        assert!(err.contains(want), "{err}");
+    }
+    assert!(e.fake.log().iter().all(|r| !r.path.ends_with("/media")));
+}
