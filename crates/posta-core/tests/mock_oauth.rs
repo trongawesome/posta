@@ -207,6 +207,9 @@ async fn restart_with_a_claimed_check_resumes_it() {
 
 #[tokio::test]
 async fn pending_gives_up_after_the_check_cap() {
+    // Budget: 3 × 20 s = 60 s of waiting. The ramp waits 2, 3, 5, 8, 13,
+    // then 20 s: the checks come after 2, 5, 10, 18, 31, 51 and 71 s of
+    // waiting, and the one at 71 s is the last.
     let e = OEnv::with(
         |p| p,
         SchedulerConfig {
@@ -219,16 +222,22 @@ async fn pending_gives_up_after_the_check_cap() {
     e.platform.set_mode(PublishMode::Never);
     let p = e.schedule(&ch.id, "video", t0()).await;
     e.posta.tick().await.unwrap();
-    for _ in 0..10 {
+    for n in 1..=6 {
+        e.advance_secs(20);
+        e.posta.tick().await.unwrap();
+        assert_eq!(e.post(&p.id).await.status, PostStatus::Publishing, "{n}");
+    }
+    for _ in 0..4 {
         e.advance_secs(20);
         e.posta.tick().await.unwrap();
     }
     let got = e.post(&p.id).await;
     assert_eq!(got.status, PostStatus::NeedsReview);
     let err = got.error.unwrap();
-    assert!(err.contains("after 3 status checks"), "{err}");
+    assert!(err.contains("after 7 status checks"), "{err}");
     assert!(err.contains("Check the account"), "{err}");
-    assert_eq!(e.platform.state.lock().unwrap().check_calls, 3);
+    assert_eq!(e.platform.state.lock().unwrap().check_calls, 7);
+    assert_eq!(e.platform.posts().len(), 1, "sent once");
 }
 
 #[tokio::test]
@@ -237,6 +246,262 @@ async fn default_cap_is_ninety_checks_twenty_seconds_apart() {
     assert_eq!(c.max_pending_checks, 90);
     assert_eq!(c.pending_interval, D::seconds(20));
     assert_eq!(c.max_pending_errors, 5);
+    assert_eq!(
+        c.pending_ramp,
+        [2, 3, 5, 8, 13].map(D::seconds).to_vec(),
+        "the first checks come sooner"
+    );
+}
+
+/// `pending_next_at` and `pending_waited_ms` of a post, from the database.
+fn pending_row(dir: &std::path::Path, id: &str) -> (Option<chrono::DateTime<chrono::Utc>>, i64) {
+    let c = rusqlite::Connection::open(dir.join("posta.db")).unwrap();
+    let (at, waited): (Option<String>, i64) = c
+        .query_row(
+            "SELECT pending_next_at, pending_waited_ms FROM posts WHERE id = ?1",
+            [id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap();
+    let at = at.map(|s| {
+        chrono::DateTime::parse_from_rfc3339(&s)
+            .unwrap()
+            .with_timezone(&chrono::Utc)
+    });
+    (at, waited)
+}
+
+fn checks(p: &Platform) -> u32 {
+    p.state.lock().unwrap().check_calls
+}
+
+#[tokio::test]
+async fn ready_post_is_published_after_two_seconds() {
+    let e = OEnv::new().await;
+    let ch = e.connect().await;
+    e.platform.set_mode(PublishMode::Processing {
+        checks: 0,
+        finalize: true,
+    });
+    let p = e.schedule(&ch.id, "text", t0()).await;
+    e.posta.tick().await.unwrap();
+    assert_eq!(
+        pending_row(e.dir.path(), &p.id).0,
+        Some(t0() + D::seconds(2))
+    );
+    e.advance_secs(1);
+    e.posta.tick().await.unwrap();
+    assert_eq!(checks(&e.platform), 0, "not before 2 s");
+    e.advance_secs(1);
+    e.posta.tick().await.unwrap();
+    let got = e.post(&p.id).await;
+    assert_eq!(got.status, PostStatus::Published, "{:?}", got.error);
+    assert_eq!(got.published_at, Some(t0() + D::seconds(2)));
+    assert_eq!(e.platform.state.lock().unwrap().finalize_calls, 1);
+    assert_eq!(e.platform.posts().len(), 1, "published once");
+}
+
+#[tokio::test]
+async fn checks_ramp_up_to_the_interval() {
+    let e = OEnv::new().await;
+    let ch = e.connect().await;
+    e.platform.set_mode(PublishMode::Never);
+    let p = e.schedule(&ch.id, "video", t0()).await;
+    e.posta.tick().await.unwrap();
+    let mut at = t0();
+    let mut waited = 0;
+    for (n, wait) in [2, 3, 5, 8, 13, 20, 20, 20].into_iter().enumerate() {
+        at += D::seconds(wait);
+        waited += wait * 1000;
+        assert_eq!(
+            pending_row(e.dir.path(), &p.id),
+            (Some(at), waited),
+            "wait {n}"
+        );
+        // Nothing a second early, one check on time.
+        e.clock.set(at - D::seconds(1));
+        e.posta.tick().await.unwrap();
+        assert_eq!(checks(&e.platform), n as u32, "early {n}");
+        e.clock.set(at);
+        e.posta.tick().await.unwrap();
+        assert_eq!(checks(&e.platform), n as u32 + 1, "on time {n}");
+        assert_eq!(e.post(&p.id).await.status, PostStatus::Publishing);
+    }
+}
+
+#[tokio::test]
+async fn default_budget_is_still_thirty_minutes() {
+    let e = OEnv::new().await;
+    let ch = e.connect().await;
+    e.platform.set_mode(PublishMode::Never);
+    let p = e.schedule(&ch.id, "video", t0()).await;
+    e.posta.tick().await.unwrap();
+    let mut last = t0();
+    while let (Some(at), _) = pending_row(e.dir.path(), &p.id) {
+        assert!(checks(&e.platform) < 200, "runaway polling");
+        last = at;
+        e.clock.set(at);
+        e.posta.tick().await.unwrap();
+    }
+    let got = e.post(&p.id).await;
+    assert_eq!(got.status, PostStatus::NeedsReview);
+    // Before: 90 checks, the last after 30 minutes. Now: five ramp checks
+    // (31 s), then every 20 s until 30 minutes of waiting are used up.
+    assert!(last - t0() >= D::minutes(30), "{}", last - t0());
+    assert_eq!(last, t0() + D::seconds(1811));
+    assert_eq!(checks(&e.platform), 94);
+    let err = got.error.unwrap();
+    assert!(err.contains("after 94 status checks"), "{err}");
+    assert_eq!(e.platform.posts().len(), 1, "sent once");
+}
+
+#[tokio::test]
+async fn provider_can_ask_for_its_own_wait() {
+    let e = OEnv::new().await;
+    let ch = e.connect().await;
+    e.platform.set_mode(PublishMode::Processing {
+        checks: 2,
+        finalize: false,
+    });
+    e.platform.state.lock().unwrap().check_after = Some(7);
+    let p = e.schedule(&ch.id, "video", t0()).await;
+    e.posta.tick().await.unwrap();
+    // The publish answer asked for 7 s instead of the ramp's 2 s.
+    assert_eq!(
+        pending_row(e.dir.path(), &p.id),
+        (Some(t0() + D::seconds(7)), 7000)
+    );
+    e.advance_secs(2);
+    e.posta.tick().await.unwrap();
+    assert_eq!(checks(&e.platform), 0);
+    e.advance_secs(5);
+    e.posta.tick().await.unwrap();
+    assert_eq!(checks(&e.platform), 1);
+    assert_eq!(
+        pending_row(e.dir.path(), &p.id),
+        (Some(t0() + D::seconds(14)), 14000)
+    );
+    // Without a wish the ramp continues at its step (the third wait: 5 s).
+    e.platform.state.lock().unwrap().check_after = None;
+    e.advance_secs(7);
+    e.posta.tick().await.unwrap();
+    assert_eq!(checks(&e.platform), 2);
+    assert_eq!(
+        pending_row(e.dir.path(), &p.id),
+        (Some(t0() + D::seconds(19)), 19000)
+    );
+    e.advance_secs(5);
+    e.posta.tick().await.unwrap();
+    assert_eq!(e.post(&p.id).await.status, PostStatus::Published);
+    assert_eq!(e.platform.posts().len(), 1);
+}
+
+#[tokio::test]
+async fn provider_wish_is_kept_within_bounds() {
+    let e = OEnv::new().await;
+    let ch = e.connect().await;
+    e.platform.set_mode(PublishMode::Never);
+    e.platform.state.lock().unwrap().check_after = Some(0);
+    let p = e.schedule(&ch.id, "video", t0()).await;
+    e.posta.tick().await.unwrap();
+    assert_eq!(
+        pending_row(e.dir.path(), &p.id).0,
+        Some(t0() + D::seconds(1))
+    );
+    e.platform.state.lock().unwrap().check_after = Some(3600);
+    e.advance_secs(1);
+    e.posta.tick().await.unwrap();
+    assert_eq!(
+        pending_row(e.dir.path(), &p.id).0,
+        Some(t0() + D::seconds(1) + D::minutes(5))
+    );
+}
+
+#[tokio::test]
+async fn restart_mid_ramp_resumes_at_the_same_step() {
+    let e = OEnv::new().await;
+    let ch = e.connect().await;
+    e.platform.set_mode(PublishMode::Processing {
+        checks: 3,
+        finalize: true,
+    });
+    let p = e.schedule(&ch.id, "video", t0()).await;
+    e.posta.tick().await.unwrap();
+    e.advance_secs(2);
+    e.posta.tick().await.unwrap();
+    e.advance_secs(3);
+    e.posta.tick().await.unwrap();
+    assert_eq!(checks(&e.platform), 2);
+    let before = pending_row(e.dir.path(), &p.id);
+    assert_eq!(before, (Some(t0() + D::seconds(10)), 10_000));
+
+    // The app quits and starts again, a minute later.
+    let dir = e.dir.path().to_path_buf();
+    drop(e.posta);
+    e.clock.advance(D::seconds(60));
+    let posta = open_oauth(
+        &dir,
+        &e.clock,
+        e.platform.provider(),
+        SchedulerConfig::default(),
+    );
+    assert_eq!(posta.recover_interrupted().await.unwrap(), 0);
+    assert_eq!(
+        posta.get_post(&p.id).await.unwrap().status,
+        PostStatus::Publishing,
+        "not needs_review"
+    );
+    assert_eq!(pending_row(&dir, &p.id), before, "same step, same budget");
+
+    // The overdue check runs at once; the next waits the ramp's 8 s.
+    posta.tick().await.unwrap();
+    assert_eq!(checks(&e.platform), 3);
+    let now = t0() + D::seconds(65);
+    assert_eq!(
+        pending_row(&dir, &p.id),
+        (Some(now + D::seconds(8)), 18_000)
+    );
+    e.clock.advance(D::seconds(7));
+    posta.tick().await.unwrap();
+    assert_eq!(checks(&e.platform), 3);
+    e.clock.advance(D::seconds(1));
+    posta.tick().await.unwrap();
+    let got = posta.get_post(&p.id).await.unwrap();
+    assert_eq!(got.status, PostStatus::Published, "{:?}", got.error);
+    assert_eq!(e.platform.state.lock().unwrap().finalize_calls, 1);
+    assert_eq!(e.platform.posts().len(), 1, "never sent twice");
+}
+
+#[tokio::test]
+async fn time_the_app_was_closed_does_not_use_the_budget() {
+    // Budget: 3 × 20 s = 60 s of waiting.
+    let config = SchedulerConfig {
+        max_pending_checks: 3,
+        ..Default::default()
+    };
+    let e = OEnv::with(|p| p, config.clone()).await;
+    let ch = e.connect().await;
+    e.platform.set_mode(PublishMode::Never);
+    let p = e.schedule(&ch.id, "video", t0()).await;
+    e.posta.tick().await.unwrap();
+    e.advance_secs(2);
+    e.posta.tick().await.unwrap();
+    assert_eq!(checks(&e.platform), 1);
+
+    // Closed for three hours.
+    let dir = e.dir.path().to_path_buf();
+    drop(e.posta);
+    e.clock.advance(D::hours(3));
+    let posta = open_oauth(&dir, &e.clock, e.platform.provider(), config);
+    assert_eq!(posta.recover_interrupted().await.unwrap(), 0);
+    posta.tick().await.unwrap();
+    assert_eq!(checks(&e.platform), 2);
+    assert_eq!(
+        posta.get_post(&p.id).await.unwrap().status,
+        PostStatus::Publishing,
+        "still polling after the restart"
+    );
+    assert_eq!(pending_row(&dir, &p.id).1, 10_000);
 }
 
 #[tokio::test]

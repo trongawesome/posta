@@ -25,11 +25,15 @@
 //! 9. Content is converted with the provider's editor (`text::for_provider`)
 //!    right before the call.
 //! 10. Asynchronous publishing: `PublishResult::Pending(data)` keeps the post
-//!     `publishing` with its data stored. `check_status` is polled every
-//!     `pending_interval` (Postiz: 20 s), at most `max_pending_checks` times
-//!     (Postiz: 90); `Ready` runs `finalize`. Five failed checks in a row, or
-//!     the cap, give `needs_review`. A restart resumes polling: a pending post
-//!     is never marked `needs_review` for being interrupted.
+//!     `publishing` with its data stored. `check_status` is polled on a ramp
+//!     (`pending_ramp`: 2, 3, 5, 8, 13 s), then every `pending_interval`
+//!     (Postiz: 20 s), or after the wait the provider asks for
+//!     (`Provider::pending_check_after`). Polling stops after
+//!     `max_pending_checks × pending_interval` of waiting (Postiz: 90 × 20 s,
+//!     30 minutes); `Ready` runs `finalize`. Five failed checks in a row, or
+//!     the budget, give `needs_review`. A restart resumes polling at the same
+//!     step of the ramp and does not count against the budget: a pending
+//!     post is never marked `needs_review` for being interrupted.
 //! 11. Platform scheduling: a post with `sendFrom: platform` is sent at its
 //!     `handoff_at` with `ctx.scheduled_for()` set, then stays `scheduled`
 //!     (handed off) until its time, when it is marked `published`. If the
@@ -70,12 +74,45 @@ pub struct SchedulerConfig {
     pub publish_timeout: Duration,
     /// Longest the loop sleeps before looking at the table again.
     pub poll_interval: Duration,
-    /// Wait between status checks of a pending post (Postiz: 20 s).
+    /// Wait between status checks of a pending post once the ramp is over,
+    /// and the longest wait of the ramp (Postiz: 20 s).
     pub pending_interval: chrono::Duration,
-    /// Status checks before giving up on a pending post (Postiz: 90).
+    /// With `pending_interval`, the time budget of a pending post: polling
+    /// stops after `max_pending_checks × pending_interval` of waiting
+    /// (Postiz: 90 checks 20 s apart, 30 minutes). The ramp fits a few more,
+    /// earlier checks into the same time.
     pub max_pending_checks: u32,
     /// Failed checks in a row before giving up (Postiz: 5).
     pub max_pending_errors: u32,
+    /// Waits before the first status checks, in order, each at most
+    /// `pending_interval`; then `pending_interval`. Text and pictures are
+    /// usually ready within seconds; video takes longer.
+    pub pending_ramp: Vec<chrono::Duration>,
+}
+
+/// Bounds of a provider's `pending_check_after`.
+const MIN_CHECK_AFTER: Duration = Duration::from_secs(1);
+const MAX_CHECK_AFTER: Duration = Duration::from_secs(5 * 60);
+
+/// The wait before status check number `step` (0: the first) of a pending
+/// post: the provider's wish if it has one, else the ramp, then the interval.
+fn pending_delay(cfg: &SchedulerConfig, hint: Option<Duration>, step: i64) -> chrono::Duration {
+    if let Some(h) = hint {
+        let h = h.clamp(MIN_CHECK_AFTER, MAX_CHECK_AFTER);
+        return chrono::Duration::from_std(h).unwrap_or(cfg.pending_interval);
+    }
+    usize::try_from(step)
+        .ok()
+        .and_then(|i| cfg.pending_ramp.get(i))
+        .map(|r| (*r).min(cfg.pending_interval))
+        .unwrap_or(cfg.pending_interval)
+}
+
+/// The waiting a pending post may be given, in milliseconds.
+fn pending_budget_ms(cfg: &SchedulerConfig) -> i64 {
+    cfg.pending_interval
+        .num_milliseconds()
+        .saturating_mul(cfg.max_pending_checks as i64)
 }
 
 impl Default for SchedulerConfig {
@@ -88,6 +125,10 @@ impl Default for SchedulerConfig {
             pending_interval: chrono::Duration::seconds(20),
             max_pending_checks: 90,
             max_pending_errors: 5,
+            pending_ramp: [2, 3, 5, 8, 13]
+                .into_iter()
+                .map(chrono::Duration::seconds)
+                .collect(),
         }
     }
 }
@@ -155,12 +196,21 @@ enum Outcome {
     Published(Release),
     /// The platform holds the post until its time.
     HandedOff(Release),
-    /// The platform accepted the post and is processing it.
-    Pending(Value),
+    /// The platform accepted the post and is processing it; the first
+    /// status check comes after the wait.
+    Pending(Value, chrono::Duration),
     Failed(String),
     Disconnected(String),
     Retry(String),
     NeedsReview(String),
+}
+
+/// Where a pending post's polling stands.
+struct Polled {
+    checks: i64,
+    errors: i64,
+    /// The waiting scheduled so far, the wait before this check included.
+    waited_ms: i64,
 }
 
 /// One more status check is needed.
@@ -168,6 +218,10 @@ struct NextCheck {
     data: Value,
     checks: i64,
     errors: i64,
+    /// The wait before it.
+    delay: chrono::Duration,
+    /// The waiting scheduled so far, this wait included.
+    waited_ms: i64,
 }
 
 impl Posta {
@@ -572,7 +626,7 @@ impl Posta {
         })?;
 
         let outcome = self.attempt(id, provider, scheduled_for).await;
-        let pending = matches!(outcome, Outcome::Pending(_));
+        let pending = matches!(outcome, Outcome::Pending(..));
         self.finish(id, attempt, outcome)?;
         if !pending {
             self.cleanup_hosted(Some(id)).await;
@@ -644,7 +698,11 @@ impl Posta {
                     Outcome::HandedOff(release)
                 }
                 Ok(PublishResult::Done(release)) => Outcome::Published(release),
-                Ok(PublishResult::Pending(data)) => Outcome::Pending(data),
+                Ok(PublishResult::Pending(data)) => {
+                    let hint = provider.pending_check_after(&data);
+                    let delay = pending_delay(&self.inner.config, hint, 0);
+                    Outcome::Pending(data, delay)
+                }
                 Err(CallError::Timeout) => Outcome::NeedsReview(needs_review_message(
                     &channel_name,
                     "the platform did not answer in time",
@@ -831,15 +889,22 @@ impl Posta {
         if claimed == 0 {
             return Ok(());
         }
-        let (data, checks, errors, attempt): (String, i64, i64, i64) = self.db(|c| {
-            Ok(c.query_row(
-                "SELECT pending_data, pending_checks, pending_errors, attempts FROM posts WHERE id = ?1",
-                params![id],
-                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
-            )?)
-        })?;
+        let (data, checks, errors, waited_ms, attempt): (String, i64, i64, i64, i64) =
+            self.db(|c| {
+                Ok(c.query_row(
+                    "SELECT pending_data, pending_checks, pending_errors, pending_waited_ms, \
+                     attempts FROM posts WHERE id = ?1",
+                    params![id],
+                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+                )?)
+            })?;
         let data: Value = serde_json::from_str(&data).unwrap_or(Value::Null);
-        let result = self.check_once(id, provider_id, data, checks, errors).await;
+        let so_far = Polled {
+            checks,
+            errors,
+            waited_ms,
+        };
+        let result = self.check_once(id, provider_id, data, so_far).await;
         match result {
             Ok(next) => self.reschedule_check(id, next),
             Err(outcome) => {
@@ -856,10 +921,14 @@ impl Posta {
         id: &str,
         provider_id: &str,
         mut data: Value,
-        checks: i64,
-        errors: i64,
+        so_far: Polled,
     ) -> std::result::Result<NextCheck, Outcome> {
         let cfg = &self.inner.config;
+        let Polled {
+            checks,
+            errors,
+            waited_ms,
+        } = so_far;
         let post = self
             .get_post(id)
             .await
@@ -887,17 +956,22 @@ impl Posta {
             secrets = s;
         }
         let ctx = self.publish_ctx(provider.as_ref(), id);
+        // The budget counts the waiting the scheduler asked for, not the
+        // time the app was closed.
         let next = |data: Value, errors: i64| -> std::result::Result<NextCheck, Outcome> {
-            if checks + 1 >= cfg.max_pending_checks as i64 {
+            if waited_ms >= pending_budget_ms(cfg) {
                 return Err(review(&format!(
                     "the platform was still processing it after {} status checks",
                     checks + 1
                 )));
             }
+            let delay = pending_delay(cfg, provider.pending_check_after(&data), checks + 1);
             Ok(NextCheck {
                 data,
                 checks: checks + 1,
                 errors,
+                delay,
+                waited_ms: waited_ms.saturating_add(delay.num_milliseconds()),
             })
         };
         let mut refreshed = false;
@@ -978,13 +1052,15 @@ impl Posta {
         self.db(|c| {
             c.execute(
                 "UPDATE posts SET pending_data = ?2, pending_checks = ?3, pending_errors = ?4, \
-                 pending_next_at = ?5 WHERE id = ?1 AND status = 'publishing'",
+                 pending_waited_ms = ?5, pending_next_at = ?6 \
+                 WHERE id = ?1 AND status = 'publishing'",
                 params![
                     id,
                     n.data.to_string(),
                     n.checks,
                     n.errors,
-                    ts(now + self.inner.config.pending_interval)
+                    n.waited_ms,
+                    ts(now + n.delay)
                 ],
             )?;
             Ok(())
@@ -1056,7 +1132,6 @@ impl Posta {
         let now = ts(now_t);
         let max = self.inner.config.max_attempts as i64;
         let backoff = self.inner.config.retry_backoff;
-        let interval = self.inner.config.pending_interval;
         self.db(|c| {
             let tx = c.unchecked_transaction()?;
             let (job_outcome, msg): (&str, Option<String>) = match outcome {
@@ -1093,11 +1168,18 @@ impl Posta {
                     )?;
                     ("handed_off", None)
                 }
-                Outcome::Pending(data) => {
+                Outcome::Pending(data, delay) => {
                     tx.execute(
                         "UPDATE posts SET pending_data = ?2, pending_checks = 0, pending_errors = 0, \
-                         pending_next_at = ?3, error = NULL, updated_at = ?4 WHERE id = ?1",
-                        params![id, data.to_string(), ts(now_t + interval), now],
+                         pending_waited_ms = ?3, pending_next_at = ?4, error = NULL, updated_at = ?5 \
+                         WHERE id = ?1",
+                        params![
+                            id,
+                            data.to_string(),
+                            delay.num_milliseconds(),
+                            ts(now_t + delay),
+                            now
+                        ],
                     )?;
                     ("pending", None)
                 }

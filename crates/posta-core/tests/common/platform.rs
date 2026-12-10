@@ -56,6 +56,8 @@ pub struct State {
     pub posts: Vec<PostRec>,
     pub check_calls: u32,
     pub finalize_calls: u32,
+    /// `check_after` (seconds) in every `processing` answer.
+    pub check_after: Option<u64>,
 }
 
 #[derive(Clone)]
@@ -97,6 +99,7 @@ impl Platform {
             posts: Vec::new(),
             check_calls: 0,
             finalize_calls: 0,
+            check_after: None,
         }));
 
         let st = state.clone();
@@ -229,7 +232,11 @@ impl Platform {
                     return ResponseTemplate::new(200)
                         .set_body_json(json!({"id": id, "status": status, "url": url}));
                 }
-                ResponseTemplate::new(200).set_body_json(json!({"id": id, "status": "processing"}))
+                let mut answer = json!({"id": id, "status": "processing"});
+                if let Some(a) = s.check_after {
+                    answer["check_after"] = json!(a);
+                }
+                ResponseTemplate::new(200).set_body_json(answer)
             })
             .mount(&server)
             .await;
@@ -251,12 +258,13 @@ impl Platform {
                     .next()
                     .unwrap_or_default()
                     .to_string();
+                let check_after = s.check_after;
                 let Some(p) = s.posts.iter_mut().find(|p| p.id == id) else {
                     return ResponseTemplate::new(404).set_body_json(json!({"error": "no post"}));
                 };
                 p.checks += 1;
                 let url = format!("https://mock.example/{id}");
-                let body = match mode {
+                let mut body = match mode {
                     PublishMode::Immediate => json!({"status": "published", "url": url}),
                     PublishMode::Never => json!({"status": "processing"}),
                     PublishMode::Fails => json!({"status": "failed", "error": "video too short"}),
@@ -273,6 +281,9 @@ impl Platform {
                         }
                     }
                 };
+                if let (Some(a), Some("processing")) = (check_after, body["status"].as_str()) {
+                    body["check_after"] = json!(a);
+                }
                 ResponseTemplate::new(200).set_body_json(body)
             })
             .mount(&server)

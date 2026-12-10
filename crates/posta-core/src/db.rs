@@ -102,6 +102,15 @@ CREATE TABLE hosted_media (
     created_at TEXT NOT NULL
 );
 "#,
+    r#"
+-- Pending posts are checked on a ramp (2, 3, 5 ... seconds, then the
+-- interval). `pending_waited_ms` is the waiting scheduled so far, measured
+-- against the time budget; a restart does not add to it. Posts already
+-- pending were checked every 20 seconds.
+ALTER TABLE posts ADD COLUMN pending_waited_ms INTEGER NOT NULL DEFAULT 0;
+UPDATE posts SET pending_waited_ms = (pending_checks + 1) * 20000
+ WHERE pending_data IS NOT NULL;
+"#,
 ];
 
 pub fn open(path: &Path) -> Result<Connection> {
@@ -254,5 +263,36 @@ mod tests {
         set_setting(&c, "a", "1").unwrap();
         set_setting(&c, "a", "2").unwrap();
         assert_eq!(get_setting(&c, "a").unwrap().as_deref(), Some("2"));
+    }
+
+    #[test]
+    fn posts_pending_before_the_ramp_keep_their_budget() {
+        let c = Connection::open_in_memory().unwrap();
+        for (i, sql) in MIGRATIONS.iter().take(2).enumerate() {
+            c.execute_batch(sql).unwrap();
+            c.pragma_update(None, "user_version", (i + 1) as i64)
+                .unwrap();
+        }
+        c.execute_batch(
+            "INSERT INTO channels (id, provider, external_id, name, created_at) \
+               VALUES ('c', 'p', 'e', 'n', 't'); \
+             INSERT INTO posts (id, group_id, channel_id, content, status, created_at, \
+               updated_at, pending_data, pending_checks) \
+               VALUES ('a', 'g', 'c', 'x', 'publishing', 't', 't', '{}', 4), \
+                      ('b', 'g', 'c', 'x', 'published', 't', 't', NULL, 0);",
+        )
+        .unwrap();
+        migrate(&c).unwrap();
+        let waited = |id: &str| -> i64 {
+            c.query_row(
+                "SELECT pending_waited_ms FROM posts WHERE id = ?1",
+                params![id],
+                |r| r.get(0),
+            )
+            .unwrap()
+        };
+        // Four checks 20 s apart, the fifth already scheduled.
+        assert_eq!(waited("a"), 100_000);
+        assert_eq!(waited("b"), 0);
     }
 }

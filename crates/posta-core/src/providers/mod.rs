@@ -703,6 +703,15 @@ pub trait Provider: Send + Sync {
         ))
     }
 
+    /// How long to wait before the next `check_status` of this pending data,
+    /// when the platform says so (X's `check_after_secs`). `None` (the
+    /// default) uses the scheduler's ramp: 2, 3, 5, 8, 13 seconds, then
+    /// `pending_interval`. Read it from the data, so it survives a restart.
+    /// The scheduler keeps it between 1 second and 5 minutes.
+    fn pending_check_after(&self, _pending: &Value) -> Option<std::time::Duration> {
+        None
+    }
+
     // -------------------------------------------------------------- tools
 
     /// Dynamic data the composer can ask for (Postiz integration functions,

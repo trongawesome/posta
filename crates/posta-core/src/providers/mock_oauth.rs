@@ -15,8 +15,11 @@
 //! | `POST /oauth/token` (form) | `{access_token, refresh_token, expires_in}` |
 //! | `GET /me` | `{id, name, username}` |
 //! | `GET /accounts` | `{data: [{id, name, username}]}` |
-//! | `POST /accounts/{id}/posts` `{text, media_urls, settings, scheduled_at?, reply_to?}` | `{id, status: published\|scheduled\|processing, url?}` |
-//! | `GET /posts/{id}` | `{status: processing\|ready\|published\|failed, url?, error?}` |
+//! | `POST /accounts/{id}/posts` `{text, media_urls, settings, scheduled_at?, reply_to?}` | `{id, status: published\|scheduled\|processing, url?, check_after?}` |
+//! | `GET /posts/{id}` | `{status: processing\|ready\|published\|failed, url?, error?, check_after?}` |
+//!
+//! `check_after` (seconds) is when to check again; it is kept in the pending
+//! data and returned by `pending_check_after`.
 //! | `POST /posts/{id}/publish` | `{status: published, url}` |
 //! | `GET /accounts/{id}/boards` | `{data: [{id, name}]}` |
 
@@ -158,7 +161,10 @@ impl MockOAuth {
             ProviderError::Unknown("the platform accepted the post but returned no id".into())
         })?;
         match v["status"].as_str() {
-            Some("processing") => Ok(PublishResult::Pending(json!({ "id": id }))),
+            Some("processing") => Ok(PublishResult::Pending(with_check_after(
+                json!({ "id": id }),
+                &v,
+            ))),
             _ => Ok(PublishResult::Done(Release {
                 id: id.into(),
                 url: v["url"].as_str().unwrap_or_default().into(),
@@ -185,9 +191,20 @@ impl MockOAuth {
                     .unwrap_or("the platform could not process the post")
                     .into(),
             )),
-            _ => Ok(PendingCheck::Pending(pending.clone())),
+            _ => Ok(PendingCheck::Pending(with_check_after(pending.clone(), v))),
         }
     }
+}
+
+/// Keeps the platform's `check_after` (or drops an old one).
+fn with_check_after(mut pending: Value, answer: &Value) -> Value {
+    if let Some(o) = pending.as_object_mut() {
+        match answer["check_after"].as_u64() {
+            Some(s) => o.insert("checkAfter".into(), json!(s)),
+            None => o.remove("checkAfter"),
+        };
+    }
+    pending
 }
 
 fn account_id(s: &Secrets) -> Result<String, ProviderError> {
@@ -363,6 +380,12 @@ impl Provider for MockOAuth {
             .get(oauth::access_token(secrets)?, &format!("/posts/{id}"))
             .await?;
         self.status(&v, pending)
+    }
+
+    fn pending_check_after(&self, pending: &Value) -> Option<std::time::Duration> {
+        pending["checkAfter"]
+            .as_u64()
+            .map(std::time::Duration::from_secs)
     }
 
     async fn finalize(

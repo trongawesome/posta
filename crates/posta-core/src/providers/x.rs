@@ -26,7 +26,9 @@
 //! Videos that X still processes after the upload make the post `Pending`:
 //! the scheduler polls `check_status` until every video is ready, then
 //! `finalize` creates the post (Postiz `postPending` / `checkPostStatus` /
-//! `finalizePost`).
+//! `finalizePost`). X says in `processing_info.check_after_secs` when to look
+//! again; it is kept in the pending data as `checkAfterSecs` and the next
+//! check waits that long (`pending_check_after`).
 
 use std::sync::Arc;
 
@@ -282,10 +284,12 @@ impl X {
         // Sequential on purpose, as Postiz (x.provider.ts:731-732).
         let mut media_ids = Vec::new();
         let mut processing = Vec::new();
+        let mut check_after = None;
         for m in &post.media {
             let up = self.upload(ctx, &token, m).await?;
             if up.processing {
                 processing.push(up.id.clone());
+                check_after = check_after.max(up.check_after);
             }
             media_ids.push(up.id);
         }
@@ -300,11 +304,13 @@ impl X {
                 self.tweet(&token, &body, &username).await?,
             ));
         }
-        Ok(PublishResult::Pending(json!({
+        let mut data = json!({
             "tweet": body,
             "username": username,
             "processingIds": processing,
-        })))
+        });
+        set_check_after(&mut data, check_after);
+        Ok(PublishResult::Pending(data))
     }
 }
 
@@ -313,6 +319,8 @@ struct Uploaded {
     id: String,
     /// X is still transcoding it: wait for `succeeded` before posting.
     processing: bool,
+    /// X's `check_after_secs` while processing.
+    check_after: Option<u64>,
 }
 
 fn uploaded(v: &Value) -> Result<Uploaded, ProviderError> {
@@ -324,7 +332,18 @@ fn uploaded(v: &Value) -> Result<Uploaded, ProviderError> {
     Ok(Uploaded {
         id: id.into(),
         processing,
+        check_after: info["check_after_secs"].as_u64(),
     })
+}
+
+/// Stores X's `check_after_secs` in the pending data, or drops an old one.
+fn set_check_after(data: &mut Value, secs: Option<u64>) {
+    if let Some(o) = data.as_object_mut() {
+        match secs {
+            Some(s) => o.insert("checkAfterSecs".into(), json!(s)),
+            None => o.remove("checkAfterSecs"),
+        };
+    }
 }
 
 /// `true` while X is still processing. A missing `processing_info` means the
@@ -707,11 +726,13 @@ impl Provider for X {
             .map(|a| a.iter().filter_map(|v| v.as_str().map(String::from)).collect())
             .unwrap_or_default();
         let mut still = Vec::new();
+        let mut check_after = None;
         for id in ids {
             match self.media_status(&token, &id).await {
                 Ok(info) => {
                     if processing_state(&info)? {
                         still.push(id);
+                        check_after = check_after.max(info["check_after_secs"].as_u64());
                     }
                 }
                 Err(e @ ProviderError::RefreshToken)
@@ -723,11 +744,20 @@ impl Provider for X {
         }
         if !still.is_empty() {
             data["processingIds"] = json!(still);
+            set_check_after(&mut data, check_after);
             return Ok(PendingCheck::Pending(data));
         }
         data["processingIds"] = json!([]);
+        set_check_after(&mut data, None);
         data["attempting"] = json!(true);
         Ok(PendingCheck::Ready(data))
+    }
+
+    /// X's own `check_after_secs`, kept by `create` and `check_status`.
+    fn pending_check_after(&self, pending: &Value) -> Option<std::time::Duration> {
+        pending["checkAfterSecs"]
+            .as_u64()
+            .map(std::time::Duration::from_secs)
     }
 
     /// Postiz `finalizePost` (x.provider.ts:1298-1367): creates the post.

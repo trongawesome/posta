@@ -1267,6 +1267,33 @@ async fn ready_data_is_marked_before_the_create() {
 }
 
 #[tokio::test]
+async fn next_check_waits_what_x_asks() {
+    let fake = Fake::start().await;
+    {
+        let mut s = fake.state.lock().unwrap();
+        s.access = "access-1".into();
+        s.status_script = [json!({"state": "in_progress", "check_after_secs": 5})].into();
+    }
+    let p = provider(&fake, 1);
+    let ctx = ProviderContext::new(HttpClient::default());
+    let data = json!({"tweet": {"text": "t"}, "username": "u", "processingIds": ["77"],
+        "checkAfterSecs": 1});
+    let d = match p.check_status(&ctx, &secrets(), &data).await.unwrap() {
+        PendingCheck::Pending(d) => d,
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(
+        p.pending_check_after(&d),
+        Some(std::time::Duration::from_secs(5))
+    );
+    // Processing done: no wish left for the scheduler.
+    match p.check_status(&ctx, &secrets(), &d).await.unwrap() {
+        PendingCheck::Ready(d) => assert_eq!(p.pending_check_after(&d), None),
+        other => panic!("{other:?}"),
+    }
+}
+
+#[tokio::test]
 async fn create_that_never_connected_is_tried_again() {
     // Nothing listens on port 9: the connection is refused, nothing posted.
     let p = X::new(

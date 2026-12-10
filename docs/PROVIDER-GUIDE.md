@@ -183,7 +183,7 @@ What each `ProviderError` does in the scheduler:
 
 ## 5. Platforms that process posts (video, carousels)
 
-When the platform answers "processing", return `PublishResult::Pending(json)` from `publish_with`. `json` is whatever you need later (container id, upload id); it is saved in the database, so polling survives a restart. The scheduler then calls `check_status(ctx, secrets, &json)` every 20 seconds (90 checks at most; 5 failed checks in a row end in "needs review"):
+When the platform answers "processing", return `PublishResult::Pending(json)` from `publish_with`. `json` is whatever you need later (container id, upload id); it is saved in the database, so polling survives a restart. The scheduler then calls `check_status(ctx, secrets, &json)`, first after 2 seconds, then after 3, 5, 8 and 13 seconds, then every 20 seconds, for up to 30 minutes of waiting (90 × 20 s; time the app was closed does not count); 5 failed checks in a row end in "needs review". If the platform says when to look again (X's `check_after_secs`), keep it in the data and return it from `pending_check_after(&json)`; the scheduler waits that long instead, between 1 second and 5 minutes. Don't make up a rate: without one, return `None` (the default) and the ramp is used:
 
 - `PendingCheck::Pending(json)`: still processing (you may update the data).
 - `PendingCheck::Ready(json)`: processing finished, now publish: the scheduler calls `finalize(ctx, secrets, &json)` (Instagram's `media_publish`).
