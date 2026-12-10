@@ -6,6 +6,19 @@ What Posta's core does for each of the five priority platforms (and Threads), wh
 
 "Needs a real account" lists what only a run against the real platform can settle. The setup guides in `docs/guides/` also carry `<!-- unverified label -->` markers where a button or menu name comes from the docs, not from the real screen (X 7, LinkedIn 4, Facebook 5, Instagram 3, Threads 6, TikTok 10).
 
+## Live test results
+
+First run against the real platforms, 2026-12-10, with an unpublished Meta developer app owned by the tester and the sign-in page at `https://posta.undivided.app/oauth/`.
+
+| Platform | Confirmed on the live platform | Still open |
+|---|---|---|
+| Facebook Pages | Sign-in through the hosted sign-in page, with the browser returning to the app by itself. Page selection. Text post. Photo post. Post with a reply published as a comment. Scheduled post published at its time. | Whether posts from an unpublished app are visible to people without a role on the app (Facebook labels the audience "Public"; not yet checked logged out). Whether the scheduled post was published by Facebook with Posta closed. Several photos, video. |
+| Threads | Sign-in through the hosted sign-in page. Text post. Reply chain (each post took about 25 seconds because of the 20-second readiness check). | Images, video and carousels (need a storage bucket). Visibility to non-testers. |
+
+Found during the test: Facebook rejects sign-in with "Invalid Scopes" until every requested permission is added to the app's use case, and `pages_manage_engagement` also needs `pages_read_user_content` to be added. The Facebook guide now says so.
+
+Nothing else in this document has been run against a live platform.
+
 ## Sign-in addresses
 
 | Platform | Redirect address Posta shows (to register) | How it reaches Posta |
