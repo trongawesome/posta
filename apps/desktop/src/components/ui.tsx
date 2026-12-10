@@ -339,18 +339,24 @@ export function ErrorNote({ message, onRetry }: { message: string; onRetry?: () 
 
 // ---------------------------------------------------------------- toasts
 
+/** A button in a toast, such as Undo. The toast stays longer and closes when it is clicked. */
+export interface ToastAction {
+  label: string;
+  onClick: () => void;
+}
 interface Toast {
   id: number;
   text: string;
+  action?: ToastAction;
 }
-const ToastCtx = createContext<(text: string) => void>(() => {});
+const ToastCtx = createContext<(text: string, action?: ToastAction) => void>(() => {});
 
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [toasts, setToasts] = useState<Toast[]>([]);
-  const push = useCallback((text: string) => {
+  const push = useCallback((text: string, action?: ToastAction) => {
     const id = Date.now() + Math.random();
-    setToasts((t) => [...t, { id, text }]);
-    setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 3200);
+    setToasts((t) => [...t, { id, text, action }]);
+    setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), action ? 8000 : 3200);
   }, []);
   return (
     <ToastCtx.Provider value={push}>
@@ -363,6 +369,18 @@ export function ToastProvider({ children }: { children: ReactNode }) {
           >
             <Check size={14} aria-hidden />
             {t.text}
+            {t.action && (
+              <button
+                type="button"
+                onClick={() => {
+                  setToasts((all) => all.filter((x) => x.id !== t.id));
+                  t.action!.onClick();
+                }}
+                className="pointer-events-auto -my-1 ml-1 rounded-[5px] px-2 py-1 font-medium text-white underline-offset-2 hover:bg-white/15 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-white"
+              >
+                {t.action.label}
+              </button>
+            )}
           </div>
         ))}
       </div>

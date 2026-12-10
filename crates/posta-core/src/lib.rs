@@ -2,6 +2,7 @@
 //! facade, [`Posta`]. The CLI, MCP server and desktop app are thin fronts
 //! over it (see `docs/CONTRACT.md`).
 
+pub mod calendar;
 pub mod channel_org;
 pub mod clock;
 pub mod connect;
@@ -362,10 +363,11 @@ impl Posta {
         let imp = media::import(path.as_ref(), &self.inner.media_dir, &id)?;
         let now = ts(self.now());
         let stored = imp.stored_path.to_string_lossy().into_owned();
+        let name = calendar::media_file_name(path.as_ref());
         self.db(|c| {
             c.execute(
-                "INSERT INTO media (id, path, mime, size, width, height, created_at) \
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                "INSERT INTO media (id, path, mime, size, width, height, created_at, name) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
                 params![
                     id,
                     stored,
@@ -373,7 +375,8 @@ impl Posta {
                     imp.size as i64,
                     imp.width,
                     imp.height,
-                    now
+                    now,
+                    name
                 ],
             )?;
             Ok(())

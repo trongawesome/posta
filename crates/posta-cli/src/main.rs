@@ -7,8 +7,8 @@ use anyhow::{Context, Result, anyhow, bail};
 use chrono::{DateTime, Utc};
 use clap::{Args, Parser, Subcommand};
 use posta_core::{
-    ConnectOutcome, CopyKind, CopyPost, Fields, LateAction, NewPost, PostMode, PostStatus, Posta,
-    Repeat, SeriesPatch, SignatureInput, TemplateInput, default_data_dir,
+    ConnectOutcome, CopyKind, CopyPost, Fields, LateAction, NewPost, PostMode, PostQuery,
+    PostStatus, Posta, Repeat, SeriesPatch, SignatureInput, TemplateInput, default_data_dir,
 };
 use serde::Serialize;
 
@@ -127,6 +127,10 @@ enum PostCmd {
         /// Only posts with this tag.
         #[arg(long)]
         tag: Option<String>,
+        /// Only posts with these words (any case) in the text, a reply,
+        /// the channel's name or a tag.
+        #[arg(long)]
+        search: Option<String>,
     },
     Delete {
         id: String,
@@ -257,9 +261,17 @@ enum SetsCmd {
 
 #[derive(Subcommand)]
 enum MediaCmd {
-    Add { path: PathBuf },
-    List,
-    Delete { id: String },
+    Add {
+        path: PathBuf,
+    },
+    List {
+        /// Only files with these words (any case) in the name or alt text.
+        #[arg(long)]
+        search: Option<String>,
+    },
+    Delete {
+        id: String,
+    },
 }
 
 #[derive(Subcommand)]
@@ -616,11 +628,19 @@ async fn run(cli: Cli) -> Result<()> {
                 to,
                 status,
                 tag,
+                search,
             } => {
-                let mut posts = posta.list_posts(from, to, status).await?;
-                if let Some(tag) = tag {
-                    posts.retain(|p| p.tags.iter().any(|t| t.eq_ignore_ascii_case(&tag)));
-                }
+                let posts = posta
+                    .query_posts(&PostQuery {
+                        from,
+                        to,
+                        status,
+                        tag,
+                        search,
+                        ..Default::default()
+                    })
+                    .await?
+                    .items;
                 out.print(&posts, || {
                     if posts.is_empty() {
                         "No posts.".into()
@@ -698,11 +718,17 @@ async fn run(cli: Cli) -> Result<()> {
                 let m = posta.import_media(&path).await?;
                 out.print(&m, || format!("{}  {}  {} bytes", m.id, m.mime, m.size))?;
             }
-            MediaCmd::List => {
-                let ms = posta.list_media().await?;
+            MediaCmd::List { search } => {
+                let ms = posta.search_media(search.as_deref(), None, 0).await?.items;
                 out.print(&ms, || {
+                    if ms.is_empty() {
+                        return "No media.".into();
+                    }
                     ms.iter()
-                        .map(|m| format!("{}  {:<10} {}", m.id, m.mime, m.path))
+                        .map(|m| {
+                            let name = m.name.as_deref().unwrap_or(&m.path);
+                            format!("{}  {:<10} {}", m.id, m.mime, name)
+                        })
                         .collect::<Vec<_>>()
                         .join("\n")
                 })?;

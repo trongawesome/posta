@@ -1,5 +1,6 @@
 //! Posta desktop app: a thin Tauri shell over `posta-core`.
 
+pub mod calendar_commands;
 pub mod changes;
 pub mod channel_commands;
 pub mod commands;
@@ -154,6 +155,9 @@ pub fn run() {
             channel_commands::rename_customer,
             channel_commands::delete_customer,
             channel_commands::set_channel_customer,
+            calendar_commands::query_posts,
+            calendar_commands::move_post,
+            calendar_commands::search_media,
         ])
         .build(tauri::generate_context!())
         .expect("error while building Posta");

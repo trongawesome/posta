@@ -229,6 +229,8 @@ export interface Media {
   height?: number | null;
   alt?: string | null;
   createdAt: string;
+  /** The file's name when it was imported (0.9); null for older files. */
+  name?: string | null;
 }
 
 export interface ChannelOverride {
@@ -507,4 +509,31 @@ export interface ThreadEdit {
   /** Media library ids. */
   media: string[];
   delayMinutes: number;
+}
+
+// ---------------------------------------------------------------- calendar views and search (0.9)
+
+/** Filters and paging for query_posts (the core's PostQuery). Every field is optional. */
+export interface PostQuery {
+  from?: string | null;
+  to?: string | null;
+  status?: PostStatus | null;
+  channelId?: string | null;
+  /** Leave thread replies out. */
+  rootsOnly?: boolean;
+  tag?: string | null;
+  /** Words to find (case ignored) in the text, a reply's text, the channel's name or a tag. */
+  search?: string | null;
+  /** Failed, needs review, or scheduled and late. */
+  needsAttention?: boolean;
+  /** Latest time first. */
+  newestFirst?: boolean;
+  limit?: number | null;
+  offset?: number;
+}
+
+/** One page of a list, with the number of matching items. */
+export interface Page<T> {
+  items: T[];
+  total: number;
 }

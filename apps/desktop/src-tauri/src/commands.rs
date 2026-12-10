@@ -58,6 +58,9 @@ pub struct ListPostsArgs {
     /// Only posts carrying this tag (name, case ignored).
     #[serde(default)]
     pub tag: Option<String>,
+    /// Words to find in the text, channel name or tags (additions 0.9).
+    #[serde(default)]
+    pub search: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -307,17 +310,17 @@ pub mod ops {
     }
 
     pub async fn list_posts(p: &Posta, a: ListPostsArgs) -> CmdResult<Vec<Post>> {
-        let posts = p
-            .list_posts(a.from, a.to, a.status)
-            .await
-            .map_err(message)?;
-        let Some(tag) = a.tag.as_deref().map(str::trim).filter(|t| !t.is_empty()) else {
-            return Ok(posts);
-        };
-        Ok(posts
-            .into_iter()
-            .filter(|post| post.tags.iter().any(|t| t.eq_ignore_ascii_case(tag)))
-            .collect())
+        p.query_posts(&posta_core::PostQuery {
+            from: a.from,
+            to: a.to,
+            status: a.status,
+            tag: a.tag,
+            search: a.search,
+            ..Default::default()
+        })
+        .await
+        .map(|page| page.items)
+        .map_err(message)
     }
 
     pub async fn import_media(p: &Posta, a: ImportMediaArgs) -> CmdResult<Media> {

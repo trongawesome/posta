@@ -497,6 +497,10 @@ pub struct Media {
     pub height: Option<u32>,
     pub alt: Option<String>,
     pub created_at: DateTime<Utc>,
+    /// The file's name when it was imported; `None` for files imported
+    /// before 0.9. Addition (0.9).
+    #[serde(default)]
+    pub name: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
@@ -601,6 +605,19 @@ pub struct PostQuery {
     /// Only posts with this tag (by name, any case). Addition (0.5).
     #[serde(default)]
     pub tag: Option<String>,
+    /// Words to find, case ignored: each word must be in the post's text
+    /// (or the text of another post in its thread), its channel's name or
+    /// one of its tags. Blank: no filter. Addition (0.9).
+    #[serde(default)]
+    pub search: Option<String>,
+    /// Only posts that need a decision: failed, needs review, or scheduled
+    /// and late (due before now minus the late window, not held by the
+    /// platform). Combined with `status` if both are given. Addition (0.9).
+    #[serde(default)]
+    pub needs_attention: bool,
+    /// Latest time first (default: earliest first). Addition (0.9).
+    #[serde(default)]
+    pub newest_first: bool,
     /// Most items to return; `None` for all.
     #[serde(default)]
     pub limit: Option<usize>,

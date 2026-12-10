@@ -310,6 +310,10 @@ pub struct ListPostsArgs {
     /// Only posts with this tag (name, case ignored).
     #[serde(default)]
     pub tag: Option<String>,
+    /// Words to find, case ignored: each must be in the post's text (or a reply's), its
+    /// channel's name or one of its tags. Omit the window to search every post.
+    #[serde(default)]
+    pub search: Option<String>,
     /// Include thread replies as separate items (default false: each first post shows a
     /// replies count instead).
     #[serde(default)]
@@ -414,6 +418,9 @@ fn default_media_limit() -> usize {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ListMediaArgs {
+    /// Words to find in the file name or alt text, case ignored (each must match).
+    #[serde(default)]
+    pub search: Option<String>,
     /// Most items to return (1-100, default 20), newest first.
     #[serde(default = "default_media_limit")]
     #[schemars(range(min = 1, max = 100))]
@@ -1297,8 +1304,9 @@ impl PostaServer {
 
     /// List posts in a time window, oldest first, with short previews; paginated (limit,
     /// offset, nextOffset). Filter by status (e.g. scheduled for "what's coming up", failed for
-    /// problems) and channel. Times: ISO 8601 with an explicit offset; prefer a window such as
-    /// from now to 30 days ahead. Use get_post for a post's full text, thread and attempt log.
+    /// problems), channel and tag, or find posts by words with search. Times: ISO 8601 with an
+    /// explicit offset; prefer a window such as from now to 30 days ahead. Use get_post for a
+    /// post's full text, thread and attempt log.
     #[tool(annotations(title = "List posts", read_only_hint = true, open_world_hint = false))]
     async fn list_posts(&self, Parameters(args): Parameters<ListPostsArgs>) -> ToolResult {
         let from = check!(opt_time("from", args.from.as_deref()));
@@ -1326,6 +1334,8 @@ impl PostaServer {
                     limit: Some(limit),
                     offset: args.offset,
                     tag: args.tag.clone(),
+                    search: args.search.clone(),
+                    ..Default::default()
                 })
                 .await
         );
@@ -1594,16 +1604,22 @@ impl PostaServer {
     }
 
     /// List the media library (images and videos already imported), newest first, paginated.
+    /// search finds files by name (or alt text).
     #[tool(annotations(title = "List media", read_only_hint = true, open_world_hint = false))]
     async fn list_media(&self, Parameters(args): Parameters<ListMediaArgs>) -> ToolResult {
         let limit = args.limit.clamp(1, 100);
-        let page = core!(self.posta.list_media_page(Some(limit), args.offset).await);
+        let page = core!(
+            self.posta
+                .search_media(args.search.as_deref(), Some(limit), args.offset)
+                .await
+        );
         let items: Vec<Value> = page
             .items
             .iter()
             .map(|m| {
                 json!({
                     "id": m.id,
+                    "name": m.name,
                     "mime": m.mime,
                     "size": m.size,
                     "width": m.width,

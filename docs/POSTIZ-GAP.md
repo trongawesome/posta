@@ -47,10 +47,10 @@ Version 1 scope, decided 2026-12-10: everything that works locally or with a key
 
 | Feature | Status | Size |
 |---|---|---|
-| Day view | Queued | Small |
-| List view with status tabs | Queued | Small |
-| Drag to reschedule | Queued | Small |
-| Search posts | Queued | Small |
+| Day view | Done. One wide column with free time slots; click a weekday or a month day to open it | Small |
+| List view with status tabs | Done. All, Scheduled, Drafts, Published and Failed or late; grouped by day, 50 at a time | Small |
+| Drag to reschedule | Done. Week, day and month views, through the core's edit rules, with Undo and a "Move to…" menu; published posts don't move (Postiz allows it) | Small |
+| Search posts | Done. Text, replies, channel names and tags, case ignored; app, CLI and MCP (Postiz searches text only) | Small |
 
 ## Channels
 
@@ -80,7 +80,7 @@ Version 1 scope, decided 2026-12-10: everything that works locally or with a key
 | Open Posta in a browser (local web access) | Later | Medium | User decision 2026-12-10: native app first |
 | More MCP tools (analytics, upload from URL, connect channel) | Queued | Small | |
 | Upload media from a URL | Queued | Small | |
-| Media search by file name | Queued | Small | |
+| Media search by file name | Done | Small | Name kept from 0.9 on |
 
 ## App
 

@@ -31,10 +31,12 @@ import type {
   MentionCandidate,
   MentionSearch,
   NewPost,
+  Page,
   Post,
   PostFamily,
   PostPatch,
   PostProblem,
+  PostQuery,
   PostSet,
   PostSetInput,
   PostStatus,
@@ -374,13 +376,13 @@ const weekStart = startOfWeek(now, { weekStartsOn: 1 });
 const at = (dayOffset: number, h: number, m = 0) => setMinutes(setHours(addDays(weekStart, dayOffset), h), m);
 
 let media: Media[] = [
-  { id: uuid(), path: swatch("#F4C9A8", "#D98E73", "studio-morning.jpg"), mime: "image/jpeg", size: 482_113, width: 1200, height: 900, alt: "Morning light in the studio", createdAt: iso(subDays(now, 0)) },
-  { id: uuid(), path: swatch("#B9D3E8", "#6C93B8", "launch-teaser.png"), mime: "image/png", size: 1_204_551, width: 1200, height: 900, alt: null, createdAt: iso(subDays(now, 0)) },
-  { id: uuid(), path: swatch("#CFE3C4", "#7FA66E", "workshop-1.jpg"), mime: "image/jpeg", size: 655_020, width: 1200, height: 900, alt: "Workshop table with prototypes", createdAt: iso(subDays(now, 2)) },
-  { id: uuid(), path: swatch("#E5D4F0", "#9A7DB8", "team-photo.jpg"), mime: "image/jpeg", size: 903_774, width: 1200, height: 900, alt: null, createdAt: iso(subDays(now, 2)) },
-  { id: uuid(), path: "/sample/demo-clip.mp4", mime: "video/mp4", size: 7_529, width: 640, height: 360, alt: null, createdAt: iso(subDays(now, 9)) },
-  { id: uuid(), path: "/sample/vertical-clip.mp4", mime: "video/mp4", size: 17_968, width: 360, height: 640, alt: null, createdAt: iso(subDays(now, 9)) },
-  { id: uuid(), path: swatch("#F6E7A6", "#D9B75B", "newsletter-cover.png"), mime: "image/png", size: 342_600, width: 1200, height: 900, alt: null, createdAt: iso(subDays(now, 9)) },
+  { id: uuid(), path: swatch("#F4C9A8", "#D98E73", "studio-morning.jpg"), name: "studio-morning.jpg", mime: "image/jpeg", size: 482_113, width: 1200, height: 900, alt: "Morning light in the studio", createdAt: iso(subDays(now, 0)) },
+  { id: uuid(), path: swatch("#B9D3E8", "#6C93B8", "launch-teaser.png"), name: "launch-teaser.png", mime: "image/png", size: 1_204_551, width: 1200, height: 900, alt: null, createdAt: iso(subDays(now, 0)) },
+  { id: uuid(), path: swatch("#CFE3C4", "#7FA66E", "workshop-1.jpg"), name: "workshop-1.jpg", mime: "image/jpeg", size: 655_020, width: 1200, height: 900, alt: "Workshop table with prototypes", createdAt: iso(subDays(now, 2)) },
+  { id: uuid(), path: swatch("#E5D4F0", "#9A7DB8", "team-photo.jpg"), name: "team-photo.jpg", mime: "image/jpeg", size: 903_774, width: 1200, height: 900, alt: null, createdAt: iso(subDays(now, 2)) },
+  { id: uuid(), path: "/sample/demo-clip.mp4", name: "demo-clip.mp4", mime: "video/mp4", size: 7_529, width: 640, height: 360, alt: null, createdAt: iso(subDays(now, 9)) },
+  { id: uuid(), path: "/sample/vertical-clip.mp4", name: "vertical-clip.mp4", mime: "video/mp4", size: 17_968, width: 360, height: 640, alt: null, createdAt: iso(subDays(now, 9)) },
+  { id: uuid(), path: swatch("#F6E7A6", "#D9B75B", "newsletter-cover.png"), name: "newsletter-cover.png", mime: "image/png", size: 342_600, width: 1200, height: 900, alt: null, createdAt: iso(subDays(now, 9)) },
 ];
 
 const toRef = (m: Media): MediaRef => ({ id: m.id, path: m.path, mime: m.mime, alt: m.alt ?? null });
@@ -1113,20 +1115,21 @@ export const mock = {
     return structuredClone(requirePost(args.id));
   },
 
-  async list_posts(args: { from?: string | null; to?: string | null; status?: PostStatus | null; tag?: string | null }): Promise<Post[]> {
+  async list_posts(args: { from?: string | null; to?: string | null; status?: PostStatus | null; tag?: string | null; search?: string | null }): Promise<Post[]> {
     await delay();
     const from = args.from ? new Date(args.from).getTime() : -Infinity;
     const to = args.to ? new Date(args.to).getTime() : Infinity;
     const tag = args.tag?.trim().toLowerCase();
+    const words = searchWords(args.search);
     return structuredClone(
       posts.filter((p) => {
         const t = new Date(p.publishAt ?? p.createdAt).getTime();
-        return t >= from && t <= to && (!args.status || p.status === args.status) && (!tag || (p.tags ?? []).some((x) => x.toLowerCase() === tag));
+        return t >= from && t <= to && (!args.status || p.status === args.status) && (!tag || (p.tags ?? []).some((x) => x.toLowerCase() === tag)) && matchesSearch(p, words);
       }),
     );
   },
 
-  async import_media(args: { path: string; mime?: string; size?: number }): Promise<Media> {
+  async import_media(args: { path: string; mime?: string; size?: number; name?: string }): Promise<Media> {
     await delay(250);
     const m: Media = {
       id: uuid(),
@@ -1137,6 +1140,7 @@ export const mock = {
       height: null,
       alt: null,
       createdAt: iso(new Date()),
+      name: args.name ?? (/^(data|blob):/.test(args.path) ? null : (args.path.split(/[\\/]/).pop() ?? null)),
     };
     media = [m, ...media];
     return structuredClone(m);
@@ -1841,7 +1845,94 @@ export const mock = {
     changed();
     return structuredClone(ch);
   },
+
+  // ------------------------------------------------------------ calendar views and search (0.9)
+
+  async query_posts(args: { query: PostQuery }): Promise<Page<Post>> {
+    await delay();
+    const q = args.query ?? {};
+    const from = q.from ? new Date(q.from).getTime() : -Infinity;
+    const to = q.to ? new Date(q.to).getTime() : Infinity;
+    const tag = q.tag?.trim().toLowerCase();
+    const words = searchWords(q.search);
+    const time = (p: Post) => new Date(p.publishAt ?? p.createdAt).getTime();
+    const list = posts
+      .filter((p) => {
+        const t = time(p);
+        return (
+          t >= from &&
+          t <= to &&
+          (!q.status || p.status === q.status) &&
+          (!q.channelId || p.channelId === q.channelId) &&
+          (!q.rootsOnly || !p.parentId) &&
+          (!tag || (p.tags ?? []).some((x) => x.toLowerCase() === tag)) &&
+          (!q.needsAttention || p.status === "failed" || p.status === "needs_review" || isLate(p)) &&
+          matchesSearch(p, words)
+        );
+      })
+      .sort((a, b) => (q.newestFirst ? time(b) - time(a) : time(a) - time(b)) || a.groupId.localeCompare(b.groupId));
+    const offset = q.offset ?? 0;
+    const items = q.limit == null ? list.slice(offset) : list.slice(offset, offset + q.limit);
+    return structuredClone({ items, total: list.length });
+  },
+
+  async move_post(args: { id: string; at: string | null }): Promise<Post> {
+    const p = requirePost(args.id);
+    if (p.parentId) throw new PostaError("invalid", "A reply moves with its thread. Move the first post of the thread.");
+    if (p.status === "publishing") throw new PostaError("invalid", "The post is being sent right now, so it can't move.");
+    if (p.status === "published") throw new PostaError("invalid", "A published post can't move. Use “Publish again” to post it at another time.");
+    if (p.status !== "draft" && p.status !== "scheduled")
+      throw new PostaError("invalid", `Only scheduled posts and drafts can move; this one is ${p.status.replace("_", " ")}. Open it to send it again.`);
+    if (p.status === "scheduled" && !args.at) throw new PostaError("invalid", "A scheduled post needs a time.");
+    if (p.status === "scheduled" && args.at && new Date(args.at).getTime() < Date.now())
+      throw new PostaError("invalid", "That time has passed. Choose a later time.");
+    if (!args.at) {
+      await mock.update_post({ id: p.id, patch: {} });
+      for (const id of [p.id, ...descendants(p.id)]) requirePost(id).publishAt = null;
+      changed();
+      return structuredClone(requirePost(p.id));
+    }
+    const moved = await mock.update_post({ id: p.id, patch: { publishAt: args.at } });
+    changed();
+    return moved;
+  },
+
+  async search_media(args: { search?: string | null; limit?: number | null; offset?: number }): Promise<Page<Media>> {
+    await delay();
+    const words = searchWords(args.search);
+    const list = media.filter((m) => words.every((w) => (m.name ?? "").toLowerCase().includes(w) || (m.alt ?? "").toLowerCase().includes(w)));
+    const offset = args.offset ?? 0;
+    const items = args.limit == null ? list.slice(offset) : list.slice(offset, offset + args.limit);
+    return structuredClone({ items, total: list.length });
+  },
 };
+
+/** The words of a search, lower-cased (the core's calendar::search_words). */
+function searchWords(search: string | null | undefined): string[] {
+  return (search ?? "").toLowerCase().split(/\s+/).filter(Boolean);
+}
+
+/** A post's text as shown, lower-cased: tags removed, common entities decoded (the core's posta_text). */
+function plainText(html: string): string {
+  return html
+    .replace(/<[^>]*>/g, " ")
+    .replace(/&nbsp;/g, " ")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&amp;/g, "&")
+    .toLowerCase();
+}
+
+/** Like the core: every word in the thread's text on the channel, the channel's name or a tag. */
+function matchesSearch(p: Post, words: string[]): boolean {
+  if (!words.length) return true;
+  const thread = posts.filter((x) => x.groupId === p.groupId && x.channelId === p.channelId).map((x) => plainText(x.content));
+  const name = (channels.find((c) => c.id === p.channelId)?.name ?? "").toLowerCase();
+  const tags = (p.tags ?? []).map((t) => t.toLowerCase());
+  return words.every((w) => thread.some((t) => t.includes(w)) || name.includes(w) || tags.some((t) => t.includes(w)));
+}
 
 // Seed the library and one recurring post so the screens have something to show.
 (function seedLibrary() {
