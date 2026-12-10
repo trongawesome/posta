@@ -93,7 +93,7 @@ pub(crate) fn error_of(
     match classify(if body.is_empty() { "{}" } else { body }, status) {
         Some(Classified::Disconnect(m)) => ProviderError::Disconnected(m).into(),
         Some(Classified::RefreshToken(_)) => ProviderError::RefreshToken.into(),
-        Some(Classified::Retry(m)) => AnalyticsError::TryLater(m),
+        Some(Classified::Retry(m) | Classified::Unclear(m)) => AnalyticsError::TryLater(m),
         Some(Classified::BadBody(m)) => ProviderError::BadBody(m).into(),
         None if status == 401 => ProviderError::RefreshToken.into(),
         None if status >= 500 => AnalyticsError::TryLater(format!(

@@ -140,6 +140,54 @@ fn workspaces_list_create_use_rename_delete() {
 }
 
 #[test]
+fn a_daemon_whose_lock_file_is_deleted_stops_and_says_why() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    posta(root, &["workspaces", "list"]);
+    let mut daemon = Command::new(env!("CARGO_BIN_EXE_posta"))
+        .args(["daemon"])
+        .env("POSTA_DATA_DIR", root)
+        .env("POSTA_ENABLE_MOCK", "1")
+        .env("POSTA_SECRETS", "file")
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while posta(root, &["status"])["running"] != true {
+        assert!(Instant::now() < deadline, "the daemon started");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    std::fs::remove_file(root.join("scheduler.lock")).unwrap();
+    // It notices within its check interval (5 s) and exits with an error,
+    // instead of sending next to a second scheduler.
+    let deadline = Instant::now() + Duration::from_secs(20);
+    let status = loop {
+        if let Some(s) = daemon.try_wait().unwrap() {
+            break s;
+        }
+        assert!(Instant::now() < deadline, "the daemon stopped");
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    assert!(!status.success());
+    let mut err = String::new();
+    std::io::Read::read_to_string(&mut daemon.stderr.take().unwrap(), &mut err).unwrap();
+    assert!(err.contains("lock file"), "{err}");
+
+    let list = posta(root, &["workspaces", "list"]);
+    let reason = list[0]["schedulerProblem"]["reason"].as_str().unwrap_or_default();
+    assert!(reason.contains("lock file"), "{list}");
+    let out = Command::new(env!("CARGO_BIN_EXE_posta"))
+        .args(["workspaces", "list"])
+        .env("POSTA_DATA_DIR", root)
+        .env("POSTA_SECRETS", "file")
+        .output()
+        .unwrap();
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(text.contains("Posts in Default are not being sent:"), "{text}");
+}
+
+#[test]
 fn one_daemon_per_workspace() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();

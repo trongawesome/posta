@@ -629,7 +629,8 @@ impl SecretStore for IndexedSecretStore {
 /// `scheduler.lock`, released when dropped or when the process ends.
 #[derive(Debug)]
 pub struct SchedulerLock {
-    _file: File,
+    file: File,
+    path: PathBuf,
 }
 
 impl SchedulerLock {
@@ -637,19 +638,53 @@ impl SchedulerLock {
     /// process, or another lock in this one) holds it.
     pub fn try_acquire(dir: &Path) -> Result<Option<SchedulerLock>> {
         std::fs::create_dir_all(dir)?;
+        let path = dir.join(SCHEDULER_LOCK_FILE);
         let file = OpenOptions::new()
             .create(true)
             .truncate(false)
             .read(true)
             .write(true)
-            .open(dir.join(SCHEDULER_LOCK_FILE))?;
+            .open(&path)?;
         match file.try_lock() {
-            Ok(()) => Ok(Some(SchedulerLock { _file: file })),
+            Ok(()) => Ok(Some(SchedulerLock { file, path })),
             Err(TryLockError::WouldBlock) => Ok(None),
-            Err(TryLockError::Error(e)) => Err(e.into()),
+            // A folder whose file system has no locks (some network
+            // drives): without the lock two schedulers could send the same
+            // post, so none runs, and the reason is shown.
+            Err(TryLockError::Error(e)) => Err(Error::Invalid(format!(
+                "Could not lock {} ({e}); the folder may be on a drive that does not support file locks",
+                path.display()
+            ))),
+        }
+    }
+
+    /// Whether the lock still guards the workspace: its file is the one
+    /// this lock holds. A deleted (or replaced) `scheduler.lock` lets another
+    /// scheduler lock a new file and send the same posts.
+    pub fn still_held(&self) -> bool {
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::MetadataExt;
+            match (self.file.metadata(), std::fs::metadata(&self.path)) {
+                (Ok(a), Ok(b)) => a.dev() == b.dev() && a.ino() == b.ino(),
+                _ => false,
+            }
+        }
+        #[cfg(not(unix))]
+        {
+            // Windows does not delete a file that is open without
+            // FILE_SHARE_DELETE, so it can only be missing if never made.
+            let _ = &self.file;
+            self.path.exists()
         }
     }
 }
+
+/// How often a running scheduler checks that its lock file is still there.
+pub const LOCK_CHECK_EVERY: Duration = Duration::from_secs(5);
+
+/// Why a scheduler stopped when its lock file was removed.
+pub const SCHEDULER_LOCK_LOST: &str = "The scheduler stopped because its lock file (scheduler.lock) was removed, which would let a second scheduler send the same posts. Restart Posta (or `posta daemon`) to send again.";
 
 /// What `posta daemon` says when the scheduler is already running.
 pub const SCHEDULER_BUSY: &str = "Posta's scheduler is already running for this workspace (in the Posta app or another `posta daemon`). Only one may send its posts.";
@@ -682,6 +717,50 @@ impl Posta {
         })
     }
 
+    /// Runs the scheduler under `lock` until `shutdown` resolves, checking
+    /// every `check_every` that the lock file is still the one locked. If it
+    /// was removed, stops and answers [`SCHEDULER_LOCK_LOST`].
+    pub async fn run_scheduler_locked<F>(
+        &self,
+        lock: SchedulerLock,
+        shutdown: F,
+        check_every: Duration,
+    ) -> Result<()>
+    where
+        F: Future<Output = ()> + Send,
+    {
+        let dir = self.data_dir();
+        crate::scheduler_state::clear_scheduler_problem(&dir);
+        let lost = std::sync::atomic::AtomicBool::new(false);
+        let result = {
+            let watch = async {
+                loop {
+                    tokio::time::sleep(check_every).await;
+                    if !lock.still_held() {
+                        return;
+                    }
+                }
+            };
+            let stop = async {
+                tokio::select! {
+                    _ = shutdown => {}
+                    _ = watch => lost.store(true, std::sync::atomic::Ordering::SeqCst),
+                }
+            };
+            self.run_scheduler(stop).await
+        };
+        drop(lock);
+        if lost.load(std::sync::atomic::Ordering::SeqCst) {
+            tracing::error!("{SCHEDULER_LOCK_LOST}");
+            crate::scheduler_state::record_scheduler_problem(&dir, SCHEDULER_LOCK_LOST);
+            return Err(Error::Invalid(SCHEDULER_LOCK_LOST.into()));
+        }
+        if let Err(e) = &result {
+            crate::scheduler_state::record_scheduler_problem(&dir, &e.to_string());
+        }
+        result
+    }
+
     /// Runs the scheduler while holding this folder's lock, until
     /// `shutdown` resolves. While another scheduler holds the lock, tries
     /// again every `retry_every` (so the app takes over when a
@@ -692,10 +771,13 @@ impl Posta {
     {
         tokio::pin!(shutdown);
         loop {
-            if let Some(lock) = self.scheduler_lock()? {
-                let result = self.run_scheduler(&mut shutdown).await;
-                drop(lock);
-                return result;
+            let lock = self.scheduler_lock().inspect_err(|e| {
+                crate::scheduler_state::record_scheduler_problem(&self.data_dir(), &e.to_string())
+            })?;
+            if let Some(lock) = lock {
+                return self
+                    .run_scheduler_locked(lock, &mut shutdown, LOCK_CHECK_EVERY)
+                    .await;
             }
             tokio::select! {
                 _ = &mut shutdown => return Ok(()),

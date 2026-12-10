@@ -1469,5 +1469,6 @@
   "automation.api.lostKey": "Lost the key? Make a new one.",
   "automation.api.tryIt": "Try it in a terminal",
   "automation.api.accessKeyPlaceholder": "<access key>",
-  "automation.api.rules": "The same rules as the assistant tools apply: posting right away, a time less than a minute away and deleting a scheduled post need {confirm}. Every endpoint is described in {file} in Posta’s source."
+  "automation.api.rules": "The same rules as the assistant tools apply: posting right away, a time less than a minute away and deleting a scheduled post need {confirm}. Every endpoint is described in {file} in Posta’s source.",
+  "schedulerBanner.notSending": "Posts in {workspace} are not being sent: {reason}"
 }

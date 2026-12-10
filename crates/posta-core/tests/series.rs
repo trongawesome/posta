@@ -235,6 +235,46 @@ async fn the_clock_going_back_or_jumping_ahead_never_sends_twice() {
 }
 
 #[tokio::test]
+async fn a_clock_that_was_ahead_does_not_stall_the_series() {
+    let e = env();
+    let ch = e.channel("alice").await;
+    let first = t0() + D::hours(1);
+    let s = e
+        .posta
+        .create_series(daily(&ch.id, "x", first), Repeat::Days { every: 1 }, vec![])
+        .await
+        .unwrap()
+        .series;
+    // The clock is a month ahead for a moment: the series moves on to then.
+    e.clock.set(first + D::days(30) + D::minutes(5));
+    e.posta.materialize_series().await.unwrap();
+    // Put right: the next day's occurrence is created, not a month later.
+    e.clock.set(first + D::minutes(5));
+    e.posta.tick().await.unwrap();
+    let scheduled: Vec<_> = occurrences(&e, &s.id)
+        .await
+        .into_iter()
+        .filter(|p| p.status == PostStatus::Scheduled)
+        .filter_map(|p| p.publish_at)
+        .collect();
+    assert!(scheduled.contains(&(first + D::days(1))), "{scheduled:?}");
+    let before = occurrences(&e, &s.id).await.len();
+    e.posta.tick().await.unwrap();
+    assert_eq!(occurrences(&e, &s.id).await.len(), before, "created once");
+    e.clock.set(first + D::days(1));
+    e.posta.tick().await.unwrap();
+    assert_eq!(
+        e.mock
+            .published()
+            .iter()
+            .filter(|c| c.content == "x")
+            .count(),
+        2,
+        "the first time and the next day, each once"
+    );
+}
+
+#[tokio::test]
 async fn two_processes_create_each_occurrence_once() {
     let e = env();
     let ch = e.channel("alice").await;

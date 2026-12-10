@@ -1235,7 +1235,10 @@ async fn platform_errors_map_to_posta_outcomes() {
 }
 
 #[tokio::test]
-async fn rate_limit_is_retried_then_published_once() {
+async fn rate_limited_init_fails_without_sending_again() {
+    // Postiz re-sends a rate-limited publish; Posta never re-sends a request
+    // that publishes unless the platform recognises the repeat, which
+    // TikTok's init does not. The refusal fails the post, to send later.
     let t = T::new().await;
     let ch = t.connect().await;
     let m = t.media(mp4(t.dir.path(), "r.mp4", 100)).await;
@@ -1249,11 +1252,13 @@ async fn rate_limit_is_retried_then_published_once() {
     t.posta.tick().await.unwrap();
     assert_eq!(
         t.fake.requests("/v2/post/publish/video/init/").await.len(),
-        2
+        1
     );
-    assert_eq!(t.fake.st.lock().unwrap().publishes, 1);
-    t.poll().await;
-    assert_eq!(t.post(&p.id).await.status, PostStatus::Published);
+    let got = t.post(&p.id).await;
+    assert_eq!(got.status, PostStatus::Failed);
+    let err = got.error.unwrap();
+    assert!(err.contains("rate limit"), "{err}");
+    assert!(err.contains("Nothing was published"), "{err}");
 }
 
 #[tokio::test]

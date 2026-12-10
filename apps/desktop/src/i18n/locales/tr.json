@@ -1470,5 +1470,6 @@
   "automation.api.lostKey": "Anahtarı mı kaybettiniz? Yenisini oluşturun.",
   "automation.api.tryIt": "Bir terminalde deneyin",
   "automation.api.accessKeyPlaceholder": "<erişim anahtarı>",
-  "automation.api.rules": "Asistan araçlarıyla aynı kurallar geçerlidir: hemen paylaşmak, bir dakikadan daha yakın bir saat seçmek ve planlanmış bir gönderiyi silmek için {confirm} gerekir. Her uç nokta, Posta’nın kaynak kodundaki {file} dosyasında açıklanmıştır."
+  "automation.api.rules": "Asistan araçlarıyla aynı kurallar geçerlidir: hemen paylaşmak, bir dakikadan daha yakın bir saat seçmek ve planlanmış bir gönderiyi silmek için {confirm} gerekir. Her uç nokta, Posta’nın kaynak kodundaki {file} dosyasında açıklanmıştır.",
+  "schedulerBanner.notSending": "{workspace} içindeki gönderiler gönderilmiyor: {reason}"
 }

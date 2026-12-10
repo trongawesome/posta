@@ -324,6 +324,7 @@ fn to_error(c: Classified) -> ProviderError {
         Classified::RefreshToken(_) => ProviderError::RefreshToken,
         Classified::BadBody(m) => ProviderError::BadBody(m),
         Classified::Retry(m) => ProviderError::Retryable(m),
+        Classified::Unclear(m) => ProviderError::Unknown(m),
         Classified::Disconnect(m) => ProviderError::Disconnected(m),
     }
 }

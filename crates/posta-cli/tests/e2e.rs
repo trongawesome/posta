@@ -167,3 +167,53 @@ fn analytics_is_not_available_for_the_mock() {
     assert_eq!(a["days"], 30);
     assert!(a["reason"].as_str().unwrap().contains("statistics"));
 }
+
+#[test]
+fn now_leaves_the_post_to_the_scheduler_that_holds_the_lock() {
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path();
+    let ch = posta(d, &["channels", "add", "mock", "--field", "name=T"]);
+    let ch_id = ch["id"].as_str().unwrap().to_string();
+
+    // Another scheduler (here: this test) holds the workspace's lock.
+    let lock = posta_core::workspace::SchedulerLock::try_acquire(d)
+        .unwrap()
+        .unwrap();
+    let child = Command::new(env!("CARGO_BIN_EXE_posta"))
+        .args(["--json", "post", "create", "--channel", &ch_id])
+        .args(["--text", "only once", "--now"])
+        .env("POSTA_DATA_DIR", d)
+        .env("POSTA_ENABLE_MOCK", "1")
+        .env("POSTA_SECRETS", "file")
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    // `--now` does not send by itself while the lock is held (it used to
+    // tick without it, racing the scheduler).
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while Instant::now() < deadline {
+        if posta(d, &["post", "list"])
+            .as_array()
+            .is_some_and(|a| !a.is_empty())
+        {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    std::thread::sleep(Duration::from_millis(1500));
+    let listed = posta(d, &["post", "list"]);
+    assert_eq!(listed[0]["status"], "scheduled", "{listed}");
+
+    // The scheduler stops: `--now` takes the lock and sends.
+    drop(lock);
+    let out = child.wait_with_output().unwrap();
+    assert!(
+        out.status.success(),
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let v: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(v[0]["status"], "published", "{v}");
+}

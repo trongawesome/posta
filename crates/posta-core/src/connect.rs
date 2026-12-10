@@ -35,6 +35,9 @@ pub const DEFAULT_CONNECT_TIMEOUT: Duration = Duration::from_secs(10 * 60);
 /// Refresh this long before the stored expiry.
 pub const REFRESH_MARGIN_SECONDS: i64 = 5 * 60;
 
+/// How long a refresh waits for another process refreshing the same channel.
+pub const REFRESH_FILE_LOCK_WAIT: std::time::Duration = std::time::Duration::from_secs(60);
+
 pub(crate) struct Session {
     provider: String,
     spec: OAuthSpec,
@@ -55,6 +58,21 @@ impl Drop for Session {
     fn drop(&mut self) {
         if let Some(s) = self.server.take() {
             s.abort();
+        }
+    }
+}
+
+/// Listens on a fixed port, trying again for a second while a replaced
+/// sign-in's listener is being closed.
+async fn bind_retrying(host: &str, port: u16) -> std::io::Result<tokio::net::TcpListener> {
+    let mut tries = 0;
+    loop {
+        match oauth::bind(host, port).await {
+            Err(e) if e.kind() == std::io::ErrorKind::AddrInUse && tries < 20 => {
+                tries += 1;
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+            r => return r,
         }
     }
 }
@@ -154,9 +172,38 @@ impl Posta {
         }
         let app = AppCredentials { fields };
 
+        // Before listening: sign-ins whose time ran out stop listening, and
+        // an earlier, unfinished sign-in on the same fixed port (X's
+        // 127.0.0.1:7777) is replaced by this one. They used to keep the
+        // port until the next sign-in, which then could not listen on it.
+        {
+            let now = tokio::time::Instant::now();
+            let fixed = match &spec.redirect {
+                RedirectStyle::LoopbackFixed { host, port, path } => {
+                    Some(format!("http://{host}:{port}{path}"))
+                }
+                _ => None,
+            };
+            let mut sessions = self.inner.oauth_sessions.lock().unwrap();
+            sessions.retain(|_, s| {
+                let same_port = s.signed_in.is_none() && fixed.as_deref() == Some(&s.redirect_uri);
+                if same_port {
+                    s.cancel.notify_waiters();
+                }
+                !same_port && s.deadline + Duration::from_secs(600) > now
+            });
+            for s in sessions.values_mut() {
+                if s.deadline <= now
+                    && let Some(server) = s.server.take()
+                {
+                    server.abort();
+                }
+            }
+        }
+
         let (listener, redirect_uri, state) = match &spec.redirect {
             RedirectStyle::LoopbackFixed { host, port, path } => {
-                let l = oauth::bind(host, *port).await.map_err(|e| {
+                let l = bind_retrying(host, *port).await.map_err(|e| {
                     Error::Connect(format!(
                         "Posta could not listen on port {port} for the sign-in ({e}). Close the app using that port and try again"
                     ))
@@ -205,9 +252,18 @@ impl Posta {
         );
         let session_id = uuid::Uuid::new_v4().to_string();
         let timeout = *self.inner.connect_timeout.lock().unwrap();
-        let mut sessions = self.inner.oauth_sessions.lock().unwrap();
         let now = tokio::time::Instant::now();
-        sessions.retain(|_, s| s.deadline + Duration::from_secs(600) > now);
+        // The callback listener stops at the deadline even if nobody asks
+        // for the result (a closed window, an abandoned command).
+        {
+            let stop = server.abort_handle();
+            let deadline = now + timeout;
+            tokio::spawn(async move {
+                tokio::time::sleep_until(deadline).await;
+                stop.abort();
+            });
+        }
+        let mut sessions = self.inner.oauth_sessions.lock().unwrap();
         sessions.insert(
             session_id.clone(),
             Session {
@@ -486,6 +542,47 @@ impl Posta {
             .clone()
     }
 
+    /// An OS lock on `<data>/locks/refresh-<channel>.lock`, held while one
+    /// process refreshes the channel's sign-in. Waits up to
+    /// [`REFRESH_FILE_LOCK_WAIT`]; `None` (refresh anyway, logged) when the
+    /// file system has no locks or the wait ran out.
+    async fn refresh_file_lock(&self, channel_id: &str) -> Option<std::fs::File> {
+        let dir = self.data_dir().join("locks");
+        let name: String = channel_id
+            .chars()
+            .map(|c| if c.is_ascii_alphanumeric() || c == '-' { c } else { '_' })
+            .collect();
+        let open = || {
+            std::fs::create_dir_all(&dir)?;
+            std::fs::OpenOptions::new()
+                .create(true)
+                .truncate(false)
+                .read(true)
+                .write(true)
+                .open(dir.join(format!("refresh-{name}.lock")))
+        };
+        let file = match open() {
+            Ok(f) => f,
+            Err(e) => {
+                tracing::warn!("refresh of {channel_id}: no lock file ({e})");
+                return None;
+            }
+        };
+        let deadline = std::time::Instant::now() + REFRESH_FILE_LOCK_WAIT;
+        loop {
+            match file.try_lock() {
+                Ok(()) => return Some(file),
+                Err(std::fs::TryLockError::WouldBlock) if std::time::Instant::now() < deadline => {
+                    tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+                }
+                Err(e) => {
+                    tracing::warn!("refresh of {channel_id}: refreshing without the lock ({e})");
+                    return None;
+                }
+            }
+        }
+    }
+
     /// New credentials after `used` was refused. Only one refresh runs per
     /// channel; a caller that waited gets the credentials the other one
     /// saved instead of refreshing again (refresh tokens rotate).
@@ -497,17 +594,34 @@ impl Posta {
     ) -> std::result::Result<Secrets, ProviderError> {
         let lock = self.refresh_lock(channel_id);
         let _g = lock.lock().await;
-        let current =
-            self.inner.secrets.get(channel_id).map_err(|e| {
-                ProviderError::Retryable(format!("could not read the sign-in: {e}"))
-            })?;
-        if let Some(cur) = current
+        // And one per channel across processes (the app, `posta`, the MCP
+        // server): the other one's new tokens are read below.
+        let _file = self.refresh_file_lock(channel_id).await;
+        let stored = || -> std::result::Result<Option<Secrets>, ProviderError> {
+            self.inner
+                .secrets
+                .get(channel_id)
+                .map_err(|e| ProviderError::Retryable(format!("could not read the sign-in: {e}")))
+        };
+        if let Some(cur) = stored()?
             && &cur != used
         {
             return Ok(cur);
         }
         let ctx = self.provider_ctx(p.as_ref());
-        let new = p.refresh_with(&ctx, used).await?;
+        let new = match p.refresh_with(&ctx, used).await {
+            Ok(new) => new,
+            // A refused refresh token (`invalid_grant`) may have been
+            // rotated by a process that did not take the lock (an older
+            // version, a file system without locks): its saved tokens win.
+            Err(e @ ProviderError::Disconnected(_)) => {
+                return match stored()? {
+                    Some(cur) if &cur != used => Ok(cur),
+                    _ => Err(e),
+                };
+            }
+            Err(e) => return Err(e),
+        };
         self.inner.secrets.set(channel_id, &new).map_err(|e| {
             ProviderError::Retryable(format!("could not save the new sign-in: {e}"))
         })?;

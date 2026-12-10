@@ -1419,5 +1419,6 @@
   "automation.api.lostKey": "キーを紛失した場合は、新しいキーを作成してください。",
   "automation.api.tryIt": "ターミナルで試す",
   "automation.api.accessKeyPlaceholder": "<アクセスキー>",
-  "automation.api.rules": "アシスタントツールと同じルールが適用されます。すぐに投稿する場合、1分以内の時刻を指定する場合、予約済みの投稿を削除する場合は{confirm}が必要です。各エンドポイントの説明は、Postaのソースコードの{file}にあります。"
+  "automation.api.rules": "アシスタントツールと同じルールが適用されます。すぐに投稿する場合、1分以内の時刻を指定する場合、予約済みの投稿を削除する場合は{confirm}が必要です。各エンドポイントの説明は、Postaのソースコードの{file}にあります。",
+  "schedulerBanner.notSending": "{workspace} の投稿は送信されていません: {reason}"
 }

@@ -484,11 +484,12 @@ impl Posta {
     /// (missed ones become late posts, at most [`MAX_MISSED`]) and the next
     /// one after now. The scheduler calls this before sending.
     pub async fn materialize_series(&self) -> Result<usize> {
-        let now = ts(self.now());
+        // Every active series: one whose `last_at` is ahead of now is
+        // checked for a clock that jumped forward and came back.
         let due: Vec<String> = self.db(|c| {
             let mut st =
-                c.prepare("SELECT id FROM series WHERE stopped_at IS NULL AND last_at <= ?1")?;
-            let rows = st.query_map(params![now], |r| r.get(0))?;
+                c.prepare("SELECT id FROM series WHERE stopped_at IS NULL")?;
+            let rows = st.query_map([], |r| r.get(0))?;
             Ok(rows.collect::<rusqlite::Result<_>>()?)
         })?;
         let mut n = 0;
@@ -505,10 +506,34 @@ impl Posta {
     }
 
     async fn materialize_one(&self, id: &str) -> Result<usize> {
-        let s = self.series_row(id)?;
+        let mut s = self.series_row(id)?;
         let now = self.now();
-        if s.stopped_at.is_some() || s.last_at > now {
+        if s.stopped_at.is_some() {
             return Ok(0);
+        }
+        if s.last_at > now {
+            // Normally `last_at` is the first time after now. Further ahead
+            // means the clock was ahead when it was set (a wrong clock, put
+            // right since): without this the series would wait for that
+            // time. It is moved back to now and the times from now on are
+            // created; times that already have an occurrence (the one made
+            // while the clock was ahead) only move `last_at`.
+            let zone = self.zone();
+            let ahead = next_slot(&s.rule, s.anchor, now, &zone).is_some_and(|n| n < s.last_at);
+            if !ahead {
+                return Ok(0);
+            }
+            let moved = self.db(|c| {
+                Ok(c.execute(
+                    "UPDATE series SET last_at = ?3, updated_at = ?3 WHERE id = ?1 AND last_at = ?2",
+                    params![s.id, ts(s.last_at), ts(now)],
+                )? == 1)
+            })?;
+            if !moved {
+                return Ok(0); // another process moved it
+            }
+            tracing::warn!("recurring post {id}: its next time was ahead of the clock; caught up");
+            s.last_at = now;
         }
         // Every time after last_at up to now, and the first one after now.
         let mut slots = Vec::new();

@@ -65,6 +65,25 @@ use crate::types::{LateAction, MediaRef, Post, PostStatus, SchedulerStatus, Send
 
 const HEARTBEAT_KEY: &str = "scheduler_heartbeat";
 
+/// Migration "claim_owner": who claimed a post that is being sent or
+/// checked, and when that claim was last confirmed. A claim another live
+/// process holds is never taken for an interrupted send.
+pub(crate) const CLAIM_OWNER_MIGRATION: &str = "ALTER TABLE posts ADD COLUMN claim_owner TEXT;
+ALTER TABLE posts ADD COLUMN claimed_at TEXT;";
+
+/// How often a process confirms the claims it holds.
+pub const CLAIM_HEARTBEAT: Duration = Duration::from_secs(30);
+/// A claim not confirmed for this long belongs to a process that stopped.
+pub const CLAIM_STALE: Duration = Duration::from_secs(120);
+
+/// Confirms a claim every [`CLAIM_HEARTBEAT`] until dropped.
+struct ClaimHeartbeat(JoinHandle<()>);
+impl Drop for ClaimHeartbeat {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct SchedulerConfig {
     /// Total attempts for `Retryable` failures (Postiz: 3).
@@ -309,29 +328,41 @@ impl Posta {
         self.get_post(id).await
     }
 
-    /// Marks posts left in `publishing` by a previous run as `needs_review`.
-    /// Pending posts (accepted by the platform, being processed) are not
-    /// interrupted sends: their polling resumes. Called when the scheduler
-    /// starts. Returns how many were marked.
+    /// Marks posts left in `publishing` by a process that stopped as
+    /// `needs_review`. Pending posts (accepted by the platform, being
+    /// processed) are not interrupted sends: their polling resumes. A claim
+    /// is abandoned when it has no owner (made before claims were recorded)
+    /// or its owner has not confirmed it for [`CLAIM_STALE`]; claims of this
+    /// `Posta` and fresh claims of another process (`posta post --now`, the
+    /// app) are left alone. Called when the scheduler starts and at every
+    /// turn of its loop. Returns how many were marked.
     pub async fn recover_interrupted(&self) -> Result<usize> {
-        let now = ts(self.now());
+        let now_t = self.now();
+        let now = ts(now_t);
+        let stale = ts(now_t - chrono::Duration::from_std(CLAIM_STALE).expect("small"));
+        let me = self.inner.owner.clone();
+        const ABANDONED: &str = "(claim_owner IS NULL OR (claim_owner <> ?2 \
+             AND (claimed_at IS NULL OR claimed_at < ?3)))";
         let n = self.db(|c| {
             c.execute(
-                "UPDATE posts SET pending_next_at = COALESCE(pending_next_at, ?1) \
-                 WHERE status = 'publishing' AND pending_data IS NOT NULL",
-                params![now],
+                &format!(
+                    "UPDATE posts SET pending_next_at = ?1, claim_owner = NULL, claimed_at = NULL \
+                     WHERE status = 'publishing' AND pending_data IS NOT NULL \
+                     AND pending_next_at IS NULL AND {ABANDONED}"
+                ),
+                params![now, me, stale],
             )?;
-            let mut st = c.prepare(
+            let mut st = c.prepare(&format!(
                 "SELECT p.id, ch.name FROM posts p JOIN channels ch ON ch.id = p.channel_id \
-                 WHERE p.status = 'publishing' AND p.pending_data IS NULL",
-            )?;
+                 WHERE p.status = 'publishing' AND p.pending_data IS NULL AND {ABANDONED}"
+            ))?;
             let rows: Vec<(String, String)> = st
-                .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+                .query_map(params![now, me, stale], |r| Ok((r.get(0)?, r.get(1)?)))?
                 .collect::<rusqlite::Result<_>>()?;
             for (id, name) in &rows {
                 c.execute(
-                    "UPDATE posts SET status = 'needs_review', error = ?2, updated_at = ?3 \
-                     WHERE id = ?1",
+                    "UPDATE posts SET status = 'needs_review', error = ?2, updated_at = ?3, \
+                     claim_owner = NULL, claimed_at = NULL WHERE id = ?1",
                     params![
                         id,
                         needs_review_message(name, "Posta stopped while sending it"),
@@ -410,6 +441,11 @@ impl Posta {
         let mut running: Vec<JoinHandle<()>> = Vec::new();
         loop {
             self.db(|c| db::set_setting(c, HEARTBEAT_KEY, &ts(Utc::now())))?;
+            // Claims of a process that stopped since (a `--now` that was
+            // killed) become reviews.
+            if let Err(e) = self.recover_interrupted().await {
+                tracing::error!("scheduler: {e}");
+            }
             running.retain(|h| !h.is_finished());
             match self.dispatch_due().await {
                 Ok(hs) => running.extend(hs),
@@ -638,14 +674,16 @@ impl Posta {
         let now = ts(now_t);
         let claimed = self.db(|c| {
             Ok(c.execute(
-                "UPDATE posts SET status = 'publishing', attempts = attempts + 1, updated_at = ?2 \
+                "UPDATE posts SET status = 'publishing', attempts = attempts + 1, updated_at = ?2, \
+                 claim_owner = ?3, claimed_at = ?2 \
                  WHERE id = ?1 AND status = 'scheduled' AND handed_off = 0",
-                params![id, now],
+                params![id, now, self.inner.owner],
             )?)
         })?;
         if claimed == 0 {
             return Ok(());
         }
+        let _heartbeat = self.claim_heartbeat(id);
         self.changed();
         let attempt: i64 = self.db(|c| {
             let a = c.query_row(
@@ -920,14 +958,55 @@ impl Posta {
         // Claim this check.
         let claimed = self.db(|c| {
             Ok(c.execute(
-                "UPDATE posts SET pending_next_at = NULL WHERE id = ?1 AND status = 'publishing' \
+                "UPDATE posts SET pending_next_at = NULL, claim_owner = ?3, claimed_at = ?2 \
+                 WHERE id = ?1 AND status = 'publishing' \
                  AND pending_data IS NOT NULL AND pending_next_at IS NOT NULL AND pending_next_at <= ?2",
-                params![id, now],
+                params![id, now, self.inner.owner],
             )?)
         })?;
         if claimed == 0 {
             return Ok(());
         }
+        let _heartbeat = self.claim_heartbeat(id);
+        let r = self.process_claimed_check(id, provider_id).await;
+        if r.is_err() {
+            // Not lost: the check is due again (a database error after the
+            // claim used to leave it unclaimable until a restart).
+            let now = ts(self.now());
+            let _ = self.db(|c| {
+                c.execute(
+                    "UPDATE posts SET pending_next_at = ?2, claim_owner = NULL, claimed_at = NULL \
+                     WHERE id = ?1 AND status = 'publishing' AND pending_data IS NOT NULL \
+                     AND pending_next_at IS NULL AND claim_owner = ?3",
+                    params![id, now, self.inner.owner],
+                )?;
+                Ok(())
+            });
+        }
+        r
+    }
+
+    /// Confirms the claim on `id` while the returned guard lives.
+    fn claim_heartbeat(&self, id: &str) -> ClaimHeartbeat {
+        let this = self.clone();
+        let id = id.to_string();
+        ClaimHeartbeat(tokio::spawn(async move {
+            loop {
+                tokio::time::sleep(CLAIM_HEARTBEAT).await;
+                let now = ts(this.now());
+                let owner = this.inner.owner.clone();
+                let _ = this.db(|c| {
+                    c.execute(
+                        "UPDATE posts SET claimed_at = ?3 WHERE id = ?1 AND claim_owner = ?2",
+                        params![id, owner, now],
+                    )?;
+                    Ok(())
+                });
+            }
+        }))
+    }
+
+    async fn process_claimed_check(&self, id: &str, provider_id: &str) -> Result<()> {
         let (data, checks, errors, waited_ms, attempt): (String, i64, i64, i64, i64) =
             self.db(|c| {
                 Ok(c.query_row(
@@ -1070,6 +1149,9 @@ impl Posta {
                 Err(CallError::Provider(ProviderError::RefreshToken)) => {
                     Err(review("the sign-in expired while checking the post"))
                 }
+                // A finalize that may have published (a 5xx, a broken
+                // connection) is settled now, not retried at the next check.
+                Err(CallError::Provider(ProviderError::Unknown(m))) => Err(review(&m)),
                 Err(e) => {
                     let detail = match e {
                         CallError::Timeout => "the status check did not answer in time".to_string(),
@@ -1091,15 +1173,16 @@ impl Posta {
         self.db(|c| {
             c.execute(
                 "UPDATE posts SET pending_data = ?2, pending_checks = ?3, pending_errors = ?4, \
-                 pending_waited_ms = ?5, pending_next_at = ?6 \
-                 WHERE id = ?1 AND status = 'publishing'",
+                 pending_waited_ms = ?5, pending_next_at = ?6, claim_owner = NULL, claimed_at = NULL \
+                 WHERE id = ?1 AND status = 'publishing' AND (claim_owner IS NULL OR claim_owner = ?7)",
                 params![
                     id,
                     n.data.to_string(),
                     n.checks,
                     n.errors,
                     n.waited_ms,
-                    ts(now + n.delay)
+                    ts(now + n.delay),
+                    self.inner.owner
                 ],
             )?;
             Ok(())
@@ -1179,8 +1262,40 @@ impl Posta {
             Outcome::NeedsReview(_) => Some(WebhookEvent::PostNeedsAttention),
             _ => None,
         };
+        let me = self.inner.owner.clone();
+        let mut lost: Option<String> = None;
         self.db(|c| {
             let tx = c.unchecked_transaction()?;
+            // Only the claim's holder records the outcome: a post another
+            // process took over (marked for review as interrupted, deleted,
+            // sent by hand) keeps what that process decided.
+            let held: Option<(String, Option<String>)> = tx
+                .query_row(
+                    "SELECT status, claim_owner FROM posts WHERE id = ?1",
+                    params![id],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )
+                .optional()?;
+            let mine = matches!(&held, Some((s, o)) if s == "publishing"
+                && o.as_deref().is_none_or(|o| o == me));
+            if !mine {
+                let what = outcome_word(&outcome);
+                let note = format!(
+                    "the post changed while this attempt was running; its result ({what}) was not recorded"
+                );
+                tx.execute(
+                    "UPDATE jobs SET finished_at = ?3, outcome = 'superseded', message = ?4 \
+                     WHERE post_id = ?1 AND attempt = ?2 AND finished_at IS NULL",
+                    params![id, attempt, now, note],
+                )?;
+                tx.commit()?;
+                lost = Some(what.to_string());
+                return Ok(());
+            }
+            tx.execute(
+                "UPDATE posts SET claim_owner = NULL, claimed_at = NULL WHERE id = ?1",
+                params![id],
+            )?;
             let (job_outcome, msg): (&str, Option<String>) = match outcome {
                 Outcome::Published(r) => {
                     tx.execute(
@@ -1291,12 +1406,31 @@ impl Posta {
             tx.commit()?;
             Ok(())
         })?;
+        if let Some(what) = lost {
+            tracing::warn!(
+                "post {id}: the claim was taken over while it was being sent ({what}); not recorded"
+            );
+            self.changed();
+            return Ok(());
+        }
         self.changed();
         self.inner.notify.notify_one();
         if let Some(e) = event {
             self.post_event(id, e);
         }
         Ok(())
+    }
+}
+
+/// One word for an outcome, for the job log.
+fn outcome_word(o: &Outcome) -> &'static str {
+    match o {
+        Outcome::Published(_) => "published",
+        Outcome::HandedOff(_) => "handed off",
+        Outcome::Pending(..) => "accepted, processing",
+        Outcome::Failed(_) | Outcome::Disconnected(_) => "failed",
+        Outcome::Retry(_) => "retry",
+        Outcome::NeedsReview(_) => "needs review",
     }
 }
 

@@ -12,6 +12,7 @@ mod common;
 
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use base64::Engine;
 use chrono::Duration as D;
@@ -546,6 +547,48 @@ async fn describes_itself_with_the_fixed_loopback_redirect() {
 }
 
 #[tokio::test]
+async fn an_abandoned_sign_in_does_not_hold_the_fixed_port() {
+    // X listens on one fixed port. A sign-in started and abandoned (the
+    // window closed, nobody waits for it) used to keep listening, so the
+    // next "Connect X" failed with "could not listen on port".
+    let e = XEnv::new().await;
+    let mut f = Fields::new();
+    f.insert("client_id".into(), json!("cid-123"));
+    let first = e.posta.begin_connect("x", f.clone()).await.unwrap();
+    let second = e.posta.begin_connect("x", f.clone()).await;
+    let second = second.expect("a second sign-in can listen on the port");
+    assert_ne!(first.session_id, second.session_id);
+    // The replaced one is gone; the new one completes.
+    assert!(e.posta.finish_connect(&first.session_id).await.is_err());
+    drop(second);
+
+    // A sign-in whose time ran out stops listening by itself.
+    e.posta.set_connect_timeout(Duration::from_millis(100));
+    let _ = e.posta.begin_connect("x", f.clone()).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    let free = std::net::TcpListener::bind(("127.0.0.1", e.port));
+    assert!(free.is_ok(), "the port is free after the time ran out");
+    drop(free);
+    e.posta.set_connect_timeout(Duration::from_secs(300));
+    let (ch, _) = e.connect_with_query().await;
+    assert_eq!(ch.provider, "x");
+}
+
+#[test]
+fn a_token_answer_without_an_access_token_never_quotes_tokens() {
+    let err = posta_core::oauth::TokenSet::from_json(json!({
+        "refresh_token": "rt-SECRET-1",
+        "id_token": "eyJ-SECRET-2",
+        "data": {"token": "SECRET-3", "secret": "SECRET-4"},
+        "token_type": "bearer",
+    }))
+    .unwrap_err()
+    .to_string();
+    assert!(!err.contains("SECRET"), "{err}");
+    assert!(err.contains("did not return an access token"), "{err}");
+}
+
+#[tokio::test]
 async fn browser_sign_in_with_pkce_as_a_public_client() {
     let e = XEnv::new().await;
     let (ch, q) = e.connect_with_query().await;
@@ -1070,23 +1113,26 @@ async fn suspended_account_disconnects_the_channel() {
 }
 
 #[tokio::test]
-async fn rate_limit_is_retried_then_posted() {
+async fn rate_limit_fails_the_post_without_sending_again() {
     let e = XEnv::new().await;
     let ch = e.connect().await;
-    // x.provider.ts:179-184 plus the shared 429 rule.
+    // x.provider.ts:179-184. Postiz re-sends; X has no idempotency key, so
+    // Posta fails the post (nothing was published) for the user to send
+    // again later.
     e.fake
         .script_tweet(ResponseTemplate::new(429).set_body_json(
             json!({"title": "Too Many Requests", "detail": "Too Many Requests", "status": 429}),
         ));
     let p = e.send(&ch.id, "again", json!({}), vec![]).await;
-    assert_eq!(p.status, PostStatus::Published, "{:?}", p.error);
-    let t = e.fake.tweets().await;
-    assert_eq!(t.len(), 2);
-    assert_eq!(t[0].1, t[1].1, "same request");
+    assert_eq!(p.status, PostStatus::Failed, "{:?}", p.error);
+    let err = p.error.unwrap();
+    assert!(err.starts_with("X rate limit reached"), "{err}");
+    assert!(err.contains("Nothing was published"), "{err}");
+    assert_eq!(e.fake.tweets().await.len(), 1);
 }
 
 #[tokio::test]
-async fn service_unavailable_gives_up_after_three_retries() {
+async fn service_unavailable_is_an_unknown_outcome_sent_once() {
     let e = XEnv::new().await;
     let ch = e.connect().await;
     for _ in 0..4 {
@@ -1094,17 +1140,11 @@ async fn service_unavailable_gives_up_after_three_retries() {
             .script_tweet(ResponseTemplate::new(503).set_body_string("Service Unavailable"));
     }
     let p = e.send(&ch.id, "down", json!({}), vec![]).await;
-    assert_eq!(p.status, PostStatus::Failed);
-    // x.provider.ts:173-178.
-    assert!(
-        p.error
-            .as_deref()
-            .unwrap()
-            .starts_with("X is currently unavailable, please try again later"),
-        "{:?}",
-        p.error
-    );
-    assert_eq!(e.fake.tweets().await.len(), 4);
+    // A 503 may come from a gateway after X created the post: never sent
+    // again (Postiz re-sends up to 3 times, x.provider.ts:173-178).
+    assert_eq!(p.status, PostStatus::NeedsReview, "{:?}", p.error);
+    assert!(p.error.unwrap().contains("HTTP 503"));
+    assert_eq!(e.fake.tweets().await.len(), 1);
 }
 
 // --------------------------------------------------------- token refresh

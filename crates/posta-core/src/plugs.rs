@@ -1392,7 +1392,7 @@ impl Posta {
         };
         let acted = match action {
             None => Acted::Failed("The rule has no text to reply with".into()),
-            Some(a) => self.act(&post_id, &channel_id, a).await,
+            Some(a) => self.act(&post_id, &channel_id, a, &format!("plug-watch-{id}")).await,
         };
         self.record("plug_watch", id, attempts, acted)?;
         Ok(true)
@@ -1446,7 +1446,7 @@ impl Posta {
         };
         let acted = match action {
             None => Acted::Failed("There is no text to comment with".into()),
-            Some(a) => self.act(&post_id, &channel_id, a).await,
+            Some(a) => self.act(&post_id, &channel_id, a, &format!("plug-job-{id}")).await,
         };
         self.record("plug_jobs", id, attempts, acted)?;
         Ok(true)
@@ -1514,8 +1514,11 @@ impl Posta {
     }
 
     /// Does one action on the post as `channel_id`. Never returns an
-    /// error: every failure is an outcome.
-    async fn act(&self, post_id: &str, channel_id: &str, action: Action) -> Acted {
+    /// error: every failure is an outcome. `key` names this action (its
+    /// row): a reply is sent with it as its post id, so the platform's
+    /// repeat detection (Mastodon's `Idempotency-Key`, Bluesky's record
+    /// key) tells it apart from the post it answers and from other actions.
+    async fn act(&self, post_id: &str, channel_id: &str, action: Action, key: &str) -> Acted {
         let release = match self.db(|c| release_of(c, post_id)) {
             Ok(Some(r)) => r,
             Ok(None) => return Acted::Failed("The post has no address on the platform".into()),
@@ -1588,7 +1591,7 @@ impl Posta {
                     None => p.repost(&ctx, &secrets, &release).await.map(|_| None),
                     Some(t) => {
                         let out = OutgoingPost {
-                            post_id: post_id.to_string(),
+                            post_id: key.to_string(),
                             content: t.clone(),
                             media: Vec::new(),
                             settings: Value::Null,

@@ -1479,7 +1479,7 @@ fn classification() {
     ));
     assert!(matches!(
         classify("An unknown error occurred", 500),
-        Some(Retry(_))
+        Some(Unclear(_))
     ));
     assert_eq!(classify("{}", 429), None);
 }

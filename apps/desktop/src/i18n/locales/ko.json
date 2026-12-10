@@ -1419,5 +1419,6 @@
   "automation.api.lostKey": "키를 잃어버렸나요? 새 키를 만드세요.",
   "automation.api.tryIt": "터미널에서 사용해 보기",
   "automation.api.accessKeyPlaceholder": "<액세스 키>",
-  "automation.api.rules": "어시스턴트 도구와 같은 규칙이 적용됩니다. 즉시 게시, 1분 이내의 시간, 예약된 게시물 삭제에는 {confirm}이(가) 필요합니다. 모든 엔드포인트는 Posta 소스의 {file}에 설명되어 있습니다."
+  "automation.api.rules": "어시스턴트 도구와 같은 규칙이 적용됩니다. 즉시 게시, 1분 이내의 시간, 예약된 게시물 삭제에는 {confirm}이(가) 필요합니다. 모든 엔드포인트는 Posta 소스의 {file}에 설명되어 있습니다.",
+  "schedulerBanner.notSending": "{workspace}의 게시물이 전송되지 않고 있습니다: {reason}"
 }

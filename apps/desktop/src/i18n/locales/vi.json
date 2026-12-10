@@ -1419,5 +1419,6 @@
   "automation.api.lostKey": "Mất khóa? Hãy tạo khóa mới.",
   "automation.api.tryIt": "Thử trong terminal",
   "automation.api.accessKeyPlaceholder": "<khóa truy cập>",
-  "automation.api.rules": "Áp dụng các quy tắc giống công cụ trợ lý: đăng ngay, chọn thời điểm cách hiện tại chưa tới một phút và xóa bài đã lên lịch đều cần {confirm}. Mọi endpoint đều được mô tả trong {file} trong mã nguồn của Posta."
+  "automation.api.rules": "Áp dụng các quy tắc giống công cụ trợ lý: đăng ngay, chọn thời điểm cách hiện tại chưa tới một phút và xóa bài đã lên lịch đều cần {confirm}. Mọi endpoint đều được mô tả trong {file} trong mã nguồn của Posta.",
+  "schedulerBanner.notSending": "Bài đăng trong {workspace} đang không được gửi: {reason}"
 }

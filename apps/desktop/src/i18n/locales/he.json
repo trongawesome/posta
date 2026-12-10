@@ -1521,5 +1521,6 @@
   "automation.api.lostKey": "המפתח אבד? אפשר ליצור חדש.",
   "automation.api.tryIt": "ניסיון בטרמינל",
   "automation.api.accessKeyPlaceholder": "<מפתח גישה>",
-  "automation.api.rules": "חלים אותם כללים כמו בכלי העוזרים: פרסום מיידי, שעה שרחוקה פחות מדקה ומחיקת פוסט מתוזמן דורשים {confirm}. כל נקודת קצה מתוארת ב-{file} בקוד המקור של Posta."
+  "automation.api.rules": "חלים אותם כללים כמו בכלי העוזרים: פרסום מיידי, שעה שרחוקה פחות מדקה ומחיקת פוסט מתוזמן דורשים {confirm}. כל נקודת קצה מתוארת ב-{file} בקוד המקור של Posta.",
+  "schedulerBanner.notSending": "פוסטים ב-{workspace} לא נשלחים: {reason}"
 }

@@ -1521,5 +1521,6 @@
   "automation.api.lostKey": "Clé perdue ? Créez-en une nouvelle.",
   "automation.api.tryIt": "Essayez-la dans un terminal",
   "automation.api.accessKeyPlaceholder": "<clé d’accès>",
-  "automation.api.rules": "Les mêmes règles que pour les outils d’assistant s’appliquent : publier immédiatement, choisir une heure à moins d’une minute et supprimer un post programmé nécessitent {confirm}. Chaque point d’accès est décrit dans {file} dans le code source de Posta."
+  "automation.api.rules": "Les mêmes règles que pour les outils d’assistant s’appliquent : publier immédiatement, choisir une heure à moins d’une minute et supprimer un post programmé nécessitent {confirm}. Chaque point d’accès est décrit dans {file} dans le code source de Posta.",
+  "schedulerBanner.notSending": "Les publications de {workspace} ne sont pas envoyées : {reason}"
 }

@@ -275,7 +275,7 @@ impl TokenSet {
         let access_token = s("access_token").ok_or_else(|| {
             ProviderError::BadBody(format!(
                 "the platform did not return an access token ({})",
-                crate::providers::http::platform_message(&v.to_string())
+                crate::providers::http::platform_message(&scrub_tokens(&v).to_string())
             ))
         })?;
         let expires_in = v.get("expires_in").and_then(|e| {
@@ -535,6 +535,40 @@ impl CallbackParams {
 }
 
 /// Binds the loopback listener. `localhost` binds 127.0.0.1.
+/// `v` with the values of token-like fields (`refresh_token`, `id_token`,
+/// a nested `access_token`, secrets, codes) replaced by `"[hidden]"`, at
+/// any depth: error messages quote token answers, and those end up in the
+/// app, logs and posts' errors.
+pub fn scrub_tokens(v: &Value) -> Value {
+    fn secret(key: &str) -> bool {
+        let k = key.to_ascii_lowercase();
+        k.contains("token")
+            || k.contains("secret")
+            || k.contains("password")
+            || k.contains("jwt")
+            || k == "code"
+            || k == "key"
+            || k.ends_with("_key")
+            || k.ends_with("key_id")
+    }
+    match v {
+        Value::Object(m) => Value::Object(
+            m.iter()
+                .map(|(k, v)| {
+                    let v = if secret(k) && !v.is_object() && !v.is_array() {
+                        Value::String("[hidden]".into())
+                    } else {
+                        scrub_tokens(v)
+                    };
+                    (k.clone(), v)
+                })
+                .collect(),
+        ),
+        Value::Array(a) => Value::Array(a.iter().map(scrub_tokens).collect()),
+        other => other.clone(),
+    }
+}
+
 pub(crate) async fn bind(host: &str, port: u16) -> std::io::Result<TcpListener> {
     let ip = if host == "localhost" {
         "127.0.0.1"

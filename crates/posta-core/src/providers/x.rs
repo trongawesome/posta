@@ -886,9 +886,12 @@ impl Provider for X {
             .to_string();
         let url = format!("{}/2/users/{user}/retweets", self.api);
         let body = json!({ "tweet_id": target.id });
+        // A repost is a state of the account (reposted or not), not a new
+        // post: a repeat can't make a second one, so a rate-limited request
+        // may be sent again. 5xx and broken connections still stay unknown.
         let v: Value = self
             .http
-            .send_json(Effect::Publish, classify, |c| {
+            .send_json(Effect::PublishDeduplicated, classify, |c| {
                 c.post(&url).bearer_auth(&token).json(&body)
             })
             .await?;

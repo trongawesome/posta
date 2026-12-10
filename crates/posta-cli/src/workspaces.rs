@@ -61,13 +61,29 @@ fn label(w: &WorkspaceInfo) -> String {
     }
 }
 
-fn line(w: &WorkspaceInfo) -> String {
-    format!(
+fn line(w: &Listed) -> String {
+    let mut s = format!(
         "{} {:<28} {}",
-        if w.current { "*" } else { " " },
-        label(w),
-        w.path.display()
-    )
+        if w.info.current { "*" } else { " " },
+        label(&w.info),
+        w.info.path.display()
+    );
+    if let Some(p) = &w.scheduler_problem {
+        s.push_str("\n    ");
+        s.push_str(&posta_core::scheduler_state::problem_sentence(w.info.name(), &p.reason));
+    }
+    s
+}
+
+/// A workspace in `list`, with why its posts are not being sent, if they
+/// are not (`scheduler-problem.json`).
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Listed {
+    #[serde(flatten)]
+    info: WorkspaceInfo,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    scheduler_problem: Option<posta_core::scheduler_state::SchedulerProblem>,
 }
 
 /// `root` is `--data-dir` when given (the folder holding the workspaces),
@@ -76,7 +92,14 @@ pub async fn run(root: &Path, out: &Out, cmd: WorkspacesCmd) -> Result<()> {
     let ws = Workspaces::at(root);
     match cmd {
         WorkspacesCmd::List => {
-            let list = ws.list()?;
+            let list: Vec<Listed> = ws
+                .list()?
+                .into_iter()
+                .map(|info| Listed {
+                    scheduler_problem: posta_core::scheduler_state::scheduler_problem(&info.path),
+                    info,
+                })
+                .collect();
             out.print(&list, || {
                 list.iter().map(line).collect::<Vec<_>>().join("\n")
             })?;

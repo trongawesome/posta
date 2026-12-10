@@ -707,10 +707,7 @@ async fn run(cli: Cli) -> Result<()> {
                     }
                 }
                 if a.now {
-                    posta.tick().await?;
-                    for p in posts.iter_mut() {
-                        *p = posta.get_post(&p.id).await?;
-                    }
+                    send_now(&posta, &out, &mut posts).await?;
                 }
                 out.print(&posts, || {
                     posts.iter().map(post_line).collect::<Vec<_>>().join("\n")
@@ -1103,7 +1100,7 @@ async fn run(cli: Cli) -> Result<()> {
         Cmd::Daemon => {
             // One scheduler per workspace: refuse when the app or another
             // daemon already sends this workspace's posts.
-            let Some(_lock) = posta.scheduler_lock()? else {
+            let Some(lock) = posta.scheduler_lock()? else {
                 bail!(posta_core::workspace::SCHEDULER_BUSY);
             };
             if !out.json {
@@ -1112,13 +1109,54 @@ async fn run(cli: Cli) -> Result<()> {
                     dir.display()
                 );
             }
-            posta.run_scheduler(shutdown_signal()).await?;
+            // Stops if scheduler.lock is deleted under it.
+            posta
+                .run_scheduler_locked(lock, shutdown_signal(), posta_core::workspace::LOCK_CHECK_EVERY)
+                .await?;
         }
     }
     // Webhook deliveries started by this command (a post resolved, a daemon
     // run) get up to 20 seconds to finish before the process exits.
     let _ = tokio::time::timeout(std::time::Duration::from_secs(20), posta.flush_webhooks()).await;
     Ok(())
+}
+
+/// How long `post create --now` waits for a running scheduler to send.
+const SEND_NOW_WAIT: std::time::Duration = std::time::Duration::from_secs(15 * 60);
+
+/// `post create --now`: sends the new posts under the scheduler lock, so
+/// they are never sent by two processes. When the app or `posta daemon`
+/// holds the lock, the posts (due now) are left to it and this waits for
+/// their result; if that scheduler stops meanwhile, this one takes over.
+async fn send_now(posta: &Posta, out: &Out, posts: &mut [posta_core::Post]) -> Result<()> {
+    async fn refresh(posta: &Posta, posts: &mut [posta_core::Post]) -> Result<()> {
+        for p in posts.iter_mut() {
+            *p = posta.get_post(&p.id).await?;
+        }
+        Ok(())
+    }
+    let deadline = std::time::Instant::now() + SEND_NOW_WAIT;
+    let mut told = false;
+    loop {
+        if let Some(_lock) = posta.scheduler_lock()? {
+            posta.tick().await?;
+            return refresh(posta, posts).await;
+        }
+        if !told && !out.json {
+            eprintln!(
+                "The scheduler is running for this workspace (the Posta app or `posta daemon`); it sends the post. Waiting for the result..."
+            );
+            told = true;
+        }
+        refresh(posta, posts).await?;
+        let waiting = posts
+            .iter()
+            .any(|p| matches!(p.status, PostStatus::Scheduled | PostStatus::Publishing));
+        if !waiting || std::time::Instant::now() >= deadline {
+            return Ok(());
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    }
 }
 
 /// Browser sign-in: print the address, wait for the redirect (or a pasted

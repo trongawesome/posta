@@ -68,6 +68,35 @@ async fn concurrent_refusals_refresh_once() {
     assert!(!e.posta.get_channel(&ch.id).await.unwrap().needs_reconnect);
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn two_processes_refresh_a_rotating_token_once() {
+    // The app and `posta post create --now` (two `Posta`s on one folder,
+    // each with its own in-process lock) both find the token refused. The
+    // second refresh used to send the rotated-away refresh token, get
+    // `invalid_grant` and disconnect the channel.
+    let e = OEnv::new().await;
+    let ch = e.connect().await;
+    let a = e.schedule(&ch.id, "from the app", t0()).await;
+    let b = e.schedule(&ch.id, "from the CLI", t0()).await;
+    let other = open_oauth(
+        e.dir.path(),
+        &e.clock,
+        e.platform.provider(),
+        SchedulerConfig::default(),
+    );
+    e.platform.state.lock().unwrap().refresh_delay_ms = 300;
+    e.platform.expire_access();
+    let (r1, r2) = tokio::join!(e.posta.tick(), other.tick());
+    r1.unwrap();
+    r2.unwrap();
+    for id in [&a.id, &b.id] {
+        let p = e.post(id).await;
+        assert_eq!(p.status, PostStatus::Published, "{:?}", p.error);
+    }
+    assert_eq!(e.platform.refreshes(), 1);
+    assert!(!e.posta.get_channel(&ch.id).await.unwrap().needs_reconnect);
+}
+
 #[tokio::test]
 async fn expiring_token_is_refreshed_before_the_call() {
     let e = OEnv::new().await;

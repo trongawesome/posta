@@ -521,9 +521,10 @@ impl Facebook {
                     Ok(v) => v,
                     // Postiz (facebook.provider.ts:1128-1181): Facebook keeps
                     // no list of backgrounds and retires them, so a refusal
-                    // that names the background, or Facebook's unknown error
-                    // (what a retired id gets), is tried once more without
-                    // it. Never on a sign-in problem.
+                    // (4xx) that names the background is tried once more
+                    // without it. Never on a sign-in problem, never on an
+                    // answer that leaves the outcome unknown (a 5xx or
+                    // Facebook's generic error: `Unknown`, not `BadBody`).
                     Err(ProviderError::BadBody(m)) if is_preset_rejection(&m) => {
                         tracing::warn!(
                             "Facebook refused background {preset}; publishing as plain text: {m}"
@@ -1073,9 +1074,11 @@ pub fn classify(body: &str, status: u16) -> Option<Classified> {
             "The Facebook Page or post this was targeting no longer exists. Reconnect the channel and schedule again",
         );
     }
+    // Postiz: retry. Facebook's generic error does not say whether the
+    // request was carried out, so a publish is never sent again on it.
     if has("Sorry, something went wrong") {
-        return Some(Classified::Retry(
-            "Facebook is temporarily unavailable".into(),
+        return Some(Classified::Unclear(
+            "Facebook answered with its generic error (\"Sorry, something went wrong\")".into(),
         ));
     }
     // Postiz matches the bare text "490" anywhere in the body, which also
@@ -1152,17 +1155,19 @@ fn is_story(settings: &Value) -> bool {
     settings.get("post_type").and_then(Value::as_str) == Some("story")
 }
 
-/// Postiz `isPresetRejection` (facebook.provider.ts:1139-1150), on the
-/// message Posta keeps: Facebook named the background, or answered its
-/// generic unknown error (code 1, which a retired id gets). Sign-in problems
-/// are excluded: most are a reconnect, not `BadBody`, and a 401 keeps
-/// [`classify`]'s own "refused the request" text.
+/// Postiz `isPresetRejection` (facebook.provider.ts:1139-1150), narrowed: only
+/// a refusal (`BadBody`, which a 5xx never is: that is `Unknown`) whose
+/// message names the background field. Postiz also retries on Facebook's
+/// generic "unknown error", but that answer does not say whether the post
+/// was created, so sending it again could publish it twice. Sign-in
+/// problems are excluded: most are a reconnect, not `BadBody`, and a 401
+/// keeps [`classify`]'s own "refused the request" text.
 fn is_preset_rejection(message: &str) -> bool {
     let m = message.to_lowercase();
     if m.contains("access token") || m.contains("refused the request") || m.contains("revoked") {
         return false;
     }
-    m.contains("text_format_preset_id") || m.contains("unknown error")
+    m.contains("text_format_preset_id")
 }
 
 fn file_name(m: &MediaFile) -> String {

@@ -1419,5 +1419,6 @@
   "automation.api.lostKey": "密钥丢了？生成一个新的。",
   "automation.api.tryIt": "在终端中试一试",
   "automation.api.accessKeyPlaceholder": "<访问密钥>",
-  "automation.api.rules": "与助手工具相同的规则同样适用：立即发布、设定不到一分钟后的时间以及删除已排期的帖子都需要 {confirm}。每个端点都在 Posta 源代码的 {file} 中有说明。"
+  "automation.api.rules": "与助手工具相同的规则同样适用：立即发布、设定不到一分钟后的时间以及删除已排期的帖子都需要 {confirm}。每个端点都在 Posta 源代码的 {file} 中有说明。",
+  "schedulerBanner.notSending": "{workspace} 中的帖子未在发送：{reason}"
 }

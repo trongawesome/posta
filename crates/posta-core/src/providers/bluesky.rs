@@ -237,18 +237,9 @@ impl Bluesky {
                 json!({ "root": strong_ref(&r.root)?, "parent": strong_ref(&r.parent)? });
         }
 
-        let url = format!("{service}/xrpc/com.atproto.repo.createRecord");
-        let body = json!({
-            "repo": session.did,
-            "collection": "app.bsky.feed.post",
-            "record": record,
-        });
-        let token = session.access_jwt.clone();
-        let created: Value = self
-            .http
-            .send_json(Effect::Publish, classify, |c| {
-                c.post(&url).bearer_auth(&token).json(&body)
-            })
+        let rkey = record_key(POST_COLLECTION, &post.post_id);
+        let created = self
+            .create_once(&service, &session, POST_COLLECTION, &rkey, record)
             .await?;
         let uri = created.get("uri").and_then(Value::as_str);
         let cid = created.get("cid").and_then(Value::as_str);
@@ -264,6 +255,103 @@ impl Bluesky {
             meta: json!({ "uri": uri, "cid": cid }),
         })
     }
+
+    /// The record `rkey` of `collection` in the signed-in repo, if it
+    /// exists (`com.atproto.repo.getRecord`; one request, no retry). `None`
+    /// for "not found" and for a failed read.
+    async fn get_record(
+        &self,
+        service: &str,
+        session: &Session,
+        collection: &str,
+        rkey: &str,
+    ) -> Option<Value> {
+        let url = format!("{service}/xrpc/com.atproto.repo.getRecord");
+        let r = self
+            .http
+            .send_once(|c| {
+                c.get(&url).bearer_auth(&session.access_jwt).query(&[
+                    ("repo", session.did.as_str()),
+                    ("collection", collection),
+                    ("rkey", rkey),
+                ])
+            })
+            .await
+            .ok()?;
+        if !(200..300).contains(&r.status) {
+            return None;
+        }
+        let v: Value = r.json().ok()?;
+        (v["uri"].is_string() && v["cid"].is_string()).then_some(v)
+    }
+
+    /// `com.atproto.repo.createRecord` with a record key fixed by Posta, so
+    /// the record is created at most once: an existing record under the key
+    /// is the earlier attempt and is returned instead of creating another;
+    /// a failure that may have created it is checked the same way. Bluesky
+    /// refuses a second record under the same key, so a rate-limited request
+    /// is safely sent again (`PublishDeduplicated`).
+    async fn create_once(
+        &self,
+        service: &str,
+        session: &Session,
+        collection: &str,
+        rkey: &str,
+        record: Value,
+    ) -> Result<Value, ProviderError> {
+        if let Some(found) = self.get_record(service, session, collection, rkey).await {
+            return Ok(found);
+        }
+        let url = format!("{service}/xrpc/com.atproto.repo.createRecord");
+        let body = json!({
+            "repo": session.did,
+            "collection": collection,
+            "rkey": rkey,
+            "record": record,
+        });
+        let token = session.access_jwt.clone();
+        let created = self
+            .http
+            .send_json::<Value, _>(Effect::PublishDeduplicated, classify, |c| {
+                c.post(&url).bearer_auth(&token).json(&body)
+            })
+            .await;
+        match created {
+            Ok(v) => Ok(v),
+            Err(e @ (ProviderError::RefreshToken | ProviderError::Disconnected(_))) => Err(e),
+            Err(e) => match self.get_record(service, session, collection, rkey).await {
+                Some(found) => Ok(found),
+                None => Err(e),
+            },
+        }
+    }
+}
+
+const POST_COLLECTION: &str = "app.bsky.feed.post";
+const REPOST_COLLECTION: &str = "app.bsky.feed.repost";
+
+/// The base-32 alphabet of TIDs (atproto "Record Key" / "TID" specs).
+const TID_CHARS: &[u8; 32] = b"234567abcdefghijklmnopqrstuvwxyz";
+
+/// A record key fixed by `key` (Posta's post id, or what is reposted), so
+/// every attempt of the same post writes the same record. Shaped as a TID,
+/// which is what the `app.bsky.feed.post` and `app.bsky.feed.repost`
+/// lexicons declare (`"key": "tid"`): 13 base-32 characters for a 64-bit
+/// number whose top bit is 0, a 53-bit microsecond time and a 10-bit clock
+/// id. Both come from a SHA-256 of the key; the time falls in 2023-2024, so
+/// it never sorts after a key the platform makes for a new record.
+pub fn record_key(collection: &str, key: &str) -> String {
+    use sha2::{Digest, Sha256};
+    let h = Sha256::digest(format!("posta:{collection}:{key}").as_bytes());
+    let n = u64::from_be_bytes(h[..8].try_into().expect("8 bytes"));
+    const BASE_US: u64 = 1_672_531_200_000_000; // 2023-01-01T00:00:00Z
+    let micros = BASE_US + (n >> 19) % (1u64 << 45);
+    let clock = n & 0x3ff;
+    let v = (micros << 10) | clock;
+    (0..13)
+        .rev()
+        .map(|i| TID_CHARS[((v >> (i * 5)) & 31) as usize] as char)
+        .collect()
 }
 
 fn secret(s: &Secrets, key: &str) -> Result<String, ProviderError> {
@@ -639,7 +727,8 @@ impl Provider for Bluesky {
     /// Postiz `agent.repost(uri, cid)` (bluesky.provider.ts:974): a
     /// `app.bsky.feed.repost` record `{subject: {uri, cid}, createdAt}`
     /// made with `com.atproto.repo.createRecord` (`@atproto/api`
-    /// `Agent.repost`). Signs in like `post`. Addition (0.16).
+    /// `Agent.repost`). Signs in like `post`. The record key comes from the
+    /// reposted post, so an account reposts it at most once. Addition (0.16).
     async fn repost(
         &self,
         _ctx: &ProviderContext,
@@ -655,22 +744,14 @@ impl Provider for Bluesky {
                 &secret(secrets, "password")?,
             )
             .await?;
-        let url = format!("{service}/xrpc/com.atproto.repo.createRecord");
-        let body = json!({
-            "repo": session.did,
-            "collection": "app.bsky.feed.repost",
-            "record": {
-                "$type": "app.bsky.feed.repost",
-                "subject": subject,
-                "createdAt": chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
-            },
+        let record = json!({
+            "$type": REPOST_COLLECTION,
+            "subject": subject,
+            "createdAt": chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
         });
-        let token = session.access_jwt.clone();
-        let created: Value = self
-            .http
-            .send_json(Effect::Publish, classify, |c| {
-                c.post(&url).bearer_auth(&token).json(&body)
-            })
+        let rkey = record_key(REPOST_COLLECTION, &target.id);
+        let created = self
+            .create_once(&service, &session, REPOST_COLLECTION, &rkey, record)
             .await?;
         if created.get("uri").and_then(Value::as_str).is_none() {
             return Err(ProviderError::Unknown(

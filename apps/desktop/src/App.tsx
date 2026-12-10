@@ -11,6 +11,7 @@ import { FirstRun } from "./screens/FirstRun";
 import { Media } from "./screens/Media";
 import { Settings } from "./screens/Settings";
 import { WorkspaceSwitchHost } from "./components/WorkspaceSwitcher";
+import { SchedulerBanner } from "./components/SchedulerBanner";
 import { requestSwitch } from "./lib/workspaceApi";
 import { t } from "./i18n";
 
@@ -96,7 +97,7 @@ function Shell() {
   return (
     <div className="flex h-full">
       <Sidebar route={route} channelFilter={channelFilter} onChannelFilter={setChannelFilter} />
-      <main className="flex min-w-0 flex-1 flex-col">{main}</main>
+      <main className="flex min-w-0 flex-1 flex-col"><SchedulerBanner />{main}</main>
       {composer && <Composer key={composer.postId ?? composer.setId ?? "new"} request={composer} onClose={() => setComposer(null)} onOpen={setComposer} />}
       <WorkspaceSwitchHost editorOpen={!!composer} />
     </div>

@@ -58,6 +58,8 @@ pub struct State {
     pub finalize_calls: u32,
     /// `check_after` (seconds) in every `processing` answer.
     pub check_after: Option<u64>,
+    /// Delay of every refresh answer (milliseconds).
+    pub refresh_delay_ms: u64,
 }
 
 #[derive(Clone)]
@@ -100,6 +102,7 @@ impl Platform {
             check_calls: 0,
             finalize_calls: 0,
             check_after: None,
+            refresh_delay_ms: 0,
         }));
 
         let st = state.clone();
@@ -108,6 +111,7 @@ impl Platform {
             .respond_with(move |req: &Request| {
                 let f = form(req);
                 let mut s = st.lock().unwrap();
+                let mut delay = 0;
                 s.token_forms.push(f.clone());
                 match f.get("grant_type").map(String::as_str) {
                     Some("authorization_code") => {
@@ -135,6 +139,7 @@ impl Platform {
                                 .set_body_json(json!({"error": "invalid_grant"}));
                         }
                         s.refreshes += 1;
+                        delay = s.refresh_delay_ms;
                     }
                     _ => {
                         return ResponseTemplate::new(400)
@@ -144,12 +149,14 @@ impl Platform {
                 s.generation += 1;
                 s.access = format!("access-{}", s.generation);
                 s.refresh = format!("refresh-{}", s.generation);
-                ResponseTemplate::new(200).set_body_json(json!({
-                    "access_token": s.access,
-                    "refresh_token": s.refresh,
-                    "expires_in": s.expires_in,
-                    "token_type": "bearer",
-                }))
+                ResponseTemplate::new(200)
+                    .set_body_json(json!({
+                        "access_token": s.access,
+                        "refresh_token": s.refresh,
+                        "expires_in": s.expires_in,
+                        "token_type": "bearer",
+                    }))
+                    .set_delay(std::time::Duration::from_millis(delay))
             })
             .mount(&server)
             .await;

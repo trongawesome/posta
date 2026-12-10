@@ -311,7 +311,12 @@ impl IgGraph<'_> {
             let status = v["status"].as_str().unwrap_or_default();
             return Err(match (self.classify)(status, 200) {
                 Some(Classified::Disconnect(m)) => ProviderError::Disconnected(m),
-                Some(Classified::BadBody(m) | Classified::Retry(m) | Classified::RefreshToken(m)) => {
+                Some(
+                    Classified::BadBody(m)
+                    | Classified::Retry(m)
+                    | Classified::Unclear(m)
+                    | Classified::RefreshToken(m),
+                ) => {
                     ProviderError::BadBody(m)
                 }
                 None if !status.is_empty() && status != code => {
@@ -402,6 +407,12 @@ impl IgGraph<'_> {
                     _ => Err(ProviderError::BadBody(m)),
                 }
             }
+            // A 5xx or an unknown error: never published again, but a
+            // container Instagram reports as published settles it.
+            Err(ProviderError::Unknown(m)) => match self.container_status(creation_id).await {
+                Ok(s) if s == "PUBLISHED" => Ok(self.published_release(creation_id).await),
+                _ => Err(ProviderError::Unknown(m)),
+            },
             Err(e) => Err(e),
         }
     }
@@ -1199,9 +1210,11 @@ pub fn classify(body: &str, status: u16) -> Option<Classified> {
     let has = |s: &str| body.contains(s);
     let lower = body.to_lowercase();
     let bad = |s: &str| Some(Classified::BadBody(s.into()));
+    // Postiz: retry. The answer does not say whether the request was
+    // carried out, so a publish is never sent again on it.
     if has("An unknown error occurred") {
-        return Some(Classified::Retry(
-            "Instagram had an unknown error, please try again later".into(),
+        return Some(Classified::Unclear(
+            "Instagram had an unknown error".into(),
         ));
     }
     if has("2207081") {

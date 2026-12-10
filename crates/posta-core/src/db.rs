@@ -205,6 +205,7 @@ CREATE INDEX post_tags_tag ON post_tags(tag_id);
     crate::automation::AUTOMATION_MIGRATION,
     MEDIA_DETAILS_AND_LINKS,
     crate::plugs::PLUGS_MIGRATION,
+    crate::scheduler::CLAIM_OWNER_MIGRATION,
 ];
 
 /// Migration 6: channel organization (`channel_org.rs`). Self-contained:

@@ -1521,5 +1521,6 @@
   "automation.api.lostKey": "¿Perdiste la clave? Crea una nueva.",
   "automation.api.tryIt": "Pruébala en una terminal",
   "automation.api.accessKeyPlaceholder": "<clave de acceso>",
-  "automation.api.rules": "Se aplican las mismas reglas que en las herramientas para asistentes: publicar de inmediato, elegir una hora a menos de un minuto y eliminar una publicación programada requieren {confirm}. Cada endpoint está descrito en {file}, en el código fuente de Posta."
+  "automation.api.rules": "Se aplican las mismas reglas que en las herramientas para asistentes: publicar de inmediato, elegir una hora a menos de un minuto y eliminar una publicación programada requieren {confirm}. Cada endpoint está descrito en {file}, en el código fuente de Posta.",
+  "schedulerBanner.notSending": "Las publicaciones de {workspace} no se están enviando: {reason}"
 }

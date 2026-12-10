@@ -144,9 +144,16 @@ impl Mastodon {
             body["in_reply_to_id"] = json!(id);
         }
         let url = format!("{base}/api/v1/statuses");
+        // Mastodon keeps the status made with an `Idempotency-Key` (for about
+        // an hour, per account) and answers it again for a repeat. The key is
+        // Posta's post id, stored with the post, so it is the same for every
+        // attempt and after a restart; a plug reply sends its own id. A
+        // repeat is still never sent after a 5xx or a broken connection: the
+        // first request may still be running, and the key is saved only when
+        // it ends.
         let v: Value = self
             .http
-            .send_json(Effect::Publish, classify, |c| {
+            .send_json(Effect::PublishDeduplicated, classify, |c| {
                 c.post(&url)
                     .bearer_auth(&token)
                     .header("Idempotency-Key", &post.post_id)

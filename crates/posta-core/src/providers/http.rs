@@ -1,15 +1,32 @@
 //! Shared HTTP helper with Postiz's retry and error classification rule
-//! (`SocialAbstract.fetch`):
+//! (`SocialAbstract.fetch`), made safe for requests that publish:
 //!
 //! * 2xx: success.
 //! * After 3 retries (4 requests in total), any further failure is `BadBody`.
-//! * 429, a 500 the provider does not classify, or a body mentioning
-//!   `rate_limit_exceeded` / `Rate limit`: wait (5 s by default) and retry.
-//! * Provider classification `Retry`: wait and retry.
+//! * [`Effect::Safe`] (reads, sign-ins, uploads): 429, a 500 the provider
+//!   does not classify, or a body mentioning `rate_limit_exceeded` /
+//!   `Rate limit`: wait (5 s by default) and retry. Provider classification
+//!   `Retry` or `Unclear`: wait and retry.
 //! * Provider classification `Disconnect`: `Disconnected`.
 //! * 401 (unless the provider classifies it otherwise) or classification
 //!   `RefreshToken`: `RefreshToken`.
 //! * Anything else: `BadBody` with the provider's message or the platform's.
+//!
+//! Requests that create something ([`Effect::Publish`],
+//! [`Effect::PublishDeduplicated`]) are never sent again when the first one
+//! may have been acted on (`docs/CONTRACT.md`, "Publish at most once"):
+//!
+//! * Any 5xx answer is `Unknown`: a server or gateway error says nothing
+//!   about whether the post was created before it.
+//! * A transport failure after the connection was made is `Unknown`.
+//! * Classification `Unclear` (an "unknown error" answer) is `Unknown`.
+//! * A rate limit (429 or the texts above) is a refusal. With
+//!   `PublishDeduplicated` it is waited out and sent again (the platform
+//!   recognises the repeat); with `Publish` it is `BadBody` ("not published,
+//!   try later"), never re-sent automatically.
+//! * Classification `Retry` on any other answer below 500 is a refusal the
+//!   provider recognised (Meta's "media not ready", LinkedIn's "Unable to
+//!   obtain activity"): sent again after the wait, as in Postiz.
 //!
 //! Transport failures (no HTTP status) are classified by whether the request
 //! could have reached the platform; see [`Effect`].
@@ -28,8 +45,14 @@ use crate::clock::{Sleeper, TokioSleeper};
 pub enum Classified {
     RefreshToken(String),
     BadBody(String),
+    /// The platform refused the request and it may be sent again (nothing
+    /// was created).
     Retry(String),
     Disconnect(String),
+    /// An error answer that does not say whether the platform acted on the
+    /// request (Meta's "unknown error"). Retried for a safe request;
+    /// `Unknown` for a publish.
+    Unclear(String),
 }
 
 /// Provider hook, like Postiz's `handleErrors(body, status)`.
@@ -45,10 +68,24 @@ pub enum Effect {
     /// Reads, sign-ins, media uploads: safe to repeat, so a transport failure
     /// is `Retryable`.
     Safe,
-    /// The publish itself. A transport failure after the connection was made
-    /// (timeout, reset, unreadable response) is `Unknown`: the platform may
-    /// have published the post.
+    /// The publish itself, or anything else that creates something people
+    /// see (a comment, a repost). Never sent twice: a 5xx answer or a
+    /// transport failure after the connection was made (timeout, reset,
+    /// unreadable response) is `Unknown`, since the platform may have
+    /// published the post; a rate limit is `BadBody`.
     Publish,
+    /// A publish the platform recognises when it is repeated (Mastodon's
+    /// `Idempotency-Key`, a Bluesky record with a fixed key, X's one repost
+    /// per account and post): like `Publish`, except that a rate limit (a
+    /// refusal) is waited out and the request sent again.
+    PublishDeduplicated,
+}
+
+impl Effect {
+    /// The request creates something on the platform.
+    pub fn publishes(self) -> bool {
+        self != Effect::Safe
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -149,7 +186,7 @@ impl HttpClient {
                         Effect::Safe => {
                             ProviderError::Retryable(format!("could not read the response: {e}"))
                         }
-                        Effect::Publish => ProviderError::Unknown(format!(
+                        Effect::Publish | Effect::PublishDeduplicated => ProviderError::Unknown(format!(
                             "the platform accepted the request but the response could not be read: {e}"
                         )),
                     });
@@ -165,6 +202,14 @@ impl HttpClient {
             }
 
             let text = String::from_utf8_lossy(&body).into_owned();
+            // A publish answered with a server or gateway error may have
+            // gone out before the error: never send it again.
+            if effect.publishes() && (500..600).contains(&status) {
+                return Err(ProviderError::Unknown(format!(
+                    "the platform answered HTTP {status} ({}), so it is not known whether it went out",
+                    platform_message(&text)
+                )));
+            }
             if retries >= self.max_retries {
                 return Err(ProviderError::BadBody(format!(
                     "{last_message} (HTTP {status}: {})",
@@ -177,8 +222,28 @@ impl HttpClient {
                 || (status == 500 && classified.is_none())
                 || text.contains("rate_limit_exceeded")
                 || text.contains("Rate limit");
-            if rate_limited || matches!(classified, Some(Classified::Retry(_))) {
-                if let Some(Classified::Retry(m)) = &classified {
+            if effect.publishes() {
+                if let Some(Classified::Unclear(m)) = &classified {
+                    return Err(ProviderError::Unknown(format!(
+                        "{m} (HTTP {status}), so it is not known whether it went out"
+                    )));
+                }
+                if rate_limited && effect == Effect::Publish {
+                    let m = match &classified {
+                        Some(Classified::Retry(m) | Classified::BadBody(m)) => m.clone(),
+                        _ => format!(
+                            "The platform refused it because too many requests were sent (HTTP {status})"
+                        ),
+                    };
+                    return Err(ProviderError::BadBody(format!(
+                        "{}. Nothing was published; try again later",
+                        m.trim_end_matches('.')
+                    )));
+                }
+            }
+            let unclear = matches!(classified, Some(Classified::Unclear(_)));
+            if rate_limited || unclear || matches!(classified, Some(Classified::Retry(_))) {
+                if let Some(Classified::Retry(m) | Classified::Unclear(m)) = &classified {
                     last_message = m.clone();
                 } else {
                     last_message = format!("Rate limited or server error (HTTP {status})");
@@ -215,7 +280,7 @@ impl HttpClient {
             Effect::Safe => {
                 ProviderError::BadBody(format!("unexpected response from the platform: {e}"))
             }
-            Effect::Publish => ProviderError::Unknown(format!(
+            Effect::Publish | Effect::PublishDeduplicated => ProviderError::Unknown(format!(
                 "the platform accepted the post but returned an unexpected response: {e}"
             )),
         })

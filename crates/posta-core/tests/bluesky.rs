@@ -5,7 +5,7 @@ mod common;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use posta_core::providers::bluesky::Bluesky;
+use posta_core::providers::bluesky::{self, Bluesky};
 use posta_core::providers::http::HttpClient;
 use posta_core::*;
 use serde_json::{Value, json};
@@ -521,4 +521,170 @@ async fn handles_in_posts_become_mention_facets() {
         }])
     );
     assert_eq!(&text[4..22], "@alice.bsky.social");
+}
+
+// ------------------------------------------------- publish at most once
+
+/// The first createRecord creates the record and answers `status`.
+struct Flaky {
+    created: Arc<AtomicUsize>,
+    status: u16,
+}
+impl Respond for Flaky {
+    fn respond(&self, _: &Request) -> ResponseTemplate {
+        let n = self.created.fetch_add(1, Ordering::SeqCst) + 1;
+        if n == 1 {
+            return ResponseTemplate::new(self.status).set_body_string("upstream timed out");
+        }
+        ResponseTemplate::new(200).set_body_json(json!({
+            "uri": format!("at://did:plc:abc/app.bsky.feed.post/rkey{n}"), "cid": format!("cid{n}"),
+        }))
+    }
+}
+
+/// Publishes once through a createRecord that fails with `status` after
+/// creating the record; getRecord finds it afterwards when `readable`.
+async fn publish_with_flaky_create(status: u16, readable: bool) -> (MockServer, usize, Post) {
+    let s = server().await;
+    let created = Arc::new(AtomicUsize::new(0));
+    Mock::given(method("POST"))
+        .and(path("/xrpc/com.atproto.repo.createRecord"))
+        .respond_with(Flaky {
+            created: created.clone(),
+            status,
+        })
+        .mount(&s)
+        .await;
+    let seen = created.clone();
+    Mock::given(method("GET"))
+        .and(path("/xrpc/com.atproto.repo.getRecord"))
+        .respond_with(move |req: &Request| {
+            let rkey = req
+                .url
+                .query_pairs()
+                .find(|(k, _)| k == "rkey")
+                .map(|(_, v)| v.into_owned())
+                .unwrap_or_default();
+            if readable && seen.load(Ordering::SeqCst) > 0 {
+                ResponseTemplate::new(200).set_body_json(json!({
+                    "uri": format!("at://did:plc:abc/app.bsky.feed.post/{rkey}"),
+                    "cid": "cid-first", "value": {},
+                }))
+            } else {
+                ResponseTemplate::new(400).set_body_json(json!({
+                    "error": "RecordNotFound", "message": "Could not locate record"
+                }))
+            }
+        })
+        .mount(&s)
+        .await;
+    let dir = tempfile::tempdir().unwrap();
+    let p = posta(dir.path(), RecordingSleeper::new());
+    let ch = p.add_channel("bluesky", fields(&s.uri())).await.unwrap();
+    let post = p
+        .create_post(NewPost {
+            channel_ids: vec![ch.id],
+            content: "hello once".into(),
+            mode: PostMode::Now,
+            ..Default::default()
+        })
+        .await
+        .unwrap()
+        .remove(0);
+    p.tick().await.unwrap();
+    p.tick().await.unwrap();
+    let post = p.get_post(&post.id).await.unwrap();
+    (s, created.load(Ordering::SeqCst), post)
+}
+
+#[tokio::test]
+async fn publish_answered_with_a_5xx_is_never_sent_again() {
+    // The review's probe: createRecord created the post, then answered 500
+    // (sent again before the fix) or 504 (a plain failure before the fix,
+    // which could be scheduled again by hand).
+    for status in [500, 502, 503, 504] {
+        let (_s, requests, post) = publish_with_flaky_create(status, false).await;
+        assert_eq!(requests, 1, "HTTP {status}: createRecord sent once");
+        assert_eq!(post.status, PostStatus::NeedsReview, "HTTP {status}");
+        let err = post.error.unwrap();
+        assert!(err.contains("Check the account"), "{err}");
+        assert!(err.contains(&format!("HTTP {status}")), "{err}");
+    }
+}
+
+#[tokio::test]
+async fn publish_answered_with_a_5xx_but_created_is_published() {
+    let (s, requests, post) = publish_with_flaky_create(500, true).await;
+    assert_eq!(requests, 1);
+    assert_eq!(post.status, PostStatus::Published, "{:?}", post.error);
+    let rkey = bluesky::record_key("app.bsky.feed.post", &post.id);
+    assert_eq!(
+        post.release_url.as_deref(),
+        Some(format!("https://bsky.app/profile/me.bsky.social/post/{rkey}").as_str())
+    );
+    let sent = bodies(&s, "/xrpc/com.atproto.repo.createRecord").await;
+    assert_eq!(sent[0]["rkey"], json!(rkey), "Posta fixes the record key");
+}
+
+#[tokio::test]
+async fn record_already_there_is_not_created_again() {
+    // A repeat (a crash before the answer was saved, a post sent again by
+    // hand): the record under the post's key is the earlier attempt.
+    let s = server().await;
+    Mock::given(method("GET"))
+        .and(path("/xrpc/com.atproto.repo.getRecord"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "uri": "at://did:plc:abc/app.bsky.feed.post/3kexisting22", "cid": "cid-old", "value": {},
+        })))
+        .mount(&s)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/xrpc/com.atproto.repo.createRecord"))
+        .respond_with(Records(AtomicUsize::new(0)))
+        .expect(0)
+        .mount(&s)
+        .await;
+    let dir = tempfile::tempdir().unwrap();
+    let p = posta(dir.path(), RecordingSleeper::new());
+    let ch = p.add_channel("bluesky", fields(&s.uri())).await.unwrap();
+    let post = p
+        .create_post(NewPost {
+            channel_ids: vec![ch.id],
+            content: "hi".into(),
+            mode: PostMode::Now,
+            ..Default::default()
+        })
+        .await
+        .unwrap()
+        .remove(0);
+    p.tick().await.unwrap();
+    let got = p.get_post(&post.id).await.unwrap();
+    assert_eq!(got.status, PostStatus::Published);
+    assert_eq!(
+        got.release_url.as_deref(),
+        Some("https://bsky.app/profile/me.bsky.social/post/3kexisting22")
+    );
+}
+
+#[test]
+fn record_keys_are_fixed_tids() {
+    const CHARS: &str = "234567abcdefghijklmnopqrstuvwxyz";
+    let a = bluesky::record_key("app.bsky.feed.post", "post-1");
+    assert_eq!(a, bluesky::record_key("app.bsky.feed.post", "post-1"));
+    assert_ne!(a, bluesky::record_key("app.bsky.feed.post", "post-2"));
+    assert_ne!(a, bluesky::record_key("app.bsky.feed.repost", "post-1"));
+    for k in ["a", "b", "c", "a-much-longer-id-1234567890"] {
+        let t = bluesky::record_key("app.bsky.feed.post", k);
+        // TID syntax: 13 characters of the sortable base-32 alphabet, the
+        // top bit 0.
+        assert_eq!(t.len(), 13, "{t}");
+        let v = t.chars().fold(0u64, |acc, c| {
+            (acc << 5) | CHARS.find(c).expect("TID character") as u64
+        });
+        assert!("234567abcdefghij".contains(t.chars().next().unwrap()), "{t}");
+        // A microsecond time from 2023 on, before mid-2024.
+        let micros = v >> 10;
+        assert!(micros >= 1_672_531_200_000_000, "{t}");
+        assert!(micros < 1_672_531_200_000_000 + (1u64 << 45), "{t}");
+    }
 }

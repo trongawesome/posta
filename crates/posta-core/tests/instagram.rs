@@ -1296,7 +1296,7 @@ fn classification_follows_postiz_handle_errors() {
     // Postiz instagram.ts:135-140.
     assert!(matches!(
         classify("An unknown error occurred", 500),
-        Some(Retry(_))
+        Some(Unclear(_))
     ));
     assert_eq!(c("x 2207042 x"), Some(BadBody("Instagram allows 100 posts in 24 hours through its API, and this account has reached that limit. Try again later".into())));
     assert_eq!(

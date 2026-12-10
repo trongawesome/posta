@@ -1470,5 +1470,6 @@
   "automation.api.lostKey": "Schlüssel verloren? Erzeugen Sie einen neuen.",
   "automation.api.tryIt": "Im Terminal ausprobieren",
   "automation.api.accessKeyPlaceholder": "<Zugriffsschlüssel>",
-  "automation.api.rules": "Es gelten dieselben Regeln wie für die Assistenten-Werkzeuge: Sofortiges Posten, eine Uhrzeit weniger als eine Minute in der Zukunft und das Löschen eines geplanten Beitrags erfordern {confirm}. Jeder Endpunkt ist in {file} im Quellcode von Posta beschrieben."
+  "automation.api.rules": "Es gelten dieselben Regeln wie für die Assistenten-Werkzeuge: Sofortiges Posten, eine Uhrzeit weniger als eine Minute in der Zukunft und das Löschen eines geplanten Beitrags erfordern {confirm}. Jeder Endpunkt ist in {file} im Quellcode von Posta beschrieben.",
+  "schedulerBanner.notSending": "Beiträge in {workspace} werden nicht gesendet: {reason}"
 }

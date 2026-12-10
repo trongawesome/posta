@@ -93,7 +93,11 @@ pub fn run() {
                     app: app.handle().clone(),
                     targets,
                 });
-                workspace_commands::start_all(workspaces, &shown, &posta, sink)
+                let handle = app.handle().clone();
+                let on_state: workspace_commands::OnSchedulerState = std::sync::Arc::new(move || {
+                    let _ = handle.emit(workspace_commands::SCHEDULER_STATE_EVENT, ());
+                });
+                workspace_commands::start_all(workspaces, &shown, &posta, sink, on_state)
             };
 
             // The window in the saved theme's colours before the page paints.
@@ -227,6 +231,7 @@ pub fn run() {
             composer_commands::link_clicks,
             composer_commands::link_preview,
             workspace_commands::workspaces,
+            workspace_commands::scheduler_problems,
             workspace_commands::create_workspace,
             workspace_commands::update_workspace,
             workspace_commands::switch_workspace,

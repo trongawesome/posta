@@ -928,7 +928,9 @@ async fn a_create_with_an_unknown_outcome_is_never_repeated() {
     e.checks(10).await;
     let got = e.post(&p.id).await;
     assert_eq!(got.status, PostStatus::NeedsReview, "{:?}", got.error);
-    assert!(got.error.unwrap().contains("may have already published"));
+    // The unknown finalize is settled at once (it used to wait for the
+    // next check, which then said "may have already published").
+    assert!(got.error.unwrap().contains("did not return its id"));
     // Postiz's arm/confirm guard (linkedin.provider.ts:902-912, 1022-1030).
     assert_eq!(e.li.requests_to("POST", "/rest/posts").await.len(), 1);
 }

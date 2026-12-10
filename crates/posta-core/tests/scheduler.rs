@@ -397,7 +397,10 @@ async fn publishing_at_startup_becomes_needs_review() {
         h.abort();
     }
 
-    // A new process starts the scheduler on the same data.
+    // A new process starts the scheduler on the same data, once the first
+    // one has stopped confirming its claim.
+    clock.advance(chrono::Duration::from_std(posta_core::scheduler::CLAIM_STALE).unwrap());
+    clock.advance(chrono::Duration::seconds(1));
     let second_mock = std::sync::Arc::new(MockProvider::new());
     let second = open_at(
         dir.path(),
@@ -413,6 +416,158 @@ async fn publishing_at_startup_becomes_needs_review() {
     assert_eq!(got.status, PostStatus::NeedsReview);
     assert!(got.error.unwrap().contains("stopped while sending"));
     assert_eq!(second_mock.attempts(), 0, "never re-sent");
+}
+
+#[tokio::test]
+async fn a_send_in_progress_elsewhere_is_not_taken_for_interrupted() {
+    // `posta post create --now` (one process) is sending when the app's
+    // scheduler (another) starts: the app used to mark the post
+    // needs_review, and the sender then overwrote that with its result.
+    let dir = tempfile::tempdir().unwrap();
+    let clock = MockClock::new(t0());
+    let sender_mock = std::sync::Arc::new(MockProvider::new());
+    let sender = open_at(
+        dir.path(),
+        clock.clone(),
+        sender_mock.clone(),
+        SchedulerConfig::default(),
+    );
+    let mut f = Fields::new();
+    f.insert("name".into(), serde_json::json!("A"));
+    let ch = sender.add_channel("mock", f).await.unwrap();
+    let p = sender
+        .create_post(NewPost {
+            channel_ids: vec![ch.id.clone()],
+            content: "x".into(),
+            publish_at: Some(t0()),
+            mode: PostMode::Schedule,
+            ..Default::default()
+        })
+        .await
+        .unwrap()
+        .remove(0);
+    sender_mock.push(MockBehavior::Delay(Duration::from_millis(600)));
+    let handles = sender.dispatch_due().await.unwrap();
+    for _ in 0..100 {
+        if sender.get_post(&p.id).await.unwrap().status == PostStatus::Publishing {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+
+    let app_mock = std::sync::Arc::new(MockProvider::new());
+    let app = open_at(
+        dir.path(),
+        clock.clone(),
+        app_mock.clone(),
+        SchedulerConfig::default(),
+    );
+    app.run_scheduler(tokio::time::sleep(Duration::from_millis(200)))
+        .await
+        .unwrap();
+    assert_eq!(
+        app.get_post(&p.id).await.unwrap().status,
+        PostStatus::Publishing,
+        "a fresh claim of a live process is left alone"
+    );
+    for h in handles {
+        h.await.unwrap();
+    }
+    let got = app.get_post(&p.id).await.unwrap();
+    assert_eq!(got.status, PostStatus::Published, "{:?}", got.error);
+    assert_eq!(sender_mock.attempts() + app_mock.attempts(), 1);
+}
+
+#[tokio::test]
+async fn a_result_after_a_takeover_does_not_overwrite_it() {
+    // The sender stopped confirming its claim (it hung for longer than
+    // CLAIM_STALE); another scheduler marked the post for review. A late
+    // answer of the sender must not turn it back into something else.
+    let dir = tempfile::tempdir().unwrap();
+    let clock = MockClock::new(t0());
+    let sender_mock = std::sync::Arc::new(MockProvider::new());
+    let sender = open_at(
+        dir.path(),
+        clock.clone(),
+        sender_mock.clone(),
+        SchedulerConfig::default(),
+    );
+    let mut f = Fields::new();
+    f.insert("name".into(), serde_json::json!("A"));
+    let ch = sender.add_channel("mock", f).await.unwrap();
+    let p = sender
+        .create_post(NewPost {
+            channel_ids: vec![ch.id.clone()],
+            content: "x".into(),
+            publish_at: Some(t0()),
+            mode: PostMode::Schedule,
+            ..Default::default()
+        })
+        .await
+        .unwrap()
+        .remove(0);
+    sender_mock.push(MockBehavior::Delay(Duration::from_millis(500)));
+    let handles = sender.dispatch_due().await.unwrap();
+    for _ in 0..100 {
+        if sender.get_post(&p.id).await.unwrap().status == PostStatus::Publishing {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    clock.advance(chrono::Duration::from_std(posta_core::scheduler::CLAIM_STALE).unwrap());
+    clock.advance(chrono::Duration::seconds(1));
+    let other = open_at(
+        dir.path(),
+        clock.clone(),
+        std::sync::Arc::new(MockProvider::new()),
+        SchedulerConfig::default(),
+    );
+    assert_eq!(other.recover_interrupted().await.unwrap(), 1);
+    for h in handles {
+        h.await.unwrap();
+    }
+    let got = other.get_post(&p.id).await.unwrap();
+    assert_eq!(got.status, PostStatus::NeedsReview, "{:?}", got.error);
+}
+
+#[tokio::test]
+async fn scheduler_stops_when_its_lock_file_is_removed() {
+    let dir = tempfile::tempdir().unwrap();
+    let e = open_at(
+        dir.path(),
+        MockClock::new(t0()),
+        std::sync::Arc::new(MockProvider::new()),
+        SchedulerConfig::default(),
+    );
+    let lock = e.scheduler_lock().unwrap().unwrap();
+    assert!(lock.still_held());
+    let run = e.run_scheduler_locked(
+        lock,
+        tokio::time::sleep(Duration::from_secs(20)),
+        Duration::from_millis(50),
+    );
+    let remove = async {
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        std::fs::remove_file(dir.path().join("scheduler.lock")).unwrap();
+        // Without the check a second scheduler could lock a new file now.
+        assert!(e.scheduler_lock().unwrap().is_some());
+    };
+    let (r, ()) = tokio::time::timeout(Duration::from_secs(5), async {
+        tokio::join!(run, remove)
+    })
+    .await
+    .expect("stopped well before its shutdown");
+    let err = r.unwrap_err().to_string();
+    assert!(err.contains("lock file"), "{err}");
+    // Recorded for the fronts (the app's banner, `posta workspaces list`).
+    let problem = posta_core::scheduler_state::scheduler_problem(dir.path()).unwrap();
+    assert!(problem.reason.contains("lock file"), "{problem:?}");
+    // A scheduler that starts clears it.
+    let lock = e.scheduler_lock().unwrap().unwrap();
+    e.run_scheduler_locked(lock, async {}, Duration::from_secs(1))
+        .await
+        .unwrap();
+    assert!(posta_core::scheduler_state::scheduler_problem(dir.path()).is_none());
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

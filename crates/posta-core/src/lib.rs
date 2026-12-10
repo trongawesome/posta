@@ -25,6 +25,7 @@ pub mod oauth;
 pub mod plugs;
 pub mod providers;
 pub mod scheduler;
+pub mod scheduler_state;
 pub mod secrets;
 pub mod series;
 pub mod text;
@@ -150,6 +151,9 @@ pub(crate) struct Inner {
     pub(crate) automation: automation::State,
     /// Analytics results kept for an hour (`analytics.rs`).
     pub(crate) analytics_cache: analytics::Cache,
+    /// Names this `Posta` on the posts it claims (`scheduler`): the
+    /// process id and a random part, new at every open.
+    pub(crate) owner: String,
 }
 
 /// Secret-store key of the media bucket settings.
@@ -216,6 +220,7 @@ impl Posta {
                 mail_sender: Mutex::new(None),
                 automation: automation::State::default(),
                 analytics_cache: analytics::Cache::default(),
+                owner: format!("{}-{}", std::process::id(), Uuid::new_v4().simple()),
             }),
         })
     }

@@ -36,6 +36,13 @@ use crate::notifier::{self, NoticeSink, OpenTarget};
 /// `posta daemon`) tries again.
 pub const RETRY_LOCK_EVERY: Duration = Duration::from_secs(30);
 
+/// Sent (no payload) when a workspace's scheduler stops or starts; the
+/// window then asks `scheduler_problems` again.
+pub const SCHEDULER_STATE_EVENT: &str = "scheduler-state";
+
+/// Called when a workspace's scheduler state changes.
+pub type OnSchedulerState = Arc<dyn Fn() + Send + Sync>;
+
 #[derive(Debug, Clone, Deserialize)]
 pub struct CreateWorkspaceArgs {
     pub workspace: WorkspaceInput,
@@ -149,6 +156,7 @@ pub struct Runners {
     /// The workspace the window shows.
     pub shown_id: String,
     sink: Arc<dyn NoticeSink>,
+    on_state: OnSchedulerState,
     map: Mutex<HashMap<String, Runner>>,
 }
 
@@ -158,6 +166,7 @@ fn start_runner(
     workspaces: &Workspaces,
     shown_id: &str,
     sink: Arc<dyn NoticeSink>,
+    on_state: OnSchedulerState,
 ) -> Runner {
     let (stop, rx) = watch::channel(false);
     let scheduler = {
@@ -168,11 +177,18 @@ fn start_runner(
             let shutdown = async move {
                 let _ = rx.wait_for(|v| *v).await;
             };
-            if let Err(e) = posta
-                .run_scheduler_exclusive(shutdown, RETRY_LOCK_EVERY)
-                .await
-            {
+            // The scheduler records why it stopped (`scheduler_state`), and
+            // clears it when it starts; the window shows it as a banner.
+            let started = on_state.clone();
+            let notify_start = async move {
+                tokio::time::sleep(Duration::from_millis(500)).await;
+                started();
+            };
+            let run = posta.run_scheduler_exclusive(shutdown, RETRY_LOCK_EVERY);
+            let (result, ()) = tokio::join!(run, notify_start);
+            if let Err(e) = result {
                 eprintln!("posta: the scheduler of workspace {id} stopped with an error: {e}");
+                on_state();
             }
         })
     };
@@ -202,6 +218,7 @@ pub fn start_all(
     shown: &WorkspaceInfo,
     shown_posta: &Posta,
     sink: Arc<dyn NoticeSink>,
+    on_state: OnSchedulerState,
 ) -> Runners {
     let list = workspaces.list().unwrap_or_else(|_| vec![shown.clone()]);
     let mut map = HashMap::new();
@@ -217,17 +234,29 @@ pub fn start_all(
                         w.name(),
                         w.path.display()
                     );
+                    posta_core::scheduler_state::record_scheduler_problem(
+                        &w.path,
+                        &format!("its data could not be opened ({e})"),
+                    );
                     continue;
                 }
             }
         };
-        let r = start_runner(posta, w.id(), &workspaces, shown.id(), sink.clone());
+        let r = start_runner(
+            posta,
+            w.id(),
+            &workspaces,
+            shown.id(),
+            sink.clone(),
+            on_state.clone(),
+        );
         map.insert(w.id().to_string(), r);
     }
     Runners {
         shown_id: shown.id().to_string(),
         workspaces,
         sink,
+        on_state,
         map: Mutex::new(map),
     }
 }
@@ -246,6 +275,7 @@ impl Runners {
             &self.workspaces,
             &self.shown_id,
             self.sink.clone(),
+            self.on_state.clone(),
         );
         if let Some(old) = self.lock().insert(id.to_string(), r) {
             old.stop();
@@ -346,6 +376,47 @@ pub mod ops {
     pub async fn delete(ws: &Workspaces, id: &str) -> CmdResult<WorkspaceInfo> {
         ws.delete(id).await.map_err(message)
     }
+
+    /// The workspaces whose posts are not being sent, with why.
+    pub fn scheduler_problems(ws: &Workspaces) -> CmdResult<Vec<SchedulerProblemView>> {
+        let list = ws.list().map_err(message)?;
+        Ok(list
+            .into_iter()
+            .filter_map(|w| {
+                let p = posta_core::scheduler_state::scheduler_problem(&w.path)?;
+                Some(SchedulerProblemView {
+                    message: posta_core::scheduler_state::problem_sentence(w.name(), &p.reason),
+                    workspace_id: w.id().to_string(),
+                    workspace_name: w.name().to_string(),
+                    reason: p.reason,
+                    at: p.at,
+                })
+            })
+            .collect())
+    }
+}
+
+/// A workspace whose scheduler is not running, for the window's banner.
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SchedulerProblemView {
+    pub workspace_id: String,
+    pub workspace_name: String,
+    pub reason: String,
+    /// "Posts in <workspace> are not being sent: <reason>".
+    pub message: String,
+    pub at: chrono::DateTime<chrono::Utc>,
+}
+
+/// Why posts of some workspaces are not being sent (empty when every
+/// scheduler runs, or waits for a `posta daemon` that sends).
+#[tauri::command]
+pub async fn scheduler_problems(
+    runners: State<'_, Runners>,
+    args: NoArgs,
+) -> CmdResult<Vec<SchedulerProblemView>> {
+    let _ = args;
+    ops::scheduler_problems(&runners.workspaces)
 }
 
 #[tauri::command]

@@ -15,6 +15,25 @@ use serde_json::json;
 #[derive(Default)]
 struct Shown(Mutex<Vec<(Notice, OpenTarget)>>);
 
+#[test]
+fn a_workspace_that_is_not_sending_is_reported_with_its_name() {
+    let root = tempfile::tempdir().unwrap();
+    let ws = Workspaces::at(root.path());
+    assert!(ops::scheduler_problems(&ws).unwrap().is_empty());
+    posta_core::scheduler_state::record_scheduler_problem(
+        root.path(),
+        "its data could not be opened (disk full)",
+    );
+    let v = serde_json::to_value(ops::scheduler_problems(&ws).unwrap()).unwrap();
+    assert_eq!(v[0]["workspaceId"], "default");
+    assert_eq!(
+        v[0]["message"],
+        "Posts in Default are not being sent: its data could not be opened (disk full)"
+    );
+    posta_core::scheduler_state::clear_scheduler_problem(root.path());
+    assert!(ops::scheduler_problems(&ws).unwrap().is_empty());
+}
+
 impl NoticeSink for Shown {
     fn show(&self, n: &Notice, t: OpenTarget) {
         self.0.lock().unwrap().push((n.clone(), t));

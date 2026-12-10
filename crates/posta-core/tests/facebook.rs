@@ -1356,6 +1356,7 @@ fn error_texts_map_like_postiz() {
         Some(Classified::Disconnect(_)) => "reconnect",
         Some(Classified::BadBody(_)) => "bad",
         Some(Classified::Retry(_)) => "retry",
+        Some(Classified::Unclear(_)) => "unclear",
         Some(Classified::RefreshToken(_)) => "refresh",
         None => "none",
     };
@@ -1390,7 +1391,7 @@ fn error_texts_map_like_postiz() {
             400,
             "reconnect",
         ),
-        ("Sorry, something went wrong", 500, "retry"),
+        ("Sorry, something went wrong", 500, "unclear"),
     ];
     for (text, status, want) in cases {
         let c = facebook::classify(&body(1, 0, text), *status);
@@ -1667,6 +1668,43 @@ async fn refused_background_is_dropped_and_the_post_goes_out_as_text() {
         json_body(&feed[1]),
         json!({"message": "Hello", "published": true})
     );
+}
+
+#[tokio::test]
+async fn background_post_with_an_unknown_error_is_sent_once() {
+    // Facebook's unknown error (HTTP 500, code 1) does not say whether the
+    // post was created: before the fix it was sent 4 times with the
+    // background and once more without it.
+    for (status, text) in [
+        (500, "An unknown error has occurred."),
+        (400, "Sorry, something went wrong"),
+        (503, "(#2) Service temporarily unavailable"),
+    ] {
+        let fb = Fb::new().await;
+        let ch = fb.connect().await;
+        Mock::given(method("POST"))
+            .and(path("/v27.0/p1/feed"))
+            .respond_with(fb_error(status, text, 1, None))
+            .mount(&fb.graph)
+            .await;
+        let p = fb
+            .create(now_post(
+                &ch.id,
+                "Hello",
+                vec![],
+                json!({"text_format_preset_id": PRESET}),
+            ))
+            .await
+            .remove(0);
+        fb.settle(&[&p.id], 3).await;
+        let got = fb.post(&p.id).await;
+        assert_eq!(got.status, PostStatus::NeedsReview, "{text}: {:?}", got.error);
+        assert_eq!(
+            fb.requests("POST", "/v27.0/p1/feed").await.len(),
+            1,
+            "{text}: sent once"
+        );
+    }
 }
 
 #[tokio::test]
