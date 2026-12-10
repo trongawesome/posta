@@ -77,6 +77,7 @@ Version 1 scope, decided 2026-12-10: everything that works locally or with a key
 | Auto-post from RSS | Queued | Medium | |
 | Outgoing webhooks on publish | Queued | Small | |
 | Local HTTP API | Queued | Medium | Loopback only |
+| Open Posta in a browser (local web access) | Later | Medium | User decision 2026-12-10: native app first |
 | More MCP tools (analytics, upload from URL, connect channel) | Queued | Small | |
 | Upload media from a URL | Queued | Small | |
 | Media search by file name | Queued | Small | |
