@@ -420,3 +420,105 @@ async fn deleting_removes_folder_and_keychain_entries_only_of_that_workspace() {
     assert_eq!(def.channels().await.unwrap().len(), 1);
     assert!(root.path().join("posta.db").exists());
 }
+
+/// Review finding B: a workspace folder without its marker file (a
+/// registry entry added by hand, or a folder restored from a backup without
+/// `workspace.json`) was given the Default workspace's keychain service, and
+/// deleting it deleted the Default workspace's AI key, bucket and app
+/// sign-in secrets.
+#[tokio::test]
+async fn a_folder_without_its_marker_never_reaches_default_secrets() {
+    let root = tempfile::tempdir().unwrap();
+    let chain = FakeKeychain::default();
+    let default_store = chain.store_for(root.path());
+    let mut s = Secrets::new();
+    s.insert("key".into(), json!("sk-default"));
+    for name in ["ai-keys", "media-bucket", "oauth-app:x"] {
+        default_store.set(name, &s).unwrap();
+    }
+    std::fs::write(
+        root.path().join(REGISTRY_FILE),
+        r#"{"version":1,"current":"default","workspaces":[{"id":"client-b","name":"Client B"}]}"#,
+    )
+    .unwrap();
+    let ws = Workspaces::at(root.path());
+    let info = ws.get("client-b").unwrap();
+    std::fs::create_dir_all(&info.path).unwrap();
+
+    // Its service comes from where the folder is.
+    assert_eq!(keychain_service(&info.path), "posta.workspace.client-b");
+    assert!(chain.store_for(&info.path).get("ai-keys").unwrap().is_none());
+
+    // It is neither opened nor deleted.
+    let err = Posta::open(&info.path).err().expect("refused");
+    assert!(err.to_string().contains("workspace.json"), "{err}");
+    let err = ws
+        .delete_with("client-b", |d| chain.store_for(d))
+        .await
+        .unwrap_err();
+    assert!(err.to_string().contains("repair"), "{err}");
+    assert!(info.path.exists());
+    for name in ["ai-keys", "media-bucket", "oauth-app:x"] {
+        assert!(default_store.get(name).unwrap().is_some(), "{name} kept");
+    }
+
+    // A marker naming another workspace is refused the same way.
+    std::fs::write(
+        info.path.join("workspace.json"),
+        r#"{"id":"someone-else"}"#,
+    )
+    .unwrap();
+    assert!(Posta::open(&info.path).is_err());
+    assert!(
+        ws.delete_with("client-b", |d| chain.store_for(d))
+            .await
+            .is_err()
+    );
+    for name in ["ai-keys", "media-bucket", "oauth-app:x"] {
+        assert!(default_store.get(name).unwrap().is_some(), "{name} kept");
+    }
+}
+
+/// `posta workspaces repair` writes the marker again; the workspace then
+/// opens and deletes with its own keychain entries only.
+#[tokio::test]
+async fn repairing_the_marker_lets_the_workspace_open_and_go() {
+    let root = tempfile::tempdir().unwrap();
+    let chain = FakeKeychain::default();
+    let default_store = chain.store_for(root.path());
+    let mut s = Secrets::new();
+    s.insert("key".into(), json!("sk-default"));
+    default_store.set("ai-keys", &s).unwrap();
+    let ws = Workspaces::at(root.path());
+    let a = ws.create(input("Client A")).unwrap();
+    std::fs::remove_file(a.path.join("workspace.json")).unwrap();
+    assert!(Posta::open(&a.path).is_err());
+
+    assert!(ws.repair("default").is_err());
+    ws.repair(a.id()).unwrap();
+    drop(open(&a.path, &chain));
+    chain.store_for(&a.path).set("ai-keys", &s).unwrap();
+    ws.delete_with(a.id(), |d| chain.store_for(d))
+        .await
+        .unwrap();
+    assert!(chain.names(&keychain_service(&a.path)).is_empty());
+    assert!(default_store.get("ai-keys").unwrap().is_some());
+}
+
+/// Standalone `--data-dir` folders and the data root keep the Default
+/// service; a folder inside a `workspaces` folder never has it.
+#[test]
+fn the_keychain_service_follows_the_folder() {
+    let root = tempfile::tempdir().unwrap();
+    assert_eq!(keychain_service(root.path()), "posta");
+    let standalone = root.path().join("elsewhere").join("my-posta");
+    assert_eq!(keychain_service(&standalone), "posta");
+    let inside = root.path().join("workspaces").join("abc123");
+    assert_eq!(keychain_service(&inside), "posta.workspace.abc123");
+    std::fs::create_dir_all(&inside).unwrap();
+    assert_eq!(keychain_service(&inside), "posta.workspace.abc123");
+    // A folder there that Posta did not make is not opened.
+    let odd = root.path().join("workspaces").join("Not An Id");
+    assert_ne!(keychain_service(&odd), "posta");
+    assert!(Posta::open(&odd).is_err());
+}

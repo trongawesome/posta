@@ -1,4 +1,5 @@
-//! SQLite storage with embedded, versioned migrations (`PRAGMA user_version`).
+//! SQLite storage with embedded migrations, recorded by name in the
+//! `schema_migrations` table (see [`migrate`]).
 
 use std::path::Path;
 
@@ -6,12 +7,44 @@ use chrono::{DateTime, SecondsFormat, Utc};
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde_json::Value;
 
-use crate::error::Result;
+use crate::error::{Error, Result};
 use crate::types::{Channel, Media, MediaRef, Post, PostStatus, SendFrom};
 
-/// Each entry moves the schema up one version. Never edit a shipped entry.
-pub(crate) const MIGRATIONS: &[&str] = &[
-    r#"
+/// One schema step. `name` is its identity for ever: once a step has
+/// shipped, never rename, edit, reorder or remove it. To change the schema,
+/// append a new step: `Migration::new("a_new_unique_name", SQL)`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Migration {
+    pub name: &'static str,
+    pub sql: &'static str,
+}
+
+impl Migration {
+    pub const fn new(name: &'static str, sql: &'static str) -> Self {
+        Self { name, sql }
+    }
+}
+
+/// Every schema step, in the order they are applied. Applied steps are
+/// recorded by name in `schema_migrations`; `PRAGMA user_version` is also
+/// set to the number applied, for older tools. Append only (see
+/// [`Migration`]); `shipped_migrations_keep_their_names_and_order` pins the
+/// list.
+pub(crate) const MIGRATIONS: &[Migration] = &[
+    Migration::new("initial", INITIAL),
+    Migration::new("pending_publishing", PENDING_PUBLISHING),
+    Migration::new("pending_check_ramp", PENDING_CHECK_RAMP),
+    Migration::new("mention_cache", MENTION_CACHE),
+    Migration::new("series_library_tags", SERIES_LIBRARY_TAGS),
+    Migration::new("channel_organization", CHANNEL_ORGANIZATION),
+    Migration::new("media_names", MEDIA_NAMES),
+    Migration::new("automation", crate::automation::AUTOMATION_MIGRATION),
+    Migration::new("media_details_and_links", MEDIA_DETAILS_AND_LINKS),
+    Migration::new("plugs", crate::plugs::PLUGS_MIGRATION),
+];
+
+/// The first schema (0.1).
+const INITIAL: &str = r#"
 CREATE TABLE channels (
     id              TEXT PRIMARY KEY,
     provider        TEXT NOT NULL,
@@ -80,8 +113,9 @@ CREATE TABLE settings (
     key   TEXT PRIMARY KEY,
     value TEXT NOT NULL
 );
-"#,
-    r#"
+"#;
+
+const PENDING_PUBLISHING: &str = r#"
 -- Asynchronous publishing: the platform accepted the post and is processing
 -- it. `pending_data` is the provider's opaque state; the post stays
 -- `publishing` and is polled until `pending_checks` reaches the cap.
@@ -101,8 +135,9 @@ CREATE TABLE hosted_media (
     post_id    TEXT NOT NULL,
     created_at TEXT NOT NULL
 );
-"#,
-    r#"
+"#;
+
+const PENDING_CHECK_RAMP: &str = r#"
 -- Pending posts are checked on a ramp (2, 3, 5 ... seconds, then the
 -- interval). `pending_waited_ms` is the waiting scheduled so far, measured
 -- against the time budget; a restart does not add to it. Posts already
@@ -110,12 +145,12 @@ CREATE TABLE hosted_media (
 ALTER TABLE posts ADD COLUMN pending_waited_ms INTEGER NOT NULL DEFAULT 0;
 UPDATE posts SET pending_waited_ms = (pending_checks + 1) * 20000
  WHERE pending_data IS NOT NULL;
-"#,
-    r#"
+"#;
+
+const MENTION_CACHE: &str = r#"
 -- Accounts found by mention searches, per platform (provider id), offered
 -- again for later searches whose text they contain (Postiz's `mentions`
 -- table, integration.repository.ts getMentions / insertMentions).
--- Self-contained: touches no other table, so it can move to any position.
 CREATE TABLE IF NOT EXISTS mention_cache (
     platform   TEXT NOT NULL,
     id         TEXT NOT NULL,
@@ -125,8 +160,9 @@ CREATE TABLE IF NOT EXISTS mention_cache (
     found_at   TEXT NOT NULL,
     PRIMARY KEY (platform, id)
 );
-"#,
-    r#"
+"#;
+
+const SERIES_LIBRARY_TAGS: &str = r#"
 -- Recurring posts. A series keeps the post to repeat (`template`, a NewPost
 -- as JSON), the rule (`rule`, a Repeat as JSON) and its first time
 -- (`anchor`). Occurrences are real posts, created one at a time:
@@ -199,17 +235,9 @@ CREATE TABLE post_tags (
     PRIMARY KEY (group_id, tag_id)
 );
 CREATE INDEX post_tags_tag ON post_tags(tag_id);
-"#,
-    CHANNEL_ORGANIZATION,
-    MEDIA_NAMES,
-    crate::automation::AUTOMATION_MIGRATION,
-    MEDIA_DETAILS_AND_LINKS,
-    crate::plugs::PLUGS_MIGRATION,
-];
+"#;
 
-/// Migration 6: channel organization (`channel_org.rs`). Self-contained:
-/// it only adds a table and nullable columns to `channels`, so it can be
-/// renumbered when merged with other migrations.
+/// Channel organization (`channel_org.rs`).
 pub(crate) const CHANNEL_ORGANIZATION: &str = r#"
 -- Customer groups (Postiz "customers"): named groups of channels.
 CREATE TABLE customers (
@@ -227,17 +255,15 @@ ALTER TABLE channels ADD COLUMN time_slots TEXT;
 ALTER TABLE channels ADD COLUMN customer_id TEXT REFERENCES customers(id) ON DELETE SET NULL;
 "#;
 
-/// Media file names (additions 0.9, `calendar.rs`). Self-contained: one
-/// nullable column, so it can be renumbered when merged with other
-/// migrations. Files imported before it have no name (NULL).
+/// Media file names (additions 0.9, `calendar.rs`). Files imported before
+/// it have no name (NULL).
 pub(crate) const MEDIA_NAMES: &str = r#"
 -- The file's name when it was imported (the stored copy is named by id).
 ALTER TABLE media ADD COLUMN name TEXT;
 "#;
 
 /// Media details and links (additions 0.13, `media_details.rs`,
-/// `links/`). Self-contained: two nullable columns and a new table, so it
-/// can be renumbered when merged with other migrations.
+/// `links/`).
 pub(crate) const MEDIA_DETAILS_AND_LINKS: &str = r#"
 -- A video's cover: an image from the library, or a frame (milliseconds).
 ALTER TABLE media ADD COLUMN thumbnail_id TEXT;
@@ -257,10 +283,30 @@ pub fn open(path: &Path) -> Result<Connection> {
     let conn = Connection::open(path)?;
     register_functions(&conn)?;
     conn.busy_timeout(std::time::Duration::from_secs(10))?;
-    conn.pragma_update(None, "journal_mode", "WAL")?;
-    conn.pragma_update(None, "foreign_keys", "ON")?;
-    migrate(&conn)?;
-    Ok(conn)
+    // SQLite answers "busy" without waiting in a few cases (switching a new
+    // file to WAL while another program does the same, WAL recovery), so
+    // the setup is tried again for a while; `migrate` rolls back on error.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    loop {
+        let setup = (|| -> Result<()> {
+            conn.pragma_update(None, "journal_mode", "WAL")?;
+            conn.pragma_update(None, "foreign_keys", "ON")?;
+            migrate(&conn)
+        })();
+        match setup {
+            Err(Error::Db(e)) if is_busy(&e) && std::time::Instant::now() < deadline => {
+                std::thread::sleep(std::time::Duration::from_millis(25));
+            }
+            other => return other.map(|()| conn),
+        }
+    }
+}
+
+fn is_busy(e: &rusqlite::Error) -> bool {
+    matches!(
+        e.sqlite_error_code(),
+        Some(rusqlite::ErrorCode::DatabaseBusy | rusqlite::ErrorCode::DatabaseLocked)
+    )
 }
 
 /// SQL functions for search (additions 0.9). `posta_text(html)`: a post's
@@ -281,15 +327,275 @@ pub fn register_functions(conn: &Connection) -> Result<()> {
     Ok(())
 }
 
+/// Brings the schema up to date.
+///
+/// Applied steps are recorded by name in `schema_migrations`, so a step is
+/// never skipped or run twice whatever its position. A name this build does
+/// not know means a newer Posta wrote the data: opening is refused
+/// ([`Error::NewerData`]).
+///
+/// A database from before the table (only `PRAGMA user_version = N`) is
+/// taken as "the first N steps of [`MIGRATIONS`] are applied", but checked:
+/// a step counts as applied only if every table, column and index it
+/// creates exists. A step with something missing (a database opened by a
+/// build that numbered its steps differently) is applied again, creating
+/// only what is missing, and logged. Steps after N are applied the same
+/// careful way.
+///
+/// Runs under `BEGIN IMMEDIATE` and reads the state again inside it, so
+/// programs opening the same database at once wait for each other.
 pub fn migrate(conn: &Connection) -> Result<()> {
-    let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
-    for (i, sql) in MIGRATIONS.iter().enumerate().skip(version as usize) {
-        let tx = conn.unchecked_transaction()?;
-        tx.execute_batch(sql)?;
-        tx.pragma_update(None, "user_version", (i + 1) as i64)?;
-        tx.commit()?;
+    // Fast path, without the write lock: everything known is applied.
+    if table_exists(conn, "schema_migrations")? {
+        let applied = applied_names(conn)?;
+        check_known(&applied)?;
+        if MIGRATIONS.iter().all(|m| applied.contains(m.name)) {
+            return Ok(());
+        }
+    } else if user_version(conn)? > MIGRATIONS.len() as i64 {
+        return Err(Error::NewerData);
     }
+    conn.execute_batch("BEGIN IMMEDIATE")?;
+    match migrate_locked(conn) {
+        Ok(()) => {
+            conn.execute_batch("COMMIT")?;
+            Ok(())
+        }
+        Err(e) => {
+            let _ = conn.execute_batch("ROLLBACK");
+            Err(e)
+        }
+    }
+}
+
+fn migrate_locked(conn: &Connection) -> Result<()> {
+    let now = ts(Utc::now());
+    let record = |name: &str| -> Result<()> {
+        conn.execute(
+            "INSERT OR IGNORE INTO schema_migrations (name, applied_at) VALUES (?1, ?2)",
+            params![name, now],
+        )?;
+        Ok(())
+    };
+    if table_exists(conn, "schema_migrations")? {
+        let applied = applied_names(conn)?;
+        check_known(&applied)?;
+        for m in MIGRATIONS.iter().filter(|m| !applied.contains(m.name)) {
+            conn.execute_batch(m.sql)?;
+            record(m.name)?;
+        }
+    } else {
+        let version = user_version(conn)?;
+        if version > MIGRATIONS.len() as i64 {
+            return Err(Error::NewerData);
+        }
+        let assumed = version.max(0) as usize;
+        conn.execute_batch(SCHEMA_MIGRATIONS_TABLE)?;
+        for (i, m) in MIGRATIONS.iter().enumerate() {
+            if assumed == 0 {
+                // A new database: nothing to check.
+                conn.execute_batch(m.sql)?;
+            } else {
+                let missing = apply_missing(conn, m, i < assumed)?;
+                if i < assumed && !missing.is_empty() {
+                    tracing::warn!(
+                        "database schema repaired: step {} ({}) was recorded as applied but {} missing; created now",
+                        m.name,
+                        i + 1,
+                        missing.join(", ")
+                    );
+                }
+            }
+            record(m.name)?;
+        }
+    }
+    let n: i64 = conn.query_row("SELECT COUNT(*) FROM schema_migrations", [], |r| r.get(0))?;
+    conn.pragma_update(None, "user_version", n)?;
     Ok(())
+}
+
+const SCHEMA_MIGRATIONS_TABLE: &str = "CREATE TABLE IF NOT EXISTS schema_migrations (
+    name       TEXT PRIMARY KEY,
+    applied_at TEXT NOT NULL
+);";
+
+fn user_version(conn: &Connection) -> Result<i64> {
+    Ok(conn.query_row("PRAGMA user_version", [], |r| r.get(0))?)
+}
+
+fn applied_names(conn: &Connection) -> Result<std::collections::HashSet<String>> {
+    let mut stmt = conn.prepare("SELECT name FROM schema_migrations")?;
+    let names = stmt
+        .query_map([], |r| r.get::<_, String>(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    Ok(names)
+}
+
+fn check_known(applied: &std::collections::HashSet<String>) -> Result<()> {
+    match applied
+        .iter()
+        .find(|n| !MIGRATIONS.iter().any(|m| m.name == n.as_str()))
+    {
+        Some(unknown) => {
+            tracing::error!("database has schema step {unknown:?}, unknown to this build");
+            Err(Error::NewerData)
+        }
+        None => Ok(()),
+    }
+}
+
+fn table_exists(conn: &Connection, name: &str) -> Result<bool> {
+    Ok(conn
+        .query_row(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?1",
+            params![name],
+            |_| Ok(()),
+        )
+        .optional()?
+        .is_some())
+}
+
+fn index_exists(conn: &Connection, name: &str) -> Result<bool> {
+    Ok(conn
+        .query_row(
+            "SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = ?1",
+            params![name],
+            |_| Ok(()),
+        )
+        .optional()?
+        .is_some())
+}
+
+fn column_exists(conn: &Connection, table: &str, column: &str) -> Result<bool> {
+    Ok(conn
+        .query_row(
+            "SELECT 1 FROM pragma_table_info(?1) WHERE name = ?2",
+            params![table, column],
+            |_| Ok(()),
+        )
+        .optional()?
+        .is_some())
+}
+
+/// What one statement of a step creates.
+#[derive(Debug, PartialEq, Eq)]
+enum Creates {
+    Table(String),
+    Column(String, String),
+    Index(String),
+    /// A statement that creates nothing (it changes data).
+    Nothing,
+}
+
+/// Reads the object a statement creates: `CREATE TABLE [IF NOT EXISTS] t`,
+/// `CREATE [UNIQUE] INDEX [IF NOT EXISTS] i`, `ALTER TABLE t ADD [COLUMN] c`.
+fn creates(stmt: &str) -> Creates {
+    let words: Vec<String> = stmt
+        .split(|c: char| c.is_whitespace() || c == '(')
+        .filter(|w| !w.is_empty())
+        .take(8)
+        .map(|w| w.trim_matches('"').to_string())
+        .collect();
+    let up: Vec<String> = words.iter().map(|w| w.to_ascii_uppercase()).collect();
+    let at = |i: usize| up.get(i).map(String::as_str).unwrap_or("");
+    let skip_if_not_exists = |i: usize| {
+        if at(i) == "IF" && at(i + 1) == "NOT" && at(i + 2) == "EXISTS" {
+            i + 3
+        } else {
+            i
+        }
+    };
+    let word = |i: usize| words.get(i).cloned().unwrap_or_default();
+    match (at(0), at(1)) {
+        ("CREATE", "TABLE") => Creates::Table(word(skip_if_not_exists(2))),
+        ("CREATE", "INDEX") => Creates::Index(word(skip_if_not_exists(2))),
+        ("CREATE", "UNIQUE") if at(2) == "INDEX" => Creates::Index(word(skip_if_not_exists(3))),
+        ("ALTER", "TABLE") if at(3) == "ADD" => {
+            let c = if at(4) == "COLUMN" { 5 } else { 4 };
+            Creates::Column(word(2), word(c))
+        }
+        _ => Creates::Nothing,
+    }
+}
+
+/// Splits SQL into statements at `;`, leaving out `--` comments. Quotes
+/// are respected. (Enough for migration scripts: no triggers.)
+fn statements(sql: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut cur = String::new();
+    let mut chars = sql.chars().peekable();
+    let mut quote: Option<char> = None;
+    while let Some(c) = chars.next() {
+        match quote {
+            Some(q) => {
+                cur.push(c);
+                if c == q {
+                    quote = None;
+                }
+            }
+            None => match c {
+                '\'' | '"' => {
+                    quote = Some(c);
+                    cur.push(c);
+                }
+                '-' if chars.peek() == Some(&'-') => {
+                    for n in chars.by_ref() {
+                        if n == '\n' {
+                            cur.push('\n');
+                            break;
+                        }
+                    }
+                }
+                ';' => {
+                    if !cur.trim().is_empty() {
+                        out.push(cur.trim().to_string());
+                    }
+                    cur.clear();
+                }
+                _ => cur.push(c),
+            },
+        }
+    }
+    if !cur.trim().is_empty() {
+        out.push(cur.trim().to_string());
+    }
+    out
+}
+
+/// Applies the parts of step `m` that are missing from the database and
+/// returns what was missing. Statements that create nothing (data changes)
+/// run only when something was missing, or, for a step that creates
+/// nothing at all, when it is not `assumed` applied.
+fn apply_missing(conn: &Connection, m: &Migration, assumed: bool) -> Result<Vec<String>> {
+    let stmts = statements(m.sql);
+    let mut missing = Vec::new();
+    let mut creates_any = false;
+    for s in &stmts {
+        let absent = match creates(s) {
+            Creates::Table(t) => (!table_exists(conn, &t)?).then(|| format!("table {t}")),
+            Creates::Index(i) => (!index_exists(conn, &i)?).then(|| format!("index {i}")),
+            Creates::Column(t, c) => {
+                (!column_exists(conn, &t, &c)?).then(|| format!("column {t}.{c}"))
+            }
+            Creates::Nothing => continue,
+        };
+        creates_any = true;
+        if let Some(what) = absent {
+            conn.execute_batch(s)?;
+            missing.push(what);
+        }
+    }
+    let run_data = if creates_any {
+        !missing.is_empty()
+    } else {
+        !assumed
+    };
+    if run_data {
+        for s in stmts.iter().filter(|s| creates(s) == Creates::Nothing) {
+            conn.execute_batch(s)?;
+        }
+    }
+    Ok(missing)
 }
 
 pub fn schema_version(conn: &Connection) -> Result<i64> {
@@ -456,8 +762,8 @@ mod tests {
     #[test]
     fn library_and_series_tables_join_an_existing_database() {
         let c = Connection::open_in_memory().unwrap();
-        for (i, sql) in MIGRATIONS.iter().take(3).enumerate() {
-            c.execute_batch(sql).unwrap();
+        for (i, m) in MIGRATIONS.iter().take(3).enumerate() {
+            c.execute_batch(m.sql).unwrap();
             c.pragma_update(None, "user_version", (i + 1) as i64)
                 .unwrap();
         }
@@ -496,8 +802,8 @@ mod tests {
     #[test]
     fn posts_pending_before_the_ramp_keep_their_budget() {
         let c = Connection::open_in_memory().unwrap();
-        for (i, sql) in MIGRATIONS.iter().take(2).enumerate() {
-            c.execute_batch(sql).unwrap();
+        for (i, m) in MIGRATIONS.iter().take(2).enumerate() {
+            c.execute_batch(m.sql).unwrap();
             c.pragma_update(None, "user_version", (i + 1) as i64)
                 .unwrap();
         }
@@ -525,17 +831,16 @@ mod tests {
     }
 
     /// The automation migration (feeds, webhooks) upgrades a database built
-    /// from every earlier step, keeps its data, and can run again (as when
-    /// it is renumbered at a merge).
+    /// from every earlier step, keeps its data, and can run again.
     #[test]
     fn automation_tables_join_an_existing_database() {
         let c = Connection::open_in_memory().unwrap();
         let pos = MIGRATIONS
             .iter()
-            .position(|s| *s == crate::automation::AUTOMATION_MIGRATION)
+            .position(|m| m.sql == crate::automation::AUTOMATION_MIGRATION)
             .unwrap();
-        for (i, sql) in MIGRATIONS.iter().take(pos).enumerate() {
-            c.execute_batch(sql).unwrap();
+        for (i, m) in MIGRATIONS.iter().take(pos).enumerate() {
+            c.execute_batch(m.sql).unwrap();
             c.pragma_update(None, "user_version", (i + 1) as i64)
                 .unwrap();
         }
@@ -580,10 +885,10 @@ mod tests {
         let c = Connection::open_in_memory().unwrap();
         let pos = MIGRATIONS
             .iter()
-            .position(|s| *s == MEDIA_DETAILS_AND_LINKS)
+            .position(|m| m.sql == MEDIA_DETAILS_AND_LINKS)
             .unwrap();
-        for (i, sql) in MIGRATIONS.iter().take(pos).enumerate() {
-            c.execute_batch(sql).unwrap();
+        for (i, m) in MIGRATIONS.iter().take(pos).enumerate() {
+            c.execute_batch(m.sql).unwrap();
             c.pragma_update(None, "user_version", (i + 1) as i64)
                 .unwrap();
         }
@@ -627,10 +932,10 @@ mod tests {
         let c = Connection::open_in_memory().unwrap();
         let pos = MIGRATIONS
             .iter()
-            .position(|s| *s == crate::plugs::PLUGS_MIGRATION)
+            .position(|m| m.sql == crate::plugs::PLUGS_MIGRATION)
             .unwrap();
-        for (i, sql) in MIGRATIONS.iter().take(pos).enumerate() {
-            c.execute_batch(sql).unwrap();
+        for (i, m) in MIGRATIONS.iter().take(pos).enumerate() {
+            c.execute_batch(m.sql).unwrap();
             c.pragma_update(None, "user_version", (i + 1) as i64)
                 .unwrap();
         }
@@ -672,8 +977,8 @@ mod tests {
     #[test]
     fn mention_cache_migrates_from_version_three() {
         let c = Connection::open_in_memory().unwrap();
-        for (i, sql) in MIGRATIONS.iter().take(3).enumerate() {
-            c.execute_batch(sql).unwrap();
+        for (i, m) in MIGRATIONS.iter().take(3).enumerate() {
+            c.execute_batch(m.sql).unwrap();
             c.pragma_update(None, "user_version", (i + 1) as i64)
                 .unwrap();
         }
@@ -687,13 +992,201 @@ mod tests {
         .unwrap();
         let mention_sql = MIGRATIONS
             .iter()
-            .find(|s| s.contains("mention_cache"))
-            .unwrap();
-        // Running it again (as when renumbered at a merge) changes nothing.
+            .find(|m| m.name == "mention_cache")
+            .unwrap()
+            .sql;
+        // Running it again changes nothing.
         c.execute_batch(mention_sql).unwrap();
         let n: i64 = c
             .query_row("SELECT COUNT(*) FROM mention_cache", [], |r| r.get(0))
             .unwrap();
         assert_eq!(n, 1);
+    }
+
+    /// The names and order of every shipped step. A step that ships is
+    /// added here; reordering, renaming or removing one fails this test.
+    #[test]
+    fn shipped_migrations_keep_their_names_and_order() {
+        let names: Vec<&str> = MIGRATIONS.iter().map(|m| m.name).collect();
+        assert_eq!(
+            names,
+            [
+                "initial",
+                "pending_publishing",
+                "pending_check_ramp",
+                "mention_cache",
+                "series_library_tags",
+                "channel_organization",
+                "media_names",
+                "automation",
+                "media_details_and_links",
+                "plugs",
+            ]
+        );
+        let unique: std::collections::HashSet<_> = names.iter().collect();
+        assert_eq!(unique.len(), names.len(), "names are unique");
+    }
+
+    /// Every table, column and index of the schema, to compare.
+    fn schema(c: &Connection) -> Vec<String> {
+        let mut out = Vec::new();
+        let mut objs = c
+            .prepare(
+                "SELECT type, name, tbl_name FROM sqlite_master \
+                 WHERE name NOT LIKE 'sqlite_%' ORDER BY type, name",
+            )
+            .unwrap();
+        let rows: Vec<(String, String, String)> = objs
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+            .unwrap()
+            .map(|r| r.unwrap())
+            .collect();
+        for (kind, name, table) in rows {
+            out.push(format!("{kind} {name}"));
+            if kind == "table" {
+                let mut cols = c
+                    .prepare("SELECT name FROM pragma_table_info(?1)")
+                    .unwrap();
+                let mut cols: Vec<String> = cols
+                    .query_map(params![table], |r| r.get(0))
+                    .unwrap()
+                    .map(|r| r.unwrap())
+                    .collect();
+                cols.sort();
+                out.push(format!("  {name}: {}", cols.join(",")));
+            }
+        }
+        out
+    }
+
+    fn fresh_schema() -> Vec<String> {
+        let c = Connection::open_in_memory().unwrap();
+        migrate(&c).unwrap();
+        schema(&c)
+    }
+
+    /// A database made from the first `n` steps the way builds before
+    /// `schema_migrations` did (only `user_version`).
+    fn legacy_db(n: usize) -> Connection {
+        let c = Connection::open_in_memory().unwrap();
+        for (i, m) in MIGRATIONS.iter().take(n).enumerate() {
+            c.execute_batch(m.sql).unwrap();
+            c.pragma_update(None, "user_version", (i + 1) as i64)
+                .unwrap();
+        }
+        c
+    }
+
+    #[test]
+    fn a_fresh_database_records_every_step_by_name() {
+        let c = Connection::open_in_memory().unwrap();
+        migrate(&c).unwrap();
+        let names = applied_names(&c).unwrap();
+        assert_eq!(names.len(), MIGRATIONS.len());
+        assert!(MIGRATIONS.iter().all(|m| names.contains(m.name)));
+        assert_eq!(schema_version(&c).unwrap(), MIGRATIONS.len() as i64);
+        // Opening again changes nothing.
+        let before = schema(&c);
+        migrate(&c).unwrap();
+        assert_eq!(schema(&c), before);
+    }
+
+    /// Every database an earlier build can have left (user_version 1..N)
+    /// ends with exactly the full schema.
+    #[test]
+    fn every_historical_prefix_upgrades_to_the_full_schema() {
+        let full = fresh_schema();
+        for n in 1..=MIGRATIONS.len() {
+            let c = legacy_db(n);
+            migrate(&c).unwrap();
+            assert_eq!(schema(&c), full, "from user_version {n}");
+            assert_eq!(applied_names(&c).unwrap().len(), MIGRATIONS.len());
+            assert_eq!(schema_version(&c).unwrap(), MIGRATIONS.len() as i64);
+        }
+    }
+
+    /// Review finding: a build whose list had the automation step at
+    /// position 7 and no media names left `user_version = 7` without
+    /// `media.name`; the positional code then skipped it for good.
+    #[test]
+    fn a_renumbered_database_gets_its_missing_column() {
+        let c = Connection::open_in_memory().unwrap();
+        let order = [
+            "initial",
+            "pending_publishing",
+            "pending_check_ramp",
+            "mention_cache",
+            "series_library_tags",
+            "channel_organization",
+            "automation",
+        ];
+        for (i, name) in order.iter().enumerate() {
+            let m = MIGRATIONS.iter().find(|m| m.name == *name).unwrap();
+            c.execute_batch(m.sql).unwrap();
+            c.pragma_update(None, "user_version", (i + 1) as i64)
+                .unwrap();
+        }
+        assert!(!column_exists(&c, "media", "name").unwrap());
+        c.execute_batch(
+            "INSERT INTO feeds (id, url, template, created_at, updated_at) VALUES ('f', 'u', 't', 'x', 'x')",
+        )
+        .unwrap();
+        migrate(&c).unwrap();
+        assert!(column_exists(&c, "media", "name").unwrap());
+        assert_eq!(schema(&c), fresh_schema());
+        let n: i64 = c
+            .query_row("SELECT COUNT(*) FROM feeds", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(n, 1, "data of the step it already had is kept");
+    }
+
+    /// The data change of a step runs only when the step is applied: a
+    /// step whose objects all exist is recorded without running it.
+    #[test]
+    fn repair_does_not_rerun_data_changes() {
+        let c = legacy_db(3);
+        c.execute_batch(
+            "INSERT INTO channels (id, provider, external_id, name, created_at) VALUES ('c', 'p', 'e', 'n', 't'); \
+             INSERT INTO posts (id, group_id, channel_id, content, status, created_at, updated_at, \
+               pending_data, pending_checks, pending_waited_ms) \
+               VALUES ('a', 'g', 'c', 'x', 'publishing', 't', 't', '{}', 4, 7);",
+        )
+        .unwrap();
+        // As if a build had numbered differently: user_version 1, yet the
+        // ramp column is there.
+        c.pragma_update(None, "user_version", 1i64).unwrap();
+        migrate(&c).unwrap();
+        let waited: i64 = c
+            .query_row("SELECT pending_waited_ms FROM posts", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(waited, 7);
+    }
+
+    #[test]
+    fn statements_and_what_they_create() {
+        let s = statements(
+            "-- a; comment\nCREATE TABLE IF NOT EXISTS t (x TEXT DEFAULT ';');\nALTER TABLE t ADD COLUMN y INTEGER; UPDATE t SET x = 'a--b';",
+        );
+        assert_eq!(s.len(), 3, "{s:?}");
+        assert_eq!(creates(&s[0]), Creates::Table("t".into()));
+        assert_eq!(creates(&s[1]), Creates::Column("t".into(), "y".into()));
+        assert_eq!(creates(&s[2]), Creates::Nothing);
+        assert!(s[2].contains("'a--b'"));
+        assert_eq!(
+            creates("CREATE UNIQUE INDEX IF NOT EXISTS i ON t(x)"),
+            Creates::Index("i".into())
+        );
+        // Every step's statements parse into something sensible.
+        for m in MIGRATIONS {
+            for st in statements(m.sql) {
+                match creates(&st) {
+                    Creates::Table(n) | Creates::Index(n) => assert!(!n.is_empty(), "{st}"),
+                    Creates::Column(t, c) => assert!(!t.is_empty() && !c.is_empty(), "{st}"),
+                    Creates::Nothing => {
+                        assert!(st.to_ascii_uppercase().starts_with("UPDATE"), "{st}")
+                    }
+                }
+            }
+        }
     }
 }

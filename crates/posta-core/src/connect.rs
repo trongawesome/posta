@@ -70,6 +70,7 @@ impl Posta {
             .with_now(self.now())
             .with_platform(&p.info().name)
             .with_media_host(self.media_host())
+            .with_temp_dir(self.temp_dir())
     }
 
     /// How long `finish_connect` waits for the browser (default 10 minutes).

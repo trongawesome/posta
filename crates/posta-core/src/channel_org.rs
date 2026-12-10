@@ -566,14 +566,14 @@ mod tests {
     fn migration_upgrades_an_existing_database() {
         let at = crate::db::MIGRATIONS
             .iter()
-            .position(|m| *m == crate::db::CHANNEL_ORGANIZATION)
+            .position(|m| m.sql == crate::db::CHANNEL_ORGANIZATION)
             .unwrap();
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("posta.db");
         {
             let c = Connection::open(&path).unwrap();
-            for (i, sql) in crate::db::MIGRATIONS[..at].iter().enumerate() {
-                c.execute_batch(sql).unwrap();
+            for (i, m) in crate::db::MIGRATIONS[..at].iter().enumerate() {
+                c.execute_batch(m.sql).unwrap();
                 c.pragma_update(None, "user_version", (i + 1) as i64)
                     .unwrap();
             }

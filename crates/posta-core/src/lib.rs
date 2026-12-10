@@ -9,6 +9,7 @@ pub mod automation;
 pub mod calendar;
 pub mod channel_org;
 pub mod clock;
+pub mod confirm;
 pub mod connect;
 pub mod db;
 pub mod email;
@@ -154,6 +155,32 @@ pub(crate) struct Inner {
 
 /// Secret-store key of the media bucket settings.
 pub const MEDIA_BUCKET_KEY: &str = "media-bucket";
+
+/// The folder for temporary files, in each workspace's data folder.
+pub const TEMP_DIR: &str = "tmp";
+/// Temporary files older than this are removed when a workspace is opened
+/// (left by a crash; younger ones may belong to a post being sent by
+/// another program on the same workspace).
+const TEMP_FILE_MAX_AGE: std::time::Duration = std::time::Duration::from_secs(60 * 60);
+
+/// Removes old files from a workspace's `tmp/` folder (best effort).
+fn clean_temp_dir(dir: &Path) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for e in entries.flatten() {
+        let old = e
+            .metadata()
+            .ok()
+            .filter(|m| m.is_file())
+            .and_then(|m| m.modified().ok())
+            .and_then(|t| t.elapsed().ok())
+            .is_some_and(|age| age > TEMP_FILE_MAX_AGE);
+        if old {
+            let _ = std::fs::remove_file(e.path());
+        }
+    }
+}
 /// Setting key that changes whenever the bucket settings are saved or
 /// cleared, by any process. The bucket itself lives in the secret store,
 /// which other processes can't signal; this row moves SQLite's
@@ -184,15 +211,20 @@ impl Posta {
     /// Opens (and migrates) `<data_dir>/posta.db` and `<data_dir>/media/`.
     pub fn open(data_dir: impl AsRef<Path>) -> Result<Self> {
         let d = data_dir.as_ref();
+        workspace::check_workspace_folder(d)?;
         std::fs::create_dir_all(d)?;
         Self::open_with(d, PostaOptions::from_env(d))
     }
 
     pub fn open_with(data_dir: impl AsRef<Path>, opts: PostaOptions) -> Result<Self> {
         let d = data_dir.as_ref();
+        // A folder inside `workspaces/` must carry its own marker, so its
+        // keychain entries can't be mistaken for another workspace's.
+        workspace::check_workspace_folder(d)?;
         std::fs::create_dir_all(d)?;
         let media_dir = d.join("media");
         std::fs::create_dir_all(&media_dir)?;
+        clean_temp_dir(&d.join(TEMP_DIR));
         let conn = db::open(&d.join("posta.db"))?;
         Ok(Self {
             inner: Arc::new(Inner {
@@ -222,6 +254,16 @@ impl Posta {
 
     pub(crate) fn now(&self) -> DateTime<Utc> {
         self.inner.clock.now()
+    }
+
+    /// The workspace's folder for temporary files (`<data dir>/tmp`):
+    /// images converted for a platform while a post is sent.
+    pub fn temp_dir(&self) -> PathBuf {
+        self.inner
+            .media_dir
+            .parent()
+            .map(|d| d.join(TEMP_DIR))
+            .unwrap_or_else(std::env::temp_dir)
     }
 
     pub(crate) fn db<T>(&self, f: impl FnOnce(&Connection) -> Result<T>) -> Result<T> {

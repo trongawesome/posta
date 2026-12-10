@@ -649,7 +649,7 @@ async fn media_url(ctx: &ProviderContext, m: &MediaFile) -> Result<String, Provi
                 "Instagram takes JPEG images only, and this image could not be converted to JPEG ({e})"
             ))
         })?;
-    let tmp = std::env::temp_dir().join(format!("posta-instagram-{}.jpg", uuid::Uuid::new_v4()));
+    let tmp = ctx.temp_file("instagram", "jpg")?;
     tokio::fs::write(&tmp, &jpeg)
         .await
         .map_err(|e| ProviderError::Retryable(format!("could not write the converted image: {e}")))?;

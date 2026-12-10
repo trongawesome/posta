@@ -6,9 +6,12 @@
 //! - The root itself is the **Default** workspace, exactly as before:
 //!   `posta.db`, `media/`, keychain service `posta`. Nothing is moved.
 //! - Every other workspace is `<root>/workspaces/<id>/` with its own
-//!   `posta.db` and `media/`, and a marker file `workspace.json` (`{"id"}`)
-//!   that puts its secrets under the keychain service
-//!   `posta.workspace.<id>` (see [`keychain_service`]).
+//!   `posta.db` and `media/`, and a marker file `workspace.json` (`{"id"}`).
+//!   Its secrets are under the keychain service `posta.workspace.<id>`,
+//!   taken from the folder's name, never from the marker (see
+//!   [`keychain_service`]). A folder there whose marker is missing or names
+//!   another id is not opened or deleted ([`check_workspace_folder`]) until
+//!   repaired (`posta workspaces repair`).
 //! - `<root>/workspaces.json` lists the workspaces and which one is current.
 //!   It is written only once a second workspace is created; without it the
 //!   root is the only, current workspace.
@@ -152,14 +155,60 @@ pub fn marker_id(data_dir: &Path) -> Option<String> {
     (valid_id(&m.id) && m.id != DEFAULT_WORKSPACE_ID).then_some(m.id)
 }
 
-/// The keychain service the secrets of `data_dir` are saved under:
-/// `posta` for the Default workspace (and any folder that is not a
-/// workspace made by 0.17), `posta.workspace.<id>` for the others.
+/// The workspace a data folder is by where it is: for any folder directly
+/// inside a folder named `workspaces` (`<root>/workspaces/<name>/`), its
+/// folder name; `None` for any other folder (the data root, which is the
+/// Default workspace, and a `--data-dir` folder elsewhere). Symbolic links
+/// are followed. The marker file plays no part.
+pub fn folder_workspace_name(data_dir: &Path) -> Option<String> {
+    let p = std::fs::canonicalize(data_dir).unwrap_or_else(|_| data_dir.to_path_buf());
+    let parent = p.parent()?;
+    if parent.file_name()? != WORKSPACES_DIR {
+        return None;
+    }
+    Some(p.file_name()?.to_string_lossy().into_owned())
+}
+
+/// The keychain service the secrets of `data_dir` are saved under, from
+/// where the folder is (see [`folder_workspace_name`]):
+/// `posta.workspace.<name>` for every folder inside a `workspaces` folder,
+/// whatever its marker file says or whether it has one; `posta` only for
+/// any other folder: the data root (the Default workspace, unchanged since
+/// 0.1) and standalone `--data-dir` folders.
 pub fn keychain_service(data_dir: &Path) -> String {
-    match marker_id(data_dir) {
-        Some(id) => format!("{DEFAULT_KEYCHAIN_SERVICE}.workspace.{id}"),
+    match folder_workspace_name(data_dir) {
+        Some(name) => format!("{DEFAULT_KEYCHAIN_SERVICE}.workspace.{name}"),
         None => DEFAULT_KEYCHAIN_SERVICE.to_string(),
     }
+}
+
+/// Checks that a folder inside `workspaces/` is a sound workspace folder
+/// before it is opened or deleted: its name is a workspace id and its
+/// marker file exists and names the same id. Other folders pass. The
+/// message says how to repair it (`posta workspaces repair`).
+pub fn check_workspace_folder(data_dir: &Path) -> Result<()> {
+    let Some(name) = folder_workspace_name(data_dir) else {
+        return Ok(());
+    };
+    if !valid_id(&name) || name == DEFAULT_WORKSPACE_ID {
+        return Err(Error::Invalid(format!(
+            "The folder {} is inside Posta's workspaces folder but is not a workspace Posta made. Move it elsewhere to use it.",
+            data_dir.display()
+        )));
+    }
+    let problem = match std::fs::read(data_dir.join(MARKER_FILE)) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => "has no workspace.json file",
+        Err(_) => "has a workspace.json file Posta can't read",
+        Ok(bytes) => match serde_json::from_slice::<Marker>(&bytes) {
+            Err(_) => "has a damaged workspace.json file",
+            Ok(m) if m.id != name => "has a workspace.json file naming another workspace",
+            Ok(_) => return Ok(()),
+        },
+    };
+    Err(Error::Invalid(format!(
+        "The workspace folder {} {problem}, so Posta won't open or delete it (its saved keys could be mixed up with another workspace's). If this folder is the workspace {name:?}, repair it with `posta workspaces repair {name}`.",
+        data_dir.display()
+    )))
 }
 
 fn clean_input(input: &WorkspaceInput) -> Result<WorkspaceInput> {
@@ -459,6 +508,34 @@ impl Workspaces {
         Posta::open(self.get(id)?.path)
     }
 
+    /// Writes workspace `id`'s marker file again (making its folder if it
+    /// is missing), for a folder [`check_workspace_folder`] refuses: one
+    /// restored from a backup without `workspace.json`, or listed in a
+    /// hand-edited registry. Only on request (`posta workspaces repair`):
+    /// the folder's name decides its keychain entries either way.
+    pub fn repair(&self, id: &str) -> Result<WorkspaceInfo> {
+        if id == DEFAULT_WORKSPACE_ID {
+            return Err(Error::Invalid(
+                "The Default workspace has no marker file to repair.".into(),
+            ));
+        }
+        let info = self.get(id)?;
+        let dir = info.path.clone();
+        if folder_workspace_name(&dir).as_deref() != Some(id) {
+            return Err(Error::Invalid(format!(
+                "{} is not the workspace folder of {id:?}.",
+                dir.display()
+            )));
+        }
+        let _g = REGISTRY_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        std::fs::create_dir_all(&dir)?;
+        std::fs::write(
+            dir.join(MARKER_FILE),
+            serde_json::to_vec_pretty(&Marker { id: id.into() })?,
+        )?;
+        Ok(info)
+    }
+
     /// Deletes workspace `id`: its keychain entries, its folder (database,
     /// media) and its registry entry. Refuses the Default workspace, a
     /// workspace whose scheduler runs (the app or `posta daemon`) and one
@@ -489,7 +566,16 @@ impl Workspaces {
                 "This folder is not a workspace folder.".into(),
             ));
         }
+        // Never the Default workspace's keychain entries, however the
+        // folder came to be.
+        if keychain_service(&dir) == DEFAULT_KEYCHAIN_SERVICE {
+            return Err(Error::Invalid(format!(
+                "Posta won't delete {}: its saved keys would be the Default workspace's.",
+                dir.display()
+            )));
+        }
         let lock = if dir.exists() {
+            check_workspace_folder(&dir)?;
             let Some(lock) = SchedulerLock::try_acquire(&dir)? else {
                 return Err(Error::Invalid(format!(
                     "Posta is running for the {} workspace (the app or `posta daemon`). Quit it or delete the workspace from the app.",

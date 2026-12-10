@@ -39,6 +39,11 @@ pub enum WorkspacesCmd {
     /// Make a workspace the current one, for the CLI, the MCP server and the
     /// app (at its next start).
     Use { name: String },
+    /// Write a workspace's marker file (workspace.json) again, when Posta
+    /// refuses to open or delete its folder because the file is missing or
+    /// names another workspace (a folder restored from a backup, say). Only
+    /// do this for the workspace that folder really holds.
+    Repair { name: String },
 }
 
 /// The data folder other commands use: `--data-dir` wins, then
@@ -104,6 +109,19 @@ pub async fn run(root: &Path, out: &Out, cmd: WorkspacesCmd) -> Result<()> {
                 format!(
                     "{} is now the current workspace. The Posta app opens it at its next start.",
                     label(&w)
+                )
+            })?;
+        }
+        WorkspacesCmd::Repair { name } => {
+            let w = ws.find(&name)?;
+            let w = ws.repair(&w.workspace.id)?;
+            out.print(&w, || {
+                format!(
+                    "Repaired the {} workspace: {} names it again.",
+                    label(&w),
+                    w.path
+                        .join(posta_core::workspace::MARKER_FILE)
+                        .display()
                 )
             })?;
         }

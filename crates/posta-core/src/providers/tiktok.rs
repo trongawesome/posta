@@ -251,8 +251,7 @@ impl TikTok {
             let url = if m.mime == "image/png" {
                 let bytes = ctx.media_bytes(m).await?;
                 let jpeg = to_jpeg(&bytes)?;
-                let tmp: PathBuf =
-                    std::env::temp_dir().join(format!("posta-tiktok-{}.jpg", uuid::Uuid::new_v4()));
+                let tmp: PathBuf = ctx.temp_file("tiktok", "jpg")?;
                 tokio::fs::write(&tmp, &jpeg).await.map_err(|e| {
                     ProviderError::Retryable(format!("could not write a temporary file: {e}"))
                 })?;
@@ -1139,15 +1138,8 @@ impl Provider for TikTok {
             });
             ("/v2/post/publish/content/init/", None)
         } else {
-            let size = tokio::fs::metadata(&first.path)
-                .await
-                .map_err(|e| {
-                    ProviderError::BadBody(format!(
-                        "could not read the video {}: {e}",
-                        first.path.display()
-                    ))
-                })?
-                .len();
+            // A regular file within the video cap; sent in parts below.
+            let size = ctx.media_len(first)?;
             if size == 0 {
                 return Err(ProviderError::BadBody("the video file is empty".into()));
             }

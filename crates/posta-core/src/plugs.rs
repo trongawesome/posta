@@ -89,8 +89,8 @@ const PENDING_WAITS: [u64; 8] = [2, 3, 5, 8, 13, 20, 20, 20];
 /// Settings key of the per-post choices.
 pub const SETTINGS_KEY: &str = "plugs";
 
-/// Migration: rules, watched posts and other-account jobs. Self-contained
-/// (only new tables, `IF NOT EXISTS`), so it can take any position.
+/// Migration `plugs` (see `db::MIGRATIONS`): rules, watched posts and
+/// other-account jobs.
 pub(crate) const PLUGS_MIGRATION: &str = r#"
 -- Like rules, one per channel and action ('repost' or 'reply'). `since`:
 -- posts published from then on are watched (reset when turned back on).

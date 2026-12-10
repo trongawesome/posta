@@ -32,9 +32,8 @@ pub use webhooks::{MAX_DELIVERY_LOG, WEBHOOK_RETRY_WAITS, sign};
 /// Largest file taken from a web address.
 pub const MAX_URL_MEDIA_BYTES: u64 = 100 * 1024 * 1024;
 
-/// Migration: feeds, the items seen per feed, webhooks and their delivery
-/// log. Self-contained (only new tables, `IF NOT EXISTS`), so it can take
-/// any position when merged with other migrations.
+/// Migration `automation` (see `db::MIGRATIONS`): feeds, the items seen per
+/// feed, webhooks and their delivery log.
 pub(crate) const AUTOMATION_MIGRATION: &str = r#"
 -- Feeds to post from. `channel_ids` is a JSON array; `mode` is 'draft' or
 -- 'nextSlot'. `etag` / `last_modified` make the next fetch conditional.

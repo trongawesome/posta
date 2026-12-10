@@ -316,6 +316,7 @@ pub struct ProviderContext {
     platform: String,
     hosted: Arc<Mutex<Vec<String>>>,
     on_hosted: Option<HostedHook>,
+    temp_dir: Option<PathBuf>,
 }
 
 impl ProviderContext {
@@ -330,7 +331,24 @@ impl ProviderContext {
             platform: "This platform".into(),
             hosted: Arc::new(Mutex::new(Vec::new())),
             on_hosted: None,
+            temp_dir: None,
         }
+    }
+    /// Where providers write temporary files (converted images): the
+    /// workspace's `tmp/` folder. Without one, the system's.
+    pub fn with_temp_dir(mut self, dir: PathBuf) -> Self {
+        self.temp_dir = Some(dir);
+        self
+    }
+    /// A new temporary file path ending in `.{ext}`, in the workspace's
+    /// `tmp/` folder (made if missing). The caller removes the file; files
+    /// left by a crash are removed when the workspace is opened later.
+    pub fn temp_file(&self, prefix: &str, ext: &str) -> Result<PathBuf, ProviderError> {
+        let dir = self.temp_dir.clone().unwrap_or_else(std::env::temp_dir);
+        std::fs::create_dir_all(&dir).map_err(|e| {
+            ProviderError::Retryable(format!("could not make a temporary folder: {e}"))
+        })?;
+        Ok(dir.join(format!("{prefix}-{}.{ext}", uuid::Uuid::new_v4())))
     }
     pub fn with_media_host(mut self, host: Option<Arc<dyn MediaHost>>) -> Self {
         self.media_host = host;
@@ -383,14 +401,74 @@ impl ProviderContext {
         self.hosted.lock().unwrap().clone()
     }
 
-    /// The file's bytes, for platforms that take uploads.
-    pub async fn media_bytes(&self, m: &MediaFile) -> Result<Vec<u8>, ProviderError> {
-        tokio::fs::read(&m.path).await.map_err(|e| {
+    /// The file's size, after checking it is a regular file within the
+    /// cap for its type (`media::max_bytes`).
+    pub fn media_len(&self, m: &MediaFile) -> Result<u64, ProviderError> {
+        let (_, size) = crate::media::open_regular_file(&m.path).map_err(|e| {
             ProviderError::BadBody(format!(
                 "could not read the media file {}: {e}",
                 m.path.display()
             ))
-        })
+        })?;
+        if size > crate::media::max_bytes(&m.mime) {
+            return Err(ProviderError::BadBody(
+                crate::media::too_large(&m.mime, size).to_string(),
+            ));
+        }
+        Ok(size)
+    }
+
+    /// The file's bytes, for platforms that take uploads. The file must be
+    /// a regular file within the cap for its type; that is checked before
+    /// anything is read.
+    pub async fn media_bytes(&self, m: &MediaFile) -> Result<Vec<u8>, ProviderError> {
+        use tokio::io::AsyncReadExt;
+        let err = |e: std::io::Error| {
+            ProviderError::BadBody(format!(
+                "could not read the media file {}: {e}",
+                m.path.display()
+            ))
+        };
+        let size = self.media_len(m)?;
+        let file = tokio::fs::File::open(&m.path).await.map_err(err)?;
+        let mut out = Vec::with_capacity(size as usize);
+        // Never more than the size checked, plus one byte to notice a file
+        // that grew since.
+        file.take(size + 1)
+            .read_to_end(&mut out)
+            .await
+            .map_err(err)?;
+        if out.len() as u64 != size {
+            return Err(ProviderError::BadBody(format!(
+                "the media file {} changed while it was being sent",
+                m.path.display()
+            )));
+        }
+        Ok(out)
+    }
+
+    /// `len` bytes of the file from `offset`, for uploads sent in parts
+    /// (call [`ProviderContext::media_len`] first).
+    pub async fn media_chunk(
+        &self,
+        m: &MediaFile,
+        offset: u64,
+        len: usize,
+    ) -> Result<Vec<u8>, ProviderError> {
+        use tokio::io::{AsyncReadExt, AsyncSeekExt};
+        let err = |e: std::io::Error| {
+            ProviderError::BadBody(format!(
+                "could not read the media file {}: {e}",
+                m.path.display()
+            ))
+        };
+        let mut file = tokio::fs::File::open(&m.path).await.map_err(err)?;
+        file.seek(std::io::SeekFrom::Start(offset))
+            .await
+            .map_err(err)?;
+        let mut buf = vec![0u8; len];
+        file.read_exact(&mut buf).await.map_err(err)?;
+        Ok(buf)
     }
 
     /// Uploads the file to the user's storage bucket and returns a URL the

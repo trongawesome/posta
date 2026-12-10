@@ -15,9 +15,12 @@
 //!    random bits: two random UUIDs hashed), kept in the keychain, shown
 //!    once; it is compared in constant time.
 //! 5. The same rules as the MCP server: scheduled posts are checked first
-//!    (every problem returned); publishing now, a time less than a minute
-//!    away, and deleting a scheduled, published or needs-review post need
-//!    `"confirm": true`. Media from a web address may not reach this
+//!    (every problem returned); a request that publishes now or within 15
+//!    minutes, changes a post about to go out, schedules again a failed,
+//!    needs-review or late post, or deletes a post is answered `409
+//!    confirm_required` with a one-time `confirmationToken`, bound to the
+//!    request and its body (see [`crate::confirm`]); the same request with
+//!    the token goes through. Media from a web address may not reach this
 //!    computer or a private network.
 //!
 //! Bodies are capped (1 MB of JSON, [`super::MAX_URL_MEDIA_BYTES`] for a
@@ -53,6 +56,7 @@ use tokio::task::JoinHandle;
 
 use super::fetch::Reach;
 use super::{LocalApiChange, LocalApiStatus, MAX_URL_MEDIA_BYTES};
+use crate::confirm::{self, Confirmations};
 use crate::db;
 use crate::types::{
     ChannelOverride, NewPost, PostMode, PostPatch, PostQuery, PostStatus, ThreadItem,
@@ -74,8 +78,6 @@ const MAX_BUSY_ANSWERS: usize = 64;
 pub const HEADER_TIMEOUT: Duration = Duration::from_secs(5);
 /// A kept-alive connection with no request in progress is closed after this.
 pub const IDLE_TIMEOUT: Duration = Duration::from_secs(5);
-/// Publishing at or before this long from now counts as "now" (as MCP).
-const IMMEDIATE_SECS: i64 = 60;
 
 /// The server while it runs.
 pub(crate) struct Running {
@@ -222,6 +224,7 @@ impl Posta {
             posta: self.clone(),
             port: addr.port(),
             token_hash: token_hash.clone(),
+            confirmations: Confirmations::default(),
         });
         let task = tokio::spawn(async move {
             let slots = Arc::new(Semaphore::new(MAX_CONNECTIONS));
@@ -376,6 +379,7 @@ struct Ctx {
     posta: Posta,
     port: u16,
     token_hash: Arc<Mutex<Option<[u8; 32]>>>,
+    confirmations: Confirmations,
 }
 
 type Resp = Response<Full<Bytes>>;
@@ -415,8 +419,43 @@ fn core_fail(e: &Error) -> Resp {
     fail(status, e.code(), e.to_string())
 }
 
-fn confirm_needed(message: impl Into<String>) -> Resp {
-    fail(StatusCode::CONFLICT, "confirm_required", message)
+impl Ctx {
+    /// The confirmation gate (the rule is in [`crate::confirm`]): `None`
+    /// lets the request through (no reason, or a token issued for exactly
+    /// this action and body, now used up); otherwise `409 confirm_required`
+    /// with a new `confirmationToken`.
+    fn confirmation(
+        &self,
+        action: &str,
+        args: &Value,
+        token: Option<&str>,
+        reason: Option<String>,
+    ) -> Option<Resp> {
+        let reason = reason?;
+        if let Some(t) = token
+            && self.confirmations.redeem(t, action, args)
+        {
+            return None;
+        }
+        let fresh = self.confirmations.issue(action, args);
+        let again = if token.is_some() {
+            "The confirmationToken given does not fit this request (another request or body, already used, or older than 5 minutes). "
+        } else {
+            ""
+        };
+        let message = crate::error::sentence(&format!(
+            "{again}Nothing was done: this needs confirming because {reason}. If that is what you want, send the same request again with \"confirmationToken\": \"{fresh}\" (once, within 5 minutes)"
+        ));
+        Some(reply(
+            StatusCode::CONFLICT,
+            json!({ "error": {
+                "code": "confirm_required",
+                "message": message,
+                "confirmationToken": fresh,
+                "expiresInSeconds": crate::confirm::TOKEN_TTL.as_secs(),
+            }}),
+        ))
+    }
 }
 
 macro_rules! core {
@@ -479,8 +518,12 @@ struct CreateBody {
     publish_at: Option<DateTime<Utc>>,
     #[serde(default)]
     mode: PostMode,
+    /// Accepted for older scripts; has no effect without a token.
     #[serde(default)]
+    #[allow(dead_code)]
     confirm: bool,
+    #[serde(default)]
+    confirmation_token: Option<String>,
     #[serde(default)]
     tags: Vec<String>,
 }
@@ -506,7 +549,10 @@ struct UpdateBody {
     #[serde(default)]
     status: Option<NewStatus>,
     #[serde(default)]
+    #[allow(dead_code)]
     confirm: bool,
+    #[serde(default)]
+    confirmation_token: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -516,10 +562,13 @@ struct UrlBody {
 }
 
 #[derive(Debug, Default, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct ConfirmBody {
     #[serde(default)]
+    #[allow(dead_code)]
     confirm: bool,
+    #[serde(default)]
+    confirmation_token: Option<String>,
 }
 
 impl Ctx {
@@ -581,19 +630,29 @@ impl Ctx {
     async fn json<T: for<'de> Deserialize<'de>>(
         req: Request<Incoming>,
     ) -> std::result::Result<T, Resp> {
+        Self::json_and_value(req).await.map(|(t, _)| t)
+    }
+
+    /// The body as `T`, and as JSON (what a confirmation token is bound to).
+    async fn json_and_value<T: for<'de> Deserialize<'de>>(
+        req: Request<Incoming>,
+    ) -> std::result::Result<(T, Value), Resp> {
         let bytes = Self::body(req, MAX_JSON).await?;
         let bytes = if bytes.is_empty() {
             Bytes::from_static(b"{}")
         } else {
             bytes
         };
-        serde_json::from_slice(&bytes).map_err(|e| {
+        let bad = |e: serde_json::Error| {
             fail(
                 StatusCode::BAD_REQUEST,
                 "invalid",
                 format!("the request body is not what this endpoint takes: {e}"),
             )
-        })
+        };
+        let value: Value = serde_json::from_slice(&bytes).map_err(bad)?;
+        let t = serde_json::from_value(value.clone()).map_err(bad)?;
+        Ok((t, value))
     }
 
     async fn body(req: Request<Incoming>, max: usize) -> std::result::Result<Bytes, Resp> {
@@ -633,23 +692,28 @@ impl Ctx {
                 ok(&json!({ "publishAt": at }))
             }
             (Method::GET, ["v1", "posts"]) => self.list_posts(&req).await,
-            (Method::POST, ["v1", "posts"]) => match Self::json::<CreateBody>(req).await {
-                Ok(b) => self.create_post(b).await,
-                Err(r) => r,
-            },
+            (Method::POST, ["v1", "posts"]) => {
+                match Self::json_and_value::<CreateBody>(req).await {
+                    Ok((b, v)) => self.create_post(b, v).await,
+                    Err(r) => r,
+                }
+            }
             (Method::GET, ["v1", "posts", id]) => ok(&core!(p.get_post(id).await)),
             (Method::PATCH, ["v1", "posts", id]) => {
                 let id = id.to_string();
-                match Self::json::<UpdateBody>(req).await {
-                    Ok(b) => self.update_post(&id, b).await,
+                match Self::json_and_value::<UpdateBody>(req).await {
+                    Ok((b, v)) => self.update_post(&id, b, v).await,
                     Err(r) => r,
                 }
             }
             (Method::DELETE, ["v1", "posts", id]) => {
                 let id = id.to_string();
-                let in_query = param(&query(&req), "confirm") == Some("true");
+                let in_query = param(&query(&req), "confirmationToken").map(str::to_string);
                 match Self::json::<ConfirmBody>(req).await {
-                    Ok(b) => self.delete_post(&id, in_query || b.confirm).await,
+                    Ok(b) => {
+                        self.delete_post(&id, in_query.or(b.confirmation_token))
+                            .await
+                    }
                     Err(r) => r,
                 }
             }
@@ -725,7 +789,7 @@ impl Ctx {
         ok(&core!(self.posta.query_posts(&query).await))
     }
 
-    async fn create_post(&self, b: CreateBody) -> Resp {
+    async fn create_post(&self, b: CreateBody, body: Value) -> Resp {
         let p = &self.posta;
         let now = p.now();
         if b.mode == PostMode::Now && b.publish_at.is_some() {
@@ -742,20 +806,13 @@ impl Ctx {
                 format!("perChannel has channel {k}, which is not in channelIds"),
             );
         }
-        if !b.confirm {
-            if b.mode == PostMode::Now {
-                return confirm_needed(
-                    "mode \"now\" publishes to a real account at once. Send again with \"confirm\": true if that is what you want",
-                );
-            }
-            if b.mode == PostMode::Schedule
-                && let Some(at) = b.publish_at
-                && at <= now + chrono::Duration::seconds(IMMEDIATE_SECS)
-            {
-                return confirm_needed(
-                    "publishAt is less than a minute away, so the post would go out at once. Send again with \"confirm\": true if that is what you want",
-                );
-            }
+        if let Some(refusal) = self.confirmation(
+            "POST /v1/posts",
+            &body,
+            b.confirmation_token.as_deref(),
+            confirm::for_new_post(now, b.mode, b.publish_at, None),
+        ) {
+            return refusal;
         }
         let new = NewPost {
             channel_ids: b.channel_ids,
@@ -796,7 +853,7 @@ impl Ctx {
         reply(StatusCode::CREATED, json!({ "posts": posts }))
     }
 
-    async fn update_post(&self, id: &str, b: UpdateBody) -> Resp {
+    async fn update_post(&self, id: &str, b: UpdateBody, body: Value) -> Resp {
         let p = &self.posta;
         let current = core!(p.get_post(id).await);
         if matches!(
@@ -816,23 +873,32 @@ impl Ctx {
             NewStatus::Draft => PostStatus::Draft,
             NewStatus::Scheduled => PostStatus::Scheduled,
         });
-        if status.unwrap_or(current.status) == PostStatus::Scheduled {
-            let Some(at) = b.publish_at.or(current.publish_at) else {
-                return fail(
-                    StatusCode::BAD_REQUEST,
-                    "invalid",
-                    "to schedule this post, give it a publishAt",
-                );
-            };
-            let changes_timing = status == Some(PostStatus::Scheduled) || b.publish_at.is_some();
-            if changes_timing
-                && !b.confirm
-                && at <= p.now() + chrono::Duration::seconds(IMMEDIATE_SECS)
-            {
-                return confirm_needed(
-                    "this change would publish the post at once. Send again with \"confirm\": true if that is what you want",
-                );
-            }
+        let effective_at = b.publish_at.or(current.publish_at);
+        if status.unwrap_or(current.status) == PostStatus::Scheduled && effective_at.is_none() {
+            return fail(
+                StatusCode::BAD_REQUEST,
+                "invalid",
+                "to schedule this post, give it a publishAt",
+            );
+        }
+        let late = core!(p.late_posts().await).iter().any(|l| l.id == current.id);
+        let edit = confirm::PostEdit {
+            status_after: status,
+            publish_at_after: effective_at,
+            changes_anything: b.content.is_some()
+                || b.settings.is_some()
+                || b.media_ids.is_some()
+                || b.publish_at.is_some()
+                || status.is_some(),
+            deletes_replies: 0,
+        };
+        if let Some(refusal) = self.confirmation(
+            &format!("PATCH /v1/posts/{id}"),
+            &body,
+            b.confirmation_token.as_deref(),
+            confirm::for_post_edit(p.now(), &current, late, &edit),
+        ) {
+            return refusal;
         }
         let patch = PostPatch {
             content: b.content,
@@ -844,23 +910,16 @@ impl Ctx {
         ok(&json!({ "post": core!(p.update_post(id, patch).await) }))
     }
 
-    async fn delete_post(&self, id: &str, confirm: bool) -> Resp {
+    async fn delete_post(&self, id: &str, token: Option<String>) -> Resp {
         let p = &self.posta;
         let post = core!(p.get_post(id).await);
-        if matches!(
-            post.status,
-            PostStatus::Scheduled | PostStatus::Published | PostStatus::NeedsReview
-        ) && !confirm
-        {
-            return confirm_needed(format!(
-                "this post is {}. Deleting it {}. Send again with ?confirm=true if that is what you want",
-                post.status.as_str(),
-                if post.status == PostStatus::Published {
-                    "removes only Posta's record; it stays on the platform"
-                } else {
-                    "cancels it"
-                }
-            ));
+        if let Some(refusal) = self.confirmation(
+            &format!("DELETE /v1/posts/{id}"),
+            &json!({}),
+            token.as_deref(),
+            Some(confirm::for_delete(&post)),
+        ) {
+            return refusal;
         }
         core!(p.delete_post(id).await);
         ok(&json!({ "deleted": id }))

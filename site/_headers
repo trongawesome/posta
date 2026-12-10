@@ -1,0 +1,9 @@
+# Headers for the static site (Cloudflare Workers static assets read this
+# file; it is not served). The sign-in return page carries a one-time
+# sign-in code in its address: no caching, no referrer, scripts from this
+# site only (relay.js), no framing, no forms.
+/oauth/*
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Cache-Control: no-store
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff

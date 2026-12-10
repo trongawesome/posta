@@ -580,7 +580,12 @@ async fn run(cli: Cli) -> Result<()> {
         return workspaces::run(&root, &out, cmd).await;
     }
     let dir = workspaces::data_dir(cli.data_dir, cli.workspace.as_deref())?;
-    let posta = Posta::open(&dir).with_context(|| format!("opening {}", dir.display()))?;
+    let posta = match Posta::open(&dir) {
+        Ok(p) => p,
+        // Said as it is: nothing to add about the folder.
+        Err(e @ posta_core::Error::NewerData) => bail!("{e}"),
+        Err(e) => return Err(e).with_context(|| format!("opening {}", dir.display())),
+    };
 
     match cli.cmd {
         Cmd::Providers => {

@@ -46,12 +46,20 @@ pub enum Error {
     /// `ai_refused`, `ai_not_allowed` or `ai_failed`. Never contains a key.
     #[error("{message}")]
     Ai { code: &'static str, message: String },
+    /// The database was changed by a newer Posta (it has schema steps this
+    /// build does not know). Nothing is changed; the data stays as it is.
+    #[error("{}", NEWER_DATA_MESSAGE)]
+    NewerData,
 }
+
+/// What [`Error::NewerData`] says.
+pub const NEWER_DATA_MESSAGE: &str =
+    "This data was last opened by a newer version of Posta. Update Posta to continue.";
 
 impl Error {
     /// Stable kind of the error: `not_found`, `invalid`, `provider`,
     /// `database`, `file`, `keychain`, `data`, `media_host_required`,
-    /// `connect`, `sign_in_page_missing`. Provider errors report the provider kind instead
+    /// `connect`, `sign_in_page_missing`, `newer_version`. Provider errors report the provider kind instead
     /// (`provider_refresh_token`, `provider_bad_body`, ...).
     pub fn code(&self) -> &'static str {
         match self {
@@ -66,6 +74,7 @@ impl Error {
             Error::Connect(_) => "connect",
             Error::SignInPageMissing(_) => "sign_in_page_missing",
             Error::Ai { code, .. } => code,
+            Error::NewerData => "newer_version",
         }
     }
 }

@@ -1,6 +1,6 @@
 # Posta website
 
-Static pages for Posta: what it is, the privacy policy and terms that platform developer apps (X, LinkedIn, Meta, TikTok) ask for, the sign-in return page, and the app logo. Plain HTML and CSS: no build step, no JavaScript, no web fonts, no analytics, and no requests to other hosts.
+Static pages for Posta: what it is, the privacy policy and terms that platform developer apps (X, LinkedIn, Meta, TikTok) ask for, the sign-in return page, and the app logo. Plain HTML and CSS: no build step, no JavaScript (except the sign-in return page's one script), no web fonts, no analytics, and no requests to other hosts.
 
 Current address: `https://posta.undivided.app` (temporary).
 
@@ -11,7 +11,8 @@ Current address: `https://posta.undivided.app` (temporary).
 | `index.html` | `/` | What Posta is, status, local-first, own keys, licence |
 | `privacy/index.html` | `/privacy/` | Privacy policy (draft, not reviewed by a lawyer) |
 | `terms/index.html` | `/terms/` | Terms of use (draft, not reviewed by a lawyer) |
-| `oauth/index.html` | `/oauth/` | The sign-in return page: a copy of `docs/bounce/index.html` (see below) |
+| `oauth/index.html`, `oauth/relay.js` | `/oauth/` | The sign-in return page and its script: copies of `docs/bounce/index.html` and `relay.js` (see below) |
+| `_headers` | (not served) | Response headers for `/oauth/*` (Cloudflare reads this file; see below) |
 | `source/index.html` | `/source/` | Where the source code will be. The repository is not public yet, so the page says so; when it is, its address goes here and nowhere else |
 | `404.html` | any missing page | Not-found page |
 | `style.css` | `/style.css` | The one stylesheet |
@@ -45,10 +46,28 @@ LinkedIn, Facebook, Instagram (both methods) and Threads only redirect to `https
 The forwarding page is maintained at `docs/bounce/index.html`; `site/oauth/index.html` is a copy of it, live since 2026-12-10 (sign-ins to Facebook, Instagram through Facebook, LinkedIn and Threads went through it). After changing the page, copy it again:
 
 ```sh
-cp docs/bounce/index.html site/oauth/index.html
+cp docs/bounce/index.html docs/bounce/relay.js site/oauth/
 ```
 
 Then check that the page still stores nothing and sends the code only to `127.0.0.1`, because the privacy policy says so ("The sign-in return page" section). If that page loads anything from another host, the privacy policy and this README's "no requests to other hosts" must be updated.
+
+### Headers for `/oauth/`
+
+The page's address carries a one-time sign-in code, so `_headers` gives every response under `/oauth/` these headers (Cloudflare Workers static assets and Cloudflare Pages read `_headers` from the deployed folder; on another host, set the same headers there):
+
+- `Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`: the script is the separate file `relay.js` (no inline script), the page loads nothing else, and no other site can frame it.
+- `Cache-Control: no-store`, `Referrer-Policy: no-referrer`, `X-Content-Type-Options: nosniff`.
+
+To check locally before a deploy, serve the folder with the same static-assets runtime and look at the headers, then open the page with a made-up query and watch it forward (nothing listens, so it shows the fallback after 4 seconds, and the browser console shows no CSP error):
+
+```sh
+cd site
+npx wrangler dev --assets . --port 8787          # or: cf dev
+curl -sI 'http://127.0.0.1:8787/oauth/?code=x&state=abc.50000'
+# open http://127.0.0.1:8787/oauth/?code=x&state=abc.50000 in a browser
+```
+
+After a deploy, `curl -sI 'https://<domain>/oauth/?state=a.1'` shows the same headers.
 
 ## Preview locally
 
@@ -65,7 +84,7 @@ The site is a folder of static files. Any static host works; upload the contents
 
 Before each deploy:
 
-1. Check that `site/oauth/index.html` matches `docs/bounce/index.html` (`diff docs/bounce/index.html site/oauth/index.html` prints nothing).
+1. Check that `site/oauth/index.html` matches `docs/bounce/index.html` (`diff docs/bounce/index.html site/oauth/index.html && diff docs/bounce/relay.js site/oauth/relay.js` prints nothing).
 2. If the repository has become public, add its address to `source/index.html` (see "Filled-in values").
 3. If Posta's handling of data changed, update `privacy/index.html` and its "Last updated" date.
 

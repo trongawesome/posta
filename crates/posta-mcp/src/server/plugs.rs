@@ -1,7 +1,7 @@
 //! Plug tools (Additions 0.16): a read-only view of like rules and of the
-//! actions that follow posts, and saving a like rule, which needs the
-//! user's yes (`confirm: true`) because it makes Posta post on its own
-//! later. Nothing here sends anything now, and no text from a platform is
+//! actions that follow posts, and saving a like rule, which needs a
+//! confirmation token (see `posta_core::confirm`) because it makes Posta
+//! post on its own later. Nothing here sends anything now, and no text from a platform is
 //! returned: only like counts and Posta's own sentences.
 
 use posta_core::{PlugKind, PlugQuery, PlugRuleInput};
@@ -9,7 +9,7 @@ use rmcp::handler::server::router::tool::ToolRouter;
 use rmcp::handler::server::wrapper::Parameters;
 use rmcp::tool;
 use schemars::JsonSchema;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 use super::{PostaServer, ToolResult, core_message, json_result, tool_error};
@@ -28,7 +28,7 @@ pub struct ListPlugsArgs {
     pub open_only: bool,
 }
 
-#[derive(Debug, Deserialize, JsonSchema)]
+#[derive(Debug, Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct SavePlugRuleArgs {
     pub channel_id: String,
@@ -42,10 +42,16 @@ pub struct SavePlugRuleArgs {
     /// false saves it turned off. Default true.
     #[serde(default)]
     pub enabled: Option<bool>,
-    /// Required: true once the user said yes to Posta reposting or replying
-    /// by itself.
-    #[serde(default)]
+    /// Optional. Has no effect on its own: a confirmationToken is what lets the call
+    /// through.
+    #[serde(default, skip_serializing)]
+    #[allow(dead_code)]
     pub confirm: bool,
+    /// The confirmationToken from this exact call's refusal (same tool, same arguments).
+    /// Pass it only after showing the user what will happen and the user agreed. Works
+    /// once, for 5 minutes.
+    #[serde(default, skip_serializing)]
+    pub confirmation_token: Option<String>,
 }
 
 #[rmcp::tool_router(router = plugs_router, vis = "pub(super)")]
@@ -87,8 +93,9 @@ impl PostaServer {
     /// Creates or changes a channel's like rule ("repost" or "reply"; one
     /// per channel and action). Posts published from then on are checked
     /// while Posta runs, and Posta reposts or replies by itself, once per
-    /// post. On X each check is a paid read. Show the user the rule and
-    /// call with confirm: true only after they say yes.
+    /// post. On X each check is a paid read. Always needs confirmation: the
+    /// first call is refused with a confirmationToken; show the user the
+    /// rule and call again with the token only after they agree.
     #[tool(annotations(
         title = "Save plug rule",
         read_only_hint = false,
@@ -106,10 +113,26 @@ impl PostaServer {
                 ));
             }
         };
-        if !args.confirm {
-            return tool_error(
-                "This makes Posta repost or reply on the user's account by itself later. Show the user the rule (channel, action, likes, text) and after they explicitly say yes call again with confirm: true.",
-            );
+        let what = format!(
+            "it makes Posta {} on the user's account by itself, later, once a post of this channel has {} likes{}",
+            if plug == PlugKind::Repost {
+                "repost"
+            } else {
+                "reply"
+            },
+            args.likes,
+            args.text
+                .as_deref()
+                .map(|t| format!(", with the text \"{t}\""))
+                .unwrap_or_default()
+        );
+        if let Some(refusal) = self.confirmation(
+            "save_plug_rule",
+            &args,
+            args.confirmation_token.as_deref(),
+            Some(posta_core::confirm::for_rule(&what)),
+        ) {
+            return refusal;
         }
         match self
             .posta
