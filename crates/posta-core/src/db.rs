@@ -201,6 +201,7 @@ CREATE TABLE post_tags (
 CREATE INDEX post_tags_tag ON post_tags(tag_id);
 "#,
     CHANNEL_ORGANIZATION,
+    MEDIA_NAMES,
     crate::automation::AUTOMATION_MIGRATION,
 ];
 
@@ -224,13 +225,40 @@ ALTER TABLE channels ADD COLUMN time_slots TEXT;
 ALTER TABLE channels ADD COLUMN customer_id TEXT REFERENCES customers(id) ON DELETE SET NULL;
 "#;
 
+/// Media file names (additions 0.9, `calendar.rs`). Self-contained: one
+/// nullable column, so it can be renumbered when merged with other
+/// migrations. Files imported before it have no name (NULL).
+pub(crate) const MEDIA_NAMES: &str = r#"
+-- The file's name when it was imported (the stored copy is named by id).
+ALTER TABLE media ADD COLUMN name TEXT;
+"#;
+
 pub fn open(path: &Path) -> Result<Connection> {
     let conn = Connection::open(path)?;
+    register_functions(&conn)?;
     conn.busy_timeout(std::time::Duration::from_secs(10))?;
     conn.pragma_update(None, "journal_mode", "WAL")?;
     conn.pragma_update(None, "foreign_keys", "ON")?;
     migrate(&conn)?;
     Ok(conn)
+}
+
+/// SQL functions for search (additions 0.9). `posta_text(html)`: a post's
+/// text as shown (tags removed, entities decoded), lower-cased.
+/// `posta_lower(text)`: lower-cased with Unicode rules (SQLite's `lower`
+/// and `LIKE` fold ASCII only). Both give NULL for NULL.
+pub fn register_functions(conn: &Connection) -> Result<()> {
+    use rusqlite::functions::FunctionFlags;
+    let flags = FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DETERMINISTIC;
+    conn.create_scalar_function("posta_text", 1, flags, |ctx| {
+        Ok(ctx
+            .get::<Option<String>>(0)?
+            .map(|s| posta_text::to_preview_text(&s).to_lowercase()))
+    })?;
+    conn.create_scalar_function("posta_lower", 1, flags, |ctx| {
+        Ok(ctx.get::<Option<String>>(0)?.map(|s| s.to_lowercase()))
+    })?;
+    Ok(())
 }
 
 pub fn migrate(conn: &Connection) -> Result<()> {
@@ -292,7 +320,7 @@ pub fn channel_row(r: &Row) -> rusqlite::Result<Channel> {
     })
 }
 
-pub const MEDIA_COLS: &str = "id, path, mime, size, width, height, alt, created_at";
+pub const MEDIA_COLS: &str = "id, path, mime, size, width, height, alt, created_at, name";
 
 pub fn media_row(r: &Row) -> rusqlite::Result<Media> {
     Ok(Media {
@@ -304,6 +332,7 @@ pub fn media_row(r: &Row) -> rusqlite::Result<Media> {
         height: r.get(5)?,
         alt: r.get(6)?,
         created_at: parse_ts(&r.get::<_, String>(7)?)?,
+        name: r.get(8)?,
     })
 }
 

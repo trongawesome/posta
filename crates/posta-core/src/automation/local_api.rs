@@ -538,7 +538,7 @@ impl Ctx {
                         "invalid",
                         "send the file's bytes as the request body",
                     ),
-                    Ok(b) => ok(&core!(p.import_media_bytes(&b).await)),
+                    Ok(b) => ok(&core!(p.import_media_bytes(&b, None).await)),
                     Err(r) => r,
                 }
             }
@@ -594,6 +594,9 @@ impl Ctx {
             channel_id: param(&q, "channelId").map(str::to_string),
             roots_only: param(&q, "rootsOnly") == Some("true"),
             tag: param(&q, "tag").map(str::to_string),
+            search: param(&q, "search").map(str::to_string),
+            needs_attention: param(&q, "needsAttention") == Some("true"),
+            newest_first: param(&q, "oldestFirst") != Some("true"),
             limit: Some(limit),
             offset,
         };

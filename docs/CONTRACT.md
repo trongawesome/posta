@@ -216,6 +216,60 @@ CLI: `posta channels rename <id> <name> | --reset`, `posta channels picture <id>
 
 Desktop: a "…" menu on each channel (rename, reset name, change or reset picture, edit time slots, group); channels listed by group, with a Groups section to rename or delete groups; a group picker at the top of the sidebar that narrows the sidebar, calendar and the composer's channel picker (kept in `localStorage` as `posta.groupFilter`); free time slots in the calendar's week view with the channels' pictures (click one to compose there with those channels); "Next free slot" beside the composer's date. `ComposerRequest.channelIds` starts the composer with given channels.
 
+## Additions 0.8: analytics
+
+All additive; existing calls and JSON keep their shape. Nothing new in the database.
+
+Types (`posta_core::analytics`, camelCase JSON):
+
+- `AnalyticsPoint {date, total}`, `Aggregation` (`sum` | `average` | `latest`), `AnalyticsBreakdown {label, parts: [{label, total, percent?}]}`, `PreviousPeriod {total, from, to}`.
+- `AnalyticsMetric {label, data: [AnalyticsPoint], aggregation, percent, breakdowns, total, previous?}`: `total` is the period's sum, average or latest value, as Postiz `withPeriodTotals`; `previous` only when the platform gives the period before.
+- `AnalyticsStatus`: `ok` | `notAvailable` | `needsPermission` | `needsReconnect` | `tryLater`. `PermissionHint {option, label, permissions}` names the sign-in choice and the permissions to add.
+- `ChannelAnalytics {channelId, provider, days, status, reason?, permission?, metrics, from, to, fetchedAt, comparesPrevious}` and `PostAnalytics {postId, channelId, provider, status, reason?, permission?, metrics, fetchedAt}`.
+- `AnalyticsSupport {days, previousPeriod, posts, permissions, option}`; `ProviderInfo.analytics: AnalyticsSupport | absent`.
+
+Core (`Posta`):
+
+- `channel_analytics(channel_id, days, refresh) -> ChannelAnalytics` and `post_analytics(post_id, refresh) -> PostAnalytics`. Only a channel or post that does not exist, or a `days` the platform does not offer, is an error (`invalid`); everything else is a status with a `reason`. Answers are kept in memory for an hour unless `refresh`. A post that is not published, a thread reply, or a post with no platform id answers `notAvailable`.
+- `forget_analytics(channel_id)`: drops the kept answers; called when a channel is reconnected.
+- `Provider::analytics()` (default `None`), `Provider::analytics_missing(secrets, needed)` (default: the permissions missing from `grantedScopes`), `Provider::channel_analytics(ctx, secrets, days, offset)` and `Provider::post_analytics(ctx, secrets, release)` (default: not available). Existing providers compile unchanged.
+- Statistics requests use `HttpClient::send_once` (0.6): one request, no retries, so a rate limit answers "try later" instead of waiting.
+
+Tauri commands added: `channel_analytics {channelId, days, refresh?}`, `post_analytics {postId, refresh?}`.
+
+MCP: `get_channel_analytics {channelId, days?: 7, refresh?}` and `get_post_analytics {id, refresh?}`, both read only. `list_platforms` shows `analyticsDays` and `postAnalytics` where a platform has statistics.
+
+CLI: `posta analytics channel <id> [--days 7] [--refresh]` and `posta analytics post <id> [--refresh]`, with `--json` as elsewhere.
+
+Sign-in choice `analytics` ("Also read statistics (Analytics)") on `facebook`, `instagram`, `instagram-facebook` and `tiktok`; guide steps for it carry `"option": "analytics"` in `docs/guides/steps.json`.
+
+Desktop: the Analytics screen, and a Statistics entry on a published first post in the composer, open the post statistics dialog. The route `#/channels/add/<provider>/<channel id>/with/<choice,...>` opens the sign-in screen with those sign-in choices turned on (the Analytics screen's Reconnect button uses it with `analytics`). A dialog opened over another (`Modal`) now takes Escape and Tab only while it is on top.
+
+## Additions 0.9: calendar views and search
+
+All additive; existing calls and JSON keep their shape. `crates/posta-core/src/calendar.rs` cites the Postiz files (posts repository `searchPosts`, `getPostsList`, `changeDate`; the frontend calendar's day view, list view and drop handler) and says where Posta differs. Database migration: one self-contained step (`MEDIA_NAMES` in `db.rs`), last in the list: `media.name TEXT`. Two SQLite functions are registered on every connection: `posta_text(html)` (the post's plain preview text, tags stripped and entities decoded, lowercased) and `posta_lower(text)` (Unicode lowercase).
+
+Types (camelCase JSON):
+
+- `PostQuery` gains `search?: string` (whitespace-separated words, every word must match, case ignored), `needsAttention: bool` (failed and needs-review posts, plus late posts as `late_posts` defines them) and `newestFirst: bool` (otherwise oldest first). All default when absent.
+- `Media.name?: string`: the file's original name, stored by `import_media` (and the browser import). Media added before 0.9 have none.
+
+Core (`Posta`):
+
+- `query_posts(&PostQuery)` now honours `search`: a post matches when each word is in its text, the text of any post of its thread on the same channel, its channel's shown name (the local name when set) or one of its tags. `calendar::search_words(Option<&str>)` splits the words; blank means no search. `list_posts` keeps its signature; fronts that search call `query_posts`.
+- `search_media(search: Option<&str>, limit, offset) -> Page<Media>`: newest first, matching the file name or the description; `list_media_page` is `search_media(None, ..)`.
+- `move_post(id, at: Option<DateTime<Utc>>) -> Post`: reschedules a thread's first post. Only drafts and scheduled posts move; replies move with their thread (`invalid`), and so do published, failed, needs-review and sending posts (`invalid`, with a sentence saying why). A scheduled post can't lose its time or move to a time that has passed. It goes through `update_post`, so every edit rule holds (handed-off posts refused, a repeating post's occurrence detached). Unsent replies shift by the same amount; a draft moved to no time takes its replies' times away, and a draft given a time sets its replies from their delays.
+
+Tauri commands: `list_posts` gains `search`; added (in `calendar_commands.rs`) `query_posts {query}` (`Page<Post>`), `move_post {id, at}` (`at` RFC 3339 or `null`), `search_media {search, limit, offset}` (`Page<Media>`).
+
+MCP: `list_posts` gains `search`; `list_media` gains `search` and each item gains `name`. No new tools.
+
+CLI: `posta post list --search <words>` (combines with the other filters), `posta media list --search <words>` (lists the file name, or the path when there is none).
+
+Desktop: the calendar has Day, Week, Month and List views (kept in `localStorage` as `posta.calendarView`). The day view is the week grid with one wide column, with free time slots. The list view has tabs All, Scheduled (soonest first), Drafts, Published and Failed or late (newest first), grouped by day, 50 more per "Show more". A search box (Cmd/Ctrl+F, Esc clears) searches in every view; in a calendar view a bar counts the matches there and offers "See every match". Drafts and scheduled posts can be dragged to another hour (keeping their minutes) or, in the month view, another day (keeping their time); a toast says where they went with Undo. Each card and list row has a "…" menu with Open and "Move to…" (a date and time dialog), which says why a post can't move. Media has a search box for file names.
+
+Differences from Postiz: Postiz searches post text only; Posta also searches replies, channel names and tags. Postiz's list view has no failed tab and lists only upcoming posts for the non-published tabs; Posta lists every post and adds Failed or late. Postiz's `changeDate` moves a published post (to post it again); Posta refuses and points to "Publish again", and moves a thread's replies with it. Drag uses the HTML drag events of the browser, so Undo and "Move to…" are the keyboard and touch paths.
+
 ## Additions 0.11: automation
 
 All additive; existing calls and JSON keep their shape. Code: `crates/posta-core/src/automation/` (`feeds.rs`, `feed_parse.rs`, `webhooks.rs`, `local_api.rs`, `fetch.rs`). Database migration: one self-contained step (`AUTOMATION_MIGRATION`), last in the list, only new tables: `feeds`, `feed_items` (primary key `(feed_id, item_key)`), `webhooks`, `webhook_deliveries`.

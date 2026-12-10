@@ -106,10 +106,12 @@ curl -H "Authorization: Bearer $POSTA_KEY" "$POSTA/v1/free-slot?channelId=$CH"
 
 ### `GET /v1/posts`
 
-A page of posts, newest first. Query parameters (all optional): `from`, `to`
-(times), `status` (`draft`, `scheduled`, `publishing`, `published`, `failed`,
-`needs_review`), `channelId`, `tag`, `rootsOnly=true`, `limit` (1 to 500,
-default 50), `offset`.
+A page of posts, latest time first. Query parameters (all optional): `from`,
+`to` (times), `status` (`draft`, `scheduled`, `publishing`, `published`,
+`failed`, `needs_review`), `channelId`, `tag`, `search` (words in the text,
+channel name or tags), `needsAttention=true` (failed, needs review or late),
+`rootsOnly=true`, `oldestFirst=true`, `limit` (1 to 500, default 50),
+`offset`.
 
 ```sh
 curl -H "Authorization: Bearer $POSTA_KEY" "$POSTA/v1/posts?status=scheduled&limit=20"

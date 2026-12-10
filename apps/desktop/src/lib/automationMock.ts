@@ -296,6 +296,7 @@ export function makeAutomationMock(env: Env) {
         width: video ? null : 1200,
         height: video ? null : 900,
         alt: null,
+        name,
         createdAt: iso(new Date()),
       };
       env.addMedia(m);

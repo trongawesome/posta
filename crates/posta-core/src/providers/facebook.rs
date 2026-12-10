@@ -40,6 +40,10 @@ use chrono::{DateTime, Utc};
 use serde_json::{Value, json};
 
 use super::http::{Classified, Effect, HttpClient};
+use super::insights;
+use crate::analytics::{
+    Aggregation, AnalyticsError, AnalyticsMetric, AnalyticsPoint, AnalyticsSupport,
+};
 use super::{
     AccountDetails, Connected, GRANTED_SCOPES, MediaFile, OutgoingPost, Provider,
     ProviderContext, ProviderEnv, ProviderError, PublishResult, Release, ReplyTo, Secrets,
@@ -84,12 +88,39 @@ pub const COMMENTS_OPTION: &str = "comments";
 pub const COMMENT_SCOPES: &[&str] = &["pages_manage_engagement", "pages_read_user_content"];
 /// The permission a thread reply (a comment) needs.
 pub const COMMENT_PERMISSION: &str = "pages_manage_engagement";
+/// The sign-in choice that adds [`INSIGHTS_SCOPES`] (statistics).
+pub const ANALYTICS_OPTION: &str = "analytics";
+/// Asked for only with the `analytics` choice. Page and post insights need
+/// `read_insights` with `pages_read_engagement` (always asked for); Postiz
+/// always asks for it (facebook.provider.ts:79-86). Optional here because
+/// Meta refuses the whole sign-in when a requested permission is not added
+/// to the app.
+pub const INSIGHTS_SCOPES: &[&str] = &["read_insights"];
+/// Postiz `analyticsDays` (facebook.provider.ts:1243-1245).
+pub const ANALYTICS_DAYS: &[u32] = &[7, 30, 90];
 const PHOTO_TYPES: &[&str] = &[
     "image/jpeg",
     "image/png",
     "image/gif",
     "image/bmp",
     "image/tiff",
+];
+
+/// Postiz `reactionNames` (facebook.provider.ts:40-47).
+const REACTION_NAMES: &[(&str, &str)] = &[
+    ("like", "Like"),
+    ("love", "Love"),
+    ("haha", "Haha"),
+    ("wow", "Wow"),
+    ("sorry", "Sad"),
+    ("anger", "Angry"),
+];
+/// Postiz `clickNames` (facebook.provider.ts:50-55).
+const CLICK_NAMES: &[(&str, &str)] = &[
+    ("link clicks", "Link clicks"),
+    ("photo view", "Photo views"),
+    ("video play", "Video plays"),
+    ("other clicks", "Other clicks"),
 ];
 
 /// Where the requests go. Tests point all three at local servers.
@@ -154,7 +185,136 @@ impl Facebook {
             hint: "Thread replies become comments from the Page. Add pages_manage_engagement and pages_read_user_content to your app first, or Facebook refuses the sign-in.".into(),
             scopes: COMMENT_SCOPES.iter().map(|s| s.to_string()).collect(),
         });
+        spec.optional_scopes.push(ScopeOption {
+            key: ANALYTICS_OPTION.into(),
+            label: "Also read statistics (Analytics)".into(),
+            hint: "Posta reads the Page's views, engagement and follows, and each post's statistics. Add read_insights to your app first, or Facebook refuses the sign-in.".into(),
+            scopes: INSIGHTS_SCOPES.iter().map(|s| s.to_string()).collect(),
+        });
         spec
+    }
+
+    /// One insights read with the Page token (no retries).
+    async fn insights(
+        &self,
+        path: &str,
+        token: &str,
+        query: &[(&str, String)],
+    ) -> Result<Value, AnalyticsError> {
+        let url = self.graph(path);
+        insights::read(&self.http, "Facebook", insights::meta_pre, classify, |c| {
+            c.get(&url).query(query).query(&[("access_token", token)])
+        })
+        .await
+    }
+
+    /// Postiz `postAnalytics` for a feed post (facebook.provider.ts:1331-1405).
+    async fn feed_post_insights(
+        &self,
+        token: &str,
+        post_id: &str,
+        today: &str,
+    ) -> Result<Vec<AnalyticsMetric>, AnalyticsError> {
+        let v = self
+            .insights(
+                &format!("/{post_id}/insights"),
+                token,
+                &[(
+                    "metric",
+                    "post_total_media_view_unique,post_reactions_by_type_total,post_clicks,post_clicks_by_type".into(),
+                )],
+            )
+            .await?;
+        let mut out = Vec::new();
+        for m in v["data"].as_array().cloned().unwrap_or_default() {
+            let value = &m["values"][0]["value"];
+            if value.is_null() {
+                continue;
+            }
+            let single = |label: &str| {
+                AnalyticsMetric::single(label, Aggregation::Sum, today, insights::number(value))
+            };
+            let metric = match m["name"].as_str().unwrap_or_default() {
+                "post_total_media_view_unique" => single("Impressions"),
+                "post_clicks" => single("Clicks"),
+                "post_clicks_by_type" if value.is_object() => {
+                    let mut c = single("Clicks by Type");
+                    c.breakdowns =
+                        insights::to_breakdown("Click type", &insights::pairs(value), CLICK_NAMES);
+                    c
+                }
+                "post_reactions_by_type_total" if value.is_object() => {
+                    let mut c = single("Reactions");
+                    c.breakdowns =
+                        insights::to_breakdown("Reaction", &insights::pairs(value), REACTION_NAMES);
+                    c
+                }
+                _ => continue,
+            };
+            out.push(metric);
+        }
+        Ok(out)
+    }
+
+    /// Postiz `videoPostAnalytics` (facebook.provider.ts:1407-1520): videos
+    /// and reels have no `insights` edge, only `video_insights`; a node
+    /// without it (a story) has no statistics.
+    async fn video_insights(
+        &self,
+        token: &str,
+        video_id: &str,
+        today: &str,
+    ) -> Result<Vec<AnalyticsMetric>, AnalyticsError> {
+        let v = match self
+            .insights(
+                &format!("/{video_id}/video_insights"),
+                token,
+                &[(
+                    "metric",
+                    "total_video_views,total_video_reactions_by_type_total,fb_reels_total_plays,post_video_likes_by_reaction_type,post_video_social_actions".into(),
+                )],
+            )
+            .await
+        {
+            Ok(v) => v,
+            // 1440-1450: the expected answer for a node without the edge.
+            Err(AnalyticsError::Provider(ProviderError::BadBody(m)))
+                if m.to_lowercase().contains("nonexisting field") =>
+            {
+                return Ok(Vec::new());
+            }
+            Err(e) => return Err(e),
+        };
+        let mut out = Vec::new();
+        for m in v["data"].as_array().cloned().unwrap_or_default() {
+            let value = &m["values"][0]["value"];
+            if value.is_null() {
+                continue;
+            }
+            let single = |label: &str| {
+                AnalyticsMetric::single(label, Aggregation::Sum, today, insights::number(value))
+            };
+            let metric = match m["name"].as_str().unwrap_or_default() {
+                "total_video_views" => single("Views"),
+                "fb_reels_total_plays" => single("Plays"),
+                "total_video_reactions_by_type_total" | "post_video_likes_by_reaction_type"
+                    if value.is_object() =>
+                {
+                    let mut c = single("Reactions");
+                    c.breakdowns =
+                        insights::to_breakdown("Reaction", &insights::pairs(value), REACTION_NAMES);
+                    c
+                }
+                "post_video_social_actions" if value.is_object() => {
+                    let mut c = single("Engagement");
+                    c.breakdowns = insights::to_breakdown("Action", &insights::pairs(value), &[]);
+                    c
+                }
+                _ => continue,
+            };
+            out.push(metric);
+        }
+        Ok(out)
     }
 
     async fn get(&self, url: &str, query: &[(&str, &str)]) -> Result<Value, ProviderError> {
@@ -973,6 +1133,109 @@ impl Provider for Facebook {
             },
             secrets: s,
         })
+    }
+
+    /// Postiz `analyticsDays` and `analyticsPreviousPeriod`
+    /// (facebook.provider.ts:77-78, 1243-1245).
+    fn analytics(&self) -> Option<AnalyticsSupport> {
+        Some(AnalyticsSupport {
+            days: ANALYTICS_DAYS.to_vec(),
+            previous_period: true,
+            posts: true,
+            permissions: INSIGHTS_SCOPES.iter().map(|s| s.to_string()).collect(),
+            option: Some(ANALYTICS_OPTION.into()),
+        })
+    }
+
+    /// Postiz `analytics` (facebook.provider.ts:1247-1309): Page insights per
+    /// day. The window is `days` long and ends today, or, with an `offset`,
+    /// the day before the later window starts.
+    async fn channel_analytics(
+        &self,
+        ctx: &ProviderContext,
+        secrets: &Secrets,
+        days: u32,
+        offset: u32,
+    ) -> Result<Vec<AnalyticsMetric>, AnalyticsError> {
+        let token = oauth::access_token(secrets)?.to_string();
+        let page = page_of(secrets)?;
+        let back = if offset > 0 { offset + 1 } else { 0 };
+        let end = ctx.now() - chrono::Duration::days(back as i64);
+        let until = end
+            .date_naive()
+            .and_hms_opt(23, 59, 59)
+            .map(|d| d.and_utc().timestamp())
+            .unwrap_or_default();
+        let since = (end - chrono::Duration::days(days as i64)).timestamp();
+        // page_impressions_unique and friends were retired on 2026-06-15;
+        // the Media Views metrics replace them (1259-1265).
+        let v = self
+            .insights(
+                &format!("/{page}/insights"),
+                &token,
+                &[
+                    (
+                        "metric",
+                        "page_total_media_view_unique,page_media_view,page_post_engagements,page_daily_follows".into(),
+                    ),
+                    ("period", "day".into()),
+                    ("since", since.to_string()),
+                    ("until", until.to_string()),
+                ],
+            )
+            .await?;
+        Ok(v["data"]
+            .as_array()
+            .cloned()
+            .unwrap_or_default()
+            .iter()
+            .map(|d| {
+                let name = d["name"].as_str().unwrap_or_default();
+                // 1290-1306.
+                let label = match name {
+                    "page_total_media_view_unique" => "Page Impressions",
+                    "page_post_engagements" => "Posts Engagement",
+                    "page_daily_follows" => "Page followers",
+                    _ => "Media views",
+                };
+                // Daily unique viewers double count when days are added.
+                let agg = if name == "page_total_media_view_unique" {
+                    Aggregation::Average
+                } else {
+                    Aggregation::Sum
+                };
+                let points = d["values"]
+                    .as_array()
+                    .map(|a| {
+                        a.iter()
+                            .map(|v| AnalyticsPoint {
+                                date: insights::end_day(v),
+                                value: insights::number(&v["value"]),
+                            })
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                AnalyticsMetric::new(label, agg, points)
+            })
+            .collect())
+    }
+
+    /// Postiz `postAnalytics` (facebook.provider.ts:1311-1330): the id's
+    /// shape says what it is. Feed posts are `{page}_{post}`; videos and
+    /// reels are a bare id.
+    async fn post_analytics(
+        &self,
+        ctx: &ProviderContext,
+        secrets: &Secrets,
+        release: &Release,
+    ) -> Result<Vec<AnalyticsMetric>, AnalyticsError> {
+        let token = oauth::access_token(secrets)?.to_string();
+        let today = insights::ymd(ctx.now());
+        if release.id.contains('_') {
+            self.feed_post_insights(&token, &release.id, &today).await
+        } else {
+            self.video_insights(&token, &release.id, &today).await
+        }
     }
 
     /// Postiz `refreshToken` returns empty tokens: Facebook sign-ins can't be

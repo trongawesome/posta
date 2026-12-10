@@ -1,0 +1,236 @@
+// Moving a post to another time (additions 0.9): the "…" menu on calendar
+// cards with "Move to…", its dialog, and the move itself with an Undo toast.
+// Dragging a card in the calendar uses the same `useMovePost`. Every move goes
+// through the core's move_post, which runs the rules of an edit.
+
+import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { format, isSameYear } from "date-fns";
+import { Ellipsis } from "lucide-react";
+import * as api from "../lib/api";
+import { useStore } from "../lib/store";
+import type { Post } from "../lib/types";
+import { previewText } from "../lib/text";
+import { Button, IconButton, Modal, ModalHeader, useToast } from "./ui";
+
+/** Why a post can't move, in a few words, or null when it can. */
+export function cantMoveReason(p: Post): string | null {
+  if (p.parentId) return "Replies move with their thread";
+  switch (p.status) {
+    case "draft":
+      return null;
+    case "scheduled":
+      return p.releaseUrl ? "The platform already holds this post" : null;
+    case "publishing":
+      return "It is being sent right now";
+    case "published":
+      return "Published posts can’t move";
+    default:
+      return "Open it to send it again";
+  }
+}
+
+export const canMove = (p: Post) => cantMoveReason(p) === null;
+
+/** "Thu 12 Dec, 14:30" (with the year when it is not this year). */
+export function shortWhen(d: Date): string {
+  return format(d, isSameYear(d, new Date()) ? "EEE d MMM, HH:mm" : "EEE d MMM yyyy, HH:mm");
+}
+
+/**
+ * Moves a post and offers Undo. `onError` gets a sentence to show. Resolves
+ * true when the move was saved.
+ */
+export function useMovePost(onError: (message: string) => void) {
+  const toast = useToast();
+  const { postsChanged } = useStore();
+  return useCallback(
+    async (post: Post, at: Date | null): Promise<boolean> => {
+      const before = post.publishAt ? new Date(post.publishAt) : null;
+      try {
+        await api.movePost(post.id, at);
+        postsChanged();
+        toast(at ? `Moved to ${shortWhen(at)}` : "Date removed", {
+          label: "Undo",
+          onClick: async () => {
+            try {
+              await api.movePost(post.id, before);
+              toast("Move undone");
+            } catch (e) {
+              onError(`Couldn’t undo the move. ${(e as Error).message}`);
+            } finally {
+              postsChanged();
+            }
+          },
+        });
+        return true;
+      } catch (e) {
+        onError(`Couldn’t move the post. ${(e as Error).message}`);
+        postsChanged();
+        return false;
+      }
+    },
+    [toast, postsChanged, onError],
+  );
+}
+
+/** Why a move failed, until dismissed. */
+export function MoveError({ message, onDismiss }: { message: string; onDismiss: () => void }) {
+  return (
+    <div role="alert" className="flex items-start gap-3 rounded-[8px] border border-[#f3d0d1] bg-[#fdf6f6] px-3 py-2.5">
+      <p className="min-w-0 flex-1 break-words text-[#8a2a2d]">{message}</p>
+      <Button size="sm" variant="ghost" onClick={onDismiss}>
+        Dismiss
+      </Button>
+    </div>
+  );
+}
+
+/** A scheduled post whose time has passed (not sent yet, not held by the platform). */
+export const isOverdue = (p: Post) => p.status === "scheduled" && !p.releaseUrl && !!p.publishAt && new Date(p.publishAt).getTime() < Date.now();
+
+/** The "…" menu of a post card: open it, or move it to another time. */
+export function PostMenu({ post, onOpen, onMove, className = "" }: { post: Post; onOpen: () => void; onMove: () => void; className?: string }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent) => !ref.current?.contains(e.target as Node) && setOpen(false);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      setOpen(false);
+      ref.current?.querySelector<HTMLButtonElement>("button")?.focus();
+    };
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+  const reason = cantMoveReason(post);
+  const item = "flex min-h-8 w-full items-center gap-2 rounded-[5px] px-2 py-1.5 text-left hover:bg-hover focus:bg-hover focus:outline-none";
+  return (
+    // The caller places it (absolute on a card, relative in a row); the menu hangs from it.
+    <div ref={ref} className={className || "relative"} onClick={(e) => e.stopPropagation()} draggable={false} onDragStart={(e) => e.preventDefault()}>
+      <IconButton
+        label={`More for this post: ${previewText(post.content).slice(0, 40)}`}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        onClick={() => setOpen((o) => !o)}
+        className="h-6 w-6 bg-white/90 hover:bg-hover"
+      >
+        <Ellipsis size={14} />
+      </IconButton>
+      {open && (
+        <div role="menu" aria-label="Post options" className="anim-pop absolute right-0 z-30 mt-1 w-56 rounded-[8px] border border-line bg-white p-1 text-[13px] shadow-[0_12px_32px_-8px_rgba(0,0,0,0.18)]">
+          <button type="button" role="menuitem" autoFocus className={item} onClick={() => (setOpen(false), onOpen())}>
+            Open
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            aria-disabled={reason ? true : undefined}
+            className={`${item} ${reason ? "cursor-default text-faint hover:bg-transparent" : ""}`}
+            onClick={() => {
+              if (reason) return;
+              setOpen(false);
+              onMove();
+            }}
+          >
+            <span className="flex flex-1 flex-col">
+              Move to…
+              {reason && <span className="text-[11px] text-muted">{reason}</span>}
+            </span>
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Pick a new date and time for a post; the keyboard way to do what dragging does. */
+export function MoveDialog({ post, onClose, onMove }: { post: Post; onClose: () => void; onMove: (at: Date) => Promise<boolean> }) {
+  const start = post.publishAt ? new Date(post.publishAt) : new Date();
+  const [value, setValue] = useState(start);
+  const [busy, setBusy] = useState(false);
+  const dateId = useId();
+  const timeId = useId();
+  const past = post.status === "scheduled" && value.getTime() < Date.now();
+  const cls = `h-9 rounded-[8px] border bg-white px-2.5 text-[13px] outline-none focus:border-ink ${past ? "border-st-failed" : "border-line-strong"}`;
+  const submit = async () => {
+    if (past) return;
+    setBusy(true);
+    const ok = await onMove(value);
+    setBusy(false);
+    if (ok) onClose();
+  };
+  return (
+    <Modal label="Move post" onClose={onClose} className="w-[420px]">
+      <ModalHeader title="Move post" onClose={onClose} />
+      <form
+        className="flex flex-col gap-4 px-4 py-4"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void submit();
+        }}
+      >
+        <p className="line-clamp-2 text-muted">{previewText(post.content) || "Empty post"}</p>
+        <div className="flex items-end gap-2">
+          <div className="flex flex-col gap-1.5">
+            <label htmlFor={dateId} className="text-[13px] font-medium">
+              Date
+            </label>
+            <input
+              id={dateId}
+              type="date"
+              data-autofocus=""
+              className={cls}
+              value={format(value, "yyyy-MM-dd")}
+              onChange={(e) => {
+                if (!e.target.value) return;
+                const [y, m, d] = e.target.value.split("-").map(Number);
+                const n = new Date(value);
+                n.setFullYear(y, m - 1, d);
+                setValue(n);
+              }}
+            />
+          </div>
+          <div className="flex flex-col gap-1.5">
+            <label htmlFor={timeId} className="text-[13px] font-medium">
+              Time
+            </label>
+            <input
+              id={timeId}
+              type="time"
+              className={cls}
+              value={format(value, "HH:mm")}
+              onChange={(e) => {
+                if (!e.target.value) return;
+                const [h, mi] = e.target.value.split(":").map(Number);
+                const n = new Date(value);
+                n.setHours(h, mi, 0, 0);
+                setValue(n);
+              }}
+            />
+          </div>
+        </div>
+        {past ? (
+          <p role="alert" className="text-[12px] text-st-failed">
+            That time has passed. Choose a later time.
+          </p>
+        ) : (
+          <p className="text-[12px] text-muted">
+            {post.status === "draft" ? "It stays a draft." : "It will be sent then."}
+            {post.seriesId ? " Changes to the repeating post won’t apply to this one any more." : ""}
+          </p>
+        )}
+        <div className="flex justify-end gap-2">
+          <Button onClick={onClose}>Cancel</Button>
+          <Button type="submit" variant="primary" busy={busy} disabled={past}>
+            Move
+          </Button>
+        </div>
+      </form>
+    </Modal>
+  );
+}

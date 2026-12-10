@@ -2,7 +2,9 @@
 //! facade, [`Posta`]. The CLI, MCP server and desktop app are thin fronts
 //! over it (see `docs/CONTRACT.md`).
 
+pub mod analytics;
 pub mod automation;
+pub mod calendar;
 pub mod channel_org;
 pub mod clock;
 pub mod connect;
@@ -33,6 +35,11 @@ use serde_json::Value;
 use tokio::sync::{Notify, Semaphore};
 use uuid::Uuid;
 
+pub use analytics::{
+    Aggregation, AnalyticsBreakdown, AnalyticsError, AnalyticsMetric, AnalyticsPoint,
+    AnalyticsStatus, AnalyticsSupport, BreakdownPart, ChannelAnalytics, PermissionHint,
+    PostAnalytics, PreviousPeriod,
+};
 pub use automation::{
     Feed, FeedCheck, FeedInput, FeedMode, LocalApiChange, LocalApiStatus, Reach, Webhook,
     WebhookDelivery, WebhookEvent, WebhookInput,
@@ -109,6 +116,8 @@ pub(crate) struct Inner {
     pub(crate) sign_in_page_env: Option<String>,
     /// Feeds, webhooks and the local API (`automation`).
     pub(crate) automation: automation::State,
+    /// Analytics results kept for an hour (`analytics.rs`).
+    pub(crate) analytics_cache: analytics::Cache,
 }
 
 /// Secret-store key of the media bucket settings.
@@ -173,6 +182,7 @@ impl Posta {
                 change_seq: AtomicU64::new(0),
                 sign_in_page_env: std::env::var(oauth::BOUNCE_URL_ENV).ok(),
                 automation: automation::State::default(),
+                analytics_cache: analytics::Cache::default(),
             }),
         })
     }
@@ -338,6 +348,8 @@ impl Posta {
             }
         })?;
         self.inner.secrets.set(&id, &connected.secrets)?;
+        // A reconnect may add the statistics permission: ask again.
+        self.forget_analytics(&id);
         self.changed();
         self.get_channel(&id).await
     }
@@ -368,24 +380,31 @@ impl Posta {
     pub async fn import_media(&self, path: impl AsRef<Path>) -> Result<Media> {
         let id = Uuid::new_v4().to_string();
         let imp = media::import(path.as_ref(), &self.inner.media_dir, &id)?;
-        self.save_media(&id, imp).await
+        let name = calendar::media_file_name(path.as_ref());
+        self.save_media(&id, imp, name).await
     }
 
     /// Adds a file's bytes to the media library (same checks as
-    /// `import_media`).
-    pub async fn import_media_bytes(&self, bytes: &[u8]) -> Result<Media> {
+    /// `import_media`), with the file name to keep, if known.
+    pub async fn import_media_bytes(&self, bytes: &[u8], name: Option<&str>) -> Result<Media> {
         let id = Uuid::new_v4().to_string();
         let imp = media::import_bytes(bytes, &self.inner.media_dir, &id)?;
-        self.save_media(&id, imp).await
+        let name = name.map(|n| n.trim().to_string()).filter(|n| !n.is_empty());
+        self.save_media(&id, imp, name).await
     }
 
-    async fn save_media(&self, id: &str, imp: media::Imported) -> Result<Media> {
+    async fn save_media(
+        &self,
+        id: &str,
+        imp: media::Imported,
+        name: Option<String>,
+    ) -> Result<Media> {
         let now = ts(self.now());
         let stored = imp.stored_path.to_string_lossy().into_owned();
         self.db(|c| {
             c.execute(
-                "INSERT INTO media (id, path, mime, size, width, height, created_at) \
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                "INSERT INTO media (id, path, mime, size, width, height, created_at, name) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
                 params![
                     id,
                     stored,
@@ -393,7 +412,8 @@ impl Posta {
                     imp.size as i64,
                     imp.width,
                     imp.height,
-                    now
+                    now,
+                    name
                 ],
             )?;
             Ok(())

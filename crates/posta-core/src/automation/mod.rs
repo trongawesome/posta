@@ -373,6 +373,17 @@ impl crate::Posta {
                 }
             )));
         }
-        self.import_media_bytes(&resp.body).await
+        // The last part of the address, as the file's name (for search).
+        let name = resp
+            .url
+            .path_segments()
+            .and_then(|mut s| s.next_back())
+            .map(|s| {
+                percent_encoding::percent_decode_str(s)
+                    .decode_utf8_lossy()
+                    .into_owned()
+            })
+            .filter(|s| !s.trim().is_empty());
+        self.import_media_bytes(&resp.body, name.as_deref()).await
     }
 }

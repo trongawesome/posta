@@ -28,12 +28,17 @@ use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt, AsyncSeekExt};
 
 use super::http::{Classified, Effect, HttpClient, no_classifier};
+use super::insights;
+use crate::analytics::{Aggregation, AnalyticsError, AnalyticsMetric, AnalyticsSupport};
 use super::{
-    AccountDetails, Connected, MediaFile, OutgoingPost, PendingCheck, Provider, ProviderContext,
-    ProviderEnv, ProviderError, PublishResult, Release, Secrets, ValidationContext,
+    AccountDetails, Connected, GRANTED_SCOPES, MediaFile, OutgoingPost, PendingCheck, Provider,
+    ProviderContext, ProviderEnv, ProviderError, PublishResult, Release, Secrets,
+    ValidationContext,
 };
 use crate::oauth::{self, AppCredentials, OAuthSpec, Pkce, RedirectStyle, TokenSet};
-use crate::types::{FieldKind, FieldSpec, ProviderInfo, SettingField, SettingKind, ToolSpec};
+use crate::types::{
+    FieldKind, FieldSpec, ProviderInfo, ScopeOption, SettingField, SettingKind, ToolSpec,
+};
 
 pub const ID: &str = "tiktok";
 /// Postiz `maxLength()`.
@@ -51,6 +56,16 @@ pub const CHUNK_SIZE: u64 = 10 * 1024 * 1024;
 
 /// Scopes requested at sign-in; they match `docs/guides/tiktok.md`.
 pub const SCOPES: &[&str] = &["user.info.basic", "video.publish", "video.upload"];
+/// The sign-in choice that adds [`ANALYTICS_SCOPES`] (statistics).
+pub const ANALYTICS_OPTION: &str = "analytics";
+/// `user.info.stats` gives the follower, following, like and video counts;
+/// `video.list` lists and queries the account's videos. Postiz always asks
+/// for both (tiktok.provider.ts:41-48); here only with the `analytics`
+/// choice, so plain posting never needs them.
+pub const ANALYTICS_SCOPES: &[&str] = &["user.info.stats", "video.list"];
+/// Postiz `analyticsDays` (tiktok.provider.ts:1037-1039). TikTok has no date
+/// range for any of these values: they are counts as of now.
+pub const ANALYTICS_DAYS: &[u32] = &[7, 30];
 
 const API: &str = "https://open.tiktokapis.com";
 const AUTH: &str = "https://www.tiktok.com";
@@ -128,7 +143,45 @@ impl TikTok {
         );
         s.scope_separator = ",".into();
         s.client_id_param = "client_key".into();
+        s.optional_scopes.push(ScopeOption {
+            key: ANALYTICS_OPTION.into(),
+            label: "Also read statistics (Analytics)".into(),
+            hint: "Posta reads follower, like and video counts, and the views, likes, comments and shares of your videos. Add the user.info.stats and video.list scopes to your TikTok app first.".into(),
+            scopes: ANALYTICS_SCOPES.iter().map(|s| s.to_string()).collect(),
+        });
         s
+    }
+
+    /// One statistics read (no retries). TikTok also reports some refusals
+    /// as `error.code` in a 2xx answer.
+    async fn stats_read(
+        &self,
+        token: &str,
+        path: &str,
+        body: Option<Value>,
+    ) -> Result<Value, AnalyticsError> {
+        let url = format!("{}{path}", self.api);
+        let v = insights::read(&self.http, "TikTok", insights::tiktok_pre, classify, |c| {
+            match &body {
+                Some(b) => c
+                    .post(&url)
+                    .bearer_auth(token)
+                    .header("Content-Type", JSON_UTF8)
+                    .body(b.to_string()),
+                None => c.get(&url).bearer_auth(token),
+            }
+        })
+        .await?;
+        match v["error"]["code"].as_str() {
+            None | Some("ok") | Some("") => Ok(v),
+            Some(_) => Err(insights::error_of(
+                "TikTok",
+                insights::tiktok_pre,
+                classify,
+                &v.to_string(),
+                200,
+            )),
+        }
     }
 
     /// A JSON POST to the Content Posting API. TikTok answers `error.code`
@@ -804,9 +857,21 @@ impl Provider for TikTok {
             .or_else(|| tokens.raw["open_id"].as_str())
             .unwrap_or_default()
             .to_string();
+        // What TikTok granted (the token answer's `scope`), kept with the
+        // channel so statistics can say a permission is missing.
+        let granted: Option<Vec<Value>> = tokens.scope.as_ref().map(|g| {
+            g.split([',', ' '])
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(|s| json!(s))
+                .collect()
+        });
         cap_expiry(&mut tokens);
         let mut secrets = tokens.into_secrets(ctx.now());
         with_secret_extras(&mut secrets, Some(&open_id), username.as_deref());
+        if let Some(g) = granted {
+            secrets.insert(GRANTED_SCOPES.into(), Value::Array(g));
+        }
         Ok(Connected {
             account: AccountDetails {
                 // Postiz: `open_id.replace(/-/g, '')`.
@@ -871,6 +936,132 @@ impl Provider for TikTok {
         let mut out = secrets.clone();
         tokens.write_to(&mut out, ctx.now());
         with_secret_extras(&mut out, tokens.raw["open_id"].as_str(), None);
+        Ok(out)
+    }
+
+    fn analytics(&self) -> Option<AnalyticsSupport> {
+        Some(AnalyticsSupport {
+            days: ANALYTICS_DAYS.to_vec(),
+            previous_period: false,
+            posts: true,
+            permissions: ANALYTICS_SCOPES.iter().map(|s| s.to_string()).collect(),
+            option: Some(ANALYTICS_OPTION.into()),
+        })
+    }
+
+    /// Postiz `analytics` (tiktok.provider.ts:1041-1180): the account's
+    /// counts, then the latest 20 videos' views, likes, comments and shares
+    /// added up. Every value is a snapshot ("latest").
+    async fn channel_analytics(
+        &self,
+        ctx: &ProviderContext,
+        secrets: &Secrets,
+        _days: u32,
+        _offset: u32,
+    ) -> Result<Vec<AnalyticsMetric>, AnalyticsError> {
+        let token = oauth::access_token(secrets)?.to_string();
+        let today = insights::ymd(ctx.now());
+        let latest = |label: &str, v: &Value| {
+            AnalyticsMetric::single(label, Aggregation::Latest, &today, insights::number(v))
+        };
+        let mut out = Vec::new();
+        // 1049-1058.
+        let info = self
+            .stats_read(
+                &token,
+                "/v2/user/info/?fields=follower_count,following_count,likes_count,video_count",
+                None,
+            )
+            .await?;
+        let user = &info["data"]["user"];
+        for (key, label) in [
+            ("follower_count", "Followers"),
+            ("following_count", "Following"),
+            ("likes_count", "Total Likes"),
+            ("video_count", "Videos"),
+        ] {
+            if !user[key].is_null() {
+                out.push(latest(label, &user[key]));
+            }
+        }
+        // 1103-1116.
+        let list = self
+            .stats_read(
+                &token,
+                "/v2/video/list/?fields=id",
+                Some(json!({ "max_count": 20 })),
+            )
+            .await?;
+        let ids: Vec<Value> = list["data"]["videos"]
+            .as_array()
+            .map(|a| a.iter().map(|v| v["id"].clone()).filter(|v| !v.is_null()).collect())
+            .unwrap_or_default();
+        if ids.is_empty() {
+            return Ok(out);
+        }
+        // 1118-1176.
+        let q = self
+            .stats_read(
+                &token,
+                "/v2/video/query/?fields=id,like_count,comment_count,share_count,view_count",
+                Some(json!({ "filters": { "video_ids": ids } })),
+            )
+            .await?;
+        let videos = q["data"]["videos"].as_array().cloned().unwrap_or_default();
+        if videos.is_empty() {
+            return Ok(out);
+        }
+        let sum = |k: &str| -> f64 { videos.iter().map(|v| insights::number(&v[k])).sum() };
+        out.push(latest("Views", &json!(sum("view_count"))));
+        out.push(latest("Recent Likes", &json!(sum("like_count"))));
+        out.push(latest("Recent Comments", &json!(sum("comment_count"))));
+        out.push(latest("Recent Shares", &json!(sum("share_count"))));
+        Ok(out)
+    }
+
+    /// Postiz `postAnalytics` (tiktok.provider.ts:1315-1390). Only a public
+    /// post has a video id: drafts and private posts keep their publish id
+    /// (Postiz `resolveReleaseId`, 1213-1265).
+    async fn post_analytics(
+        &self,
+        ctx: &ProviderContext,
+        secrets: &Secrets,
+        release: &Release,
+    ) -> Result<Vec<AnalyticsMetric>, AnalyticsError> {
+        if release.id.is_empty() || !release.id.chars().all(|c| c.is_ascii_digit()) {
+            return Err(AnalyticsError::NotAvailable(
+                "TikTok has no public post id for this post, so it has no statistics. TikTok gives one only to posts published for everyone, after moderation, and never to inbox drafts".into(),
+            ));
+        }
+        let token = oauth::access_token(secrets)?.to_string();
+        let today = insights::ymd(ctx.now());
+        let q = self
+            .stats_read(
+                &token,
+                "/v2/video/query/?fields=id,like_count,comment_count,share_count,view_count",
+                Some(json!({ "filters": { "video_ids": [release.id] } })),
+            )
+            .await?;
+        let video = &q["data"]["videos"][0];
+        if video.is_null() {
+            return Ok(Vec::new());
+        }
+        let mut out = Vec::new();
+        for (key, label) in [
+            ("view_count", "Views"),
+            ("like_count", "Likes"),
+            ("comment_count", "Comments"),
+            ("share_count", "Shares"),
+        ] {
+            if !video[key].is_null() {
+                out.push(AnalyticsMetric::single(
+                    label,
+                    Aggregation::Sum,
+                    &today,
+                    insights::number(&video[key]),
+                ));
+            }
+        }
         Ok(out)
     }
 

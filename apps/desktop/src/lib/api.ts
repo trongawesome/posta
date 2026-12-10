@@ -11,6 +11,7 @@ import type {
   Attempt,
   BucketConfig,
   Channel,
+  ChannelAnalytics,
   ChannelProblem,
   ChannelRemoval,
   ConnectOutcome,
@@ -28,8 +29,11 @@ import type {
   Media,
   MentionSearch,
   NewPost,
+  Page,
   Post,
+  PostAnalytics,
   PostPatch,
+  PostQuery,
   PostSet,
   PostSetInput,
   PostStatus,
@@ -100,9 +104,12 @@ export const createPost = (post: NewPost): Promise<Post[]> => call("create_post"
 export const updatePost = (id: string, patch: PostPatch): Promise<Post> => call("update_post", { id, patch });
 export const deletePost = (id: string): Promise<void> => call("delete_post", { id });
 export const getPost = (id: string): Promise<Post> => call("get_post", { id });
-/** Posts whose time is within [from, to]; either bound may be left out. `tag`: only posts carrying it (case ignored). */
-export const listPosts = (from?: Date | null, to?: Date | null, status?: PostStatus | null, tag?: string | null): Promise<Post[]> =>
-  call("list_posts", { from: from?.toISOString() ?? null, to: to?.toISOString() ?? null, status: status ?? null, tag: tag ?? null });
+/**
+ * Posts whose time is within [from, to]; either bound may be left out. `tag`: only posts carrying it (case ignored).
+ * `search`: words to find (case ignored) in the text, a reply's text, the channel's name or a tag.
+ */
+export const listPosts = (from?: Date | null, to?: Date | null, status?: PostStatus | null, tag?: string | null, search?: string | null): Promise<Post[]> =>
+  call("list_posts", { from: from?.toISOString() ?? null, to: to?.toISOString() ?? null, status: status ?? null, tag: tag ?? null, search: search?.trim() || null });
 
 export const importMedia = (path: string): Promise<Media> => call("import_media", { path });
 export const listMedia = (): Promise<Media[]> => call("list_media");
@@ -354,6 +361,11 @@ export const signInPageUrl = (): Promise<string | null> => call("sign_in_page_ur
 /** Saves an https:// address, turns the page off with "", or goes back to the built-in address with null. Resolves with the address now in effect. */
 export const setSignInPageUrl = (url: string | null): Promise<string | null> => call("set_sign_in_page_url", { url });
 
+/** A channel's statistics over the last `days` days, read live from the platform (kept for an hour unless `refresh`). */
+export const channelAnalytics = (channelId: string, days: number, refresh = false): Promise<ChannelAnalytics> =>
+  call("channel_analytics", { channelId, days, refresh });
+/** A published post's statistics. */
+export const postAnalytics = (postId: string, refresh = false): Promise<PostAnalytics> => call("post_analytics", { postId, refresh });
 // ---------------------------------------------------------------- channel organization (0.5)
 
 /** Shows the channel under `name` in Posta; null or "" goes back to the platform's name. */
@@ -404,6 +416,22 @@ export const renameCustomer = (id: string, name: string): Promise<Customer> => c
 export const deleteCustomer = (id: string): Promise<void> => call("delete_customer", { id });
 /** Puts a channel in a group, or in none with null. */
 export const setChannelCustomer = (id: string, customerId: string | null): Promise<Channel> => call("set_channel_customer", { id, customerId });
+
+// ---------------------------------------------------------------- calendar views and search (0.9)
+
+/** A page of posts with every filter of the core's PostQuery (the calendar's list view). */
+export const queryPosts = (query: PostQuery): Promise<Page<Post>> => call("query_posts", { query });
+
+/**
+ * Moves a post (the first of its thread) to another time; unsent replies keep
+ * their waits. Only drafts and scheduled posts move, a scheduled post not to
+ * a time that has passed. `null` takes the time off a draft.
+ */
+export const movePost = (id: string, at: Date | null): Promise<Post> => call("move_post", { id, at: at?.toISOString() ?? null });
+
+/** A page of the media library, newest first; `search` finds files by name (or alt text), case ignored. */
+export const searchMedia = (search: string | null, limit: number | null = null, offset = 0): Promise<Page<Media>> =>
+  call("search_media", { search: search?.trim() || null, limit, offset });
 
 // Automation (0.11): feeds, webhooks, the local HTTP API, media from a web address.
 export const feeds = (): Promise<Feed[]> => call("feeds");
@@ -512,7 +540,7 @@ export async function importBrowserFiles(files: File[]): Promise<Media[]> {
       r.onerror = () => reject(new Error(`Could not read ${f.name}.`));
       r.readAsDataURL(f);
     });
-    out.push(await mock.import_media({ path, mime: f.type || "application/octet-stream", size: f.size }));
+    out.push(await mock.import_media({ path, mime: f.type || "application/octet-stream", size: f.size, name: f.name }));
   }
   return out;
 }

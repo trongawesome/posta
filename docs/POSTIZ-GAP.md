@@ -47,10 +47,10 @@ Version 1 scope, decided 2026-12-10: everything that works locally or with a key
 
 | Feature | Status | Size |
 |---|---|---|
-| Day view | Building | Small |
-| List view with status tabs | Building | Small |
-| Drag to reschedule | Building | Small |
-| Search posts | Building | Small |
+| Day view | Done. One wide column with free time slots; click a weekday or a month day to open it | Small |
+| List view with status tabs | Done. All, Scheduled, Drafts, Published and Failed or late; grouped by day, 50 at a time | Small |
+| Drag to reschedule | Done. Week, day and month views, through the core's edit rules, with Undo and a "Move to…" menu; published posts don't move (Postiz allows it) | Small |
+| Search posts | Done. Text, replies, channel names and tags, case ignored; app, CLI and MCP (Postiz searches text only) | Small |
 
 ## Channels
 
@@ -64,9 +64,9 @@ Version 1 scope, decided 2026-12-10: everything that works locally or with a key
 
 | Feature | Status | Size | Notes |
 |---|---|---|---|
-| Channel analytics page | Building | Large | First for Facebook, Instagram and TikTok; often needs an extra permission |
-| Per-post statistics | Building | Medium | |
-| Analytics for X, LinkedIn, Threads, Bluesky, Mastodon | Queued | Medium | After the mention picker lands, which edits the same files |
+| Channel analytics page | Done | Large | Facebook Pages, Instagram (both sign-in methods) and TikTok. Each needs a statistics permission, an optional sign-in choice "Also read statistics (Analytics)", off by default. Tested against stand-in servers only: nothing has run against a real account yet |
+| Per-post statistics | Done | Medium | Same platforms, opened from the Analytics screen's list of published posts or from a published post in the composer. Tested against stand-in servers only: nothing has run against a real account yet |
+| Analytics for X, LinkedIn, Threads, Bluesky, Mastodon | Queued | Medium | The mention picker has landed, so these files are free |
 
 ## Automation and integrations
 
@@ -78,9 +78,9 @@ Version 1 scope, decided 2026-12-10: everything that works locally or with a key
 | Outgoing webhooks on publish | Done | Small | Published, failed, needs attention; optional signing; retries; delivery log |
 | Local HTTP API | Done | Medium | Loopback only, off by default; docs/HTTP-API.md |
 | Open Posta in a browser (local web access) | Later | Medium | User decision 2026-12-10: native app first |
-| More MCP tools (analytics, upload from URL, connect channel) | Done | Small | upload_media_from_url, list_feeds, list_webhooks. Connecting channels stays in the app on purpose |
+| More MCP tools (analytics, upload from URL, connect channel) | Done | Small | Analytics: `get_channel_analytics`, `get_post_analytics` (read only). Upload from URL: `upload_media_from_url`; also `list_feeds`, `list_webhooks`. Connecting channels stays in the app on purpose |
 | Upload media from a URL | Done | Small | App, CLI, MCP and HTTP API |
-| Media search by file name | Building | Small | |
+| Media search by file name | Done | Small | Media page, CLI and MCP `list_media --search`; names are kept for files added from 0.9 on |
 
 ## App
 

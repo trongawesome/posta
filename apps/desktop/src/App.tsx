@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Sidebar } from "./components/Sidebar";
 import { ErrorNote, Spinner, ToastProvider } from "./components/ui";
 import { StoreProvider, useRoute, useStore } from "./lib/store";
+import { Analytics } from "./screens/Analytics";
 import { Calendar, type ComposerRequest } from "./screens/Calendar";
 import { ChannelSetup, Channels } from "./screens/Channels";
 import { Composer } from "./screens/Composer";
@@ -58,8 +59,18 @@ function Shell() {
       case "channels":
         main = <Channels />;
         break;
+      case "analytics":
+        main = <Analytics channelId={route.channel} postId={route.post} />;
+        break;
       case "channel-setup":
-        main = <ChannelSetup key={`${route.provider}/${route.reconnect ?? ""}`} providerId={route.provider} reconnect={route.reconnect} />;
+        main = (
+          <ChannelSetup
+            key={`${route.provider}/${route.reconnect ?? ""}/${route.options?.join(",") ?? ""}`}
+            providerId={route.provider}
+            reconnect={route.reconnect}
+            options={route.options}
+          />
+        );
         break;
       case "settings":
         main = <Settings tab={route.tab} />;

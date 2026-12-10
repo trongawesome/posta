@@ -274,9 +274,10 @@ pub fn json_message(body: &str) -> Option<String> {
 
 impl HttpClient {
     /// One read request with no retry, whatever the status: for lookups a
-    /// person is waiting on (mention search), where Postiz's 5-second
-    /// rate-limit retries would only hold the list open. Only a transport
-    /// failure is an error. Map the status with [`search_error`].
+    /// person is waiting on (mention search, statistics), where Postiz's
+    /// 5-second rate-limit retries would only hold the answer open. Only a
+    /// transport failure is an error. Map the status with [`search_error`]
+    /// or the caller's own reading.
     pub async fn send_once<F>(&self, build: F) -> Result<HttpResponse, ProviderError>
     where
         F: FnOnce(&reqwest::Client) -> reqwest::RequestBuilder,

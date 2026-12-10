@@ -613,6 +613,8 @@ async fn media_from_a_url() {
         (m.mime.as_str(), m.width, m.height),
         ("image/png", Some(3), Some(2))
     );
+    // The last part of the address is kept as the name, for search.
+    assert_eq!(m.name.as_deref(), Some("pic.png"));
     let m = e
         .posta
         .upload_media_from_url(&format!("{}/moved", server.uri()), Reach::Any)
