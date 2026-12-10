@@ -6,3 +6,6 @@ dist
 *.db
 *.db-*
 .cloudflare/
+
+# Browser-test scratch files
+.playwright-mcp/
