@@ -1,0 +1,61 @@
+<!doctype html>
+<!--
+  PLACEHOLDER. Do not add forwarding logic here.
+
+  The real sign-in return ("bounce") page is maintained by another engineer at
+  docs/bounce/index.html in this repository. At deploy time, copy that file over
+  this one (site/oauth/index.html) so it is served at /oauth/. See site/README.md.
+
+  Posta's core expects that page to forward the platform's query string to
+  http://127.0.0.1:<port>/callback, where <port> is the last "."-separated part
+  of the `state` parameter (crates/posta-core/src/oauth.rs, RedirectStyle::Bounce).
+-->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Signing in: Posta</title>
+  <link rel="icon" href="/favicon.ico" sizes="any">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <div class="wrap">
+      <a class="brand" href="/"><img src="/logo.svg" alt="" width="26" height="26">Posta</a>
+      <nav class="site-nav" aria-label="Main">
+        <ul>
+          <li><a href="/">Home</a></li>
+          <li><a href="/privacy/">Privacy</a></li>
+          <li><a href="/terms/">Terms</a></li>
+          <li><a href="/source/">Source code</a></li>
+        </ul>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main">
+    <div class="wrap">
+      <div class="prose">
+        <h1>Signing in to Posta</h1>
+        <p>This address is used while you sign in to a platform from the Posta app. After you approve Posta, the platform sends your browser here, and this page passes the sign-in response on to Posta on your own computer.</p>
+        <p class="muted">If you opened this page directly, there is nothing to do here. Return to the Posta app. How this page handles your data is described in the <a href="/privacy/#oauth-page">privacy policy</a>.</p>
+      </div>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap">
+      <p>Posta. Free software under AGPL-3.0-only.</p>
+      <ul>
+        <li><a href="/privacy/">Privacy</a></li>
+        <li><a href="/terms/">Terms</a></li>
+        <li><a href="/source/">Source code</a></li>
+      </ul>
+    </div>
+  </footer>
+</body>
+</html>

@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Privacy policy: Posta</title>
+  <meta name="description" content="How the Posta desktop app handles your data: it is stored on your own computer and sent only to the platforms you connect. No Posta servers, no telemetry.">
+  <link rel="icon" href="/favicon.ico" sizes="any">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <div class="wrap">
+      <a class="brand" href="/"><img src="/logo.svg" alt="" width="26" height="26">Posta</a>
+      <nav class="site-nav" aria-label="Main">
+        <ul>
+          <li><a href="/">Home</a></li>
+          <li><a href="/privacy/" aria-current="page">Privacy</a></li>
+          <li><a href="/terms/">Terms</a></li>
+          <li><a href="/source/">Source code</a></li>
+        </ul>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main">
+    <div class="wrap">
+      <article class="prose">
+        <h1>Privacy policy</h1>
+        <p class="meta"><span class="draft">Draft: not yet reviewed by a lawyer</span> Last updated 10 December 2026</p>
+
+        <p>This policy covers the Posta desktop app, its command-line program (<code>posta</code>) and its MCP server (<code>posta-mcp</code>), together called "Posta", and this website. Posta is open-source software published by the Posta project. You run it on your own computer.</p>
+
+        <div class="notice" role="note">
+          <p><strong>In short.</strong> Posta keeps your data on your computer. It sends your posts and media directly from your computer to the social platforms you connect, and to your own storage bucket if you set one up. The Posta project runs no server that receives your posts, media, sign-ins or account details, and Posta collects no usage statistics or crash reports. We do not sell or share your data, because we never receive it.</p>
+        </div>
+
+        <h2 id="stored">What Posta stores, and where</h2>
+        <p>Everything Posta keeps is on the computer where it runs.</p>
+        <div class="table-wrap">
+          <table>
+            <caption>The app data folder is <code>~/Library/Application Support/posta</code> on macOS, <code>%APPDATA%\posta</code> on Windows, and <code>~/.local/share/posta</code> on Linux, unless you choose another folder with <code>POSTA_DATA_DIR</code> or <code>--data-dir</code>.</caption>
+            <thead>
+              <tr><th scope="col">What</th><th scope="col">Where</th></tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>Connected accounts ("channels"): the platform, the account's id on that platform, its display name, username and the address of its profile picture</td>
+                <td><code>posta.db</code>, an SQLite database in the app data folder</td>
+              </tr>
+              <tr>
+                <td>Your posts: text, chosen media, per-platform settings, schedule, status, the link to the published post, and error messages; a log of each publishing attempt; app settings</td>
+                <td><code>posta.db</code></td>
+              </tr>
+              <tr>
+                <td>Images and videos you add</td>
+                <td>Copies in the <code>media</code> folder inside the app data folder</td>
+              </tr>
+              <tr>
+                <td>Sign-ins: access and refresh tokens, the keys of your own developer apps, app passwords, and your storage bucket's access keys</td>
+                <td>Your operating system's credential store, under the name <code>posta</code>: the Keychain on macOS, Credential Manager on Windows, the kernel keyring on Linux. If you start Posta with <code>POSTA_SECRETS=file</code>, they are kept instead in <code>secrets.json</code> in the app data folder, readable only by your user account on macOS and Linux</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p>None of this is copied to the Posta project. Posta does not encrypt the database or the media folder itself; they are protected by your computer's user account and disk encryption, if you use it.</p>
+
+        <h2 id="leaves">What leaves your computer</h2>
+        <p>Posta makes network requests only to the following, and only for the purposes given:</p>
+        <ul>
+          <li><strong>The platforms you connect.</strong> When you connect an account, publish a post or Posta checks a post's status, your computer talks directly to that platform's servers: X (<code>api.x.com</code>), LinkedIn (<code>api.linkedin.com</code>), Facebook (<code>graph.facebook.com</code>), Instagram (<code>graph.instagram.com</code>, <code>api.instagram.com</code>), TikTok (<code>open.tiktokapis.com</code>), the Bluesky server you enter (<code>bsky.social</code> by default), and the Mastodon server you enter. What is sent is described <a href="#platforms">below</a>.</li>
+          <li><strong>Your profile pictures.</strong> The app shows each connected account's profile picture, which your computer loads from the address the platform gave.</li>
+          <li><strong>Your own storage bucket, if you set one up.</strong> Some platforms (Instagram images, TikTok photos) only accept media from a public web address. For these, Posta uploads the file to a bucket in your own storage account (Cloudflare R2, Amazon S3 or another S3-compatible service), gives the platform a link to it, and deletes the file once the post is published or has failed. Links Posta signs itself are valid for 15 minutes. Your storage provider's privacy policy applies to that account.</li>
+          <li><strong>Your browser, when you sign in.</strong> Signing in to a platform opens its sign-in page in your web browser. The platform then sends your browser back to Posta, either directly to a temporary address on your own computer (<code>http://127.0.0.1</code>), or through this website's sign-in return page, described next.</li>
+        </ul>
+        <p>Posta has no other network destinations. It has no analytics, no telemetry, no crash reporting, no advertising and no automatic update check.</p>
+
+        <h2 id="oauth-page">The sign-in return page</h2>
+        <p>Some platforms (LinkedIn, Facebook and Instagram) only return you to an <code>https://</code> address after you sign in, and will not return you directly to an app on your computer. For these, Posta uses the page at <a href="/oauth/">/oauth/</a> on this website. After you approve Posta on the platform, the platform sends your browser to that page with a one-time sign-in code. The page runs in your browser and immediately forwards your browser, with the same code, to Posta on your own computer (<code>http://127.0.0.1</code>). Posta then exchanges the code for an access token by contacting the platform directly.</p>
+        <p>The page itself stores nothing and sends the code nowhere except to your own computer. The website's host may record the request in its access logs, as for any page; see <a href="#website">this website</a>. The code cannot be used on its own: exchanging it for a token requires your developer app's secret key, which stays on your computer. Sign-in codes are also short-lived and meant to be used once.</p>
+
+        <h2 id="platforms">Data accessed through each platform</h2>
+        <p>Posta uses each platform's API only to identify the account you connect and to publish the posts you write. It does not read your feed, followers, messages or other people's content, and it does not collect analytics about your audience. The permissions requested are listed below.</p>
+
+        <h3>X</h3>
+        <ul>
+          <li><strong>Permissions:</strong> <code>tweet.read</code>, <code>tweet.write</code>, <code>users.read</code>, <code>media</code>, <code>offline.access</code>.</li>
+          <li><strong>Read:</strong> your account id, name, username, profile picture address and verification status, to show which account is connected and to build links to your posts.</li>
+          <li><strong>Sent:</strong> your post text, replies in a thread, images and videos, and the settings you choose.</li>
+          <li><strong>Why <code>offline.access</code>:</strong> to renew the sign-in so scheduled posts can go out without you signing in again.</li>
+        </ul>
+
+        <h3>LinkedIn</h3>
+        <ul>
+          <li><strong>Permissions:</strong> <code>openid</code>, <code>profile</code>, <code>w_member_social</code>. Posting is to your personal profile only.</li>
+          <li><strong>Read:</strong> your member id, name and profile picture address, from LinkedIn's sign-in user information.</li>
+          <li><strong>Sent:</strong> your post text, images and videos, and comments on your own post when you write a thread.</li>
+        </ul>
+
+        <h3>Facebook</h3>
+        <ul>
+          <li><strong>Permissions:</strong> <code>pages_show_list</code>, <code>pages_manage_posts</code>, <code>pages_read_engagement</code>, <code>pages_manage_engagement</code>.</li>
+          <li><strong>Read:</strong> your id, name and picture; the list of Pages you manage, with each Page's id, name, username, picture and Page access token, so you can choose a Page; the permissions you granted; and the link to each post Posta publishes.</li>
+          <li><strong>Sent:</strong> your post text, links, photos and videos to the Page you chose, the time to publish if you schedule the post on Facebook, and comments on your own Page post when you write a thread.</li>
+          <li>Posta keeps the chosen Page's access token and your user access token (Facebook's video upload starts with the user token). The list of your other Pages is not stored.</li>
+        </ul>
+
+        <h3>Instagram</h3>
+        <ul>
+          <li><strong>Permissions:</strong> <code>instagram_business_basic</code>, <code>instagram_business_content_publish</code>, <code>instagram_business_manage_comments</code>. For professional (Business or Creator) accounts.</li>
+          <li><strong>Read:</strong> your account id, username, name and profile picture address; the processing status of posts being published; the link to each published post; and, only when checking whether a post was already published after an interruption, the id and link of your latest post.</li>
+          <li><strong>Sent:</strong> your caption, links to your images and videos in your own storage bucket, from which Instagram fetches them, and the first comment you write on your own post.</li>
+        </ul>
+
+        <h3>TikTok</h3>
+        <ul>
+          <li><strong>Permissions:</strong> <code>user.info.basic</code>, <code>video.publish</code>, <code>video.upload</code>.</li>
+          <li><strong>Read:</strong> your open id, union id, display name and profile picture address; your creator information (nickname, username, the privacy options and limits TikTok allows for your account), which TikTok requires the posting screen to show; and the status of posts being published.</li>
+          <li><strong>Sent:</strong> your video (or links to photos in your own storage bucket), caption, and the privacy, comment, duet, stitch and disclosure settings you choose.</li>
+        </ul>
+
+        <h3>Bluesky and Mastodon</h3>
+        <ul>
+          <li>You connect with an app password (Bluesky) or an access token (Mastodon) that you create on your server.</li>
+          <li><strong>Read:</strong> your account id, handle, display name and profile picture address.</li>
+          <li><strong>Sent:</strong> your post text, replies in a thread, and media.</li>
+        </ul>
+
+        <p>Everything you publish becomes subject to that platform's own privacy policy and terms.</p>
+
+        <h2 id="delete">Revoking access and deleting your data</h2>
+        <ol>
+          <li><strong>Disconnect an account in Posta.</strong> Removing a channel deletes it, all of its posts, and its stored sign-in from your computer. Deleting a file in the Media library deletes the copy from the media folder.</li>
+          <li><strong>Revoke Posta's access on the platform.</strong> Disconnecting in Posta does not notify the platform. To end the platform's permission too, remove the app in the platform's settings: on X, Settings and privacy, then Security and account access, then Apps and sessions; on LinkedIn, Settings, then Data privacy, then Permitted services; on Facebook and Instagram, the Apps and websites (or Business integrations) section of your account settings; on TikTok, Settings and privacy, then Security and permissions, then Apps; on Bluesky, Settings, then App passwords; on Mastodon, Preferences, then Account, then Authorized apps. Menu names vary by platform version. You can also delete your own developer app in that platform's developer portal.</li>
+          <li><strong>Delete everything.</strong> Quit Posta and delete the app data folder listed <a href="#stored">above</a>. Then delete the entries named <code>posta</code> from your credential store, which include your storage bucket keys (Keychain Access on macOS, Credential Manager on Windows), or <code>secrets.json</code> if you used the file option. Deleting the app itself does not remove these.</li>
+          <li><strong>Posts already published</strong> stay on the platform until you delete them there.</li>
+        </ol>
+        <p>Because the Posta project never receives your data, we hold nothing about you to delete or export. Your data is in the files above, which you control.</p>
+
+        <h2 id="assistants">AI assistants</h2>
+        <p>If you connect an AI assistant to Posta's MCP server or command-line program, the assistant can read and change your posts, channels and media library through them. What the assistant does with that information is governed by the assistant's provider, not by Posta. Posta does not send data to any AI service itself.</p>
+
+        <h2 id="website">This website</h2>
+        <p>This website is a set of static pages. It uses no cookies, no analytics, no trackers and no content from other websites. The hosting provider may keep standard access logs, such as your IP address, the page requested, the time and your browser's user agent, for operating and protecting the service; the Posta project does not use them to identify or track visitors.</p>
+
+        <h2 id="children">Children</h2>
+        <p>Posta is not directed at children under 13, or under the minimum age set by the platforms you connect.</p>
+
+        <h2 id="changes">Changes to this policy</h2>
+        <p>If Posta's handling of data changes, this page will be updated and the date above changed. The history of this page is kept in the project's <a href="/source/">source repository</a>. Future paid services that work differently will be described here before they are offered.</p>
+
+        <h2 id="contact">Contact</h2>
+        <p>Questions about this policy or about Posta's handling of data: <a href="mailto:{{contact_email}}">{{contact_email}}</a>.</p>
+      </article>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap">
+      <p>Posta. Free software under AGPL-3.0-only.</p>
+      <ul>
+        <li><a href="/privacy/">Privacy</a></li>
+        <li><a href="/terms/">Terms</a></li>
+        <li><a href="/source/">Source code</a></li>
+      </ul>
+    </div>
+  </footer>
+</body>
+</html>

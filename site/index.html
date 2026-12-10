@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Posta: schedule social media posts from your own computer</title>
+  <meta name="description" content="Posta is an open-source desktop app that schedules and publishes social media posts from your own computer, with a command-line program and an MCP server for AI assistants. Early development; not yet released.">
+  <link rel="icon" href="/favicon.ico" sizes="any">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <div class="wrap">
+      <a class="brand" href="/"><img src="/logo.svg" alt="" width="26" height="26">Posta</a>
+      <nav class="site-nav" aria-label="Main">
+        <ul>
+          <li><a href="/" aria-current="page">Home</a></li>
+          <li><a href="/privacy/">Privacy</a></li>
+          <li><a href="/terms/">Terms</a></li>
+          <li><a href="/source/">Source code</a></li>
+        </ul>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main">
+    <div class="wrap">
+      <div class="prose">
+        <h1>Posta</h1>
+        <p class="lede">A desktop app for writing social media posts and scheduling them to go out later. It runs on your own computer. Your posts, media and sign-ins stay there, and there is no Posta account or Posta server.</p>
+        <p>Posta also comes with a command-line program and an MCP server, so AI assistants such as Claude Code, Codex and Cursor can draft and schedule posts for you.</p>
+
+        <div class="notice" role="note">
+          <p><strong>Status: early development, not yet released.</strong> There is no installer to download yet. To try Posta you build it from the source code.</p>
+          <p>Support for X, LinkedIn, Facebook Pages, Instagram, TikTok, Bluesky and Mastodon is written and tested against stand-in servers that imitate each platform. It has not yet been checked against the live platforms, so it may not work there yet.</p>
+        </div>
+
+        <div class="actions">
+          <a class="button" href="/source/">Source code</a>
+          <a class="button secondary" href="/privacy/">Privacy policy</a>
+        </div>
+      </div>
+
+      <figure>
+        <img src="/assets/calendar.png" width="1600" height="1025" alt="The Posta calendar: a week of scheduled posts for X, LinkedIn, Facebook and Instagram, with channels listed in a left sidebar, a notice about one post that was due while Posta was not running, and a 'Scheduler running' status at the bottom.">
+        <figcaption>The calendar, with sample data. Posts show their platform, time and status; a post that was due while the app was closed waits for you to send or skip it.</figcaption>
+      </figure>
+
+      <div class="prose">
+        <h2>What local-first means here</h2>
+        <ul>
+          <li>Your posts, the images and videos you attach, and the app's schedule are kept in a folder on your computer.</li>
+          <li>The sign-ins for your accounts (access tokens, and the keys of your developer apps) are kept in your operating system's credential store, such as the macOS Keychain or Windows Credential Manager.</li>
+          <li>When a post is published, your computer sends it directly to the platform. It does not pass through a Posta server, because there is none.</li>
+          <li>Your computer has to be on, with Posta running, at the time a post is due. If it is off or asleep, the post goes out when Posta next runs; a post more than 10 minutes late waits for you to send it or skip it.</li>
+          <li>The exception is Facebook Pages: Facebook can hold a scheduled post and publish it itself, so your computer can be off at that time.</li>
+        </ul>
+
+        <h2>Your own keys</h2>
+        <p>Many platforms only let an app post if it is registered with them. With Posta you register your own developer app on X, LinkedIn, Meta (for Facebook and Instagram) or TikTok, paste its keys into Posta, and sign in through your browser. Posta then posts to your accounts as your app. The app's guided setup walks through each platform.</p>
+        <p>Because the app is yours, the platform's rules for unreviewed apps apply to it. For example, TikTok only allows private posts from an app that TikTok has not reviewed, and X charges per post through its API. Bluesky and Mastodon need no developer app: you paste an app password or access token.</p>
+        <p>Platforms ask every developer app for a website, a privacy policy and terms of service. If you set up Posta with your own app, you can give them the addresses of this site's <a href="/privacy/">privacy policy</a> and <a href="/terms/">terms</a>, which describe what Posta does.</p>
+      </div>
+
+      <figure>
+        <img src="/assets/connect-x.png" width="1600" height="1025" alt="The 'Connect X' screen in Posta: numbered steps for creating a developer app on X on the left, a field for the app's Client ID and a 'Sign in with X' button on the right, and a note that X charges for posting through its API.">
+        <figcaption>Connecting X with your own developer app. Each platform has its own guided steps.</figcaption>
+      </figure>
+
+      <div class="prose">
+        <h2>For AI assistants</h2>
+        <p>The <code>posta</code> command-line program and the <code>posta-mcp</code> server work on the same data as the desktop app. An assistant connected over MCP can list your channels, create, change and delete posts, import media and check the schedule. Posts it schedules are published by the desktop app, or by <code>posta daemon</code> on a machine that stays on.</p>
+
+        <h2>Licence</h2>
+        <p>Posta is free software under the GNU Affero General Public License, version 3 only (AGPL-3.0-only). Parts of its behaviour are derived from <a href="https://github.com/gitroomhq/postiz-app">Postiz</a>, which is also AGPL-3.0. Posta is an independent project, not affiliated with or endorsed by Postiz, or by any of the platforms it posts to.</p>
+      </div>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap">
+      <p>Posta. Free software under AGPL-3.0-only.</p>
+      <ul>
+        <li><a href="/privacy/">Privacy</a></li>
+        <li><a href="/terms/">Terms</a></li>
+        <li><a href="/source/">Source code</a></li>
+      </ul>
+    </div>
+  </footer>
+</body>
+</html>
