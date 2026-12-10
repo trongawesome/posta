@@ -29,10 +29,10 @@ The logo files were generated with Python and Pillow from one geometry: the SVG 
 
 The contact address (`mailto:` link and its text, in `privacy/index.html` and `terms/index.html`) is filled in: Meta, TikTok and LinkedIn reviewers look for a contact on the privacy policy, so it is written on the page itself.
 
-The repository address is not on the site yet: the repository is private, and `source/index.html` says it will be published with the first release. When it is public, put its address in `source/index.html` (every other page links to `/source/`). No `{{...}}` placeholder is left in the pages; to check:
+The repository address (`https://github.com/trongawesome/posta`, public since 2026-12-10) is written in `source/index.html` only; every other page links to `/source/`. If the repository moves, change it there.
 
 ```sh
-grep -rn '{{' site --include=*.html   # only the comment at the top of source/index.html
+grep -rn '{{' site --include=*.html   # prints nothing
 ```
 
 ### The site's address
