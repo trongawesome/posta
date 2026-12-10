@@ -324,8 +324,8 @@
         "link": null
       },
       {
-        "title": "Click Add next to pages_manage_engagement.",
-        "body": "Posta uses it to post thread replies as comments on your post.",
+        "title": "Click Add next to pages_manage_engagement, and also next to pages_read_user_content.",
+        "body": "Posta uses the first to post thread replies as comments on your post. Meta will not accept it unless the second is added too.",
         "link": null
       },
       {
@@ -386,8 +386,16 @@
         "fix": "Sign in again and select the Page on Facebook's screen. You need permission to create content on that Page."
       },
       {
+        "problem": "Facebook shows \"Invalid Scopes\" followed by a permission name when you sign in",
+        "fix": "That permission is not added to your developer app. Go back to steps 8 to 11, click Add next to the permission Facebook named, then sign in again. If Facebook then names another one, add that one too."
+      },
+      {
+        "problem": "You are not sure whether to publish the app",
+        "fix": "Leave it unpublished. An unpublished app works for you and anyone with a role on it."
+      },
+      {
         "problem": "Posta says a permission is missing",
-        "fix": "Go back to steps 8 to 11 and check that pages_show_list, pages_manage_posts, pages_read_engagement and pages_manage_engagement are added, then sign in again and approve every permission."
+        "fix": "Go back to steps 8 to 11 and check that pages_show_list, pages_manage_posts, pages_read_engagement, pages_manage_engagement and pages_read_user_content are added, then sign in again and approve every permission."
       },
       {
         "problem": "Friends cannot see your posts",
