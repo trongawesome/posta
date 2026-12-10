@@ -54,7 +54,12 @@ fn parts(req: &Request) -> Vec<(String, String)> {
     body.split(&format!("--{boundary}"))
         .filter_map(|p| {
             let (h, b) = p.split_once("\r\n\r\n")?;
-            Some((h.to_string(), b.trim_end_matches("\r\n").to_string()))
+            // Only the line break before the next boundary belongs to the
+            // format; the part's own text may end with any line break.
+            Some((
+                h.to_string(),
+                b.strip_suffix("\r\n").unwrap_or(b).to_string(),
+            ))
         })
         .collect()
 }
