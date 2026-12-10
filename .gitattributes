@@ -1,0 +1,5 @@
+# The relay Worker is embedded in Posta (include_str!) and deployed byte for
+# byte; worker.js is also checked against a build of worker.ts. Both must
+# have the same bytes on every system, so their line endings are fixed.
+# Nothing else in the repository is normalised by this file.
+crates/posta-core/relay/** text eol=lf

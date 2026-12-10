@@ -43,4 +43,14 @@ mod tests {
         assert!(WORKER_JS.contains("export class PostaRelay"));
         assert!(!WORKER_JS.contains(": string"), "types were stripped");
     }
+
+    /// The deployed Worker has the same bytes whatever system built Posta
+    /// (`.gitattributes` keeps `relay/` at LF line endings).
+    #[test]
+    fn the_embedded_worker_has_unix_line_endings() {
+        assert!(
+            !WORKER_JS.contains('\r'),
+            "relay/worker.js has CR line endings: check .gitattributes"
+        );
+    }
 }
