@@ -1,6 +1,7 @@
 //! Posta desktop app: a thin Tauri shell over `posta-core`.
 
 pub mod changes;
+pub mod channel_commands;
 pub mod commands;
 
 use std::sync::Mutex;
@@ -144,6 +145,15 @@ pub fn run() {
             commands::list_sets,
             commands::save_set,
             commands::delete_set,
+            channel_commands::set_channel_name,
+            channel_commands::set_channel_picture,
+            channel_commands::set_time_slots,
+            channel_commands::next_free_slot,
+            channel_commands::customers,
+            channel_commands::create_customer,
+            channel_commands::rename_customer,
+            channel_commands::delete_customer,
+            channel_commands::set_channel_customer,
         ])
         .build(tauri::generate_context!())
         .expect("error while building Posta");

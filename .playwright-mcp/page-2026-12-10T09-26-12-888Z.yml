@@ -1,0 +1,228 @@
+- generic [ref=f2e3]:
+  - navigation "Main" [ref=f2e4]:
+    - generic [ref=f2e5]: Posta
+    - generic [ref=f2e7]:
+      - link "Calendar" [ref=f2e8] [cursor=pointer]:
+        - /url: "#/calendar"
+      - link "Media" [ref=f2e12] [cursor=pointer]:
+        - /url: "#/media"
+      - link "Analytics" [ref=f2e18] [cursor=pointer]:
+        - /url: "#/analytics"
+    - generic [ref=f2e23]:
+      - link "Channels" [ref=f2e24] [cursor=pointer]:
+        - /url: "#/channels"
+      - link "Add a channel" [ref=f2e25] [cursor=pointer]:
+        - /url: "#/channels"
+    - generic [ref=f2e27]:
+      - button "x Maya Lindqvist" [ref=f2e44]:
+        - generic [ref=f2e46]:
+          - generic [aria-hidden] [ref=f2e47]: ML
+          - img "x" [ref=f2e49]
+        - generic [ref=f2e52]: Maya Lindqvist
+      - button "linkedin Maya Lindqvist" [ref=f2e53]:
+        - generic [ref=f2e55]:
+          - generic [aria-hidden] [ref=f2e56]: ML
+          - img "linkedin" [ref=f2e58]
+        - generic [ref=f2e63]: Maya Lindqvist
+      - button "facebook Lindqvist Studio" [ref=f2e64]:
+        - generic [ref=f2e66]:
+          - generic [aria-hidden] [ref=f2e67]: LS
+          - img "facebook" [ref=f2e69]
+        - generic [ref=f2e72]: Lindqvist Studio
+      - button "instagram Lindqvist Studio Needs reconnecting" [ref=f2e73]:
+        - generic [ref=f2e75]:
+          - generic [aria-hidden] [ref=f2e76]: LS
+          - img "instagram" [ref=f2e78]
+        - generic [ref=f2e83]: Lindqvist Studio
+        - img "Needs reconnecting" [ref=f2e84]
+      - button "bluesky Maya" [ref=f2e86]:
+        - generic [ref=f2e88]:
+          - generic [aria-hidden] [ref=f2e89]: M
+          - img "bluesky" [ref=f2e91]
+        - generic [ref=f2e93]: Maya
+      - button "tiktok Lindqvist Studio Off" [ref=f2e94]:
+        - generic [ref=f2e96]:
+          - generic [aria-hidden] [ref=f2e97]: LS
+          - img "tiktok" [ref=f2e99]
+        - generic [ref=f2e101]: Lindqvist Studio
+        - generic [ref=f2e102]: "Off"
+    - link "Settings" [ref=f2e29] [cursor=pointer]:
+      - /url: "#/settings/general"
+    - generic [ref=f2e103]:
+      - paragraph [ref=f2e104]: Scheduler running
+      - paragraph [ref=f2e105]: Next post today at 17:30
+  - main [ref=f2e38]:
+    - generic [ref=f2e316]:
+      - navigation "Breadcrumb" [ref=f2e318]:
+        - link "Channels" [ref=f2e319] [cursor=pointer]:
+          - /url: "#/channels"
+        - heading [level=1] [ref=f2e322]:
+          - img "instagram" [ref=f2e323]
+          - text: Reconnect Lindqvist Studio
+      - generic [ref=f2e329]:
+        - region "Connect with Posta Paid · coming soon" [ref=f2e330]:
+          - generic [ref=f2e335]:
+            - heading "Connect with Posta Paid · coming soon" [level=2] [ref=f2e336]:
+              - text: Connect with Posta
+              - generic [ref=f2e337]: Paid · coming soon
+            - paragraph [ref=f2e338]: Not available yet. It will connect in one click through Posta’s own app, reviewed by Instagram, so your posts can be public. No developer app to make.
+          - button "Connect with Posta" [disabled] [ref=f2e339]
+        - complementary "What you can and can’t do with your own app" [ref=f2e340]:
+          - heading "What you can and can’t do with your own app" [level=3] [ref=f2e341]
+          - list [ref=f2e344]:
+            - listitem [ref=f2e345]: "This is Posta's default way to connect Instagram. In the Meta app we tested on 2026-12-10, the Instagram use case offered only \"API setup with Unified login\" and \"API setup with Facebook login\": no Instagram login and no Instagram App ID or secret."
+            - listitem [ref=f2e346]:
+              - generic [ref=f2e347]: "You can:"
+              - text: Publish photos, videos (as Reels), carousels (up to 20 items) and Stories to your Instagram professional account from Posta.
+            - listitem [ref=f2e348]:
+              - generic [ref=f2e349]: "You can:"
+              - text: "Add text comments under your post, such as a first comment, if you turn on \"Also post thread replies as comments\" when you connect: each reply in a Posta thread becomes a comment. It needs one more permission in your app."
+            - listitem [ref=f2e350]:
+              - generic [ref=f2e351]: "You can:"
+              - text: Post up to 100 times in 24 hours. That is Instagram's limit for posts made through its API.
+            - listitem [ref=f2e352]:
+              - generic [ref=f2e353]: "You can't:"
+              - text: "Post without a storage bucket (online file storage Instagram can fetch from). Instagram only takes photos and videos from a public web address, and photos only as JPEG. Set up a bucket first: see storage-bucket.md."
+            - listitem [ref=f2e354]:
+              - generic [ref=f2e355]: "You can't:"
+              - text: Count on the public seeing your posts. Your app stays unpublished (Meta's development mode). Our test post appeared on the account, but we have not yet checked whether people without a role on the app see it.
+            - listitem [ref=f2e356]:
+              - generic [ref=f2e357]: "You can't:"
+              - text: Post when your computer is off. Instagram has no way to hold a post until later, so Posta sends it at the scheduled time from your computer.
+            - listitem [ref=f2e358]:
+              - generic [ref=f2e359]: "You can't:"
+              - text: Stay signed in for more than about 60 days. Facebook sign-ins can't be renewed automatically. Posta asks you to reconnect when it ends.
+            - listitem [ref=f2e360]:
+              - generic [ref=f2e361]: "You can't:"
+              - text: Add shopping tags, collaborators or music.
+            - listitem [ref=f2e362]: If you would rather skip this setup, "Connect with Posta" will connect Instagram in one click, with no bucket needed. It is coming later and will be part of the paid service.
+        - generic [ref=f2e363]:
+          - 'button "Advanced: use my own developer app Free You create an app at developers.facebook.com and sign in through it. It stays unreviewed, so read the limits above first." [expanded] [ref=f2e364]':
+            - generic [ref=f2e368]:
+              - generic [ref=f2e369]:
+                - text: "Advanced: use my own developer app"
+                - generic [ref=f2e370]: Free
+              - generic [ref=f2e371]: You create an app at developers.facebook.com and sign in through it. It stays unreviewed, so read the limits above first.
+          - generic [ref=f2e375]:
+            - region "Sign in to Instagram again" [ref=f2e376]:
+              - heading "Sign in to Instagram again" [level=2] [ref=f2e377]
+              - paragraph [ref=f2e378]: Instagram asked Posta to sign in again. Use the same app keys as before. Scheduled posts stay as they are.
+              - generic [ref=f2e379]:
+                - paragraph [ref=f2e380]: "You will use a developer app: a registration that lets Posta post for you. It lives in your own Meta developer account. If you already made one for Facebook Pages in Posta, use the same app."
+                - paragraph [ref=f2e381]: You need
+                - list [ref=f2e382]:
+                  - listitem [ref=f2e383]: An Instagram professional account (Business or Creator). A personal account will not work. To switch, search "switch to a professional account" in the Instagram Help Center.
+                  - listitem [ref=f2e384]: A Facebook Page you manage, with your Instagram account linked to it. To link them, search "connect Instagram to a Facebook Page" in the Facebook Help Center.
+                  - listitem [ref=f2e385]: A Facebook account, to sign in to Meta for Developers. It must be the account that manages the Page.
+                  - listitem [ref=f2e386]: A storage bucket connected in Posta. See storage-bucket.md.
+                  - listitem [ref=f2e387]: Posta open on the Instagram setup screen, with Through Facebook selected, so you can copy the values it shows you.
+              - list [ref=f2e388]:
+                - listitem [ref=f2e389]:
+                  - generic [aria-hidden] [ref=f2e391]: "1"
+                  - generic [ref=f2e392]:
+                    - paragraph [ref=f2e393]: Go to developers.facebook.com/apps and sign in with Facebook.
+                    - link "developers.facebook.com/apps" [ref=f2e394] [cursor=pointer]:
+                      - /url: https://developers.facebook.com/apps/
+                - listitem [ref=f2e399]:
+                  - generic [aria-hidden] [ref=f2e401]: "2"
+                  - generic [ref=f2e402]:
+                    - paragraph [ref=f2e403]: Open the app you made for Facebook Pages in Posta.
+                    - paragraph [ref=f2e404]: If you have none, click Create app, enter an app name, for example Posta for <your name>, and your contact email, and click Next.
+                - listitem [ref=f2e405]:
+                  - generic [aria-hidden] [ref=f2e407]: "3"
+                  - generic [ref=f2e408]:
+                    - paragraph [ref=f2e409]: Add the Instagram use case.
+                    - paragraph [ref=f2e410]: In an existing app, click Add use case on the Dashboard. In a new app, it is the use case list you see next. Choose Manage messaging and content on Instagram, then follow the screens to the dashboard.
+                - listitem [ref=f2e411]:
+                  - generic [aria-hidden] [ref=f2e413]: "4"
+                  - generic [ref=f2e414]:
+                    - paragraph [ref=f2e415]: In the left menu, open the Instagram use case.
+                    - paragraph [ref=f2e416]: It lists API setup with Unified login and API setup with Facebook login. You don't need to open either one, and you don't need Add more to this use case (it only offers Webhooks).
+                - listitem [ref=f2e417]:
+                  - generic [aria-hidden] [ref=f2e419]: "5"
+                  - generic [ref=f2e420]:
+                    - paragraph [ref=f2e421]: In the Instagram use case, open Permissions and features. Click Add next to instagram_basic and instagram_content_publish.
+                    - paragraph [ref=f2e422]: Some may already be added.
+                - listitem [ref=f2e423]:
+                  - generic [aria-hidden] [ref=f2e425]: "6"
+                  - generic [ref=f2e426]:
+                    - paragraph [ref=f2e427]: Check that pages_show_list and pages_read_engagement are added.
+                    - paragraph [ref=f2e428]: If you set up Facebook Pages in Posta with this app, they already are, under the Page use case. If not, add them the same way. You don't need pages_read_user_content for Instagram.
+                - listitem [ref=f2e429]:
+                  - generic [aria-hidden] [ref=f2e431]: "7"
+                  - generic [ref=f2e432]:
+                    - paragraph [ref=f2e433]: Check that every permission in the steps before says it is added.
+                    - paragraph [ref=f2e434]: Meta refuses the whole sign-in ("Invalid Scopes") if Posta asks for one that is missing.
+                - listitem [ref=f2e435]:
+                  - generic [aria-hidden] [ref=f2e437]: "8"
+                  - paragraph [ref=f2e439]: In the left menu, click Facebook Login for Business, then Settings.
+                - listitem [ref=f2e440]:
+                  - generic [aria-hidden] [ref=f2e442]: "9"
+                  - generic [ref=f2e443]:
+                    - paragraph [ref=f2e444]:
+                      - text: Under Client OAuth settings, check that Valid OAuth Redirect URIs contains
+                      - code [ref=f2e445]: https://posta.undivided.app/oauth/
+                      - text: .
+                    - generic [ref=f2e446]:
+                      - code [ref=f2e447]: https://posta.undivided.app/oauth/
+                      - button "Copy the redirect address" [ref=f2e448]
+                    - paragraph [ref=f2e452]:
+                      - text: This is Posta’s sign-in page. Facebook only returns to https:// addresses, so this page passes the sign-in back to Posta on this computer. You can change it in
+                      - link "Settings" [ref=f2e453] [cursor=pointer]:
+                        - /url: "#/settings/general"
+                      - text: .
+                    - paragraph [ref=f2e454]: If it is not there yet, paste it exactly as Posta shows it, with the slash at the end, and click Save changes. If you set up Facebook Pages in Posta with this app, it is already there.
+                - listitem [ref=f2e455]:
+                  - generic [aria-hidden] [ref=f2e457]: "10"
+                  - generic [ref=f2e458]:
+                    - paragraph [ref=f2e459]: Leave the app unpublished.
+                    - paragraph [ref=f2e460]: It works for you and anyone with a role on it.
+                - listitem [ref=f2e461]:
+                  - generic [aria-hidden] [ref=f2e463]: "11"
+                  - paragraph [ref=f2e465]: In the left menu, open App settings, then Basic. Copy the App ID.
+                - listitem [ref=f2e466]:
+                  - generic [aria-hidden] [ref=f2e468]: "12"
+                  - paragraph [ref=f2e470]: Click Show next to App secret, enter your Facebook password if asked, and copy it.
+                - listitem [ref=f2e471]:
+                  - generic [aria-hidden] [ref=f2e473]: "13"
+                  - generic [ref=f2e474]:
+                    - paragraph [ref=f2e475]: In Posta, paste both values.
+                    - paragraph [ref=f2e476]: "If Posta already has them saved for Facebook Pages, it offers to use those: leave the fields empty."
+                - listitem [ref=f2e477]:
+                  - generic [aria-hidden] [ref=f2e479]: "14"
+                  - generic [ref=f2e480]:
+                    - paragraph [ref=f2e481]: Click Sign in with Facebook.
+                    - paragraph [ref=f2e482]: Your browser opens Facebook. When it asks which Pages and Instagram accounts Posta may use, tick the Page your Instagram account is linked to and the Instagram account, and approve every permission.
+                - listitem [ref=f2e483]:
+                  - generic [aria-hidden] [ref=f2e484]: "15"
+                  - generic [ref=f2e485]:
+                    - paragraph [ref=f2e486]: Back in Posta, choose your Instagram account.
+                    - paragraph [ref=f2e487]: If Posta says Facebook shared no Pages, see the first row under If something goes wrong.
+              - button "If something goes wrong" [ref=f2e489]
+            - region "Paste your app’s keys" [ref=f2e492]:
+              - generic [ref=f2e494]:
+                - heading "Paste your app’s keys" [level=2] [ref=f2e495]
+                - generic [ref=f2e496]:
+                  - generic [ref=f2e497]: App ID
+                  - textbox "App ID" [ref=f2e499]
+                  - paragraph [ref=f2e500]: "The App ID from App settings, Basic: the same one as for Facebook Pages. Not an Instagram App ID."
+                - generic [ref=f2e501]:
+                  - generic [ref=f2e502]: App secret
+                  - generic [ref=f2e503]:
+                    - textbox "App secret" [ref=f2e504]
+                    - button "Show app secret" [ref=f2e505]
+                  - paragraph [ref=f2e509]: The App secret from App settings, Basic. Keep it private.
+                - generic [ref=f2e510]:
+                  - checkbox "Also post thread replies as comments Thread replies become comments under your post, such as a first comment. Add instagram_manage_comments to your Meta app's Instagram use case first, or Facebook refuses the sign-in." [ref=f2e511]
+                  - generic [ref=f2e512]:
+                    - generic [ref=f2e513]: Also post thread replies as comments
+                    - generic [ref=f2e514]: Thread replies become comments under your post, such as a first comment. Add instagram_manage_comments to your Meta app's Instagram use case first, or Facebook refuses the sign-in.
+                - generic [ref=f2e515]:
+                  - checkbox "Also read statistics (Analytics) Posta reads the account's reach, views and interactions, and each post's statistics. Add instagram_manage_insights to your Meta app's Instagram use case first, or Facebook refuses the sign-in." [ref=f2e516]
+                  - generic [ref=f2e517]:
+                    - generic [ref=f2e518]: Also read statistics (Analytics)
+                    - generic [ref=f2e519]: Posta reads the account's reach, views and interactions, and each post's statistics. Add instagram_manage_insights to your Meta app's Instagram use case first, or Facebook refuses the sign-in.
+                - generic [ref=f2e520]:
+                  - button "Sign in with Facebook" [disabled] [ref=f2e521]
+                  - paragraph [ref=f2e526]: 2 of 2 still to fill in
+              - paragraph [ref=f2e527]: Your keys and sign-in stay on this computer and are only sent to Meta.

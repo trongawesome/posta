@@ -13,6 +13,7 @@ import { PostEditor, type MentionSetup } from "../components/PostEditor";
 import { PlatformPreview } from "../components/Previews";
 import { Avatar, Button, ErrorNote, IconButton, MediaThumb, Modal, ModalHeader, STATUS_LABEL, Segmented, Spinner, StatusDot, useToast } from "../components/ui";
 import type { ComposerRequest } from "./Calendar";
+import { NextFreeSlotButton } from "../components/ChannelOrg";
 
 const SHARED = "__shared__";
 
@@ -51,7 +52,7 @@ function initialSettings(fields: SettingField[]): Settings {
 }
 
 export function Composer({ request, onClose, onOpen }: { request: ComposerRequest; onClose: () => void; onOpen?: (r: ComposerRequest) => void }) {
-  const { channels, providers, provider, postsChanged, postsVersion } = useStore();
+  const { channels, providers, provider, postsChanged, postsVersion, inGroup } = useStore();
   const toast = useToast();
   const editing = !!request.postId;
 
@@ -59,8 +60,9 @@ export function Composer({ request, onClose, onOpen }: { request: ComposerReques
   const [loadError, setLoadError] = useState<string | null>(null);
 
   const [selected, setSelected] = useState<string[]>(() =>
+    request.channelIds ??
     (channels ?? [])
-      .filter((c) => !c.disabled && !c.needsReconnect)
+      .filter((c) => !c.disabled && !c.needsReconnect && inGroup(c))
       .map((c) => c.id)
       .slice(0, 2),
   );
@@ -469,7 +471,7 @@ export function Composer({ request, onClose, onOpen }: { request: ComposerReques
                 </p>
               )}
 
-              <ChannelPicker channels={channels ?? []} selected={selected} onToggle={toggleChannel} locked={editing} />
+              <ChannelPicker channels={(channels ?? []).filter((c) => inGroup(c) || selected.includes(c.id))} selected={selected} onToggle={toggleChannel} locked={editing} />
               {shownProblems.length > 0 && (
                 <ul className="-mt-2 flex flex-col gap-1" aria-label="Problems to fix before posting">
                   {shownProblems.map(({ channel: c, problem }) => (
@@ -727,6 +729,7 @@ export function Composer({ request, onClose, onOpen }: { request: ComposerReques
                     { value: "draft", label: "Draft" },
                   ]}
                 />
+                {mode === "schedule" && !editing && <NextFreeSlotButton channelIds={selected} onPick={setWhen} />}
                 {mode === "schedule" && <DateTimeInput value={when} onChange={setWhen} invalid={past} />}
                 {mode === "schedule" && !editing && <RepeatPicker value={repeat} onChange={setRepeat} first={when} />}
                 <Button variant="primary" onClick={submit} busy={saving} disabled={!!blocker} title={blocker ?? undefined}>

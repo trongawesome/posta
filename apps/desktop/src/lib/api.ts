@@ -15,6 +15,7 @@ import type {
   ChannelRemoval,
   ConnectOutcome,
   CopyPost,
+  Customer,
   LateAction,
   Media,
   MentionSearch,
@@ -344,6 +345,60 @@ export const deleteSet = (id: string): Promise<void> => call("delete_set", { id 
 export const signInPageUrl = (): Promise<string | null> => call("sign_in_page_url");
 /** Saves an https:// address, turns the page off with "", or goes back to the built-in address with null. Resolves with the address now in effect. */
 export const setSignInPageUrl = (url: string | null): Promise<string | null> => call("set_sign_in_page_url", { url });
+
+// ---------------------------------------------------------------- channel organization (0.5)
+
+/** Shows the channel under `name` in Posta; null or "" goes back to the platform's name. */
+export const setChannelName = (id: string, name: string | null): Promise<Channel> => call("set_channel_name", { id, name });
+
+/**
+ * Asks for a picture and shows it for the channel in Posta (the core scales and
+ * crops it to a square). Resolves to null when the user cancels.
+ */
+export async function pickChannelPicture(id: string): Promise<Channel | null> {
+  if (inTauri) {
+    const { open } = await import("@tauri-apps/plugin-dialog");
+    const picked = await open({ multiple: false, directory: false, title: "Choose a picture", filters: [{ name: "Pictures", extensions: ["jpg", "jpeg", "png", "gif", "webp"] }] });
+    const path = Array.isArray(picked) ? picked[0] : picked;
+    return path ? call("set_channel_picture", { id, path }) : null;
+  }
+  const file = await new Promise<File | null>((resolve) => {
+    const input = document.createElement("input");
+    input.type = "file";
+    input.accept = "image/*";
+    input.onchange = () => resolve(input.files?.[0] ?? null);
+    input.addEventListener("cancel", () => resolve(null));
+    input.click();
+  });
+  if (!file) return null;
+  const path = await new Promise<string>((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(String(r.result));
+    r.onerror = () => reject(new Error(`Could not read ${file.name}.`));
+    r.readAsDataURL(file);
+  });
+  return call("set_channel_picture", { id, path });
+}
+/** Goes back to the platform's picture. */
+export const resetChannelPicture = (id: string): Promise<Channel> => call("set_channel_picture", { id, path: null });
+
+/** Sets a channel's posting times (minutes after local midnight); null goes back to the defaults. */
+export const setTimeSlots = (id: string, slots: number[] | null): Promise<Channel> => call("set_time_slots", { id, slots });
+
+/** The next time slot of these channels (all channels that are on, if none) that none of their posts is at. Never in the past. */
+export const nextFreeSlot = async (channelIds: string[]): Promise<Date> => new Date(await call("next_free_slot", { channelIds }));
+
+export const customers = (): Promise<Customer[]> => call("customers");
+/** Creates a group, or returns the one with this name (case ignored). */
+export const createCustomer = (name: string): Promise<Customer> => call("create_customer", { name });
+export const renameCustomer = (id: string, name: string): Promise<Customer> => call("rename_customer", { id, name });
+/** Deletes a group. Its channels stay, without a group. */
+export const deleteCustomer = (id: string): Promise<void> => call("delete_customer", { id });
+/** Puts a channel in a group, or in none with null. */
+export const setChannelCustomer = (id: string, customerId: string | null): Promise<Channel> => call("set_channel_customer", { id, customerId });
+
+/** "HH:MM" for a slot (minutes after midnight). */
+export const formatSlot = (m: number) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
 
 // ---------------------------------------------------------------- events
 

@@ -24,6 +24,7 @@ import type {
   ConnectOutcome,
   ConnectStart,
   CopyPost,
+  Customer,
   LateAction,
   Media,
   MediaRef,
@@ -388,15 +389,36 @@ const toRef = (m: Media): MediaRef => ({ id: m.id, path: m.path, mime: m.mime, a
 
 const emptyStart = typeof window !== "undefined" && new URLSearchParams(window.location.search).has("empty");
 
+/** Postiz's default posting times (the core's DEFAULT_TIME_SLOTS): minutes after local midnight. */
+export const DEFAULT_TIME_SLOTS = [120, 400, 700];
+
+/** A channel as the core returns it, with the organization fields filled from the platform's values. */
+function newChannel(c: Pick<Channel, "id" | "provider" | "name" | "username" | "avatarUrl" | "disabled" | "needsReconnect" | "createdAt"> & Partial<Channel>): Channel {
+  return { platformName: c.name, customName: null, platformAvatarUrl: c.avatarUrl ?? null, customPicture: false, customerId: null, timeSlots: [...DEFAULT_TIME_SLOTS], ...c };
+}
+
+interface MockCustomer {
+  id: string;
+  name: string;
+  createdAt: string;
+}
+let customers: MockCustomer[] = emptyStart
+  ? []
+  : [
+      { id: uuid(), name: "Lindqvist Studio", createdAt: iso(subDays(now, 21)) },
+      { id: uuid(), name: "Maya personal", createdAt: iso(subDays(now, 21)) },
+    ];
+const [studioGroup, personalGroup] = customers.map((c) => c.id);
+
 let channels: Channel[] = emptyStart
   ? []
   : [
-      { id: uuid(), provider: "x", name: "Maya Lindqvist", username: "maya_builds", avatarUrl: null, disabled: false, needsReconnect: false, createdAt: iso(subDays(now, 40)) },
-      { id: uuid(), provider: "linkedin", name: "Maya Lindqvist", username: "maya-lindqvist", avatarUrl: null, disabled: false, needsReconnect: false, createdAt: iso(subDays(now, 40)) },
-      { id: uuid(), provider: "facebook", name: "Lindqvist Studio", username: null, avatarUrl: null, disabled: false, needsReconnect: false, createdAt: iso(subDays(now, 21)) },
-      { id: uuid(), provider: "instagram", name: "Lindqvist Studio", username: "lindqvist.studio", avatarUrl: null, disabled: false, needsReconnect: true, createdAt: iso(subDays(now, 21)) },
-      { id: uuid(), provider: "bluesky", name: "Maya", username: "maya.bsky.social", avatarUrl: null, disabled: false, needsReconnect: false, createdAt: iso(subDays(now, 12)) },
-      { id: uuid(), provider: "tiktok", name: "Lindqvist Studio", username: "lindqvist.studio", avatarUrl: null, disabled: true, needsReconnect: false, createdAt: iso(subDays(now, 5)) },
+      newChannel({ id: uuid(), provider: "x", name: "Maya Lindqvist", username: "maya_builds", avatarUrl: null, disabled: false, needsReconnect: false, createdAt: iso(subDays(now, 40)), customerId: personalGroup, timeSlots: [540, 750, 1020] }),
+      newChannel({ id: uuid(), provider: "linkedin", name: "Maya Lindqvist", username: "maya-lindqvist", avatarUrl: null, disabled: false, needsReconnect: false, createdAt: iso(subDays(now, 40)), customerId: personalGroup, timeSlots: [480, 750] }),
+      newChannel({ id: uuid(), provider: "facebook", name: "Lindqvist Studio", username: null, avatarUrl: null, disabled: false, needsReconnect: false, createdAt: iso(subDays(now, 21)), customerId: studioGroup, timeSlots: [600, 1080] }),
+      newChannel({ id: uuid(), provider: "instagram", name: "Lindqvist Studio", username: "lindqvist.studio", avatarUrl: null, disabled: false, needsReconnect: true, createdAt: iso(subDays(now, 21)), customerId: studioGroup, timeSlots: [600, 1140] }),
+      newChannel({ id: uuid(), provider: "bluesky", name: "Maya", username: "maya.bsky.social", avatarUrl: null, disabled: false, needsReconnect: false, createdAt: iso(subDays(now, 12)) }),
+      newChannel({ id: uuid(), provider: "tiktok", name: "Lindqvist Studio", username: "lindqvist.studio", avatarUrl: null, disabled: true, needsReconnect: false, createdAt: iso(subDays(now, 5)), customerId: studioGroup }),
     ];
 
 const infoOf = (provider: string) => providers.find((p) => p.id === provider);
@@ -787,12 +809,13 @@ function endedSession(): PostaError {
 
 /** Adds a channel, or updates the one of the same account (that is how a channel is reconnected). */
 function connect(provider: string, name: string, username: string | null): Channel {
-  const existing = channels.find((c) => c.provider === provider && c.name === name && c.username === username);
+  // A local name or picture stays: only the platform's are refreshed.
+  const existing = channels.find((c) => c.provider === provider && c.platformName === name && c.username === username);
   if (existing) {
     existing.needsReconnect = false;
     return existing;
   }
-  const ch: Channel = { id: uuid(), provider, name, username, avatarUrl: null, disabled: false, needsReconnect: false, createdAt: iso(new Date()) };
+  const ch = newChannel({ id: uuid(), provider, name, username, avatarUrl: null, disabled: false, needsReconnect: false, createdAt: iso(new Date()) });
   channels = [...channels, ch];
   return ch;
 }
@@ -919,13 +942,13 @@ export const mock = {
       username = args.fields.identifier;
       name = username.split(".")[0];
     }
-    const existing = channels.find((c) => c.provider === p.id && c.name === name && c.username === username);
+    const existing = channels.find((c) => c.provider === p.id && c.platformName === name && c.username === username);
     if (existing) {
       // Connecting the same account again is how a channel is reconnected.
       existing.needsReconnect = false;
       return structuredClone(existing);
     }
-    const ch: Channel = { id: uuid(), provider: p.id, name, username, avatarUrl: null, disabled: false, needsReconnect: false, createdAt: iso(new Date()) };
+    const ch = newChannel({ id: uuid(), provider: p.id, name, username, avatarUrl: null, disabled: false, needsReconnect: false, createdAt: iso(new Date()) });
     channels = [...channels, ch];
     return structuredClone(ch);
   },
@@ -1714,6 +1737,110 @@ export const mock = {
     await delay();
     sets = sets.filter((x) => x.id !== args.id);
   },
+
+  // -------------------------------------------------------------- channel organization (0.5)
+
+  /** The core's set_channel_name: a local name, or null/blank for the platform's. */
+  async set_channel_name(args: { id: string; name: string | null }): Promise<Channel> {
+    await delay();
+    const ch = requireChannel(args.id);
+    const n = args.name?.split(/\s+/).filter(Boolean).join(" ") ?? "";
+    if (n.length > 100) throw new PostaError("invalid", "The channel name can be at most 100 characters");
+    ch.customName = n || null;
+    ch.name = ch.customName ?? ch.platformName;
+    changed();
+    return structuredClone(ch);
+  },
+
+  /** The core's set_channel_picture. In the browser `path` is a data: URL of the picked file; null resets. */
+  async set_channel_picture(args: { id: string; path: string | null }): Promise<Channel> {
+    await delay();
+    const ch = requireChannel(args.id);
+    if (args.path !== null && !/^data:image\//.test(args.path)) throw new PostaError("invalid", "This isn't a picture Posta can read (JPEG, PNG, GIF or WebP)");
+    ch.customPicture = args.path !== null;
+    ch.avatarUrl = args.path ?? ch.platformAvatarUrl ?? null;
+    changed();
+    return structuredClone(ch);
+  },
+
+  /** The core's set_time_slots: minutes after local midnight; null goes back to the defaults. */
+  async set_time_slots(args: { id: string; slots: number[] | null }): Promise<Channel> {
+    await delay();
+    const ch = requireChannel(args.id);
+    if (args.slots?.some((m) => !Number.isInteger(m) || m < 0 || m >= 1440)) throw new PostaError("invalid", "A time slot is minutes after midnight, below 1440");
+    const slots = args.slots === null ? [...DEFAULT_TIME_SLOTS] : [...new Set(args.slots)].sort((a, b) => a - b);
+    if (slots.length > 96) throw new PostaError("invalid", "A channel can have at most 96 time slots");
+    ch.timeSlots = slots;
+    changed();
+    return structuredClone(ch);
+  },
+
+  /** The core's next_free_slot: the first slot of the channels, after now, that none of their posts is at. */
+  async next_free_slot(args: { channelIds: string[] }): Promise<string> {
+    await delay(80);
+    const chosen = args.channelIds.length ? args.channelIds.map(requireChannel) : channels.filter((c) => !c.disabled);
+    let slots = [...new Set(chosen.flatMap((c) => c.timeSlots))].sort((a, b) => a - b);
+    if (!slots.length) slots = [...DEFAULT_TIME_SLOTS];
+    const ids = new Set(chosen.map((c) => c.id));
+    const taken = new Set(posts.filter((p) => !p.parentId && p.publishAt && ids.has(p.channelId)).map((p) => Math.floor(new Date(p.publishAt!).getTime() / 60_000)));
+    const nowMs = Date.now();
+    const today = new Date();
+    for (let day = 0; day <= 366; day++) {
+      // Local dates: a skipped wall time moves forward by the gap, a repeated one is the first (as in the core).
+      const moments = [...new Set(slots.map((m) => new Date(today.getFullYear(), today.getMonth(), today.getDate() + day, Math.floor(m / 60), m % 60).getTime()))].sort((a, b) => a - b);
+      const free = moments.find((t) => t > nowMs && !taken.has(Math.floor(t / 60_000)));
+      if (free !== undefined) return new Date(free).toISOString();
+    }
+    throw new PostaError("invalid", "Every time slot of the next year is taken");
+  },
+
+  async customers(): Promise<Customer[]> {
+    await delay(60);
+    return customers
+      .map((c) => ({ ...c, channelCount: channels.filter((ch) => ch.customerId === c.id).length }))
+      .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }));
+  },
+
+  /** Creates a group, or returns the one with this name (case ignored). */
+  async create_customer(args: { name: string }): Promise<Customer> {
+    await delay();
+    const name = cleanGroupName(args.name);
+    let c = customers.find((x) => x.name.toLowerCase() === name.toLowerCase());
+    if (!c) {
+      c = { id: uuid(), name, createdAt: iso(new Date()) };
+      customers = [...customers, c];
+      changed();
+    }
+    return { ...c, channelCount: channels.filter((ch) => ch.customerId === c.id).length };
+  },
+
+  async rename_customer(args: { id: string; name: string }): Promise<Customer> {
+    await delay();
+    const c = requireCustomer(args.id);
+    const name = cleanGroupName(args.name);
+    if (customers.some((x) => x.id !== c.id && x.name.toLowerCase() === name.toLowerCase())) throw new PostaError("invalid", `There is already a group named ${name}`);
+    c.name = name;
+    changed();
+    return { ...c, channelCount: channels.filter((ch) => ch.customerId === c.id).length };
+  },
+
+  /** Deletes a group; its channels stay, without a group. */
+  async delete_customer(args: { id: string }): Promise<void> {
+    await delay();
+    requireCustomer(args.id);
+    customers = customers.filter((c) => c.id !== args.id);
+    for (const ch of channels) if (ch.customerId === args.id) ch.customerId = null;
+    changed();
+  },
+
+  async set_channel_customer(args: { id: string; customerId: string | null }): Promise<Channel> {
+    await delay();
+    const ch = requireChannel(args.id);
+    if (args.customerId) requireCustomer(args.customerId);
+    ch.customerId = args.customerId;
+    changed();
+    return structuredClone(ch);
+  },
 };
 
 // Seed the library and one recurring post so the screens have something to show.
@@ -1756,3 +1883,16 @@ export const mock = {
     sets = [{ id: uuid(), name: "Shop update", post: { channelIds: channels.slice(0, 3).map((c) => c.id), content: "New in the shop: ", tags: ["Launch"] }, ...stamp }];
   }
 })();
+
+function requireCustomer(id: string): MockCustomer {
+  const c = customers.find((x) => x.id === id);
+  if (!c) throw new PostaError("not_found", `Could not find group ${id}. It may have been deleted.`);
+  return c;
+}
+
+function cleanGroupName(name: string): string {
+  const n = name.split(/\s+/).filter(Boolean).join(" ");
+  if (!n) throw new PostaError("invalid", "The group name can't be empty");
+  if (n.length > 100) throw new PostaError("invalid", "The group name can be at most 100 characters");
+  return n;
+}

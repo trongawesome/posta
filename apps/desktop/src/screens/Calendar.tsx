@@ -21,7 +21,8 @@ import {
 import { Check, ChevronDown, ChevronLeft, ChevronRight, Plus, Repeat2, Tag as TagIcon } from "lucide-react";
 import * as api from "../lib/api";
 import { useStore } from "../lib/store";
-import type { Post, PostStatus, Tag } from "../lib/types";
+import type { Channel, Post, PostStatus, Tag } from "../lib/types";
+import { SlotChip, type FreeSlot } from "../components/ChannelOrg";
 import { PlatformMark } from "../lib/platforms";
 import { Button, ErrorNote, IconButton, MediaThumb, STATUS_LABEL, Segmented, StatusDot, useToast } from "../components/ui";
 import { previewText } from "../lib/text";
@@ -35,10 +36,12 @@ export interface ComposerRequest {
   at?: Date;
   /** Start a new post from this saved set. */
   setId?: string;
+  /** Channels to start with (a time slot's channels). */
+  channelIds?: string[];
 }
 
 export function Calendar({ channelFilter, onCompose }: { channelFilter: string | null; onCompose: (r: ComposerRequest) => void }) {
-  const { postsVersion, channel, status: schedStatus } = useStore();
+  const { postsVersion, channel, channels, inGroup, status: schedStatus } = useStore();
   const [view, setView] = useState<View>("week");
   const [cursor, setCursor] = useState(() => new Date());
   const [statusFilter, setStatusFilter] = useState<PostStatus | null>(null);
@@ -72,9 +75,20 @@ export function Calendar({ channelFilter, onCompose }: { channelFilter: string |
     () =>
       (posts ?? [])
         .filter((p) => !p.parentId && (!channelFilter || p.channelId === channelFilter))
+        .filter((p) => {
+          const c = channel(p.channelId);
+          return !c || inGroup(c);
+        })
         .sort((a, b) => (a.publishAt ?? a.createdAt).localeCompare(b.publishAt ?? b.createdAt)),
-    [posts, channelFilter],
+    [posts, channelFilter, channel, inGroup],
   );
+  // The shown channels' time slots that no post is at yet (Postiz's day view
+  // lists them with the channels' pictures; posting times on the local clock).
+  const freeSlots = useMemo(() => {
+    if (view !== "week" || statusFilter || !posts) return [];
+    const shown = (channels ?? []).filter((c) => !c.disabled && inGroup(c) && (!channelFilter || c.id === channelFilter));
+    return timeSlotsBetween(shown, posts, range.from, range.to, new Date());
+  }, [view, statusFilter, posts, channels, inGroup, channelFilter, range]);
   // Each thread's replies, so a card can show them with their own status.
   const replies = useMemo(() => repliesByRoot(posts ?? []), [posts]);
 
@@ -132,7 +146,7 @@ export function Calendar({ channelFilter, onCompose }: { channelFilter: string |
       )}
 
       {view === "week" ? (
-        <WeekGrid from={range.from} posts={visible} replies={replies} loading={posts === null} onCompose={onCompose} />
+        <WeekGrid from={range.from} posts={visible} replies={replies} slots={freeSlots} loading={posts === null} onCompose={onCompose} />
       ) : (
         <MonthGrid from={range.from} to={range.to} month={cursor} posts={visible} replies={replies} onCompose={onCompose} />
       )}
@@ -328,12 +342,14 @@ function WeekGrid({
   from,
   posts,
   replies,
+  slots,
   loading,
   onCompose,
 }: {
   from: Date;
   posts: Post[];
   replies: Map<string, Post[]>;
+  slots: FreeSlot[];
   loading: boolean;
   onCompose: (r: ComposerRequest) => void;
 }) {
@@ -356,6 +372,14 @@ function WeekGrid({
     }
     return m;
   }, [posts]);
+  const slotsByCell = useMemo(() => {
+    const m = new Map<string, FreeSlot[]>();
+    for (const s of slots) {
+      const key = `${format(s.at, "yyyy-MM-dd")}:${s.at.getHours()}`;
+      m.set(key, [...(m.get(key) ?? []), s]);
+    }
+    return m;
+  }, [slots]);
 
   const cols = "grid-cols-[56px_repeat(7,minmax(0,1fr))]";
 
@@ -383,6 +407,7 @@ function WeekGrid({
             {days.map((d) => {
               const slot = setHours(startOfDay(d), h);
               const cell = byCell.get(`${format(d, "yyyy-MM-dd")}:${h}`) ?? [];
+              const free = slotsByCell.get(`${format(d, "yyyy-MM-dd")}:${h}`) ?? [];
               const past = slot < nowHour;
               return (
                 <div
@@ -392,6 +417,9 @@ function WeekGrid({
                   {cell.map((p) => (
                     <PostCard key={p.id} post={p} replies={replies.get(p.id)} onOpen={() => onCompose({ postId: p.id })} />
                   ))}
+                  {free.map((s) => (
+                    <SlotChip key={s.at.toISOString()} slot={s} onCompose={(x) => onCompose({ at: x.at, channelIds: x.channels.map((c) => c.id) })} />
+                  ))}
                   {!past && (
                     <button
                       type="button"
@@ -399,10 +427,10 @@ function WeekGrid({
                       // 168 empty slots would swamp Tab order; keyboard users use "New post" or N.
                       tabIndex={-1}
                       aria-label={`New post on ${format(slot, "EEEE d MMMM 'at' HH:mm")}`}
-                      className={`flex min-h-[20px] flex-1 items-center justify-center gap-1 rounded-[5px] text-[12px] text-faint opacity-0 transition-opacity group-hover:opacity-100 hover:bg-hover hover:text-muted focus-visible:opacity-100 ${cell.length ? "" : "min-h-[42px]"}`}
+                      className={`flex min-h-[20px] flex-1 items-center justify-center gap-1 rounded-[5px] text-[12px] text-faint opacity-0 transition-opacity group-hover:opacity-100 hover:bg-hover hover:text-muted focus-visible:opacity-100 ${cell.length || free.length ? "" : "min-h-[42px]"}`}
                     >
                       <Plus size={12} aria-hidden />
-                      {cell.length ? "" : format(slot, "HH:mm")}
+                      {cell.length || free.length ? "" : format(slot, "HH:mm")}
                     </button>
                   )}
                 </div>
@@ -577,4 +605,23 @@ function MonthGrid({
       </div>
     </div>
   );
+}
+
+/** Every channel's time slots from `from` to `to`, after `now`, that none of that channel's posts is at, grouped by time. */
+function timeSlotsBetween(channels: Channel[], posts: Post[], from: Date, to: Date, now: Date): FreeSlot[] {
+  const taken = new Set(posts.filter((p) => !p.parentId && p.publishAt).map((p) => `${p.channelId}@${Math.floor(new Date(p.publishAt!).getTime() / 60000)}`));
+  const at = new Map<number, FreeSlot>();
+  for (let day = startOfDay(from); day < to; day = addDays(day, 1)) {
+    for (const c of channels) {
+      for (const m of c.timeSlots) {
+        // new Date(y, m, d, h, min) keeps the wall time across daylight saving changes.
+        const t = new Date(day.getFullYear(), day.getMonth(), day.getDate(), Math.floor(m / 60), m % 60);
+        if (t <= now || taken.has(`${c.id}@${Math.floor(t.getTime() / 60000)}`)) continue;
+        const slot = at.get(t.getTime()) ?? { at: t, channels: [] };
+        slot.channels.push(c);
+        at.set(t.getTime(), slot);
+      }
+    }
+  }
+  return [...at.values()].sort((a, b) => a.at.getTime() - b.at.getTime());
 }
