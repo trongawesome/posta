@@ -1,6 +1,6 @@
 # Connect Instagram to Posta
 
-> **Check this first.** This guide (Posta's "Through Instagram" method) only works if your Meta app's Instagram use case shows **API setup with Instagram login**. Many Meta apps now show only **API setup with Facebook login** and **API setup with Unified login**. If yours does, follow [instagram-facebook.md](instagram-facebook.md) instead, and choose **Through Facebook** in Posta.
+> **Check this first.** Most people should use [instagram-facebook.md](instagram-facebook.md) and **Through Facebook**, Posta's default way to connect Instagram. This guide (Posta's "Through Instagram" method) only works if your Meta app's Instagram use case shows **API setup with Instagram login**. In the Meta app we tested on 2026-12-10, the Instagram use case showed only **API setup with Unified login** and **API setup with Facebook login**, there was no Instagram App ID or Instagram app secret, and **Add more to this use case** only offered Webhooks. If yours looks like that, use [instagram-facebook.md](instagram-facebook.md). Through Facebook is the method that was tested live and posted to a real account.
 
 ## What you'll be able to do
 

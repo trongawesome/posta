@@ -39,18 +39,23 @@
 //! | First comment | `POST /v27.0/{media-id}/comments` `{message}` | 1222-1231 |
 //!
 //! Differences from Postiz, on purpose:
-//! - Scopes: only what posting needs, plus `instagram_manage_comments` for
-//!   first comments, which is requested but not required (see [`SCOPES`]).
-//!   Postiz also asks `business_management` and `instagram_manage_insights`.
-//! - Pages: only `/me/accounts`. Postiz also walks `/me/businesses` and each
-//!   business's `owned_pages` and `client_pages` (603-633), which needs
-//!   `business_management`.
+//! - Scopes: only what posting needs (see [`SCOPES`]);
+//!   `instagram_manage_comments` (first comments) only with the sign-in
+//!   choice [`COMMENTS_OPTION`]. Postiz always asks it, and also
+//!   `business_management` and `instagram_manage_insights`.
+//! - Pages: `/me/accounts`, and when that is empty the Pages the token's
+//!   `debug_token` names (see `facebook::pages`). Postiz instead walks
+//!   `/me/businesses` and each business's `owned_pages` and `client_pages`
+//!   (603-633), which needs `business_management`; live, `/me/businesses`
+//!   answered "(#100) Missing Permission" without it.
 //! - Parameters go as a JSON body with `access_token` in the query (as
 //!   facebook.rs does, live-tested for Page posts on 2026-12-10); Postiz puts
 //!   them all in the query string.
 //! - Graph API v27.0 (Postiz pins v25.0).
 //!
-//! Not tested against a live account.
+//! Live-tested 2026-12-10: sign-in (with the empty `/me/accounts` case
+//! above) and an image post, from a Meta app in development mode. Video,
+//! carousels and first comments are not yet tested live.
 
 use std::sync::Arc;
 
@@ -66,7 +71,7 @@ use super::{
 };
 use crate::oauth::{self, AppCredentials, OAuthSpec, TokenSet};
 use crate::types::{
-    AccountOption, ConnectionMethod, FieldKind, FieldSpec, ProviderInfo, SettingField,
+    AccountOption, ConnectionMethod, FieldKind, FieldSpec, ProviderInfo, ScopeOption, SettingField,
 };
 
 pub const ID: &str = "instagram-facebook";
@@ -83,24 +88,24 @@ pub const REQUIRED_SCOPES: &[&str] = &[
     "pages_read_engagement",
     "instagram_content_publish",
 ];
-/// Asked for, not required: first comments (`POST /{media-id}/comments`)
-/// need it. A sign-in without it can still post.
+/// First comments (`POST /{media-id}/comments`) need it. Asked for only
+/// with the [`COMMENTS_OPTION`] sign-in choice: Meta refuses the whole
+/// sign-in ("Invalid Scopes") when a requested permission is not added to
+/// the app's use case. A channel without it can still post.
 pub const COMMENT_SCOPE: &str = "instagram_manage_comments";
-/// What the sign-in asks for, in Postiz's order. Meta refuses the whole
-/// sign-in ("Invalid Scopes: <name>") unless every one of these is added to
-/// the app's use case, so the list is kept short. Meta's permissions
-/// reference also names dependencies that must be added in the dashboard but
-/// are not asked for here: `instagram_basic` needs `pages_read_user_content`
-/// (docs/guides/instagram-facebook.md).
-pub const SCOPES: &[&str] = &[
-    "instagram_basic",
-    "pages_show_list",
-    "pages_read_engagement",
-    "instagram_content_publish",
-    COMMENT_SCOPE,
-];
+/// The sign-in choice that adds [`COMMENT_SCOPE`] (the same key and words as
+/// `facebook` and `instagram`).
+pub const COMMENTS_OPTION: &str = "comments";
+/// What every sign-in asks for, in Postiz's order: [`REQUIRED_SCOPES`].
+/// Meta refuses the whole sign-in ("Invalid Scopes: <name>") unless every
+/// one of these is added to the app, so the list is kept short. Live
+/// (2026-12-10) these, with `instagram_manage_comments`, were enough;
+/// `pages_read_user_content` was neither offered on the Instagram use case
+/// nor needed.
+pub const SCOPES: &[&str] = REQUIRED_SCOPES;
 /// Channel secret: the permissions granted at sign-in (not a credential, so
-/// checks can read it).
+/// checks can read it). This provider's own key, kept for channels already
+/// connected with it; `GRANTED_SCOPES` is not used here.
 const PERMISSIONS: &str = "permissions";
 const USER_ACCESS_TOKEN: &str = "userAccessToken";
 const PAGE_ID: &str = "pageId";
@@ -263,7 +268,14 @@ impl Provider for InstagramFacebook {
     }
 
     fn oauth(&self) -> Option<OAuthSpec> {
-        Some(facebook::login_spec(&self.hosts, &self.bounce_url, SCOPES))
+        let mut spec = facebook::login_spec(&self.hosts, &self.bounce_url, SCOPES);
+        spec.optional_scopes.push(ScopeOption {
+            key: COMMENTS_OPTION.into(),
+            label: "Also post thread replies as comments".into(),
+            hint: "Thread replies become comments under your post, such as a first comment. Add instagram_manage_comments to your Meta app's Instagram use case first, or Facebook refuses the sign-in.".into(),
+            scopes: vec![COMMENT_SCOPE.into()],
+        });
+        Some(spec)
     }
 
     fn needs_media_host(&self) -> bool {
@@ -287,7 +299,7 @@ impl Provider for InstagramFacebook {
             && !perms.iter().any(|p| p == COMMENT_SCOPE)
         {
             return Err(format!(
-                "first comments need the {COMMENT_SCOPE} permission, which this channel was connected without. Add it to your Meta app's Instagram use case, then reconnect the channel"
+                "first comments need the {COMMENT_SCOPE} permission, which this channel was connected without. Add it to your Meta app's Instagram use case, then reconnect the channel in Channels with \"Also post thread replies as comments\" turned on, or remove the replies"
             ));
         }
         Ok(())
@@ -302,7 +314,12 @@ impl Provider for InstagramFacebook {
         _code_verifier: Option<&str>,
         redirect_uri: &str,
     ) -> Result<TokenSet, ProviderError> {
-        facebook::exchange_long_lived(&self.http, spec, app, code, redirect_uri).await
+        let mut long =
+            facebook::exchange_long_lived(&self.http, spec, app, code, redirect_uri).await?;
+        // What this sign-in asked for (base plus chosen options), checked
+        // against what was granted in `oauth_connect`.
+        long.scope = Some(spec.scopes.join(","));
+        Ok(long)
     }
 
     async fn oauth_connect(
@@ -312,12 +329,21 @@ impl Provider for InstagramFacebook {
         tokens: TokenSet,
     ) -> Result<Connected, ProviderError> {
         let token = tokens.access_token.clone();
-        // Postiz `checkScopes(this.scopes, permissions)` (551-554), with the
-        // comment permission left out (see SCOPES).
+        // Postiz `checkScopes(this.scopes, permissions)` (551-554): what
+        // this sign-in asked for (the base, plus the comment permission when
+        // chosen) must be granted.
         let granted = facebook::granted_permissions(&self.http, &self.hosts, &token).await?;
-        let missing: Vec<&str> = REQUIRED_SCOPES
+        let requested: Vec<String> = match &tokens.scope {
+            Some(s) => s
+                .split(',')
+                .map(|p| p.trim().to_string())
+                .filter(|p| !p.is_empty())
+                .collect(),
+            None => REQUIRED_SCOPES.iter().map(|s| s.to_string()).collect(),
+        };
+        let missing: Vec<&str> = requested
             .iter()
-            .copied()
+            .map(String::as_str)
             .filter(|s| !granted.iter().any(|g| g == s))
             .collect();
         if !missing.is_empty() {
@@ -363,14 +389,14 @@ impl Provider for InstagramFacebook {
         let pages = self.pages(user_token).await?;
         if pages.is_empty() {
             return Err(ProviderError::BadBody(
-                "Facebook shared no Pages with Posta. Your Instagram account must be linked to a Facebook Page you manage. Sign in again and, on Facebook's screen, select that Page".into(),
+                "Facebook shared no Pages with Posta. Your Instagram account must be linked to a Facebook Page you manage, and that Page must be shared with your app. On Facebook, open Settings & privacy > Settings > Business integrations, choose your app, View and edit, tick the Page and the Instagram account, then sign in again".into(),
             ));
         }
         let linked: Vec<&Value> = pages.iter().filter(|p| ig_id(p).is_some()).collect();
         if linked.is_empty() {
             let names: Vec<&str> = pages.iter().filter_map(|p| p["name"].as_str()).collect();
             return Err(ProviderError::BadBody(format!(
-                "None of your Facebook Pages ({}) has an Instagram professional account linked to it. Link your Instagram account to one of them (in the Page's settings, or in Instagram under Accounts Center), then sign in again",
+                "None of the Facebook Pages shared with Posta ({}) has an Instagram professional account linked to it. Link your Instagram account to one of them (in the Page's settings, or in Instagram under Accounts Center). If it is already linked, check what your app may see: on Facebook, open Settings & privacy > Settings > Business integrations, choose your app, View and edit, and tick the Page and the Instagram account. Then sign in again",
                 names.join(", ")
             )));
         }
@@ -412,7 +438,11 @@ impl Provider for InstagramFacebook {
             })?;
         let page_id = page["id"].as_str().unwrap_or_default().to_string();
         let info = self
-            .get(&page_id, &user_token, "access_token,name,picture.type(large)")
+            .get(
+                &page_id,
+                &user_token,
+                "access_token,name,picture.type(large)",
+            )
             .await?;
         let Some(page_token) = info["access_token"].as_str() else {
             return Err(ProviderError::BadBody(

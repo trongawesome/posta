@@ -501,6 +501,8 @@ async fn sign_in_exchanges_for_a_long_lived_token_and_stores_the_page_token() {
         ])
     );
     assert_eq!(q(&pages[1])["after"], "cursor2");
+    // A non-empty list: no debug_token request.
+    assert!(fb.requests("GET", "/v27.0/debug_token").await.is_empty());
 }
 
 #[tokio::test]
@@ -520,6 +522,7 @@ async fn chosen_page_becomes_a_channel_with_its_page_token() {
     assert_eq!(s["app"]["client_secret"], json!("app-secret"));
     // select_account looked the Page up again (Postiz 543-545).
     assert_eq!(fb.requests("GET", "/v27.0/me/accounts").await.len(), 4);
+    assert!(fb.requests("GET", "/v27.0/debug_token").await.is_empty());
 }
 
 #[tokio::test]
@@ -684,6 +687,133 @@ async fn page_without_a_token_cannot_be_chosen() {
     // Postiz 583-587.
     assert!(err.contains("no permission to manage this Page"), "{err}");
     assert!(fb.posta.channels().await.unwrap().is_empty());
+}
+
+/// `/me/accounts` answers `{"data":[]}` (seen live on 2026-12-10 with
+/// Facebook Login for Business), ahead of `mount_sign_in`'s list.
+async fn mount_empty_page_list(fb: &Fb) {
+    Mock::given(method("GET"))
+        .and(path("/v27.0/me/accounts"))
+        .respond_with(ok(json!({"data": []})))
+        .with_priority(2)
+        .mount(&fb.graph)
+        .await;
+}
+
+/// `debug_token` for the user token, answering `granular_scopes`.
+async fn mount_debug_token(fb: &Fb, granular: Value) {
+    Mock::given(method("GET"))
+        .and(path("/v27.0/debug_token"))
+        .and(query_param("input_token", USER_TOKEN))
+        .and(query_param("access_token", USER_TOKEN))
+        .respond_with(ok(json!({"data": {
+            "app_id": "app-1", "type": "USER", "is_valid": true,
+            "granular_scopes": granular,
+        }})))
+        .mount(&fb.graph)
+        .await;
+}
+
+const PAGE_FIELDS: &str = "id,username,name,access_token,picture.type(large)";
+
+#[tokio::test]
+async fn empty_page_list_falls_back_to_the_pages_the_sign_in_covers() {
+    let fb = Fb::new().await;
+    fb.mount_sign_in(&[
+        "pages_show_list",
+        "pages_manage_posts",
+        "pages_read_engagement",
+    ])
+    .await;
+    mount_empty_page_list(&fb).await;
+    mount_debug_token(
+        &fb,
+        json!([
+            {"scope": "pages_show_list", "target_ids": ["p1"]},
+            {"scope": "pages_manage_posts", "target_ids": ["p1"]},
+            {"scope": "public_profile"},
+        ]),
+    )
+    .await;
+    Mock::given(method("GET"))
+        .and(path("/v27.0/p1"))
+        .and(query_param("fields", PAGE_FIELDS))
+        .and(query_param("access_token", USER_TOKEN))
+        .respond_with(ok(json!({"id": "p1", "name": "Lindqvist Studio",
+            "username": "lindqvist", "access_token": PAGE_TOKEN,
+            "picture": {"data": {"url": "https://pic.example/p1"}}})))
+        .mount(&fb.graph)
+        .await;
+    let sid = match fb.sign_in().await.0.unwrap() {
+        ConnectOutcome::ChooseAccount {
+            session_id,
+            accounts,
+        } => {
+            assert_eq!(
+                accounts
+                    .iter()
+                    .map(|a| (a.id.as_str(), a.name.as_str()))
+                    .collect::<Vec<_>>(),
+                [("p1", "Lindqvist Studio")]
+            );
+            session_id
+        }
+        other => panic!("{other:?}"),
+    };
+    let debug = fb.requests("GET", "/v27.0/debug_token").await;
+    assert_eq!(debug.len(), 1);
+    assert_eq!(
+        q(&debug[0]),
+        HashMap::from([
+            ("input_token".into(), USER_TOKEN.into()),
+            ("access_token".into(), USER_TOKEN.into()),
+        ])
+    );
+    let ch = fb
+        .posta
+        .choose_accounts(&sid, vec!["p1".into()])
+        .await
+        .unwrap()
+        .remove(0);
+    assert_eq!(ch.name, "Lindqvist Studio");
+    assert_eq!(fb.secrets(&ch.id)["accessToken"], json!(PAGE_TOKEN));
+}
+
+#[tokio::test]
+async fn empty_page_list_without_pages_in_debug_token_keeps_the_plain_message() {
+    let fb = Fb::new().await;
+    fb.mount_sign_in(&[
+        "pages_show_list",
+        "pages_manage_posts",
+        "pages_read_engagement",
+    ])
+    .await;
+    mount_empty_page_list(&fb).await;
+    mount_debug_token(&fb, json!([{"scope": "pages_show_list"}])).await;
+    let err = fb.sign_in().await.0.unwrap_err().to_string();
+    assert!(err.contains("has no accounts Posta can post to"), "{err}");
+    assert_eq!(fb.requests("GET", "/v27.0/debug_token").await.len(), 1);
+    assert!(fb.requests("GET", "/v27.0/p1").await.is_empty());
+}
+
+#[tokio::test]
+async fn empty_page_list_with_debug_token_failing_keeps_the_plain_message() {
+    let fb = Fb::new().await;
+    fb.mount_sign_in(&[
+        "pages_show_list",
+        "pages_manage_posts",
+        "pages_read_engagement",
+    ])
+    .await;
+    mount_empty_page_list(&fb).await;
+    Mock::given(method("GET"))
+        .and(path("/v27.0/debug_token"))
+        .respond_with(fb_error(400, "(#100) Missing Permission", 100, None))
+        .mount(&fb.graph)
+        .await;
+    let err = fb.sign_in().await.0.unwrap_err().to_string();
+    assert!(err.contains("has no accounts Posta can post to"), "{err}");
+    assert!(fb.requests("GET", "/v27.0/p1").await.is_empty());
 }
 
 #[tokio::test]

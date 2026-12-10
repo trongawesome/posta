@@ -70,7 +70,7 @@ const signInPage = (): string | null => (savedSignInPage === null ? DEFAULT_SIGN
 /** Platforms that refuse http:// redirects and go through Posta's sign-in page (the core's RedirectStyle::Bounce). */
 const SIGN_IN_PAGE_PLATFORMS = ["linkedin", "facebook", "instagram", "instagram-facebook", "threads"];
 
-/** The core's `optionalScopes` (facebook.rs and instagram.rs `oauth()`). */
+/** The core's `optionalScopes` (facebook.rs, instagram.rs and instagram_facebook.rs `oauth()`). */
 const OPTIONAL_SCOPES: Record<string, NonNullable<ProviderInfo["oauth"]>["optionalScopes"]> = {
   facebook: [
     {
@@ -86,6 +86,14 @@ const OPTIONAL_SCOPES: Record<string, NonNullable<ProviderInfo["oauth"]>["option
       label: "Also post thread replies as comments",
       hint: "Thread replies become comments under your post, such as a first comment. Add instagram_business_manage_comments to your app first.",
       scopes: ["instagram_business_manage_comments"],
+    },
+  ],
+  "instagram-facebook": [
+    {
+      key: "comments",
+      label: "Also post thread replies as comments",
+      hint: "Thread replies become comments under your post, such as a first comment. Add instagram_manage_comments to your Meta app's Instagram use case first, or Facebook refuses the sign-in.",
+      scopes: ["instagram_manage_comments"],
     },
   ],
 };
@@ -599,6 +607,15 @@ function settleSession(s: MockSession) {
   const values = Object.values(s.fields).join(" ").toLowerCase();
   if (values.includes("wrong") || values.includes("invalid")) {
     s.outcome = { error: new PostaError("provider_bad_body", `${p.name} said the app keys aren’t valid. Check that you copied the whole ${p.fields[0].label.toLowerCase()}, with no spaces at the ends.`) };
+  } else if (p.id === "instagram-facebook" && values.includes("nopages")) {
+    // An App ID with "nopages" in it: the sign-in works but shares no Page (seen live, 2026-12-10). Core instagram_facebook.rs list_accounts.
+    savedApps.set(p.id, s.fields);
+    s.outcome = {
+      error: new PostaError(
+        "provider_bad_body",
+        "Facebook shared no Pages with Posta. Your Instagram account must be linked to a Facebook Page you manage, and that Page must be shared with your app. On Facebook, open Settings & privacy > Settings > Business integrations, choose your app, View and edit, tick the Page and the Instagram account, then sign in again",
+      ),
+    };
   } else if (p.accountSelection) {
     savedApps.set(p.id, s.fields);
     s.outcome = { ok: { status: "chooseAccount", sessionId: s.id, accounts: accountsFor(p.id) } };

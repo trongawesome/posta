@@ -414,7 +414,7 @@
   },
   "instagram": {
     "limits": [
-      "This method only works if your Meta app's Instagram use case shows \"API setup with Instagram login\". If it shows \"API setup with Facebook login\" (most apps today), choose Through Facebook above.",
+      "Only if your Meta app's Instagram use case shows \"API setup with Instagram login\". Most apps today show only \"API setup with Unified login\" and \"API setup with Facebook login\" (in the app we tested, there was no Instagram login and no Instagram App ID or secret): then choose Through Facebook above, Posta's default.",
       "You can: Publish photos, videos and carousels (up to 20 items) to your Instagram professional account from Posta.",
       "You can: Add text comments under your post, such as a first comment, if you turn on \"Also post thread replies as comments\" when you connect: each reply in a Posta thread becomes a comment. It needs one more permission in your app.",
       "You can: Post up to 100 times in 24 hours. That is Instagram's limit for posts made through its API.",
@@ -564,11 +564,12 @@
   },
   "instagram-facebook": {
     "limits": [
+      "This is Posta's default way to connect Instagram. In the Meta app we tested on 2026-12-10, the Instagram use case offered only \"API setup with Unified login\" and \"API setup with Facebook login\": no Instagram login and no Instagram App ID or secret.",
       "You can: Publish photos, videos (as Reels), carousels (up to 20 items) and Stories to your Instagram professional account from Posta.",
-      "You can: Add text comments under your post, such as a first comment: each reply in a Posta thread becomes a comment.",
+      "You can: Add text comments under your post, such as a first comment, if you turn on \"Also post thread replies as comments\" when you connect: each reply in a Posta thread becomes a comment. It needs one more permission in your app.",
       "You can: Post up to 100 times in 24 hours. That is Instagram's limit for posts made through its API.",
       "You can't: Post without a storage bucket (online file storage Instagram can fetch from). Instagram only takes photos and videos from a public web address, and photos only as JPEG. Set up a bucket first: see storage-bucket.md.",
-      "You can't: Count on the public seeing your posts. Your app stays unpublished (Meta's development mode). Meta does not say whether posts from an unreviewed app are public.",
+      "You can't: Count on the public seeing your posts. Your app stays unpublished (Meta's development mode). Our test post appeared on the account, but we have not yet checked whether people without a role on the app see it.",
       "You can't: Post when your computer is off. Instagram has no way to hold a post until later, so Posta sends it at the scheduled time from your computer.",
       "You can't: Stay signed in for more than about 60 days. Facebook sign-ins can't be renewed automatically. Posta asks you to reconnect when it ends.",
       "You can't: Add shopping tags, collaborators or music.",
@@ -580,7 +581,7 @@
       "A Facebook Page you manage, with your Instagram account linked to it. To link them, search \"connect Instagram to a Facebook Page\" in the Facebook Help Center.",
       "A Facebook account, to sign in to Meta for Developers. It must be the account that manages the Page.",
       "A storage bucket connected in Posta. See storage-bucket.md.",
-      "Posta open on this screen, with Through Facebook selected, so you can copy the values it shows you."
+      "Posta open on the Instagram setup screen, with Through Facebook selected, so you can copy the values it shows you."
     ],
     "steps": [
       {
@@ -599,18 +600,29 @@
         "link": null
       },
       {
-        "title": "In the left menu, open the Instagram use case, then API setup with Facebook login.",
-        "body": "The screen also shows API setup with Unified login. Posta does not use it.",
+        "title": "In the left menu, open the Instagram use case.",
+        "body": "It lists API setup with Unified login and API setup with Facebook login. You don't need to open either one, and you don't need Add more to this use case (it only offers Webhooks).",
         "link": null
       },
       {
-        "title": "Click Add next to instagram_basic, instagram_content_publish, instagram_manage_comments, pages_show_list, pages_read_engagement and pages_read_user_content.",
+        "title": "In the Instagram use case, open Permissions and features. Click Add next to instagram_basic and instagram_content_publish.",
         "body": "Some may already be added.",
         "link": null
       },
       {
-        "title": "Check that every permission in the step before says it is added.",
-        "body": "Meta refuses the sign-in if Posta asks for one that is missing. Meta also needs pages_read_user_content before it accepts instagram_basic, even though Posta does not ask for it.",
+        "title": "Only if you turn on \"Also post thread replies as comments\" in Posta: on the same Permissions and features page, click Add next to instagram_manage_comments too.",
+        "body": "Posta uses it to post comments under your post, such as a first comment. Leave this step out if you won't post comments: Posta then does not ask for it.",
+        "link": null,
+        "option": "comments"
+      },
+      {
+        "title": "Check that pages_show_list and pages_read_engagement are added.",
+        "body": "If you set up Facebook Pages in Posta with this app, they already are, under the Page use case. If not, add them the same way. You don't need pages_read_user_content for Instagram.",
+        "link": null
+      },
+      {
+        "title": "Check that every permission in the steps before says it is added.",
+        "body": "Meta refuses the whole sign-in (\"Invalid Scopes\") if Posta asks for one that is missing.",
         "link": null
       },
       {
@@ -644,8 +656,13 @@
         "link": null
       },
       {
-        "title": "Click the button to sign in, then choose your Instagram account.",
-        "body": "Your browser opens Facebook. Select the Page your Instagram account is linked to and approve every permission. Back in Posta, choose the Instagram account.",
+        "title": "Click Sign in with Facebook.",
+        "body": "Your browser opens Facebook. When it asks which Pages and Instagram accounts Posta may use, tick the Page your Instagram account is linked to and the Instagram account, and approve every permission.",
+        "link": null
+      },
+      {
+        "title": "Back in Posta, choose your Instagram account.",
+        "body": "If Posta says Facebook shared no Pages, see the first row under If something goes wrong.",
         "link": null
       }
     ],
@@ -653,7 +670,7 @@
       {
         "key": "client_id",
         "platformLabel": "App ID",
-        "help": "The App ID from App settings, Basic: the same one as for Facebook Pages, not the Instagram App ID."
+        "help": "The App ID from App settings, Basic: the same one as for Facebook Pages. Not an Instagram App ID."
       },
       {
         "key": "client_secret",
@@ -663,28 +680,28 @@
     ],
     "troubleshooting": [
       {
+        "problem": "Posta says Facebook shared no Pages, or that none of the Pages shared with Posta has an Instagram account linked",
+        "fix": "Facebook decides which Pages and Instagram accounts your app may see, and changing them on its sign-in screen is not always reliable. On Facebook, open Settings & privacy, then Settings, then Business integrations. Find your app, click View and edit, tick the Page and the Instagram account, and save. Then sign in again from Posta."
+      },
+      {
         "problem": "Facebook shows \"Invalid Scopes\" followed by a permission name when you sign in",
-        "fix": "That permission is not added to your app. Go back to step 5, click Add next to the permission Facebook named, then sign in again. If Facebook then names another one, add that one too."
+        "fix": "That permission is not added to your app. Go back to the Permissions and features step, click Add next to the permission Facebook named, then sign in again. If you turned on \"Also post thread replies as comments\" and Facebook names instagram_manage_comments, add it or turn the choice off."
       },
       {
         "problem": "Facebook says the address is not allowed",
         "fix": "The address in Valid OAuth Redirect URIs differs from Posta's. Copy {{redirect_uri}} from Posta again and paste it exactly."
       },
       {
-        "problem": "Posta says Facebook shared no Pages",
-        "fix": "Sign in again and, on Facebook's screen, select the Page your Instagram account is linked to."
-      },
-      {
-        "problem": "Posta says none of your Pages has an Instagram account linked",
-        "fix": "Link your Instagram professional account to one of your Pages, then sign in again. A personal Instagram account cannot be linked this way: switch it to professional first."
+        "problem": "Posta says none of your Pages has an Instagram account linked, and Business integrations already shows both ticked",
+        "fix": "Link your Instagram professional account to the Page, then sign in again. A personal Instagram account cannot be linked this way: switch it to professional first."
       },
       {
         "problem": "Posta says a permission is missing",
-        "fix": "Go back to step 5 and check that every permission is added, then sign in again and approve every permission."
+        "fix": "Go back to the Permissions and features step and check that every permission is added, then sign in again and approve every permission."
       },
       {
         "problem": "Posta refuses a first comment and names instagram_manage_comments",
-        "fix": "You did not allow comments when you signed in. Add instagram_manage_comments (step 5), then reconnect the channel. Posts without comments still work."
+        "fix": "The channel was connected without comments. Add instagram_manage_comments (the comments step), then reconnect the channel with \"Also post thread replies as comments\" turned on. Posts without comments still work."
       },
       {
         "problem": "Posta says you have no permission to manage the Page",

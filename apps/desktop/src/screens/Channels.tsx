@@ -390,6 +390,23 @@ function FieldsSetup({ info, reconnecting }: { info: ProviderInfo; reconnecting?
 
 // ---------------------------------------------------------------- OAuth platforms
 
+/** Where the sign-in happens: Instagram through Facebook signs in on Facebook. */
+const signInSite = (info: ProviderInfo) => (info.id === "facebook" || info.sharesAppWith === "facebook" ? "Facebook" : info.name);
+
+/** Who the keys and sign-in go to: Meta for its platforms. */
+const META = ["facebook", "instagram", "instagram-facebook", "threads"];
+const keysGoTo = (info: ProviderInfo) => (META.includes(info.id) ? "Meta" : info.name);
+
+/**
+ * Whether an error is about the app keys themselves (so the key fields are
+ * outlined): fields left empty with nothing saved, or the platform refusing
+ * the App ID or secret. Errors after a good sign-in (no Pages, a permission
+ * not granted) are not.
+ */
+const isKeyError = (message: string, code: string | null) =>
+  (code === "invalid" && /\b(enter|app|client|key)/i.test(message)) ||
+  /\b(app(lication)? (id|secret|keys?)|client[ _-]?(id|secret|key)|invalid application)\b/i.test(message);
+
 type Stage =
   | { name: "keys" }
   | { name: "waiting"; session: SignInSession }
@@ -455,6 +472,7 @@ function OwnKeys({ info, guide, reconnecting }: { info: ProviderInfo; guide?: Gu
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [errorCode, setErrorCode] = useState<string | null>(null);
+  const keyError = !!error && isKeyError(error, errorCode);
   // Sign-in choices that ask for more permissions (off by default: a
   // permission the app lacks makes the platform refuse the whole sign-in).
   const [options, setOptions] = useState<string[]>([]);
@@ -482,11 +500,12 @@ function OwnKeys({ info, guide, reconnecting }: { info: ProviderInfo; guide?: Gu
 
   const redirect = info.oauth?.redirectUri || null;
   const pageMissing = info.oauth?.signInPageMissing ?? null;
+  const site = signInSite(info);
   const redirectNote = info.oauth?.anyPort ? (
     `The * stands for any port: ${info.name} accepts any port on this address, and Posta picks a free one each time you sign in. Paste it exactly as shown.`
   ) : info.oauth?.usesSignInPage ? (
     <>
-      This is Posta’s sign-in page. {info.name} only returns to https:// addresses, so this page passes the sign-in back to Posta on this computer. You can change it in{" "}
+      This is Posta’s sign-in page. {site} only returns to https:// addresses, so this page passes the sign-in back to Posta on this computer. You can change it in{" "}
       <a href={routeHref({ name: "settings", tab: "general" })} className="underline underline-offset-2">
         Settings
       </a>
@@ -508,19 +527,26 @@ function OwnKeys({ info, guide, reconnecting }: { info: ProviderInfo; guide?: Gu
     await reloadChannels();
   };
 
+  const clearError = () => {
+    setError(null);
+    setErrorCode(null);
+  };
+
   const handleResult = async (session: SignInSession, r: Awaited<ReturnType<typeof api.waitForSignIn>>) => {
+    clearError();
     if (r.kind === "connected") await finish([r.channel]);
     else setStage({ name: "choose", session, accounts: r.accounts });
   };
 
   const start = async () => {
+    // A new attempt: whatever went wrong last time is no longer on screen.
+    clearError();
     setBusy(true);
-    setError(null);
-    setErrorCode(null);
     try {
       const fields = Object.fromEntries(info.fields.map((f) => [f.key, (values[f.key] ?? "").trim()]));
       const session = await api.startSignIn(info.id, fields, options);
       sessionRef.current = session.id;
+      clearError();
       setStage({ name: "waiting", session });
       // The wait runs in the backend; the window stays usable and Cancel ends it.
       api
@@ -533,6 +559,7 @@ function OwnKeys({ info, guide, reconnecting }: { info: ProviderInfo; guide?: Gu
           sessionRef.current = null;
           setStage({ name: "keys" });
           setError(e.message);
+          setErrorCode(api.errorCode(e));
         });
     } catch (e) {
       setError((e as Error).message);
@@ -615,10 +642,10 @@ function OwnKeys({ info, guide, reconnecting }: { info: ProviderInfo; guide?: Gu
                   value={values[f.key] ?? ""}
                   onChange={(v) => {
                     setValues((x) => ({ ...x, [f.key]: v }));
-                    setError(null);
+                    clearError();
                   }}
                   autoFocus={i === 0}
-                  invalid={!!error}
+                  invalid={keyError}
                 />
               ))}
               {scopeOptions.map((o) => (
@@ -629,7 +656,7 @@ function OwnKeys({ info, guide, reconnecting }: { info: ProviderInfo; guide?: Gu
                     checked={options.includes(o.key)}
                     onChange={(e) => {
                       setOptions((xs) => (e.target.checked ? [...xs, o.key] : xs.filter((x) => x !== o.key)));
-                      setError(null);
+                      clearError();
                     }}
                   />
                   <span className="flex-1">
@@ -642,8 +669,8 @@ function OwnKeys({ info, guide, reconnecting }: { info: ProviderInfo; guide?: Gu
               {pageMissing && !error && <SignInPageOff info={info} />}
               <div className="flex flex-col gap-2 pt-1">
                 <Button type="submit" variant="primary" busy={busy} disabled={missing.length > 0 || !!pageMissing} className="w-full">
-                  <PlatformGlyphOnDark provider={info.id} />
-                  Sign in with {info.name}
+                  <PlatformGlyphOnDark provider={site === "Facebook" ? "facebook" : info.id} />
+                  Sign in with {site}
                 </Button>
                 <p className="text-center text-[12px] text-muted">
                   {pageMissing
@@ -660,7 +687,7 @@ function OwnKeys({ info, guide, reconnecting }: { info: ProviderInfo; guide?: Gu
         </div>
         <p className="mt-3 flex items-start gap-1.5 px-1 text-[12px] text-muted">
           <Lock size={12} className="mt-0.5 shrink-0" aria-hidden />
-          Your keys and sign-in stay on this computer and are only sent to {info.name}.
+          Your keys and sign-in stay on this computer and are only sent to {keysGoTo(info)}.
         </p>
       </section>
     </div>
@@ -671,7 +698,7 @@ function OwnKeys({ info, guide, reconnecting }: { info: ProviderInfo; guide?: Gu
 function SignInPageOff({ info }: { info: ProviderInfo }) {
   return (
     <p className="rounded-[6px] bg-[#fdf6ec] px-3 py-2 text-[12px] text-ink" role="alert">
-      {info.name} only sends you back to an https:// address, so Posta signs in through its sign-in page, and that page is turned off. Turn it back on, or enter your own, in{" "}
+      {signInSite(info)} only sends you back to an https:// address, so Posta signs in through its sign-in page, and that page is turned off. Turn it back on, or enter your own, in{" "}
       <a href={routeHref({ name: "settings", tab: "general" })} className="font-medium underline underline-offset-2">
         Settings, Sign-in page
       </a>
@@ -796,7 +823,7 @@ function Waiting({
         <Loader2 size={18} className="mt-0.5 shrink-0 animate-spin text-muted" aria-hidden />
         <div>
           <p className="font-medium">Waiting for you to approve Posta</p>
-          <p className="mt-0.5 text-muted">Your browser opened {info.name}’s sign-in page. Approve Posta there and this screen moves on by itself.</p>
+          <p className="mt-0.5 text-muted">Your browser opened {signInSite(info)}’s sign-in page. Approve Posta there and this screen moves on by itself.</p>
         </div>
       </div>
       <div className="flex gap-2">

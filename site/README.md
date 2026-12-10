@@ -11,8 +11,8 @@ Current address: `https://posta.undivided.app` (temporary).
 | `index.html` | `/` | What Posta is, status, local-first, own keys, licence |
 | `privacy/index.html` | `/privacy/` | Privacy policy (draft, not reviewed by a lawyer) |
 | `terms/index.html` | `/terms/` | Terms of use (draft, not reviewed by a lawyer) |
-| `oauth/index.html` | `/oauth/` | Placeholder. Replaced at deploy time by `docs/bounce/index.html` (see below) |
-| `source/index.html` | `/source/` | Link to the source repository. The only page that contains the repository address |
+| `oauth/index.html` | `/oauth/` | The sign-in return page: a copy of `docs/bounce/index.html` (see below) |
+| `source/index.html` | `/source/` | Where the source code will be. The repository is not public yet, so the page says so; when it is, its address goes here and nowhere else |
 | `404.html` | any missing page | Not-found page |
 | `style.css` | `/style.css` | The one stylesheet |
 | `assets/calendar.png`, `assets/connect-x.png` | | Screenshots, resized from `apps/desktop/screenshots/v2-calendar.png` and `v2-setup-x.png` (sample data) |
@@ -24,35 +24,25 @@ All links between pages are root-relative (`/privacy/`), so the site must be ser
 
 The logo files were generated with Python and Pillow from one geometry: the SVG is written as text and the PNGs are drawn at 4096 px and downscaled. The script is not part of the site; to redraw, edit `logo.svg` and export it with any SVG tool at 1024, 512 and 180 px.
 
-## Placeholders
+## Filled-in values
 
-Two values are not filled in yet. Both are written as `{{name}}` in the HTML.
+The contact address (`mailto:` link and its text, in `privacy/index.html` and `terms/index.html`) is filled in: Meta, TikTok and LinkedIn reviewers look for a contact on the privacy policy, so it is written on the page itself.
 
-| Placeholder | Where | Notes |
-|---|---|---|
-| `{{repo_url}}` | `source/index.html` only (twice: the link and its text) | Every other page links to `/source/`, so this is the one place to change. The repository is private for now |
-| `{{contact_email}}` | `privacy/index.html` and `terms/index.html` (twice in each: the `mailto:` link and its text) | Meta, TikTok and LinkedIn reviewers look for a contact on the privacy policy, so it is written on the page itself |
-
-Fill them in before deploying, for example on macOS:
+The repository address is not on the site yet: the repository is private, and `source/index.html` says it will be published with the first release. When it is public, put its address in `source/index.html` (every other page links to `/source/`). No `{{...}}` placeholder is left in the pages; to check:
 
 ```sh
-cd site
-sed -i '' 's#{{repo_url}}#https://github.com/OWNER/REPO#g' source/index.html
-sed -i '' 's#{{contact_email}}#privacy@example.org#g' privacy/index.html terms/index.html
-grep -rn '{{' . --include=*.html   # should print nothing
+grep -rn '{{' site --include=*.html   # only the comment at the top of source/index.html
 ```
-
-On Linux use `sed -i` without the `''`.
 
 ### The site's address
 
-The domain (`posta.undivided.app`) is not written in any page; it appears only in this README. To move the site, deploy the same files on the new domain and update the addresses wherever they are registered: in each developer app (website, privacy policy, terms of service, redirect URL) and in Posta's sign-in page setting (`POSTA_OAUTH_BOUNCE_URL`, or the value saved in the app), which must be the new `https://<domain>/oauth/` address.
+The domain (`posta.undivided.app`) is not written in any page; it appears only in this README and in `cloudflare.config.ts`. To move the site, deploy the same files on the new domain and update the addresses wherever they are registered: in each developer app (website, privacy policy, terms of service, redirect URL) and in Posta's sign-in page setting (`POSTA_OAUTH_BOUNCE_URL`, or the value saved in the app), which must be the new `https://<domain>/oauth/` address.
 
 ## The sign-in return page (`/oauth/`)
 
-LinkedIn, Facebook and Instagram only redirect to `https://` addresses after sign-in. Posta's core sends them to this page, which must forward the browser, with the same query string, to `http://127.0.0.1:<port>/callback` on the user's computer, where `<port>` is the last `.`-separated part of `state` (`crates/posta-core/src/oauth.rs`, `RedirectStyle::Bounce`).
+LinkedIn, Facebook, Instagram (both methods) and Threads only redirect to `https://` addresses after sign-in. Posta's core sends them to this page, which must forward the browser, with the same query string, to `http://127.0.0.1:<port>/callback` on the user's computer, where `<port>` is the last `.`-separated part of `state` (`crates/posta-core/src/oauth.rs`, `RedirectStyle::Bounce`).
 
-The forwarding page is maintained separately at `docs/bounce/index.html`. `site/oauth/index.html` is only a placeholder. At deploy time:
+The forwarding page is maintained at `docs/bounce/index.html`; `site/oauth/index.html` is a copy of it, live since 2026-12-10 (sign-ins to Facebook, Instagram through Facebook, LinkedIn and Threads went through it). After changing the page, copy it again:
 
 ```sh
 cp docs/bounce/index.html site/oauth/index.html
@@ -75,13 +65,17 @@ The site is a folder of static files. Any static host works; upload the contents
 
 Before each deploy:
 
-1. Fill in the placeholders (above).
-2. Copy `docs/bounce/index.html` over `site/oauth/index.html`.
+1. Check that `site/oauth/index.html` matches `docs/bounce/index.html` (`diff docs/bounce/index.html site/oauth/index.html` prints nothing).
+2. If the repository has become public, add its address to `source/index.html` (see "Filled-in values").
 3. If Posta's handling of data changed, update `privacy/index.html` and its "Last updated" date.
 
-### Cloudflare Workers static assets
+### Cloudflare with the cf CLI
 
-Create a `wrangler.jsonc` next to (not inside) the folder you deploy, for example in a deploy-only copy:
+`cloudflare.config.ts` in this folder names the worker (`posta-site`) and the domain (`posta.undivided.app`). Deploy with the `cf` CLI from this folder: `cf deploy .`
+
+### Cloudflare Workers static assets with Wrangler
+
+Alternatively, create a `wrangler.jsonc` next to (not inside) the folder you deploy, for example in a deploy-only copy:
 
 ```jsonc
 {
@@ -105,7 +99,7 @@ Point the project at the `site/` folder with no build command and no output tran
 
 The privacy policy was written against the code on 2026-12-10. Re-check it when any of these change:
 
-- the permissions each provider requests: the `SCOPES` constants in `crates/posta-core/src/providers/{x,linkedin,facebook,instagram,tiktok}.rs`;
+- the permissions each provider requests: the `SCOPES` constants and sign-in choices (`optional_scopes`) in `crates/posta-core/src/providers/{x,linkedin,facebook,instagram,instagram_facebook,threads,tiktok}.rs`;
 - the hosts the core contacts (`crates/posta-core/src/providers/`, `media_host.rs`);
 - where data is stored (`crates/posta-core/src/lib.rs` `default_data_dir`, `db.rs`, `secrets.rs`);
 - anything that adds a network call to a host the user did not connect (update checks, crash reports, telemetry), which the policy currently says does not exist.

@@ -19,7 +19,9 @@ use common::platform::{FakeHost, query_of, redirect};
 use common::t0;
 use posta_core::providers::facebook::{Facebook, Hosts};
 use posta_core::providers::http::{Classified, HttpClient};
-use posta_core::providers::instagram_facebook::{InstagramFacebook, SCOPES, classify};
+use posta_core::providers::instagram_facebook::{
+    COMMENT_SCOPE, InstagramFacebook, SCOPES, classify,
+};
 use posta_core::*;
 use serde_json::{Value, json};
 use wiremock::{Mock, MockServer, Request, ResponseTemplate};
@@ -52,6 +54,11 @@ struct St {
     codes: HashSet<String>,
     permissions: Vec<&'static str>,
     pages: Vec<Value>,
+    /// `debug_token`'s `granular_scopes`; `None` makes it fail.
+    debug_scopes: Option<Value>,
+    /// Pages readable by id with the list's fields (the `debug_token`
+    /// fallback), though `/me/accounts` may not list them.
+    by_id: Vec<Value>,
     /// Page id -> answers `access_token` when asked for it.
     page_token: bool,
     in_progress: u32,
@@ -98,8 +105,12 @@ impl Fake {
         let server = Arc::new(MockServer::start().await);
         let st = Arc::new(Mutex::new(St {
             codes: HashSet::new(),
-            permissions: SCOPES.to_vec(),
+            // What /me/permissions reports: everything this provider can
+            // ask for, as for the channel connected live on 2026-12-10.
+            permissions: SCOPES.iter().copied().chain([COMMENT_SCOPE]).collect(),
             pages: vec![linked_page(), unlinked_page()],
+            debug_scopes: None,
+            by_id: Vec::new(),
             page_token: true,
             in_progress: 1,
             checks: HashMap::new(),
@@ -215,6 +226,22 @@ fn handle(s: &mut St, req: &Request) -> ResponseTemplate {
             "picture": {"data": {"url": "https://cdn.example/me.jpg"}},
         })),
         ("GET", ["me", "accounts"]) => ok(json!({ "data": s.pages })),
+        ("GET", ["debug_token"]) => match &s.debug_scopes {
+            Some(g) if q("input_token") == token => ok(json!({"data": {
+                "app_id": "meta-app-id", "type": "USER", "is_valid": true,
+                "granular_scopes": g,
+            }})),
+            _ => err(
+                400,
+                json!({"error": {"message": "(#100) Missing Permission", "code": 100}}),
+            ),
+        },
+        ("GET", [id])
+            if fields.contains("instagram_business_account")
+                && s.by_id.iter().any(|p| p["id"] == *id) =>
+        {
+            ok(s.by_id.iter().find(|p| p["id"] == *id).cloned().unwrap())
+        }
         ("POST", [ig, "media"]) if *ig == IG => {
             if let Some((st, body)) = s.fail_create.take() {
                 return err(st, body);
@@ -355,9 +382,15 @@ impl E {
     /// Plays the browser: Facebook issues a code and its redirect reaches
     /// the bounce page, which forwards to the loopback port in `state`.
     async fn sign_in_with(&self, fields: Fields) -> Result<ConnectOutcome> {
+        self.sign_in_choosing(fields, &[]).await
+    }
+
+    /// `sign_in_with` with sign-in choices (`begin_connect_with`).
+    async fn sign_in_choosing(&self, fields: Fields, options: &[&str]) -> Result<ConnectOutcome> {
+        let options: Vec<String> = options.iter().map(|o| o.to_string()).collect();
         let start = self
             .posta
-            .begin_connect("instagram-facebook", fields)
+            .begin_connect_with("instagram-facebook", fields, &options)
             .await?;
         let q = query_of(&start.auth_url);
         let code = format!("code-{}", uuid::Uuid::new_v4().simple());
@@ -559,9 +592,11 @@ async fn sign_in_lists_the_linked_instagram_accounts_and_keeps_both_tokens() {
     assert_eq!(q["redirect_uri"], BOUNCE);
     assert_eq!(q["response_type"], "code");
     assert_eq!(q["auth_type"], "rerequest");
+    // instagram_manage_comments only with the `comments` choice: Meta
+    // refuses the whole sign-in ("Invalid Scopes") when the app lacks it.
     assert_eq!(
         q["scope"],
-        "instagram_basic,pages_show_list,pages_read_engagement,instagram_content_publish,instagram_manage_comments"
+        "instagram_basic,pages_show_list,pages_read_engagement,instagram_content_publish"
     );
     assert!(!q.contains_key("code_challenge"));
     e.posta.cancel_connect(&start.session_id).await.unwrap();
@@ -583,6 +618,7 @@ async fn sign_in_lists_the_linked_instagram_accounts_and_keeps_both_tokens() {
     );
 
     let log = e.fake.log();
+    // A non-empty Page list: no debug_token request.
     assert_eq!(log.len(), 6, "{log:#?}");
     // 1-2. Code, then long-lived token (instagram.ts:521-543).
     assert_eq!(log[0].path, "/v27.0/oauth/access_token");
@@ -717,6 +753,7 @@ async fn sign_in_without_a_posting_permission_is_refused() {
 #[tokio::test]
 async fn no_pages_at_all_is_explained() {
     let e = E::new().await;
+    // debug_token fails (as /me/businesses did live): the list stays empty.
     e.fake.set(|s| s.pages.clear());
     let err = e.sign_in().await.unwrap_err().to_string();
     assert!(err.contains("Facebook shared no Pages with Posta"), "{err}");
@@ -724,6 +761,205 @@ async fn no_pages_at_all_is_explained() {
         err.contains("linked to a Facebook Page you manage"),
         "{err}"
     );
+    assert!(
+        err.contains("Settings & privacy > Settings > Business integrations"),
+        "{err}"
+    );
+    let log = e.fake.log();
+    assert_eq!(
+        log.iter()
+            .filter(|r| r.path == "/v27.0/debug_token")
+            .count(),
+        1,
+        "{log:#?}"
+    );
+}
+
+/// Seen live (2026-12-10): `/me/accounts` returned `{"data":[]}` although
+/// the token's `debug_token` `granular_scopes` named the Page under
+/// `pages_show_list` and the Instagram account under the instagram_* scopes.
+fn live_granular_scopes() -> Value {
+    json!([
+        {"scope": "pages_show_list", "target_ids": ["p1"]},
+        {"scope": "pages_read_engagement", "target_ids": ["p1"]},
+        {"scope": "instagram_basic", "target_ids": [IG]},
+        {"scope": "instagram_content_publish", "target_ids": [IG]},
+        {"scope": "public_profile"},
+    ])
+}
+
+#[tokio::test]
+async fn empty_page_list_falls_back_to_the_pages_the_sign_in_covers() {
+    let e = E::new().await;
+    e.fake.set(|s| {
+        s.pages.clear();
+        s.debug_scopes = Some(live_granular_scopes());
+        s.by_id = vec![linked_page()];
+    });
+    let sid = match e.sign_in().await.unwrap() {
+        ConnectOutcome::ChooseAccount {
+            session_id,
+            accounts,
+        } => {
+            assert_eq!(accounts.len(), 1, "{accounts:?}");
+            assert_eq!(accounts[0].id, IG);
+            assert_eq!(accounts[0].name, "Maya Makes");
+            session_id
+        }
+        other => panic!("{other:?}"),
+    };
+    let log = e.fake.log();
+    let paths: Vec<&str> = log.iter().map(|r| r.path.as_str()).collect();
+    assert_eq!(
+        paths[4..],
+        [
+            "/v27.0/me/accounts",
+            "/v27.0/debug_token",
+            "/v27.0/p1",
+            &format!("/v27.0/{IG}"),
+        ],
+        "{log:#?}"
+    );
+    // The user token describes itself.
+    assert_graph(
+        &log[5],
+        "GET",
+        "/v27.0/debug_token",
+        USER,
+        &[("input_token", USER)],
+        Value::Null,
+    );
+    // The Page by id, with the list's fields.
+    assert_graph(
+        &log[6],
+        "GET",
+        "/v27.0/p1",
+        USER,
+        &[(
+            "fields",
+            "id,instagram_business_account,username,name,access_token,picture.type(large)",
+        )],
+        Value::Null,
+    );
+
+    let ch = e
+        .posta
+        .choose_accounts(&sid, vec![IG.into()])
+        .await
+        .unwrap()
+        .remove(0);
+    let s = e.secrets(&ch.id);
+    assert_eq!(s["accessToken"], json!(PAGE));
+    assert_eq!(s["pageId"], json!("p1"));
+    assert_eq!(s["userId"], json!(IG));
+}
+
+#[tokio::test]
+async fn debug_token_naming_no_page_keeps_the_plain_message() {
+    let e = E::new().await;
+    e.fake.set(|s| {
+        s.pages.clear();
+        // Only the Instagram account, no pages_show_list target.
+        s.debug_scopes = Some(json!([
+            {"scope": "instagram_basic", "target_ids": [IG]},
+            {"scope": "pages_show_list"},
+        ]));
+        s.by_id = vec![linked_page()];
+    });
+    let err = e.sign_in().await.unwrap_err().to_string();
+    assert!(err.contains("Facebook shared no Pages with Posta"), "{err}");
+    let log = e.fake.log();
+    assert!(!log.iter().any(|r| r.path == "/v27.0/p1"), "{log:#?}");
+}
+
+#[tokio::test]
+async fn comments_choice_adds_the_comment_permission() {
+    let e = E::new().await;
+    let info = e
+        .posta
+        .providers()
+        .await
+        .into_iter()
+        .find(|p| p.id == "instagram-facebook")
+        .unwrap();
+    let opts = info.oauth.unwrap().optional_scopes;
+    assert_eq!(opts.len(), 1);
+    assert_eq!(opts[0].key, "comments");
+    assert_eq!(opts[0].label, "Also post thread replies as comments");
+    assert_eq!(opts[0].scopes, [COMMENT_SCOPE]);
+    assert!(opts[0].hint.contains("instagram_manage_comments"));
+
+    let start = e
+        .posta
+        .begin_connect_with("instagram-facebook", app(), &["comments".into()])
+        .await
+        .unwrap();
+    assert_eq!(
+        query_of(&start.auth_url)["scope"],
+        "instagram_basic,pages_show_list,pages_read_engagement,instagram_content_publish,instagram_manage_comments"
+    );
+    e.posta.cancel_connect(&start.session_id).await.unwrap();
+
+    // Chosen and granted: the channel takes first comments.
+    let ch = match e.sign_in_choosing(app(), &["comments"]).await.unwrap() {
+        ConnectOutcome::ChooseAccount { session_id, .. } => e
+            .posta
+            .choose_accounts(&session_id, vec![IG.into()])
+            .await
+            .unwrap()
+            .remove(0),
+        other => panic!("{other:?}"),
+    };
+    assert!(
+        e.secrets(&ch.id)["permissions"]
+            .as_array()
+            .unwrap()
+            .contains(&json!(COMMENT_SCOPE))
+    );
+}
+
+#[tokio::test]
+async fn comments_choice_not_granted_stops_the_sign_in() {
+    let e = E::new().await;
+    e.fake.set(|s| s.permissions = SCOPES.to_vec());
+    let err = e
+        .sign_in_choosing(app(), &["comments"])
+        .await
+        .unwrap_err()
+        .to_string();
+    assert!(
+        err.contains("Facebook did not grant instagram_manage_comments"),
+        "{err}"
+    );
+    assert!(e.posta.channels().await.unwrap().is_empty());
+    // Without the choice the same grant connects.
+    assert!(matches!(
+        e.sign_in().await.unwrap(),
+        ConnectOutcome::ChooseAccount { .. }
+    ));
+}
+
+/// Channels connected before the choice existed keep the permissions under
+/// this provider's own `permissions` key; with the comment permission there
+/// they keep taking first comments.
+#[tokio::test]
+async fn channels_connected_before_the_choice_keep_first_comments() {
+    let e = E::new().await;
+    let ch = e.connect().await;
+    assert!(
+        e.secrets(&ch.id)["permissions"]
+            .as_array()
+            .unwrap()
+            .contains(&json!(COMMENT_SCOPE))
+    );
+    assert!(!e.secrets(&ch.id).contains_key("grantedScopes"));
+    let a = e.jpg("a.jpg").await;
+    let mut new = e.new_post(&ch.id, "root", vec![a], json!({}));
+    new.thread.push(ThreadItem {
+        content: "a comment".into(),
+        ..Default::default()
+    });
+    assert_eq!(e.posta.create_post(new).await.unwrap().len(), 2);
 }
 
 #[tokio::test]
@@ -733,10 +969,11 @@ async fn pages_without_a_linked_instagram_account_are_explained() {
     let err = e.sign_in().await.unwrap_err().to_string();
     assert!(
         err.contains(
-            "None of your Facebook Pages (Maya Blog) has an Instagram professional account linked to it"
+            "None of the Facebook Pages shared with Posta (Maya Blog) has an Instagram professional account linked to it"
         ),
         "{err}"
     );
+    assert!(err.contains("Business integrations"), "{err}");
 }
 
 #[tokio::test]
