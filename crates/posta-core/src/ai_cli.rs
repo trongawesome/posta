@@ -573,6 +573,13 @@ pub fn claude_args(flags: &Flags, system: &str, model: Option<&str>) -> Vec<Stri
             a.push(f.into());
         }
     }
+    // The person's own hooks (session start, prompt submit, …) are for their
+    // coding sessions: they would run on every call and can add text to the
+    // prompt, so they are switched off for Posta's calls.
+    if has("--settings") {
+        a.push("--settings".into());
+        a.push(r#"{"disableAllHooks":true}"#.into());
+    }
     if has("--append-system-prompt") && !system.is_empty() {
         a.push("--append-system-prompt".into());
         a.push(system.into());
