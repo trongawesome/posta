@@ -98,8 +98,8 @@ export type Route =
   | { name: "channel-setup"; provider: string; reconnect?: string }
   | { name: "settings"; tab: SettingsTab };
 
-export type SettingsTab = "general" | "media-hosting" | "assistants" | "about";
-const SETTINGS_TABS: SettingsTab[] = ["general", "media-hosting", "assistants", "about"];
+export type SettingsTab = "general" | "recurring" | "library" | "media-hosting" | "assistants" | "about";
+const SETTINGS_TABS: SettingsTab[] = ["general", "recurring", "library", "media-hosting", "assistants", "about"];
 
 export function parseHash(hash: string): Route {
   const parts = hash.replace(/^#\/?/, "").split("/").filter(Boolean);

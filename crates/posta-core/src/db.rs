@@ -126,6 +126,80 @@ CREATE TABLE IF NOT EXISTS mention_cache (
     PRIMARY KEY (platform, id)
 );
 "#,
+    r#"
+-- Recurring posts. A series keeps the post to repeat (`template`, a NewPost
+-- as JSON), the rule (`rule`, a Repeat as JSON) and its first time
+-- (`anchor`). Occurrences are real posts, created one at a time:
+-- `last_at` is the time of the newest occurrence created, and only ever
+-- moves forward (compare-and-set), so a restart, a second process or a
+-- clock change never creates one twice.
+CREATE TABLE series (
+    id         TEXT PRIMARY KEY,
+    rule       TEXT NOT NULL,
+    template   TEXT NOT NULL,
+    tags       TEXT NOT NULL DEFAULT '[]',
+    anchor     TEXT NOT NULL,
+    last_at    TEXT NOT NULL,
+    stopped_at TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+ALTER TABLE posts ADD COLUMN series_id TEXT;
+ALTER TABLE posts ADD COLUMN occurrence_at TEXT;
+-- 1 once this occurrence was edited on its own: series edits leave it be.
+ALTER TABLE posts ADD COLUMN series_detached INTEGER NOT NULL DEFAULT 0;
+-- Republish / duplicate: the post this one was copied from.
+ALTER TABLE posts ADD COLUMN source_post_id TEXT;
+ALTER TABLE posts ADD COLUMN source_kind TEXT;
+CREATE INDEX posts_series ON posts(series_id);
+CREATE UNIQUE INDEX posts_one_occurrence
+    ON posts(series_id, channel_id, occurrence_at)
+    WHERE series_id IS NOT NULL AND parent_id IS NULL;
+
+-- Saved bodies to start a post from.
+CREATE TABLE templates (
+    id         TEXT PRIMARY KEY,
+    name       TEXT NOT NULL,
+    content    TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+-- Signatures: global (channel_id NULL) or for one channel. At most one
+-- auto-added signature per scope.
+CREATE TABLE signatures (
+    id         TEXT PRIMARY KEY,
+    name       TEXT NOT NULL,
+    content    TEXT NOT NULL,
+    channel_id TEXT REFERENCES channels(id) ON DELETE CASCADE,
+    auto_add   INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+-- Sets: a saved channel selection with content and settings (JSON).
+CREATE TABLE sets (
+    id         TEXT PRIMARY KEY,
+    name       TEXT NOT NULL,
+    content    TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+-- Tags, attached to a post group (the same post on every channel).
+CREATE TABLE tags (
+    id         TEXT PRIMARY KEY,
+    name       TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    color      TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+CREATE TABLE post_tags (
+    group_id TEXT NOT NULL,
+    tag_id   TEXT NOT NULL REFERENCES tags(id) ON DELETE CASCADE,
+    PRIMARY KEY (group_id, tag_id)
+);
+CREATE INDEX post_tags_tag ON post_tags(tag_id);
+"#,
 ];
 
 pub fn open(path: &Path) -> Result<Connection> {
@@ -201,7 +275,10 @@ pub fn media_row(r: &Row) -> rusqlite::Result<Media> {
 }
 
 pub const POST_COLS: &str = "id, group_id, channel_id, parent_id, content, media, settings, status, \
-     publish_at, published_at, release_url, error, send_from, created_at, updated_at, delay_minutes";
+     publish_at, published_at, release_url, error, send_from, created_at, updated_at, delay_minutes, \
+     series_id, source_post_id, source_kind, \
+     (SELECT json_group_array(t.name) FROM post_tags pt JOIN tags t ON t.id = pt.tag_id \
+       WHERE pt.group_id = posts.group_id)";
 
 pub fn post_row(r: &Row) -> rusqlite::Result<Post> {
     let media: String = r.get(5)?;
@@ -225,6 +302,17 @@ pub fn post_row(r: &Row) -> rusqlite::Result<Post> {
         created_at: parse_ts(&r.get::<_, String>(13)?)?,
         updated_at: parse_ts(&r.get::<_, String>(14)?)?,
         delay_minutes: r.get::<_, i64>(15)?.max(0) as u32,
+        series_id: r.get(16)?,
+        source_post_id: r.get(17)?,
+        source_kind: r.get(18)?,
+        tags: {
+            let mut t = r
+                .get::<_, Option<String>>(19)?
+                .and_then(|s| serde_json::from_str::<Vec<String>>(&s).ok())
+                .unwrap_or_default();
+            t.sort_by_key(|s| s.to_lowercase());
+            t
+        },
     })
 }
 
@@ -278,6 +366,46 @@ mod tests {
         set_setting(&c, "a", "1").unwrap();
         set_setting(&c, "a", "2").unwrap();
         assert_eq!(get_setting(&c, "a").unwrap().as_deref(), Some("2"));
+    }
+
+    #[test]
+    fn library_and_series_tables_join_an_existing_database() {
+        let c = Connection::open_in_memory().unwrap();
+        for (i, sql) in MIGRATIONS.iter().take(3).enumerate() {
+            c.execute_batch(sql).unwrap();
+            c.pragma_update(None, "user_version", (i + 1) as i64)
+                .unwrap();
+        }
+        c.execute_batch(
+            "INSERT INTO channels (id, provider, external_id, name, created_at) \
+               VALUES ('c', 'p', 'e', 'n', '2026-01-01T00:00:00Z'); \
+             INSERT INTO posts (id, group_id, channel_id, content, status, created_at, updated_at) \
+               VALUES ('a', 'g', 'c', 'x', 'published', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z');",
+        )
+        .unwrap();
+        migrate(&c).unwrap();
+        assert_eq!(schema_version(&c).unwrap(), MIGRATIONS.len() as i64);
+        let p = get_post(&c, "a").unwrap().unwrap();
+        assert_eq!(p.series_id, None);
+        assert_eq!(p.source_post_id, None);
+        assert!(p.tags.is_empty());
+        c.execute_batch(
+            "INSERT INTO tags (id, name, color, created_at) VALUES ('t1', 'Launch', '#f00', 'x'), ('t2', 'blog', '#0f0', 'x'); \
+             INSERT INTO post_tags (group_id, tag_id) VALUES ('g', 't1'), ('g', 't2'); \
+             INSERT INTO templates (id, name, content, created_at, updated_at) VALUES ('tp', 'n', 'c', 'x', 'x'); \
+             INSERT INTO signatures (id, name, content, channel_id, auto_add, created_at, updated_at) VALUES ('s', 'n', 'c', 'c', 1, 'x', 'x'); \
+             INSERT INTO sets (id, name, content, created_at, updated_at) VALUES ('st', 'n', '{}', 'x', 'x');",
+        )
+        .unwrap();
+        assert_eq!(
+            get_post(&c, "a").unwrap().unwrap().tags,
+            vec!["blog", "Launch"]
+        );
+        // Tag names are unique whatever their case.
+        assert!(
+            c.execute_batch("INSERT INTO tags (id, name, color, created_at) VALUES ('t3', 'LAUNCH', '#f00', 'x')")
+                .is_err()
+        );
     }
 
     #[test]

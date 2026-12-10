@@ -7,7 +7,8 @@ use anyhow::{Context, Result, anyhow, bail};
 use chrono::{DateTime, Utc};
 use clap::{Args, Parser, Subcommand};
 use posta_core::{
-    ConnectOutcome, Fields, LateAction, NewPost, PostMode, PostStatus, Posta, default_data_dir,
+    ConnectOutcome, CopyKind, CopyPost, Fields, LateAction, NewPost, PostMode, PostStatus, Posta,
+    Repeat, SeriesPatch, SignatureInput, TemplateInput, default_data_dir,
 };
 use serde::Serialize;
 
@@ -41,6 +42,22 @@ enum Cmd {
     /// TikTok photos, ...). The secret key is never printed.
     #[command(subcommand)]
     Bucket(BucketCmd),
+    /// Recurring posts: list, change or stop them. Create one with
+    /// `posta post create --at ... --repeat ...`.
+    #[command(subcommand)]
+    Series(SeriesCmd),
+    /// Tags on posts.
+    #[command(subcommand)]
+    Tags(TagsCmd),
+    /// Saved text to start posts from.
+    #[command(subcommand)]
+    Templates(TemplatesCmd),
+    /// Lines added at the end of posts.
+    #[command(subcommand)]
+    Signatures(SignaturesCmd),
+    /// Saved post setups (channels, text, settings, tags).
+    #[command(subcommand)]
+    Sets(SetsCmd),
     /// Scheduler status: running, next post, late posts.
     Status,
     /// Run the scheduler in the foreground until Ctrl-C.
@@ -100,9 +117,32 @@ enum PostCmd {
         /// draft, scheduled, publishing, published, failed, needs_review
         #[arg(long, value_parser = parse_status)]
         status: Option<PostStatus>,
+        /// Only posts with this tag.
+        #[arg(long)]
+        tag: Option<String>,
     },
     Delete {
         id: String,
+    },
+    /// Copy a post as a new one (a draft unless --at or --now): a duplicate,
+    /// or with --republish a sent, failed or needs-review post to send again.
+    Copy {
+        id: String,
+        #[arg(long)]
+        republish: bool,
+        /// Copy it on every channel it was posted to.
+        #[arg(long)]
+        all_channels: bool,
+        #[arg(long, value_parser = parse_time)]
+        at: Option<DateTime<Utc>>,
+        #[arg(long, conflicts_with = "at")]
+        now: bool,
+    },
+    /// Set a post's tags (replaces them; none clears them).
+    Tag {
+        id: String,
+        #[arg(long = "tag")]
+        tags: Vec<String>,
     },
     /// Posts more than the catch-up window late, waiting for a decision.
     Late,
@@ -134,6 +174,78 @@ struct CreateArgs {
     /// Save as a draft (the default when no time is given).
     #[arg(long)]
     draft: bool,
+    /// Repeat the post (needs --at, the first time): daily, every:<days>,
+    /// weekly, biweekly, monthly, or weekly:mon,thu.
+    #[arg(long, value_parser = parse_repeat, requires = "at")]
+    repeat: Option<Repeat>,
+    /// Tag, repeatable.
+    #[arg(long = "tag")]
+    tags: Vec<String>,
+}
+
+#[derive(Subcommand)]
+enum SeriesCmd {
+    List,
+    /// Change the text or the rule. Upcoming posts not edited on their own
+    /// are replaced.
+    Update {
+        id: String,
+        #[arg(long)]
+        text: Option<String>,
+        #[arg(long, value_parser = parse_repeat)]
+        repeat: Option<Repeat>,
+        /// Replaces the tags, repeatable.
+        #[arg(long = "tag")]
+        tags: Vec<String>,
+    },
+    /// Stop repeating. Unsent posts are deleted; sent ones stay.
+    Stop {
+        id: String,
+    },
+}
+
+#[derive(Subcommand)]
+enum TagsCmd {
+    List,
+    Delete { id: String },
+}
+
+#[derive(Subcommand)]
+enum TemplatesCmd {
+    List,
+    Add {
+        name: String,
+        #[arg(long)]
+        text: String,
+    },
+    Delete {
+        id: String,
+    },
+}
+
+#[derive(Subcommand)]
+enum SignaturesCmd {
+    List,
+    Add {
+        name: String,
+        #[arg(long)]
+        text: String,
+        /// Only for this channel (default: every channel).
+        #[arg(long)]
+        channel: Option<String>,
+        /// Add it to new posts on its own.
+        #[arg(long)]
+        auto_add: bool,
+    },
+    Delete {
+        id: String,
+    },
+}
+
+#[derive(Subcommand)]
+enum SetsCmd {
+    List,
+    Delete { id: String },
 }
 
 #[derive(Subcommand)]
@@ -223,6 +335,71 @@ fn parse_time(s: &str) -> Result<DateTime<Utc>, String> {
     DateTime::parse_from_rfc3339(s)
         .map(|t| t.with_timezone(&Utc))
         .map_err(|e| format!("not an RFC 3339 time ({e})"))
+}
+
+/// `daily`, `every:3`, `weekly`, `biweekly`, `monthly`, `weekly:mon,thu`.
+fn parse_repeat(s: &str) -> Result<Repeat, String> {
+    const DAYS: [&str; 7] = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
+    let s = s.trim().to_ascii_lowercase();
+    let r = match s.as_str() {
+        "daily" => Repeat::Days { every: 1 },
+        "weekly" => Repeat::Days { every: 7 },
+        "biweekly" => Repeat::Days { every: 14 },
+        "monthly" => Repeat::Monthly,
+        other => {
+            if let Some(n) = other.strip_prefix("every:") {
+                Repeat::Days {
+                    every: n
+                        .parse()
+                        .map_err(|_| format!("`{n}` is not a number of days"))?,
+                }
+            } else if let Some(list) = other.strip_prefix("weekly:") {
+                let weekdays = list
+                    .split(',')
+                    .map(|d| {
+                        let d = d.trim();
+                        DAYS.iter()
+                            .position(|x| d.starts_with(x))
+                            .map(|i| i as u8)
+                            .ok_or_else(|| format!("unknown day `{d}` (mon..sun)"))
+                    })
+                    .collect::<Result<Vec<_>, _>>()?;
+                Repeat::Weekly { weekdays }
+            } else {
+                return Err(format!(
+                    "unknown rule `{other}`: daily, every:<days>, weekly, biweekly, monthly or weekly:mon,thu"
+                ));
+            }
+        }
+    };
+    posta_core::series::check_repeat(&r).map_err(|e| e.to_string())
+}
+
+fn series_line(s: &posta_core::Series) -> String {
+    let state = match s.stopped_at {
+        Some(t) => format!("stopped {}", fmt_time(Some(t))),
+        None => format!(
+            "next {}",
+            fmt_time(
+                std::iter::once(s.last_at)
+                    .chain(s.upcoming.iter().copied())
+                    .find(|t| *t > Utc::now())
+            )
+        ),
+    };
+    format!(
+        "{}  {:<24} {}  {}",
+        s.id,
+        posta_core::series::describe(&s.repeat),
+        state,
+        s.post.content.lines().next().unwrap_or("")
+    )
+}
+
+fn deleted(out: &Out, id: &str) -> Result<()> {
+    out.print(&serde_json::json!({ "deleted": id }), || {
+        format!("Deleted {id}")
+    })
 }
 
 fn parse_status(s: &str) -> Result<PostStatus, String> {
@@ -379,16 +556,38 @@ async fn run(cli: Cli) -> Result<()> {
                 } else {
                     PostMode::Draft
                 };
-                let mut posts = posta
-                    .create_post(NewPost {
-                        channel_ids: a.channels,
-                        content: a.text,
-                        media,
-                        publish_at: a.at,
-                        mode,
-                        ..Default::default()
-                    })
-                    .await?;
+                let new = NewPost {
+                    channel_ids: a.channels,
+                    content: a.text,
+                    media,
+                    publish_at: a.at,
+                    mode,
+                    ..Default::default()
+                };
+                if let Some(rule) = a.repeat {
+                    let made = posta.create_series(new, rule, a.tags).await?;
+                    out.print(&made, || {
+                        format!(
+                            "{}\n{}",
+                            series_line(&made.series),
+                            made.posts
+                                .iter()
+                                .map(post_line)
+                                .collect::<Vec<_>>()
+                                .join("\n")
+                        )
+                    })?;
+                    return Ok(());
+                }
+                let mut posts = posta.create_post(new).await?;
+                if !a.tags.is_empty()
+                    && let Some(first) = posts.first()
+                {
+                    posta.set_post_tags(&first.id, a.tags).await?;
+                    for p in posts.iter_mut() {
+                        *p = posta.get_post(&p.id).await?;
+                    }
+                }
                 if a.now {
                     posta.tick().await?;
                     for p in posts.iter_mut() {
@@ -404,8 +603,16 @@ async fn run(cli: Cli) -> Result<()> {
                     bail!("post {} is {}", p.id, p.status.as_str());
                 }
             }
-            PostCmd::List { from, to, status } => {
-                let posts = posta.list_posts(from, to, status).await?;
+            PostCmd::List {
+                from,
+                to,
+                status,
+                tag,
+            } => {
+                let mut posts = posta.list_posts(from, to, status).await?;
+                if let Some(tag) = tag {
+                    posts.retain(|p| p.tags.iter().any(|t| t.eq_ignore_ascii_case(&tag)));
+                }
                 out.print(&posts, || {
                     if posts.is_empty() {
                         "No posts.".into()
@@ -419,6 +626,44 @@ async fn run(cli: Cli) -> Result<()> {
                 out.print(&serde_json::json!({ "deleted": id }), || {
                     format!("Deleted {id}")
                 })?;
+            }
+            PostCmd::Copy {
+                id,
+                republish,
+                all_channels,
+                at,
+                now,
+            } => {
+                let mode = if now {
+                    PostMode::Now
+                } else if at.is_some() {
+                    PostMode::Schedule
+                } else {
+                    PostMode::Draft
+                };
+                let kind = if republish {
+                    CopyKind::Republish
+                } else {
+                    CopyKind::Duplicate
+                };
+                let posts = posta
+                    .copy_post(
+                        &id,
+                        CopyPost {
+                            kind,
+                            mode,
+                            publish_at: at,
+                            all_channels,
+                        },
+                    )
+                    .await?;
+                out.print(&posts, || {
+                    posts.iter().map(post_line).collect::<Vec<_>>().join("\n")
+                })?;
+            }
+            PostCmd::Tag { id, tags } => {
+                let p = posta.set_post_tags(&id, tags).await?;
+                out.print(&p, || format!("{}  tags: {}", p.id, p.tags.join(", ")))?;
             }
             PostCmd::Late => {
                 let posts = posta.late_posts().await?;
@@ -515,6 +760,173 @@ async fn run(cli: Cli) -> Result<()> {
                 out.print(&serde_json::json!({ "cleared": true }), || {
                     "Forgot the storage bucket settings. The files already in the bucket are not deleted.".into()
                 })?;
+            }
+        },
+        Cmd::Series(c) => match c {
+            SeriesCmd::List => {
+                let all = posta.list_series().await?;
+                out.print(&all, || {
+                    if all.is_empty() {
+                        "No recurring posts.".into()
+                    } else {
+                        all.iter().map(series_line).collect::<Vec<_>>().join("\n")
+                    }
+                })?;
+            }
+            SeriesCmd::Update {
+                id,
+                text,
+                repeat,
+                tags,
+            } => {
+                let post = match text {
+                    Some(t) => {
+                        let mut p = posta.get_series(&id).await?.post;
+                        p.content = t;
+                        p.publish_at = None;
+                        Some(p)
+                    }
+                    None => None,
+                };
+                let r = posta
+                    .update_series(
+                        &id,
+                        SeriesPatch {
+                            post,
+                            repeat,
+                            tags: (!tags.is_empty()).then_some(tags),
+                        },
+                    )
+                    .await?;
+                out.print(&r, || {
+                    format!(
+                        "{}\nReplaced {} upcoming post(s); kept {} edited on its own; {} already on the platform (change it there).",
+                        series_line(&r.series),
+                        r.replaced,
+                        r.kept_edited.len(),
+                        r.on_platform.len()
+                    )
+                })?;
+            }
+            SeriesCmd::Stop { id } => {
+                let r = posta.stop_series(&id).await?;
+                out.print(&r, || {
+                    format!(
+                        "Stopped. Deleted {} unsent post(s); {} already on the platform (delete it there).",
+                        r.replaced,
+                        r.on_platform.len()
+                    )
+                })?;
+            }
+        },
+        Cmd::Tags(c) => match c {
+            TagsCmd::List => {
+                let tags = posta.list_tags().await?;
+                out.print(&tags, || {
+                    tags.iter()
+                        .map(|t| format!("{}  {:<20} {} post(s)", t.id, t.name, t.posts))
+                        .collect::<Vec<_>>()
+                        .join("\n")
+                })?;
+            }
+            TagsCmd::Delete { id } => {
+                posta.delete_tag(&id).await?;
+                deleted(&out, &id)?;
+            }
+        },
+        Cmd::Templates(c) => match c {
+            TemplatesCmd::List => {
+                let all = posta.list_templates().await?;
+                out.print(&all, || {
+                    all.iter()
+                        .map(|t| {
+                            format!(
+                                "{}  {:<20} {}",
+                                t.id,
+                                t.name,
+                                t.content.lines().next().unwrap_or("")
+                            )
+                        })
+                        .collect::<Vec<_>>()
+                        .join("\n")
+                })?;
+            }
+            TemplatesCmd::Add { name, text } => {
+                let t = posta
+                    .save_template(TemplateInput {
+                        id: None,
+                        name,
+                        content: text,
+                    })
+                    .await?;
+                out.print(&t, || format!("{}  {}", t.id, t.name))?;
+            }
+            TemplatesCmd::Delete { id } => {
+                posta.delete_template(&id).await?;
+                deleted(&out, &id)?;
+            }
+        },
+        Cmd::Signatures(c) => match c {
+            SignaturesCmd::List => {
+                let all = posta.list_signatures().await?;
+                out.print(&all, || {
+                    all.iter()
+                        .map(|s| {
+                            format!(
+                                "{}  {:<20} {}{}  {}",
+                                s.id,
+                                s.name,
+                                s.channel_id.as_deref().unwrap_or("every channel"),
+                                if s.auto_add { " [auto]" } else { "" },
+                                s.content.lines().next().unwrap_or("")
+                            )
+                        })
+                        .collect::<Vec<_>>()
+                        .join("\n")
+                })?;
+            }
+            SignaturesCmd::Add {
+                name,
+                text,
+                channel,
+                auto_add,
+            } => {
+                let s = posta
+                    .save_signature(SignatureInput {
+                        id: None,
+                        name,
+                        content: text,
+                        channel_id: channel,
+                        auto_add,
+                    })
+                    .await?;
+                out.print(&s, || format!("{}  {}", s.id, s.name))?;
+            }
+            SignaturesCmd::Delete { id } => {
+                posta.delete_signature(&id).await?;
+                deleted(&out, &id)?;
+            }
+        },
+        Cmd::Sets(c) => match c {
+            SetsCmd::List => {
+                let all = posta.list_sets().await?;
+                out.print(&all, || {
+                    all.iter()
+                        .map(|s| {
+                            format!(
+                                "{}  {:<20} {} channel(s)",
+                                s.id,
+                                s.name,
+                                s.post.channel_ids.len()
+                            )
+                        })
+                        .collect::<Vec<_>>()
+                        .join("\n")
+                })?;
+            }
+            SetsCmd::Delete { id } => {
+                posta.delete_set(&id).await?;
+                deleted(&out, &id)?;
             }
         },
         Cmd::Status => {

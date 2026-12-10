@@ -165,6 +165,7 @@ impl Posta {
                 "UPDATE posts SET send_from = ?2, handoff_at = ?3, updated_at = ?4 WHERE id = ?1",
                 params![root_id, send_from.as_str(), handoff_at.map(ts), ts(now)],
             )?;
+            crate::series::detach(&tx, root_id)?;
             tx.commit()?;
             Ok(())
         })?;
@@ -216,21 +217,30 @@ impl Posta {
         let to = q.to.map(ts).unwrap_or_else(|| "9999".into());
         let status = q.status.map(|s| s.as_str().to_string());
         let limit = q.limit.map(|l| l as i64).unwrap_or(-1);
-        let filter = "WHERE COALESCE(publish_at, created_at) >= ?1 \
-             AND COALESCE(publish_at, created_at) <= ?2 \
-             AND (?3 IS NULL OR status = ?3) \
-             AND (?4 IS NULL OR channel_id = ?4) \
-             AND (?5 = 0 OR parent_id IS NULL)";
+        let filter = |tag: &str| {
+            format!(
+                "WHERE COALESCE(publish_at, created_at) >= ?1 \
+                 AND COALESCE(publish_at, created_at) <= ?2 \
+                 AND (?3 IS NULL OR status = ?3) \
+                 AND (?4 IS NULL OR channel_id = ?4) \
+                 AND (?5 = 0 OR parent_id IS NULL) \
+                 AND ({tag} IS NULL OR EXISTS (SELECT 1 FROM post_tags pt \
+                      JOIN tags t ON t.id = pt.tag_id \
+                      WHERE pt.group_id = posts.group_id AND t.name = {tag}))"
+            )
+        };
+        let tag = q.tag.as_deref().map(str::trim).filter(|t| !t.is_empty());
         self.db(|c| {
             let total: i64 = c.query_row(
-                &format!("SELECT COUNT(*) FROM posts {filter}"),
-                params![from, to, status, q.channel_id, q.roots_only],
+                &format!("SELECT COUNT(*) FROM posts {}", filter("?6")),
+                params![from, to, status, q.channel_id, q.roots_only, tag],
                 |r| r.get(0),
             )?;
             let mut st = c.prepare(&format!(
-                "SELECT {POST_COLS} FROM posts {filter} \
+                "SELECT {POST_COLS} FROM posts {} \
                  ORDER BY COALESCE(publish_at, created_at), group_id, channel_id, thread_index \
-                 LIMIT ?6 OFFSET ?7"
+                 LIMIT ?6 OFFSET ?7",
+                filter("?8")
             ))?;
             let rows = st.query_map(
                 params![
@@ -240,7 +250,8 @@ impl Posta {
                     q.channel_id,
                     q.roots_only,
                     limit,
-                    q.offset as i64
+                    q.offset as i64,
+                    tag
                 ],
                 db::post_row,
             )?;

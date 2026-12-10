@@ -162,6 +162,14 @@ export interface Post {
   updatedAt: string;
   /** For a thread reply: minutes after the previous post is published. 0 for first posts. */
   delayMinutes?: number;
+  /** Set on the occurrences of a recurring post (Series.id). */
+  seriesId?: string | null;
+  /** Set on a copy: the post it was made from. */
+  sourcePostId?: string | null;
+  /** How the copy was made. */
+  sourceKind?: CopyKind | null;
+  /** Tag names on the post's group (every channel of it). */
+  tags?: string[];
 }
 
 /** A post's thread on its channel and the same post on other channels (post_family). */
@@ -248,6 +256,135 @@ export interface SchedulerStatus {
 }
 
 export type LateAction = "send" | "skip";
+
+// ---------------------------------------------------------------- additions 0.5: series and library
+
+/** How a recurring post repeats. Weekdays: 0 = Monday ... 6 = Sunday. */
+export type Repeat = { kind: "days"; every: number } | { kind: "weekly"; weekdays: number[] } | { kind: "monthly" };
+
+/** A recurring post. Each occurrence is a real post with `seriesId`; only the next one exists ahead of time. */
+export interface Series {
+  id: string;
+  repeat: Repeat;
+  /** The post every occurrence is made from (publishAt = the first time). */
+  post: NewPost;
+  tags: string[];
+  startsAt: string;
+  /** The newest occurrence created so far. */
+  lastAt: string;
+  /** The next times after lastAt (up to five), while it repeats. */
+  upcoming: string[];
+  stoppedAt?: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SeriesCreated {
+  series: Series;
+  posts: Post[];
+}
+
+/** A change to a whole series. Missing fields stay as they are. */
+export interface SeriesPatch {
+  post?: NewPost;
+  repeat?: Repeat;
+  tags?: string[];
+}
+
+/** What a series edit or stop did. */
+export interface SeriesChange {
+  series: Series;
+  /** Upcoming occurrences replaced (edit) or deleted (stop). */
+  replaced: number;
+  /** Occurrences the platform already holds: left as they are. */
+  onPlatform: Post[];
+  /** Occurrences edited on their own: left as they are. */
+  keptEdited: Post[];
+}
+
+export interface Tag {
+  id: string;
+  name: string;
+  color: string;
+  /** Posts (groups) carrying it. */
+  posts: number;
+}
+
+export interface TagInput {
+  id?: string | null;
+  name: string;
+  color?: string | null;
+}
+
+export interface Template {
+  id: string;
+  name: string;
+  content: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface TemplateInput {
+  id?: string | null;
+  name: string;
+  content: string;
+}
+
+export interface Signature {
+  id: string;
+  name: string;
+  content: string;
+  /** Null: every channel. */
+  channelId?: string | null;
+  /** Added to new posts on its own. One per scope. */
+  autoAdd: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SignatureInput {
+  id?: string | null;
+  name: string;
+  content: string;
+  channelId?: string | null;
+  autoAdd?: boolean;
+}
+
+/** A saved post setup: channels, text, per-channel settings, thread, media and tags. */
+export interface SetPost {
+  channelIds: string[];
+  content: string;
+  perChannel?: Record<string, ChannelOverride>;
+  thread?: ThreadItem[];
+  media?: string[];
+  tags?: string[];
+}
+
+export interface PostSet {
+  id: string;
+  name: string;
+  post: SetPost;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface PostSetInput {
+  id?: string | null;
+  name: string;
+  post: SetPost;
+}
+
+/** republish: only sent, failed or needs-review posts. duplicate: any post. */
+export type CopyKind = "republish" | "duplicate";
+
+export interface CopyPost {
+  kind?: CopyKind;
+  /** Default draft. */
+  mode?: PostMode;
+  publishAt?: string | null;
+  /** Copy the post on every channel of its group. */
+  allChannels?: boolean;
+}
 
 // ---------------------------------------------------------------- additions (posta-core 0.2)
 

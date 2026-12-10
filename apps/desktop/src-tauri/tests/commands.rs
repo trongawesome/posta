@@ -1073,3 +1073,176 @@ async fn saved_threads_family_sign_in_page_and_disconnect() {
     assert!(!r.revoke_supported);
     assert!(ops::channels(&posta).await.unwrap().is_empty());
 }
+
+/// Series, copies and the library through the commands, with the JSON the
+/// frontend sends.
+#[tokio::test(flavor = "multi_thread")]
+async fn series_copies_and_library_through_commands() {
+    use posta_desktop_lib::commands::{
+        CopyPostArgs, CreateSeriesArgs, SaveSetArgs, SaveSignatureArgs, SaveTagArgs,
+        SaveTemplateArgs, SetPostTagsArgs, UpdateSeriesArgs,
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let posta = open(dir.path());
+    let fields = json!({ "name": "Repeater" }).as_object().unwrap().clone();
+    let ch = ops::add_channel(
+        &posta,
+        AddChannelArgs {
+            provider: "mock".into(),
+            fields,
+        },
+    )
+    .await
+    .unwrap();
+    let first = chrono::Utc::now() + chrono::Duration::days(1);
+
+    let args: CreateSeriesArgs = serde_json::from_value(json!({
+        "post": {
+            "channelIds": [ch.id],
+            "content": "weekly tip",
+            "mode": "schedule",
+            "publishAt": first,
+        },
+        "repeat": { "kind": "days", "every": 7 },
+        "tags": ["Tips"],
+    }))
+    .unwrap();
+    let made = ops::create_series(&posta, args).await.unwrap();
+    assert_eq!(made.posts.len(), 1);
+    let v = serde_json::to_value(&made).unwrap();
+    assert_eq!(v["posts"][0]["seriesId"], v["series"]["id"]);
+    assert_eq!(v["posts"][0]["tags"][0], "Tips");
+    assert_eq!(v["series"]["upcoming"].as_array().unwrap().len(), 5);
+    let sid = made.series.id.clone();
+    assert_eq!(ops::list_series(&posta).await.unwrap().len(), 1);
+
+    // Tag filter on list_posts.
+    let tagged: ListPostsArgs = serde_json::from_value(json!({ "tag": "tips" })).unwrap();
+    assert_eq!(ops::list_posts(&posta, tagged).await.unwrap().len(), 1);
+    let other: ListPostsArgs = serde_json::from_value(json!({ "tag": "news" })).unwrap();
+    assert!(ops::list_posts(&posta, other).await.unwrap().is_empty());
+
+    let change = ops::update_series(
+        &posta,
+        serde_json::from_value::<UpdateSeriesArgs>(json!({
+            "id": sid,
+            "patch": { "repeat": { "kind": "weekly", "weekdays": [1, 3] } }
+        }))
+        .unwrap(),
+    )
+    .await
+    .unwrap();
+    assert!(matches!(
+        change.series.repeat,
+        posta_core::Repeat::Weekly { .. }
+    ));
+
+    // The edit replaced the upcoming occurrence with a new post.
+    assert_eq!(change.replaced, 1);
+    let occurrence = ops::list_posts(&posta, ListPostsArgs::default())
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|p| p.series_id.as_deref() == Some(sid.as_str()))
+        .expect("the new occurrence");
+    assert_ne!(occurrence.id, made.posts[0].id);
+
+    // Duplicate the occurrence as a draft, then retag the copy.
+    let copy = ops::copy_post(
+        &posta,
+        serde_json::from_value::<CopyPostArgs>(json!({
+            "id": occurrence.id,
+            "copy": { "kind": "duplicate" }
+        }))
+        .unwrap(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(copy[0].status, PostStatus::Draft);
+    assert_eq!(copy[0].series_id, None);
+    assert_eq!(
+        copy[0].source_post_id.as_deref(),
+        Some(occurrence.id.as_str())
+    );
+    let retagged = ops::set_post_tags(
+        &posta,
+        SetPostTagsArgs {
+            id: copy[0].id.clone(),
+            tags: vec!["News".into()],
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(retagged.tags, vec!["News".to_string()]);
+
+    let stopped = ops::stop_series(&posta, IdArgs { id: sid.clone() })
+        .await
+        .unwrap();
+    assert!(stopped.series.stopped_at.is_some());
+
+    // Library.
+    let tag = ops::save_tag(
+        &posta,
+        serde_json::from_value::<SaveTagArgs>(
+            json!({ "tag": { "name": "Launch", "color": "#2563eb" } }),
+        )
+        .unwrap(),
+    )
+    .await
+    .unwrap();
+    assert!(ops::list_tags(&posta)
+        .await
+        .unwrap()
+        .iter()
+        .any(|t| t.id == tag.id));
+    ops::delete_tag(&posta, IdArgs { id: tag.id })
+        .await
+        .unwrap();
+
+    let tpl = ops::save_template(
+        &posta,
+        serde_json::from_value::<SaveTemplateArgs>(
+            json!({ "template": { "name": "Intro", "content": "Hello {name}" } }),
+        )
+        .unwrap(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(ops::list_templates(&posta).await.unwrap().len(), 1);
+    ops::delete_template(&posta, IdArgs { id: tpl.id })
+        .await
+        .unwrap();
+
+    let sig = ops::save_signature(
+        &posta,
+        serde_json::from_value::<SaveSignatureArgs>(json!({
+            "signature": { "name": "Short", "content": "-- Mark", "autoAdd": true }
+        }))
+        .unwrap(),
+    )
+    .await
+    .unwrap();
+    assert!(sig.auto_add);
+    assert_eq!(ops::list_signatures(&posta).await.unwrap().len(), 1);
+    ops::delete_signature(&posta, IdArgs { id: sig.id })
+        .await
+        .unwrap();
+
+    let set = ops::save_set(
+        &posta,
+        serde_json::from_value::<SaveSetArgs>(json!({
+            "set": { "name": "Launch day", "post": { "channelIds": [ch.id], "content": "We are live" } }
+        }))
+        .unwrap(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        ops::list_sets(&posta).await.unwrap()[0].post.content,
+        "We are live"
+    );
+    ops::delete_set(&posta, IdArgs { id: set.id })
+        .await
+        .unwrap();
+    assert!(ops::list_sets(&posta).await.unwrap().is_empty());
+}

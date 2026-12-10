@@ -7,6 +7,7 @@ pub mod connect;
 pub mod db;
 pub mod error;
 mod extras;
+mod library;
 pub mod media;
 pub mod media_host;
 pub mod mentions;
@@ -14,6 +15,7 @@ pub mod oauth;
 pub mod providers;
 pub mod scheduler;
 pub mod secrets;
+pub mod series;
 pub mod text;
 pub mod types;
 
@@ -445,6 +447,30 @@ impl Posta {
     pub async fn create_post(&self, new: NewPost) -> Result<Vec<Post>> {
         let (status, publish_at) = self.mode_of(&new).await?;
         let plans = self.plan_posts(&new, status, publish_at).await?;
+        let (_, ids) = self
+            .insert_planned(&new, status, publish_at, &plans, |_, _| Ok(true))?
+            .expect("nothing to roll back");
+        self.changed();
+        self.inner.notify.notify_one();
+        let mut out = Vec::new();
+        for id in ids {
+            out.push(self.get_post(&id).await?);
+        }
+        Ok(out)
+    }
+
+    /// Writes planned posts (one root per plan, each followed by the thread
+    /// of `new`) in one transaction with a new group id. `after` runs in the
+    /// same transaction with the group id; returning `false` rolls it all
+    /// back and gives `None`. Returns the group id and the post ids.
+    pub(crate) fn insert_planned(
+        &self,
+        new: &NewPost,
+        status: PostStatus,
+        publish_at: Option<DateTime<Utc>>,
+        plans: &[Plan],
+        after: impl FnOnce(&Connection, &str) -> Result<bool>,
+    ) -> Result<Option<(String, Vec<String>)>> {
         let now = self.now();
         let root_media = self.media_refs(&new.media)?;
         let thread_media = new
@@ -455,9 +481,9 @@ impl Posta {
 
         let group_id = Uuid::new_v4().to_string();
         let mut ids = Vec::new();
-        self.db(|c| {
+        let kept = self.db(|c| {
             let tx = c.unchecked_transaction()?;
-            for plan in &plans {
+            for plan in plans {
                 let root_id = Uuid::new_v4().to_string();
                 insert_post(
                     &tx,
@@ -508,16 +534,13 @@ impl Posta {
                     prev = id;
                 }
             }
+            if !after(&tx, &group_id)? {
+                return Ok(false);
+            }
             tx.commit()?;
-            Ok(())
+            Ok(true)
         })?;
-        self.changed();
-        self.inner.notify.notify_one();
-        let mut out = Vec::new();
-        for id in ids {
-            out.push(self.get_post(&id).await?);
-        }
-        Ok(out)
+        Ok(kept.then_some((group_id, ids)))
     }
 
     /// Runs every check `create_post` would run, without saving anything.
@@ -556,7 +579,10 @@ impl Posta {
         Ok(out)
     }
 
-    async fn mode_of(&self, new: &NewPost) -> Result<(PostStatus, Option<DateTime<Utc>>)> {
+    pub(crate) async fn mode_of(
+        &self,
+        new: &NewPost,
+    ) -> Result<(PostStatus, Option<DateTime<Utc>>)> {
         if new.channel_ids.is_empty() {
             return Err(Error::Invalid("pick at least one channel".into()));
         }
@@ -578,7 +604,7 @@ impl Posta {
     }
 
     /// Validates and plans each channel's root post.
-    async fn plan_posts(
+    pub(crate) async fn plan_posts(
         &self,
         new: &NewPost,
         status: PostStatus,
@@ -753,6 +779,7 @@ impl Posta {
                 }
             }
             tx.execute("UPDATE posts SET updated_at = ?2 WHERE id = ?1", params![id, now])?;
+            series::detach(&tx, id)?;
             tx.commit()?;
             Ok(())
         })?;
@@ -1062,12 +1089,12 @@ struct PostInsert<'a> {
     handoff_at: Option<DateTime<Utc>>,
 }
 
-struct Plan {
-    channel_id: String,
-    content: String,
-    settings: Value,
-    send_from: SendFrom,
-    handoff_at: Option<DateTime<Utc>>,
+pub(crate) struct Plan {
+    pub(crate) channel_id: String,
+    pub(crate) content: String,
+    pub(crate) settings: Value,
+    pub(crate) send_from: SendFrom,
+    pub(crate) handoff_at: Option<DateTime<Utc>>,
 }
 
 /// Where a scheduled root post is sent from, and when it is handed to the

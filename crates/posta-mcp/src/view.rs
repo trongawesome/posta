@@ -224,6 +224,18 @@ pub fn post_view(p: &Post, channels: &HashMap<String, Channel>, full: bool) -> V
     if let Some(e) = &p.error {
         v.insert("error".into(), json!(e));
     }
+    if !p.tags.is_empty() {
+        v.insert("tags".into(), json!(p.tags));
+    }
+    if let Some(s) = &p.series_id {
+        v.insert("recurringPostId".into(), json!(s));
+    }
+    if let Some(src) = &p.source_post_id {
+        v.insert("copiedFrom".into(), json!(src));
+        if let Some(k) = &p.source_kind {
+            v.insert("copyKind".into(), json!(k));
+        }
+    }
     Value::Object(v)
 }
 
