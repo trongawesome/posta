@@ -1,0 +1,1252 @@
+//! The `facebook` provider against a fake Graph API on local wiremock servers
+//! (one for graph.facebook.com, one for graph-video.facebook.com), driven
+//! through `Posta` on simulated time. Nothing here talks to Facebook.
+//!
+//! Every request the provider sends is checked for method, path, query,
+//! important headers and body. "Postiz:" comments name the lines of
+//! reference/postiz-app/libraries/nestjs-libraries/src/integrations/social/
+//! facebook.provider.ts the expected request was derived from; requests that
+//! Postiz makes differently (binary uploads instead of URLs) cite the
+//! developers.facebook.com page instead.
+
+mod common;
+
+use std::collections::HashMap;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, Ordering};
+
+use chrono::Duration as D;
+use common::platform::{query_of, redirect};
+use common::t0;
+use posta_core::providers::facebook::{self, Facebook, Hosts};
+use posta_core::providers::http::{Classified, HttpClient};
+use posta_core::*;
+use serde_json::{Value, json};
+use wiremock::matchers::{method, path, query_param};
+use wiremock::{Mock, MockServer, Request, ResponseTemplate};
+
+const BOUNCE: &str = "https://bounce.example/fb";
+const PAGE_TOKEN: &str = "page-token-1";
+const USER_TOKEN: &str = "long-user-token";
+
+// ------------------------------------------------------------------ fixture
+
+struct Fb {
+    posta: Posta,
+    graph: MockServer,
+    video: MockServer,
+    clock: MockClock,
+    dir: tempfile::TempDir,
+}
+
+fn ok(v: Value) -> ResponseTemplate {
+    ResponseTemplate::new(200).set_body_json(v)
+}
+
+/// A Graph API error body as Facebook sends it.
+fn fb_error(status: u16, message: &str, code: u32, subcode: Option<u32>) -> ResponseTemplate {
+    let mut e =
+        json!({"message": message, "type": "OAuthException", "code": code, "fbtrace_id": "T"});
+    if let Some(s) = subcode {
+        e["error_subcode"] = json!(s);
+    }
+    ResponseTemplate::new(status).set_body_json(json!({ "error": e }))
+}
+
+impl Fb {
+    async fn new() -> Self {
+        let graph = MockServer::start().await;
+        let video = MockServer::start().await;
+        let dir = tempfile::tempdir().unwrap();
+        let clock = MockClock::new(t0());
+        let provider = Facebook::new(
+            HttpClient::new(Arc::new(RecordingSleeper::new())),
+            Hosts {
+                www: "https://www.facebook.com".into(),
+                graph: graph.uri(),
+                graph_video: video.uri(),
+            },
+            BOUNCE,
+        );
+        let mut registry = ProviderRegistry::new();
+        registry.register(Arc::new(provider));
+        let posta = Posta::open_with(
+            dir.path(),
+            PostaOptions {
+                clock: Arc::new(clock.clone()),
+                secrets: Box::new(FileSecretStore::new(dir.path().join("secrets.json"))),
+                registry,
+                config: SchedulerConfig::default(),
+            },
+        )
+        .unwrap();
+        Self {
+            posta,
+            graph,
+            video,
+            clock,
+            dir,
+        }
+    }
+
+    /// The sign-in endpoints, with `perms` granted.
+    async fn mount_sign_in(&self, perms: &[&str]) {
+        // Postiz 389-401: code -> short-lived token, GET with query.
+        Mock::given(method("GET"))
+            .and(path("/v27.0/oauth/access_token"))
+            .and(query_param("code", "code-1"))
+            .respond_with(ok(
+                json!({"access_token": "short-token", "token_type": "bearer", "expires_in": 5183}),
+            ))
+            .mount(&self.graph)
+            .await;
+        // Postiz 403-411: short-lived -> long-lived (fb_exchange_token).
+        Mock::given(method("GET"))
+            .and(path("/v27.0/oauth/access_token"))
+            .and(query_param("grant_type", "fb_exchange_token"))
+            .respond_with(ok(
+                json!({"access_token": USER_TOKEN, "token_type": "bearer", "expires_in": 5184000}),
+            ))
+            .mount(&self.graph)
+            .await;
+        let mut data: Vec<Value> = perms
+            .iter()
+            .map(|p| json!({"permission": p, "status": "granted"}))
+            .collect();
+        data.push(json!({"permission": "public_profile", "status": "declined"}));
+        // Postiz 413-422.
+        Mock::given(method("GET"))
+            .and(path("/v27.0/me/permissions"))
+            .respond_with(ok(json!({ "data": data })))
+            .mount(&self.graph)
+            .await;
+        // Postiz 424-428.
+        Mock::given(method("GET"))
+            .and(path("/v27.0/me"))
+            .respond_with(ok(json!({"id": "u1", "name": "Ursula",
+                "picture": {"data": {"url": "https://pic.example/u1"}}})))
+            .mount(&self.graph)
+            .await;
+        // Postiz 464-466, 543-545: /me/accounts, paginated with paging.next.
+        let next = format!(
+            "{}/v27.0/me/accounts?after=cursor2&access_token={USER_TOKEN}",
+            self.graph.uri()
+        );
+        Mock::given(method("GET"))
+            .and(path("/v27.0/me/accounts"))
+            .and(query_param("after", "cursor2"))
+            .respond_with(ok(json!({"data": [
+                // Listed without a token: never granted to the app.
+                {"id": "p2", "name": "Not Granted", "username": "notgranted"},
+            ]})))
+            .with_priority(1)
+            .mount(&self.graph)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/v27.0/me/accounts"))
+            .respond_with(ok(json!({
+                "data": [{"id": "p1", "name": "Lindqvist Studio", "username": "lindqvist",
+                          "access_token": PAGE_TOKEN,
+                          "picture": {"data": {"url": "https://pic.example/p1"}}}],
+                "paging": {"cursors": {"after": "cursor2"}, "next": next},
+            })))
+            .mount(&self.graph)
+            .await;
+    }
+
+    fn app_fields() -> Fields {
+        let mut f = Fields::new();
+        f.insert("client_id".into(), json!("app-1"));
+        f.insert("client_secret".into(), json!("app-secret"));
+        f
+    }
+
+    /// Plays the browser and the bounce page; returns the outcome and the
+    /// sign-in address's query.
+    async fn sign_in(&self) -> (Result<ConnectOutcome>, HashMap<String, String>) {
+        let start = self
+            .posta
+            .begin_connect("facebook", Self::app_fields())
+            .await
+            .unwrap();
+        let p = self.posta.clone();
+        let sid = start.session_id.clone();
+        let waiting = tokio::spawn(async move { p.finish_connect(&sid).await });
+        let q = query_of(&start.auth_url);
+        // The bounce page forwards to the port at the end of `state`.
+        redirect(&q, &[("code", "code-1"), ("state", &q["state"])]).await;
+        (waiting.await.unwrap(), q)
+    }
+
+    async fn connect(&self) -> Channel {
+        self.mount_sign_in(&[
+            "pages_show_list",
+            "pages_manage_posts",
+            "pages_read_engagement",
+        ])
+        .await;
+        match self.sign_in().await.0.unwrap() {
+            ConnectOutcome::ChooseAccount {
+                session_id,
+                accounts,
+            } => {
+                assert_eq!(accounts.len(), 2);
+                self.posta
+                    .choose_accounts(&session_id, vec!["p1".into()])
+                    .await
+                    .unwrap()
+                    .remove(0)
+            }
+            other => panic!("expected a Page choice, got {other:?}"),
+        }
+    }
+
+    fn secrets(&self, channel: &str) -> serde_json::Map<String, Value> {
+        let all: HashMap<String, serde_json::Map<String, Value>> =
+            serde_json::from_slice(&std::fs::read(self.dir.path().join("secrets.json")).unwrap())
+                .unwrap();
+        all[channel].clone()
+    }
+
+    async fn requests(&self, m: &str, p: &str) -> Vec<Request> {
+        reqs(&self.graph, m, p).await
+    }
+
+    async fn create(&self, new: NewPost) -> Vec<Post> {
+        self.posta.create_post(new).await.unwrap()
+    }
+
+    async fn post(&self, id: &str) -> Post {
+        self.posta.get_post(id).await.unwrap()
+    }
+
+    async fn media(&self, file: std::path::PathBuf) -> String {
+        self.posta.import_media(file).await.unwrap().id
+    }
+
+    async fn tick_until_done(&self, ids: &[String]) {
+        for _ in 0..6 {
+            self.posta.tick().await.unwrap();
+            let mut done = true;
+            for id in ids {
+                let s = self.post(id).await.status;
+                done &= !matches!(s, PostStatus::Scheduled | PostStatus::Publishing);
+            }
+            if done {
+                return;
+            }
+        }
+    }
+}
+
+fn now_post(ch: &str, text: &str, media: Vec<String>, settings: Value) -> NewPost {
+    NewPost {
+        channel_ids: vec![ch.into()],
+        content: text.into(),
+        media,
+        per_channel: [(
+            ch.to_string(),
+            ChannelOverride {
+                content: None,
+                settings: Some(settings),
+            },
+        )]
+        .into(),
+        mode: PostMode::Now,
+        ..Default::default()
+    }
+}
+
+async fn reqs(server: &MockServer, m: &str, p: &str) -> Vec<Request> {
+    server
+        .received_requests()
+        .await
+        .unwrap()
+        .into_iter()
+        .filter(|r| r.method.as_str() == m && r.url.path() == p)
+        .collect()
+}
+
+fn q(r: &Request) -> HashMap<String, String> {
+    r.url.query_pairs().into_owned().collect()
+}
+
+fn header(r: &Request, name: &str) -> String {
+    r.headers
+        .get(name)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or_default()
+        .to_string()
+}
+
+fn json_body(r: &Request) -> Value {
+    assert_eq!(header(r, "content-type"), "application/json");
+    serde_json::from_slice(&r.body).unwrap()
+}
+
+/// The headers and value of one multipart part, by name.
+fn part(r: &Request, name: &str) -> Option<(String, Vec<u8>)> {
+    assert!(
+        header(r, "content-type").starts_with("multipart/form-data; boundary="),
+        "{}",
+        header(r, "content-type")
+    );
+    let body = &r.body;
+    let needle = format!("name=\"{name}\"");
+    let start = find(body, needle.as_bytes(), 0)?;
+    let line_start = body[..start]
+        .windows(2)
+        .rposition(|w| w == b"\r\n")
+        .map(|i| i + 2)
+        .unwrap_or(0);
+    let head_end = find(body, b"\r\n\r\n", start)?;
+    let value_start = head_end + 4;
+    let value_end = find(body, b"\r\n--", value_start)?;
+    Some((
+        String::from_utf8_lossy(&body[line_start..head_end]).into_owned(),
+        body[value_start..value_end].to_vec(),
+    ))
+}
+
+fn text_part(r: &Request, name: &str) -> Option<String> {
+    part(r, name).map(|(_, v)| String::from_utf8(v).unwrap())
+}
+
+fn find(hay: &[u8], needle: &[u8], from: usize) -> Option<usize> {
+    hay[from..]
+        .windows(needle.len())
+        .position(|w| w == needle)
+        .map(|i| i + from)
+}
+
+fn png(dir: &std::path::Path, name: &str, red: u8) -> std::path::PathBuf {
+    let img = image::RgbImage::from_pixel(2, 2, image::Rgb([red, 10, 10]));
+    let p = dir.join(name);
+    img.save(&p).unwrap();
+    p
+}
+
+fn webp(dir: &std::path::Path) -> std::path::PathBuf {
+    let img = image::RgbImage::from_pixel(2, 2, image::Rgb([1, 2, 3]));
+    let p = dir.join("pic.webp");
+    img.save(&p).unwrap();
+    p
+}
+
+/// A file `infer` sniffs as video/mp4 (an `ftyp` box, brand mp42).
+fn mp4(dir: &std::path::Path) -> (std::path::PathBuf, Vec<u8>) {
+    let mut b = vec![0, 0, 0, 0x18];
+    b.extend_from_slice(b"ftypmp42");
+    b.extend_from_slice(&[0, 0, 0, 0]);
+    b.extend_from_slice(b"mp42isom");
+    b.extend_from_slice(&[7u8; 64]);
+    let p = dir.join("clip.mp4");
+    std::fs::write(&p, &b).unwrap();
+    (p, b)
+}
+
+async fn mount_feed(server: &MockServer) {
+    Mock::given(method("POST"))
+        .and(path("/v27.0/p1/feed"))
+        .respond_with(ok(json!({"id": "p1_100",
+            "permalink_url": "https://www.facebook.com/lindqvist/posts/100"})))
+        .mount(server)
+        .await;
+}
+
+/// Photo uploads answer ph1, ph2, ...
+async fn mount_photos(server: &MockServer) {
+    let n = Arc::new(AtomicU32::new(0));
+    Mock::given(method("POST"))
+        .and(path("/v27.0/p1/photos"))
+        .respond_with(move |_: &Request| {
+            let i = n.fetch_add(1, Ordering::SeqCst) + 1;
+            ok(json!({"id": format!("ph{i}")}))
+        })
+        .mount(server)
+        .await;
+}
+
+// ------------------------------------------------------------------ sign-in
+
+#[tokio::test]
+async fn sign_in_exchanges_for_a_long_lived_token_and_stores_the_page_token() {
+    let fb = Fb::new().await;
+    fb.mount_sign_in(&[
+        "pages_show_list",
+        "pages_manage_posts",
+        "pages_read_engagement",
+    ])
+    .await;
+    let (out, auth) = fb.sign_in().await;
+
+    // The sign-in address. Postiz 347-364: dialog/oauth with client_id,
+    // redirect_uri, state, comma-separated scope, auth_type=rerequest.
+    let start = fb
+        .posta
+        .begin_connect("facebook", Fb::app_fields())
+        .await
+        .unwrap();
+    assert!(
+        start
+            .auth_url
+            .starts_with("https://www.facebook.com/v27.0/dialog/oauth?"),
+        "{}",
+        start.auth_url
+    );
+    assert_eq!(start.redirect_uri, BOUNCE);
+    fb.posta.cancel_connect(&start.session_id).await.unwrap();
+    assert_eq!(auth["client_id"], "app-1");
+    assert_eq!(auth["redirect_uri"], BOUNCE);
+    assert_eq!(
+        auth["scope"],
+        "pages_show_list,pages_manage_posts,pages_read_engagement"
+    );
+    assert_eq!(auth["auth_type"], "rerequest");
+    assert_eq!(auth["response_type"], "code");
+    assert!(!auth.contains_key("code_challenge"), "no PKCE");
+    let port: u16 = auth["state"].rsplit('.').next().unwrap().parse().unwrap();
+    assert!(port > 0);
+
+    // Code exchange. Postiz 389-401.
+    let token_reqs = fb.requests("GET", "/v27.0/oauth/access_token").await;
+    assert_eq!(token_reqs.len(), 2);
+    let first = q(&token_reqs[0]);
+    assert_eq!(
+        first,
+        HashMap::from([
+            ("client_id".into(), "app-1".into()),
+            ("redirect_uri".into(), BOUNCE.into()),
+            ("client_secret".into(), "app-secret".into()),
+            ("code".into(), "code-1".into()),
+        ])
+    );
+    assert!(token_reqs[0].body.is_empty());
+    // Long-lived exchange. Postiz 403-411 (Postiz also sends
+    // `fields=access_token,expires_in`, which the Graph docs do not list).
+    assert_eq!(
+        q(&token_reqs[1]),
+        HashMap::from([
+            ("grant_type".into(), "fb_exchange_token".into()),
+            ("client_id".into(), "app-1".into()),
+            ("client_secret".into(), "app-secret".into()),
+            ("fb_exchange_token".into(), "short-token".into()),
+        ])
+    );
+    assert!(
+        fb.requests("POST", "/v27.0/oauth/access_token")
+            .await
+            .is_empty()
+    );
+
+    // Permissions and profile with the long-lived token. Postiz 413-428.
+    let perms = fb.requests("GET", "/v27.0/me/permissions").await;
+    assert_eq!(perms.len(), 1);
+    assert_eq!(q(&perms[0])["access_token"], USER_TOKEN);
+    let me = fb.requests("GET", "/v27.0/me").await;
+    assert_eq!(
+        q(&me[0]),
+        HashMap::from([
+            ("fields".into(), "id,name,picture".into()),
+            ("access_token".into(), USER_TOKEN.into()),
+        ])
+    );
+
+    // The Page list, both pages of it. Postiz 464-466.
+    let accounts = match out.unwrap() {
+        ConnectOutcome::ChooseAccount { accounts, .. } => accounts,
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(
+        accounts
+            .iter()
+            .map(|a| (a.id.as_str(), a.name.as_str()))
+            .collect::<Vec<_>>(),
+        [("p1", "Lindqvist Studio"), ("p2", "Not Granted")]
+    );
+    assert_eq!(
+        accounts[0].avatar_url.as_deref(),
+        Some("https://pic.example/p1")
+    );
+    let pages = fb.requests("GET", "/v27.0/me/accounts").await;
+    assert_eq!(pages.len(), 2);
+    assert_eq!(
+        q(&pages[0]),
+        HashMap::from([
+            (
+                "fields".into(),
+                "id,username,name,access_token,picture.type(large)".into()
+            ),
+            ("limit".into(), "100".into()),
+            ("access_token".into(), USER_TOKEN.into()),
+        ])
+    );
+    assert_eq!(q(&pages[1])["after"], "cursor2");
+}
+
+#[tokio::test]
+async fn chosen_page_becomes_a_channel_with_its_page_token() {
+    let fb = Fb::new().await;
+    let ch = fb.connect().await;
+    assert_eq!(ch.provider, "facebook");
+    assert_eq!(ch.name, "Lindqvist Studio");
+    let s = fb.secrets(&ch.id);
+    assert_eq!(s["accessToken"], json!(PAGE_TOKEN));
+    assert_eq!(s["userAccessToken"], json!(USER_TOKEN));
+    assert_eq!(s["pageId"], json!("p1"));
+    // Postiz 435: expires in 59 days.
+    assert_eq!(s["expiresAt"], json!((t0() + D::days(59)).timestamp()));
+    assert!(s.get("refreshToken").is_none());
+    assert_eq!(s["app"]["client_id"], json!("app-1"));
+    assert_eq!(s["app"]["client_secret"], json!("app-secret"));
+    // select_account looked the Page up again (Postiz 543-545).
+    assert_eq!(fb.requests("GET", "/v27.0/me/accounts").await.len(), 4);
+}
+
+#[tokio::test]
+async fn missing_permission_stops_the_sign_in() {
+    let fb = Fb::new().await;
+    fb.mount_sign_in(&["pages_show_list", "pages_read_engagement"])
+        .await;
+    let err = fb.sign_in().await.0.unwrap_err().to_string();
+    assert!(err.contains("did not grant pages_manage_posts"), "{err}");
+    assert!(fb.requests("GET", "/v27.0/me/accounts").await.is_empty());
+}
+
+#[tokio::test]
+async fn page_without_a_token_cannot_be_chosen() {
+    let fb = Fb::new().await;
+    fb.mount_sign_in(&[
+        "pages_show_list",
+        "pages_manage_posts",
+        "pages_read_engagement",
+    ])
+    .await;
+    let sid = match fb.sign_in().await.0.unwrap() {
+        ConnectOutcome::ChooseAccount { session_id, .. } => session_id,
+        other => panic!("{other:?}"),
+    };
+    let err = fb
+        .posta
+        .choose_accounts(&sid, vec!["p2".into()])
+        .await
+        .unwrap_err()
+        .to_string();
+    // Postiz 583-587.
+    assert!(err.contains("no permission to manage this Page"), "{err}");
+    assert!(fb.posta.channels().await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn declined_dialog_is_reported() {
+    let fb = Fb::new().await;
+    let start = fb
+        .posta
+        .begin_connect("facebook", Fb::app_fields())
+        .await
+        .unwrap();
+    let p = fb.posta.clone();
+    let sid = start.session_id.clone();
+    let waiting = tokio::spawn(async move { p.finish_connect(&sid).await });
+    let qq = query_of(&start.auth_url);
+    redirect(&qq, &[("error", "access_denied"), ("state", &qq["state"])]).await;
+    let err = waiting.await.unwrap().unwrap_err().to_string();
+    assert!(err.contains("declined"), "{err}");
+    assert!(fb.graph.received_requests().await.unwrap().is_empty());
+}
+
+// --------------------------------------------------------------- publishing
+
+#[tokio::test]
+async fn text_post_goes_to_the_feed() {
+    let fb = Fb::new().await;
+    let ch = fb.connect().await;
+    mount_feed(&fb.graph).await;
+    let p = fb
+        .create(now_post(
+            &ch.id,
+            "<p>Hello <strong>Page</strong></p>",
+            vec![],
+            json!({}),
+        ))
+        .await
+        .remove(0);
+    fb.posta.tick().await.unwrap();
+
+    let got = fb.post(&p.id).await;
+    assert_eq!(got.status, PostStatus::Published, "{:?}", got.error);
+    assert_eq!(
+        got.release_url.as_deref(),
+        Some("https://www.facebook.com/lindqvist/posts/100")
+    );
+    // Postiz 1113-1131: POST /{page}/feed?access_token&fields=id,permalink_url
+    // with JSON {message, published: true}.
+    let feed = fb.requests("POST", "/v27.0/p1/feed").await;
+    assert_eq!(feed.len(), 1);
+    assert_eq!(
+        q(&feed[0]),
+        HashMap::from([
+            ("access_token".into(), PAGE_TOKEN.into()),
+            ("fields".into(), "id,permalink_url".into()),
+        ])
+    );
+    // editor = 'normal': bold as Unicode letters, paragraphs as lines.
+    assert_eq!(
+        json_body(&feed[0]),
+        json!({"message": "Hello 𝗣𝗮𝗴𝗲", "published": true})
+    );
+}
+
+#[tokio::test]
+async fn link_post_sends_the_link() {
+    let fb = Fb::new().await;
+    let ch = fb.connect().await;
+    mount_feed(&fb.graph).await;
+    let p = fb
+        .create(now_post(
+            &ch.id,
+            "Read this",
+            vec![],
+            json!({"url": "https://example.com/article"}),
+        ))
+        .await
+        .remove(0);
+    fb.posta.tick().await.unwrap();
+    assert_eq!(fb.post(&p.id).await.status, PostStatus::Published);
+    // Postiz 1123-1125: `link` from settings.url.
+    let feed = fb.requests("POST", "/v27.0/p1/feed").await;
+    assert_eq!(
+        json_body(&feed[0]),
+        json!({"message": "Read this", "link": "https://example.com/article", "published": true})
+    );
+}
+
+#[tokio::test]
+async fn photos_are_uploaded_unpublished_and_attached() {
+    let fb = Fb::new().await;
+    let ch = fb.connect().await;
+    mount_feed(&fb.graph).await;
+    mount_photos(&fb.graph).await;
+    let a = png(fb.dir.path(), "a.png", 10);
+    let b = png(fb.dir.path(), "b.png", 200);
+    let ma = fb.media(a.clone()).await;
+    let mb = fb.media(b.clone()).await;
+    let p = fb
+        .create(now_post(&ch.id, "two pics", vec![ma, mb], json!({})))
+        .await
+        .remove(0);
+    fb.posta.tick().await.unwrap();
+    let got = fb.post(&p.id).await;
+    assert_eq!(got.status, PostStatus::Published, "{:?}", got.error);
+
+    // Postiz 1081-1094 posts {url, published: false} as JSON; a desktop app
+    // has no URL, so the bytes go as multipart `source` (page/photos
+    // reference: "Attach the photo as multipart/form-data").
+    let photos = fb.requests("POST", "/v27.0/p1/photos").await;
+    assert_eq!(photos.len(), 2);
+    for (r, file) in photos.iter().zip([&a, &b]) {
+        assert_eq!(
+            q(r),
+            HashMap::from([("access_token".into(), PAGE_TOKEN.into())])
+        );
+        assert_eq!(text_part(r, "published").as_deref(), Some("false"));
+        assert_eq!(text_part(r, "temporary"), None, "only for scheduled posts");
+        let (head, bytes) = part(r, "source").unwrap();
+        assert!(head.contains("filename=\""), "{head}");
+        assert!(head.contains("Content-Type: image/png"), "{head}");
+        assert_eq!(bytes, std::fs::read(file).unwrap());
+    }
+    // Postiz 1120-1122: attached_media [{media_fbid}].
+    let feed = fb.requests("POST", "/v27.0/p1/feed").await;
+    assert_eq!(
+        json_body(&feed[0]),
+        json!({
+            "message": "two pics",
+            "attached_media": [{"media_fbid": "ph1"}, {"media_fbid": "ph2"}],
+            "published": true
+        })
+    );
+}
+
+async fn mount_video(fb: &Fb) {
+    Mock::given(method("POST"))
+        .and(path("/v27.0/app-1/uploads"))
+        .respond_with(ok(json!({"id": "upload:sess1"})))
+        .mount(&fb.graph)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/v27.0/upload:sess1"))
+        .respond_with(ok(json!({"h": "handle-1"})))
+        .mount(&fb.graph)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/v27.0/p1/videos"))
+        .respond_with(ok(json!({"id": "v77"})))
+        .mount(&fb.video)
+        .await;
+}
+
+#[tokio::test]
+async fn video_uses_the_resumable_upload() {
+    let fb = Fb::new().await;
+    let ch = fb.connect().await;
+    mount_video(&fb).await;
+    let (file, bytes) = mp4(fb.dir.path());
+    let m = fb.media(file).await;
+    let p = fb
+        .create(now_post(
+            &ch.id,
+            "watch",
+            vec![m],
+            json!({"title": "My clip"}),
+        ))
+        .await
+        .remove(0);
+    fb.posta.tick().await.unwrap();
+    let got = fb.post(&p.id).await;
+    assert_eq!(got.status, PostStatus::Published, "{:?}", got.error);
+    // Postiz 1056: the release URL is /reel/{id}.
+    assert_eq!(
+        got.release_url.as_deref(),
+        Some("https://www.facebook.com/reel/v77")
+    );
+
+    // Video API publishing guide, step 1: POST /{app-id}/uploads with
+    // file_name, file_length, file_type and the user token.
+    let start = fb.requests("POST", "/v27.0/app-1/uploads").await;
+    assert_eq!(start.len(), 1);
+    let sq = q(&start[0]);
+    assert!(sq["file_name"].ends_with(".mp4"), "{sq:?}");
+    assert_eq!(sq["file_length"], bytes.len().to_string());
+    assert_eq!(sq["file_type"], "video/mp4");
+    assert_eq!(sq["access_token"], USER_TOKEN);
+    assert_eq!(sq.len(), 4);
+    assert!(start[0].body.is_empty());
+    // Step 2: POST /upload:{session} with `Authorization: OAuth`, file_offset
+    // 0 and the raw bytes.
+    let up = fb.requests("POST", "/v27.0/upload:sess1").await;
+    assert_eq!(up.len(), 1);
+    assert_eq!(
+        header(&up[0], "authorization"),
+        format!("OAuth {USER_TOKEN}")
+    );
+    assert_eq!(header(&up[0], "file_offset"), "0");
+    assert!(up[0].url.query().is_none());
+    assert_eq!(up[0].body, bytes);
+    // Step 3, on graph-video: multipart with the Page token and the handle.
+    // Postiz 1037-1050 sends {file_url, description, title, published: true}.
+    let pubs = reqs(&fb.video, "POST", "/v27.0/p1/videos").await;
+    assert_eq!(pubs.len(), 1);
+    let r = &pubs[0];
+    assert!(r.url.query().is_none());
+    assert_eq!(text_part(r, "access_token").as_deref(), Some(PAGE_TOKEN));
+    assert_eq!(text_part(r, "description").as_deref(), Some("watch"));
+    assert_eq!(text_part(r, "title").as_deref(), Some("My clip"));
+    assert_eq!(
+        text_part(r, "fbuploader_video_file_chunk").as_deref(),
+        Some("handle-1")
+    );
+    assert_eq!(text_part(r, "published").as_deref(), Some("true"));
+    assert_eq!(text_part(r, "scheduled_publish_time"), None);
+    // Nothing went to the feed.
+    assert!(fb.requests("POST", "/v27.0/p1/feed").await.is_empty());
+}
+
+#[tokio::test]
+async fn thread_replies_are_comments_on_the_previous_post() {
+    let fb = Fb::new().await;
+    let ch = fb.connect().await;
+    mount_feed(&fb.graph).await;
+    Mock::given(method("POST"))
+        .and(path("/v27.0/p1_100/comments"))
+        .respond_with(ok(json!({"id": "p1_100_c1",
+            "permalink_url": "https://www.facebook.com/c1"})))
+        .mount(&fb.graph)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/v27.0/p1_100_c1/comments"))
+        .respond_with(ok(json!({"id": "p1_100_c2"})))
+        .mount(&fb.graph)
+        .await;
+    let pic = png(fb.dir.path(), "reply.png", 50);
+    let m = fb.media(pic.clone()).await;
+    let mut new = now_post(&ch.id, "root", vec![], json!({}));
+    new.thread = vec![
+        ThreadItem {
+            content: "first reply".into(),
+            ..Default::default()
+        },
+        ThreadItem {
+            content: "with a photo".into(),
+            media: vec![m],
+            ..Default::default()
+        },
+    ];
+    let posts = fb.create(new).await;
+    let ids: Vec<String> = posts.iter().map(|p| p.id.clone()).collect();
+    fb.tick_until_done(&ids).await;
+    for id in &ids {
+        let p = fb.post(id).await;
+        assert_eq!(p.status, PostStatus::Published, "{:?}", p.error);
+    }
+
+    // Postiz 1212-1231: POST /{lastCommentId || postId}/comments with
+    // fields=id,permalink_url and JSON {message}.
+    let c1 = fb.requests("POST", "/v27.0/p1_100/comments").await;
+    assert_eq!(c1.len(), 1);
+    assert_eq!(
+        q(&c1[0]),
+        HashMap::from([
+            ("access_token".into(), PAGE_TOKEN.into()),
+            ("fields".into(), "id,permalink_url".into()),
+        ])
+    );
+    assert_eq!(json_body(&c1[0]), json!({"message": "first reply"}));
+    // The photo comment: Postiz sends `attachment_url`; here the photo goes
+    // as multipart `source` (object/comments reference).
+    let c2 = fb.requests("POST", "/v27.0/p1_100_c1/comments").await;
+    assert_eq!(c2.len(), 1);
+    assert_eq!(q(&c2[0])["access_token"], PAGE_TOKEN);
+    assert_eq!(
+        text_part(&c2[0], "message").as_deref(),
+        Some("with a photo")
+    );
+    let (head, bytes) = part(&c2[0], "source").unwrap();
+    assert!(head.contains("Content-Type: image/png"), "{head}");
+    assert_eq!(bytes, std::fs::read(&pic).unwrap());
+    // No permalink in the answer: the reply links to its parent.
+    let last = fb.post(&ids[2]).await;
+    assert_eq!(
+        last.release_url.as_deref(),
+        Some("https://www.facebook.com/c1")
+    );
+}
+
+// ------------------------------------------------- platform-side scheduling
+
+#[tokio::test]
+async fn far_enough_posts_are_scheduled_on_facebook() {
+    let fb = Fb::new().await;
+    let ch = fb.connect().await;
+    mount_feed(&fb.graph).await;
+    mount_photos(&fb.graph).await;
+    let at = t0() + D::hours(2);
+    let m = fb.media(png(fb.dir.path(), "s.png", 1)).await;
+    let mut new = now_post(&ch.id, "later", vec![m], json!({}));
+    new.mode = PostMode::Schedule;
+    new.publish_at = Some(at);
+    let p = fb.create(new).await.remove(0);
+    assert_eq!(p.send_from, SendFrom::Platform);
+    fb.posta.tick().await.unwrap();
+
+    // Pages API posts guide: published=false with scheduled_publish_time;
+    // page/photos: "If the photo is used in a scheduled post, temporary=true
+    // must be used." (Postiz never schedules on Facebook.)
+    let photos = fb.requests("POST", "/v27.0/p1/photos").await;
+    assert_eq!(text_part(&photos[0], "published").as_deref(), Some("false"));
+    assert_eq!(text_part(&photos[0], "temporary").as_deref(), Some("true"));
+    let feed = fb.requests("POST", "/v27.0/p1/feed").await;
+    assert_eq!(feed.len(), 1);
+    assert_eq!(
+        json_body(&feed[0]),
+        json!({
+            "message": "later",
+            "attached_media": [{"media_fbid": "ph1"}],
+            "published": false,
+            "scheduled_publish_time": at.timestamp(),
+        })
+    );
+    assert_eq!(fb.post(&p.id).await.status, PostStatus::Scheduled);
+    fb.clock.set(at);
+    fb.posta.tick().await.unwrap();
+    assert_eq!(fb.post(&p.id).await.status, PostStatus::Published);
+    assert_eq!(fb.requests("POST", "/v27.0/p1/feed").await.len(), 1);
+}
+
+#[tokio::test]
+async fn scheduled_video_is_handed_over_with_its_time() {
+    let fb = Fb::new().await;
+    let ch = fb.connect().await;
+    mount_video(&fb).await;
+    let at = t0() + D::days(3);
+    let m = fb.media(mp4(fb.dir.path()).0).await;
+    let mut new = now_post(&ch.id, "soon", vec![m], json!({}));
+    new.mode = PostMode::Schedule;
+    new.publish_at = Some(at);
+    let p = fb.create(new).await.remove(0);
+    fb.posta.tick().await.unwrap();
+    assert_eq!(fb.post(&p.id).await.status, PostStatus::Scheduled);
+    let pubs = reqs(&fb.video, "POST", "/v27.0/p1/videos").await;
+    assert_eq!(pubs.len(), 1);
+    assert_eq!(text_part(&pubs[0], "published").as_deref(), Some("false"));
+    assert_eq!(
+        text_part(&pubs[0], "scheduled_publish_time"),
+        Some(at.timestamp().to_string())
+    );
+    assert_eq!(text_part(&pubs[0], "title"), None);
+}
+
+#[tokio::test]
+async fn soon_posts_are_sent_from_this_computer() {
+    let fb = Fb::new().await;
+    let ch = fb.connect().await;
+    mount_feed(&fb.graph).await;
+    let at = t0() + D::minutes(5);
+    let mut new = now_post(&ch.id, "soon", vec![], json!({}));
+    new.mode = PostMode::Schedule;
+    new.publish_at = Some(at);
+    let p = fb.create(new).await.remove(0);
+    assert_eq!(p.send_from, SendFrom::ThisComputer);
+    fb.clock.set(at);
+    fb.posta.tick().await.unwrap();
+    let feed = fb.requests("POST", "/v27.0/p1/feed").await;
+    assert_eq!(
+        json_body(&feed[0]),
+        json!({"message": "soon", "published": true})
+    );
+}
+
+// ------------------------------------------------------- tokens and errors
+
+#[tokio::test]
+async fn expired_sign_in_asks_for_a_reconnect() {
+    let fb = Fb::new().await;
+    let ch = fb.connect().await;
+    mount_feed(&fb.graph).await;
+    // 59 days later the stored token is due; Facebook has no refresh.
+    fb.clock.advance(D::days(59));
+    let p = fb
+        .create(now_post(&ch.id, "late", vec![], json!({})))
+        .await
+        .remove(0);
+    fb.posta.tick().await.unwrap();
+    let got = fb.post(&p.id).await;
+    assert_eq!(got.status, PostStatus::Failed);
+    assert!(
+        got.error.unwrap().contains("Reconnect"),
+        "reconnect message"
+    );
+    assert!(fb.posta.get_channel(&ch.id).await.unwrap().needs_reconnect);
+    assert!(fb.requests("POST", "/v27.0/p1/feed").await.is_empty());
+}
+
+async fn publish_against(fb: &Fb, ch: &Channel, resp: ResponseTemplate) -> Post {
+    Mock::given(method("POST"))
+        .and(path("/v27.0/p1/feed"))
+        .respond_with(resp)
+        .mount(&fb.graph)
+        .await;
+    let p = fb
+        .create(now_post(&ch.id, "x", vec![], json!({})))
+        .await
+        .remove(0);
+    fb.posta.tick().await.unwrap();
+    fb.post(&p.id).await
+}
+
+#[tokio::test]
+async fn invalid_token_disconnects_the_channel() {
+    let fb = Fb::new().await;
+    let ch = fb.connect().await;
+    let got = publish_against(
+        &fb,
+        &ch,
+        fb_error(
+            400,
+            "Error validating access token: The session has been invalidated",
+            190,
+            Some(460),
+        ),
+    )
+    .await;
+    assert_eq!(got.status, PostStatus::Failed);
+    assert_eq!(
+        got.error.as_deref(),
+        Some("Facebook no longer accepts this sign-in. Reconnect the Facebook Page channel")
+    );
+    assert!(fb.posta.get_channel(&ch.id).await.unwrap().needs_reconnect);
+    assert_eq!(fb.requests("POST", "/v27.0/p1/feed").await.len(), 1);
+}
+
+#[tokio::test]
+async fn missing_page_permission_fails_the_post() {
+    let fb = Fb::new().await;
+    let ch = fb.connect().await;
+    let got = publish_against(
+        &fb,
+        &ch,
+        fb_error(
+            403,
+            "(#200) The user hasn't authorized the application",
+            200,
+            None,
+        ),
+    )
+    .await;
+    assert_eq!(got.status, PostStatus::Failed);
+    assert!(
+        got.error
+            .unwrap()
+            .starts_with("Facebook rejected the post due to missing permissions")
+    );
+    assert!(!fb.posta.get_channel(&ch.id).await.unwrap().needs_reconnect);
+}
+
+#[tokio::test]
+async fn unclassified_refusal_keeps_facebooks_message() {
+    let fb = Fb::new().await;
+    let ch = fb.connect().await;
+    let got = publish_against(&fb, &ch, fb_error(400, "Invalid parameter", 100, None)).await;
+    assert_eq!(got.status, PostStatus::Failed);
+    assert_eq!(
+        got.error.as_deref(),
+        Some("Facebook refused the request: Invalid parameter")
+    );
+    assert_eq!(fb.requests("POST", "/v27.0/p1/feed").await.len(), 1);
+}
+
+#[tokio::test]
+async fn posting_too_fast_is_retried() {
+    let fb = Fb::new().await;
+    let ch = fb.connect().await;
+    // Two refusals with subcode 1390008, then success (Postiz: 'retry').
+    Mock::given(method("POST"))
+        .and(path("/v27.0/p1/feed"))
+        .respond_with(fb_error(
+            400,
+            "Temporarily blocked for policies violations",
+            368,
+            Some(1390008),
+        ))
+        .up_to_n_times(2)
+        .with_priority(1)
+        .mount(&fb.graph)
+        .await;
+    mount_feed(&fb.graph).await;
+    let p = fb
+        .create(now_post(&ch.id, "x", vec![], json!({})))
+        .await
+        .remove(0);
+    fb.posta.tick().await.unwrap();
+    let got = fb.post(&p.id).await;
+    assert_eq!(got.status, PostStatus::Published, "{:?}", got.error);
+    let feed = fb.requests("POST", "/v27.0/p1/feed").await;
+    assert_eq!(feed.len(), 3);
+    for r in &feed {
+        assert_eq!(json_body(r), json!({"message": "x", "published": true}));
+    }
+}
+
+#[tokio::test]
+async fn photo_rejection_fails_before_the_feed_post() {
+    let fb = Fb::new().await;
+    let ch = fb.connect().await;
+    mount_feed(&fb.graph).await;
+    Mock::given(method("POST"))
+        .and(path("/v27.0/p1/photos"))
+        .respond_with(fb_error(400, "Invalid image", 100, Some(1366046)))
+        .mount(&fb.graph)
+        .await;
+    let m = fb.media(png(fb.dir.path(), "big.png", 3)).await;
+    let p = fb
+        .create(now_post(&ch.id, "x", vec![m], json!({})))
+        .await
+        .remove(0);
+    fb.posta.tick().await.unwrap();
+    let got = fb.post(&p.id).await;
+    assert_eq!(got.status, PostStatus::Failed);
+    assert!(
+        got.error
+            .unwrap()
+            .starts_with("Photos should be smaller than 4 MB")
+    );
+    assert!(fb.requests("POST", "/v27.0/p1/feed").await.is_empty());
+}
+
+/// Postiz `handleErrors`, line by line (facebook.provider.ts 108-333).
+#[test]
+fn error_texts_map_like_postiz() {
+    let body = |code: u32, sub: u32, msg: &str| {
+        json!({"error": {"message": msg, "code": code, "error_subcode": sub}}).to_string()
+    };
+    let kind = |c: Option<Classified>| match c {
+        Some(Classified::Disconnect(_)) => "reconnect",
+        Some(Classified::BadBody(_)) => "bad",
+        Some(Classified::Retry(_)) => "retry",
+        Some(Classified::RefreshToken(_)) => "refresh",
+        None => "none",
+    };
+    let cases: &[(&str, u16, &str)] = &[
+        ("Error validating access token: expired", 400, "reconnect"),
+        ("REVOKED_ACCESS_TOKEN", 400, "reconnect"),
+        (
+            "Unpublished posts must be posted to a page as the page itself",
+            400,
+            "reconnect",
+        ),
+        ("(#200) Permissions error", 403, "bad"),
+        ("x 1366046", 400, "bad"),
+        ("x 1390008", 400, "retry"),
+        ("x 1346003", 400, "bad"),
+        ("x 1404006", 400, "bad"),
+        ("x 2069019", 400, "bad"),
+        ("x 1404102", 400, "bad"),
+        ("x 1404078", 400, "reconnect"),
+        ("x 1366051", 400, "bad"),
+        ("x 1609008", 400, "bad"),
+        ("x 2061006", 400, "bad"),
+        ("x 1349125", 400, "bad"),
+        ("x 1404112", 400, "bad"),
+        ("Name parameter too long", 400, "bad"),
+        ("x 1363047", 500, "bad"),
+        ("x 1609010", 500, "bad"),
+        ("x 4854002", 400, "bad"),
+        ("(#100) No permission to publish the video", 400, "bad"),
+        (
+            "pages_manage_posts must be granted before impersonating",
+            400,
+            "reconnect",
+        ),
+        ("Sorry, something went wrong", 500, "retry"),
+    ];
+    for (text, status, want) in cases {
+        let c = facebook::classify(&body(1, 0, text), *status);
+        assert_eq!(kind(c), *want, "{text}");
+    }
+    // Subcode checks.
+    assert_eq!(
+        kind(facebook::classify(&body(1, 459, "checkpoint"), 400)),
+        "bad"
+    );
+    assert_eq!(kind(facebook::classify(&body(1, 492, "role"), 400)), "bad");
+    assert_eq!(
+        kind(facebook::classify(
+            &body(100, 33, "Object does not exist"),
+            400
+        )),
+        "bad"
+    );
+    assert_eq!(
+        kind(facebook::classify(&body(190, 490, "x"), 400)),
+        "reconnect"
+    );
+    // Postiz matches a bare "490" anywhere; here only the subcode counts.
+    assert_eq!(
+        kind(facebook::classify(&body(1, 0, "id 14900 failed"), 500)),
+        "none"
+    );
+    // Postiz: a 401 is bad-body, not a refresh.
+    assert_eq!(kind(facebook::classify("{}", 401)), "bad");
+    // Unclassified: 4xx keeps Facebook's message, 429/5xx left to the
+    // shared rules (retried).
+    assert_eq!(
+        facebook::classify(&body(100, 0, "Bad thing"), 400),
+        Some(Classified::BadBody(
+            "Facebook refused the request: Bad thing".into()
+        ))
+    );
+    assert_eq!(kind(facebook::classify(&body(4, 0, "limit"), 429)), "none");
+    assert_eq!(kind(facebook::classify(&body(2, 0, "down"), 500)), "none");
+    assert_eq!(kind(facebook::classify("not json", 400)), "none");
+}
+
+// --------------------------------------------------------------- validation
+
+#[tokio::test]
+async fn media_rules_are_checked_before_scheduling() {
+    let fb = Fb::new().await;
+    let ch = fb.connect().await;
+    let pic = fb.media(png(fb.dir.path(), "v.png", 9)).await;
+    let vid = fb.media(mp4(fb.dir.path()).0).await;
+    let wp = fb.media(webp(fb.dir.path())).await;
+    let err = |r: Result<()>| r.unwrap_err().to_string();
+
+    let mixed = now_post(&ch.id, "x", vec![vid.clone(), pic.clone()], json!({}));
+    assert_eq!(
+        err(fb.posta.validate_post(&mixed).await),
+        "Facebook Page: a Facebook post can have one video, or photos, but not both"
+    );
+    let webp_post = now_post(&ch.id, "x", vec![wp], json!({}));
+    assert!(
+        err(fb.posta.validate_post(&webp_post).await)
+            .contains("JPEG, PNG, GIF, BMP and TIFF photos, not image/webp")
+    );
+    let bad_link = now_post(&ch.id, "x", vec![], json!({"url": "example.com"}));
+    assert!(err(fb.posta.validate_post(&bad_link).await).contains("http:// or https://"));
+    let empty = now_post(&ch.id, "  ", vec![], json!({}));
+    assert!(err(fb.posta.validate_post(&empty).await).contains("empty"));
+    let long = now_post(&ch.id, &"a".repeat(63207), vec![], json!({}));
+    assert!(err(fb.posta.validate_post(&long).await).contains("at most 63206"));
+    let fine = now_post(&ch.id, &"a".repeat(63206), vec![], json!({}));
+    fb.posta.validate_post(&fine).await.unwrap();
+
+    let mut video_reply = now_post(&ch.id, "x", vec![], json!({}));
+    video_reply.thread.push(ThreadItem {
+        content: "r".into(),
+        media: vec![vid.clone()],
+        ..Default::default()
+    });
+    assert!(
+        err(fb.posta.validate_post(&video_reply).await).contains("comments can't contain a video")
+    );
+    let mut two_photo_reply = now_post(&ch.id, "x", vec![], json!({}));
+    two_photo_reply.thread.push(ThreadItem {
+        content: "r".into(),
+        media: vec![pic.clone(), pic.clone()],
+        ..Default::default()
+    });
+    assert!(err(fb.posta.validate_post(&two_photo_reply).await).contains("at most one photo"));
+    // Nothing was sent.
+    assert!(fb.requests("POST", "/v27.0/p1/feed").await.is_empty());
+}
+
+#[tokio::test]
+async fn description_declares_browser_sign_in_and_platform_scheduling() {
+    let fb = Fb::new().await;
+    let info = fb.posta.providers().await.remove(0);
+    assert_eq!(info.id, "facebook");
+    assert_eq!(info.name, "Facebook Page");
+    assert_eq!(info.auth_kind, AuthKind::Oauth);
+    assert_eq!(info.editor, "normal");
+    assert!(info.account_selection);
+    assert!(!info.needs_media_host, "media is uploaded as bytes");
+    assert!(info.supports_threads && info.supports_media);
+    assert_eq!(
+        info.platform_scheduling,
+        Some(PlatformScheduling {
+            min_lead_minutes: 10,
+            max_lead_minutes: 43200
+        })
+    );
+    let v = serde_json::to_value(&info).unwrap();
+    assert_eq!(v["oauth"]["redirectUri"], json!(BOUNCE));
+    assert_eq!(v["oauth"]["anyPort"], json!(false));
+    assert_eq!(
+        v["oauth"]["scopes"],
+        json!([
+            "pages_show_list",
+            "pages_manage_posts",
+            "pages_read_engagement"
+        ])
+    );
+    assert_eq!(v["fields"][0]["key"], json!("client_id"));
+    assert_eq!(v["fields"][1]["key"], json!("client_secret"));
+    assert_eq!(v["fields"][1]["required"], json!(true));
+    assert_eq!(v["settingsFields"][0]["key"], json!("url"));
+    assert_eq!(v["settingsFields"][1]["key"], json!("title"));
+}
+
+#[tokio::test]
+async fn registered_by_default() {
+    let r = ProviderRegistry::with_env(&posta_core::providers::ProviderEnv {
+        http: HttpClient::default(),
+        mock_enabled: false,
+    });
+    let p = r.get("facebook").expect("facebook is registered");
+    let spec = p.oauth().unwrap();
+    assert_eq!(spec.auth_url, "https://www.facebook.com/v27.0/dialog/oauth");
+    assert_eq!(
+        spec.token_url,
+        "https://graph.facebook.com/v27.0/oauth/access_token"
+    );
+}

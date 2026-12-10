@@ -43,6 +43,7 @@ macro_rules! providers {
 providers! {
     bluesky,
     mastodon,
+    facebook,
     mock,
     mock_oauth,
 }

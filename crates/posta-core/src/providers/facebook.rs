@@ -1,0 +1,902 @@
+//! `facebook`: Facebook Pages through the Graph API, ported from Postiz's
+//! `facebook.provider.ts` (reference/postiz-app/libraries/nestjs-libraries/
+//! src/integrations/social/facebook.provider.ts).
+//!
+//! Sign-in: Facebook Login with the person's own app id and secret, through
+//! an HTTPS bounce page (Facebook refuses `http://` redirects once an app is
+//! Live, docs/PLATFORM-RULES.md). The code is exchanged for a short-lived user
+//! token, which is exchanged for a long-lived one, as Postiz does. The person
+//! then picks a Page; the channel keeps that Page's access token.
+//!
+//! Publishing differs from Postiz on purpose: Postiz hands Facebook a media
+//! URL to fetch, a desktop app has no public URL, so media is uploaded as
+//! bytes: photos as multipart (`source`), the video through the Resumable
+//! Upload API (`/{app-id}/uploads`, then `/{page-id}/videos` with
+//! `fbuploader_video_file_chunk`).
+//!
+//! Endpoints and the Graph API version were checked against
+//! developers.facebook.com on 2026-12-10 (Graph API changelog: v27.0 is the
+//! latest, released 2026-11-04; Pages API posts guide; page/photos reference;
+//! Video API publishing guide; object/comments reference; long-lived token
+//! guide). Not tested against a live account.
+//!
+//! | Request | Used for |
+//! |---|---|
+//! | `GET  /oauth/access_token?client_id&redirect_uri&client_secret&code` | code -> short-lived user token |
+//! | `GET  /oauth/access_token?grant_type=fb_exchange_token&...` | -> long-lived user token |
+//! | `GET  /me/permissions` | check every permission was granted |
+//! | `GET  /me?fields=id,name,picture` | the signed-in person |
+//! | `GET  /me/accounts?fields=id,username,name,access_token,picture.type(large)&limit=100` | the Pages to choose from |
+//! | `POST /{page-id}/photos` (multipart `source`, `published=false`) | photo upload, attached to a feed post |
+//! | `POST /{page-id}/feed` (JSON) | text, link and photo posts |
+//! | `POST /{app-id}/uploads`, `POST /upload:{session}` | resumable video upload |
+//! | `POST graph-video /{page-id}/videos` (multipart) | publish the video |
+//! | `POST /{object-id}/comments` | thread replies |
+
+use std::sync::Arc;
+
+use async_trait::async_trait;
+use chrono::{DateTime, Utc};
+use serde_json::{Value, json};
+
+use super::http::{Classified, Effect, HttpClient};
+use super::{
+    AccountDetails, Connected, MediaFile, OutgoingPost, Provider, ProviderContext, ProviderEnv,
+    ProviderError, PublishResult, Release, ReplyTo, Secrets,
+};
+use crate::oauth::{self, AppCredentials, OAuthSpec, Pkce, RedirectStyle, TokenSet};
+use crate::types::{
+    AccountOption, FieldKind, FieldSpec, PlatformScheduling, ProviderInfo, SettingField,
+    SettingKind,
+};
+
+pub const ID: &str = "facebook";
+/// Postiz pins v25.0; v27.0 is the current version on developers.facebook.com
+/// (Graph API changelog, checked 2026-12-10).
+pub const GRAPH_VERSION: &str = "v27.0";
+/// Postiz `maxLength()`.
+pub const MAX_LENGTH: usize = 63206;
+/// Postiz stores the long-lived token as expiring in 59 days (Facebook says
+/// "about 60 days"); the core refreshes ahead of `expiresAt`, and the refresh
+/// asks for a reconnect.
+pub const TOKEN_DAYS: i64 = 59;
+/// page/photos reference: "Files can not exceed 10MB."
+pub const MAX_PHOTO_BYTES: u64 = 10 * 1024 * 1024;
+/// Only what publishing to a Page needs. `pages_show_list` lists the Pages
+/// (`/me/accounts`); the photos reference and the Video API publishing guide
+/// list it with the other two.
+pub const SCOPES: &[&str] = &[
+    "pages_show_list",
+    "pages_manage_posts",
+    "pages_read_engagement",
+];
+/// The bounce page Facebook redirects to when `POSTA_OAUTH_BOUNCE_URL` is not
+/// set. Placeholder: Posta has no hosted bounce page yet (same placeholder as
+/// apps/desktop/src/lib/mock.ts).
+pub const DEFAULT_BOUNCE_URL: &str = "https://oauth.posta.example/return";
+const PHOTO_TYPES: &[&str] = &[
+    "image/jpeg",
+    "image/png",
+    "image/gif",
+    "image/bmp",
+    "image/tiff",
+];
+
+/// Where the requests go. Tests point all three at local servers.
+#[derive(Debug, Clone)]
+pub struct Hosts {
+    /// `https://www.facebook.com` (the sign-in dialog).
+    pub www: String,
+    /// `https://graph.facebook.com`.
+    pub graph: String,
+    /// `https://graph-video.facebook.com` (video publishing).
+    pub graph_video: String,
+}
+
+impl Default for Hosts {
+    fn default() -> Self {
+        Self {
+            www: "https://www.facebook.com".into(),
+            graph: "https://graph.facebook.com".into(),
+            graph_video: "https://graph-video.facebook.com".into(),
+        }
+    }
+}
+
+pub struct Facebook {
+    http: HttpClient,
+    hosts: Hosts,
+    bounce_url: String,
+}
+
+pub fn register(env: &ProviderEnv) -> Option<Arc<dyn Provider>> {
+    let bounce =
+        std::env::var("POSTA_OAUTH_BOUNCE_URL").unwrap_or_else(|_| DEFAULT_BOUNCE_URL.into());
+    Some(Arc::new(Facebook::new(
+        env.http.clone(),
+        Hosts::default(),
+        &bounce,
+    )))
+}
+
+impl Facebook {
+    pub fn new(http: HttpClient, hosts: Hosts, bounce_url: &str) -> Self {
+        let trim = |s: &str| s.trim_end_matches('/').to_string();
+        Self {
+            http,
+            hosts: Hosts {
+                www: trim(&hosts.www),
+                graph: trim(&hosts.graph),
+                graph_video: trim(&hosts.graph_video),
+            },
+            bounce_url: bounce_url.into(),
+        }
+    }
+
+    fn graph(&self, path: &str) -> String {
+        format!("{}/{GRAPH_VERSION}{path}", self.hosts.graph)
+    }
+
+    fn spec(&self) -> OAuthSpec {
+        let mut spec = OAuthSpec::new(
+            &format!("{}/{GRAPH_VERSION}/dialog/oauth", self.hosts.www),
+            &self.graph("/oauth/access_token"),
+            SCOPES,
+            Pkce::None,
+            RedirectStyle::Bounce {
+                url: self.bounce_url.clone(),
+                path: "/callback".into(),
+            },
+        );
+        // Postiz joins scopes with "," and asks again for declined
+        // permissions with `auth_type=rerequest` (facebook.provider.ts
+        // generateAuthUrl).
+        spec.scope_separator = ",".into();
+        spec.extra_auth_params
+            .push(("auth_type".into(), "rerequest".into()));
+        spec
+    }
+
+    async fn get(&self, url: &str, query: &[(&str, &str)]) -> Result<Value, ProviderError> {
+        self.http
+            .send_json(Effect::Safe, classify, |c| c.get(url).query(query))
+            .await
+    }
+
+    /// Every Page in `/me/accounts`, following `paging.next`. Pages listed
+    /// without an `access_token` were not granted to the app (Postiz marks
+    /// them `not_granted`); they are kept here so `select_account` can say so.
+    async fn pages(&self, user_token: &str) -> Result<Vec<Value>, ProviderError> {
+        let mut out: Vec<Value> = Vec::new();
+        let first = self.graph("/me/accounts");
+        let mut v = self
+            .get(
+                &first,
+                &[
+                    ("fields", "id,username,name,access_token,picture.type(large)"),
+                    ("limit", "100"),
+                    ("access_token", user_token),
+                ],
+            )
+            .await?;
+        for _ in 0..50 {
+            for p in v["data"].as_array().cloned().unwrap_or_default() {
+                if !out.iter().any(|o| o["id"] == p["id"]) {
+                    out.push(p);
+                }
+            }
+            match v["paging"]["next"].as_str() {
+                // `next` is a full URL with the token and fields already in it.
+                Some(next) => v = self.get(next, &[]).await?,
+                None => break,
+            }
+        }
+        Ok(out)
+    }
+
+    /// Uploads one photo unpublished (Postiz `postNonStory`, which posts
+    /// `{url, published: false}` as JSON; here the bytes go as multipart).
+    /// A photo for a scheduled post must be `temporary` (page/photos ref).
+    async fn upload_photo(
+        &self,
+        ctx: &ProviderContext,
+        page: &str,
+        token: &str,
+        m: &MediaFile,
+        scheduled: bool,
+    ) -> Result<String, ProviderError> {
+        let bytes = ctx.media_bytes(m).await?;
+        let name = file_name(m);
+        let url = self.graph(&format!("/{page}/photos"));
+        let v: Value = self
+            .http
+            .send_json(Effect::Safe, classify, |c| {
+                let mut form = reqwest::multipart::Form::new()
+                    .text("published", "false")
+                    .part("source", file_part(&bytes, &name, &m.mime));
+                if scheduled {
+                    form = form.text("temporary", "true");
+                }
+                c.post(&url)
+                    .query(&[("access_token", token)])
+                    .multipart(form)
+            })
+            .await?;
+        v["id"]
+            .as_str()
+            .map(String::from)
+            .ok_or_else(|| ProviderError::BadBody("Facebook did not accept the photo".into()))
+    }
+
+    async fn publish_feed(
+        &self,
+        ctx: &ProviderContext,
+        page: &str,
+        token: &str,
+        post: &OutgoingPost,
+    ) -> Result<Release, ProviderError> {
+        let scheduled = ctx.scheduled_for();
+        let mut photos = Vec::new();
+        for m in &post.media {
+            let id = self
+                .upload_photo(ctx, page, token, m, scheduled.is_some())
+                .await?;
+            photos.push(json!({ "media_fbid": id }));
+        }
+        // Postiz postNonStory `publishFeed`: attached_media, link, message,
+        // published.
+        let mut body = json!({ "message": post.content });
+        if !photos.is_empty() {
+            body["attached_media"] = Value::Array(photos);
+        }
+        if let Some(link) = setting(post, "url") {
+            body["link"] = json!(link);
+        }
+        schedule_fields(&mut body, scheduled);
+        let url = self.graph(&format!("/{page}/feed"));
+        let v: Value = self
+            .http
+            .send_json(Effect::Publish, classify, |c| {
+                c.post(&url)
+                    .query(&[("access_token", token), ("fields", "id,permalink_url")])
+                    .json(&body)
+            })
+            .await?;
+        release(&v, |id| format!("https://www.facebook.com/{id}"))
+    }
+
+    /// Resumable Upload API (Video API publishing guide): start a session on
+    /// the app, send the bytes, then publish the handle on the Page.
+    async fn publish_video(
+        &self,
+        ctx: &ProviderContext,
+        secrets: &Secrets,
+        page: &str,
+        token: &str,
+        post: &OutgoingPost,
+    ) -> Result<Release, ProviderError> {
+        let m = &post.media[0];
+        let app_id = AppCredentials::from_secrets(secrets)
+            .map(|a| a.client_id().to_string())
+            .filter(|s| !s.is_empty())
+            .ok_or_else(|| {
+                ProviderError::Disconnected(
+                    "the stored Facebook sign-in has no app id; reconnect the channel".into(),
+                )
+            })?;
+        // The guide starts the session with the user token; fall back to the
+        // Page token for channels that have none.
+        let user_token = secrets
+            .get("userAccessToken")
+            .and_then(Value::as_str)
+            .unwrap_or(token)
+            .to_string();
+        let bytes = ctx.media_bytes(m).await?;
+        let length = bytes.len().to_string();
+        let name = file_name(m);
+
+        let start_url = self.graph(&format!("/{app_id}/uploads"));
+        let session: Value = self
+            .http
+            .send_json(Effect::Safe, classify, |c| {
+                c.post(&start_url).query(&[
+                    ("file_name", name.as_str()),
+                    ("file_length", length.as_str()),
+                    ("file_type", m.mime.as_str()),
+                    ("access_token", user_token.as_str()),
+                ])
+            })
+            .await?;
+        let session_id = session["id"].as_str().ok_or_else(|| {
+            ProviderError::BadBody("Facebook did not start the video upload".into())
+        })?;
+
+        let upload_url = self.graph(&format!("/{session_id}"));
+        let uploaded: Value = self
+            .http
+            .send_json(Effect::Safe, classify, |c| {
+                c.post(&upload_url)
+                    .header("Authorization", format!("OAuth {user_token}"))
+                    .header("file_offset", "0")
+                    .body(bytes.clone())
+            })
+            .await?;
+        let handle = uploaded["h"]
+            .as_str()
+            .ok_or_else(|| {
+                ProviderError::BadBody("Facebook did not accept the video upload".into())
+            })?
+            .to_string();
+
+        // Postiz posts `{file_url, description, title?, published: true}` to
+        // `/{page}/videos` (facebook.provider.ts postNonStory).
+        let mut fields: Vec<(&str, String)> = vec![
+            ("access_token", token.to_string()),
+            ("description", post.content.clone()),
+            ("fbuploader_video_file_chunk", handle),
+        ];
+        if let Some(title) = setting(post, "title") {
+            fields.push(("title", title));
+        }
+        match ctx.scheduled_for() {
+            // Unverified for the resumable flow: `published` and
+            // `scheduled_publish_time` are documented on page/videos but the
+            // Video API publishing guide's example does not show them.
+            Some(at) => {
+                fields.push(("published", "false".into()));
+                fields.push(("scheduled_publish_time", at.timestamp().to_string()));
+            }
+            None => fields.push(("published", "true".into())),
+        }
+        let url = format!(
+            "{}/{GRAPH_VERSION}/{page}/videos",
+            self.hosts.graph_video
+        );
+        let v: Value = self
+            .http
+            .send_json(Effect::Publish, classify, |c| {
+                let mut form = reqwest::multipart::Form::new();
+                for (k, val) in &fields {
+                    form = form.text(k.to_string(), val.clone());
+                }
+                c.post(&url).multipart(form)
+            })
+            .await?;
+        // Postiz: releaseURL `https://www.facebook.com/reel/{id}`.
+        let id = v["id"].as_str().ok_or_else(|| {
+            ProviderError::Unknown("Facebook accepted the video but returned no id".into())
+        })?;
+        Ok(Release {
+            id: id.into(),
+            url: format!("https://www.facebook.com/reel/{id}"),
+            meta: Value::Null,
+        })
+    }
+}
+
+/// Postiz `handleErrors` (facebook.provider.ts), in the same order, mapped to
+/// Posta's classes:
+///
+/// * Postiz `refresh-token` -> `Disconnect`: Facebook tokens can't be
+///   refreshed (Postiz `refreshToken` returns empty tokens), so the outcome is
+///   the same as RefreshToken + failed refresh, and the message survives.
+/// * `bad-body` -> `BadBody`, `retry` -> `Retry`.
+///
+/// Additions: a 4xx Facebook did not classify keeps Facebook's own
+/// `error.message` (Posta's generic `platform_message` does not read
+/// Facebook's nested `{error: {message}}`).
+pub fn classify(body: &str, status: u16) -> Option<Classified> {
+    let has = |s: &str| body.contains(s);
+    let subcode = |n: u32| {
+        regex::Regex::new(&format!(r#""error_subcode":\s*{n}\b"#))
+            .map(|r| r.is_match(body))
+            .unwrap_or(false)
+    };
+    let reconnect = |m: &str| Some(Classified::Disconnect(m.into()));
+    let bad = |m: &str| Some(Classified::BadBody(m.into()));
+
+    if has("Error validating access token") {
+        return reconnect(
+            "Facebook no longer accepts this sign-in. Reconnect the Facebook Page channel",
+        );
+    }
+    if has("REVOKED_ACCESS_TOKEN") {
+        return reconnect(
+            "Access to Facebook was revoked. Reconnect the Facebook Page channel",
+        );
+    }
+    if has("Unpublished posts must be posted to a page as the page itself") {
+        return reconnect(
+            "Posta is not allowed to publish as this Page. Reconnect the channel and select the Page on Facebook's screen",
+        );
+    }
+    if has("(#200)") {
+        return bad(
+            "Facebook rejected the post due to missing permissions. Make sure your Facebook account has full content access to the Page, then reconnect the channel",
+        );
+    }
+    if has("1366046") {
+        return bad("Photos should be smaller than 4 MB and saved as JPG or PNG");
+    }
+    if has("1390008") {
+        return Some(Classified::Retry(
+            "Facebook says you are posting too fast; Posta will try again shortly".into(),
+        ));
+    }
+    if has("1346003") {
+        return bad("Facebook flagged the content as abusive");
+    }
+    if has("1404006") {
+        return bad(
+            "Facebook requires a security check before posting. Log in at facebook.com, complete it, then try again",
+        );
+    }
+    if has("2069019") {
+        return bad("Facebook could not read the media file");
+    }
+    if has("1404102") {
+        return bad("Facebook says the content violates its Community Standards");
+    }
+    if has("1404078") {
+        return reconnect(
+            "Facebook needs you to authorize publishing on this Page again. Reconnect the channel",
+        );
+    }
+    if has("1366051") {
+        return bad("These photos were already posted");
+    }
+    if has("1609008") {
+        return bad("Facebook does not allow posting facebook.com links");
+    }
+    if has("2061006") {
+        return bad("A link in the post is not a valid web address");
+    }
+    if has("1349125") {
+        return bad("Facebook says the content format is invalid");
+    }
+    if has("1404112") {
+        return bad(
+            "For security reasons Facebook has limited your account for a few days",
+        );
+    }
+    if has("Name parameter too long") {
+        return bad("The post is too long for Facebook");
+    }
+    if has("1363047") || has("1609010") {
+        return bad("Facebook's service was temporarily unavailable. Try again later");
+    }
+    if has("4854002") {
+        return bad(
+            "Confirm your identity before you can publish as this Page. Open the Facebook app on your phone and follow the instructions",
+        );
+    }
+    if has("(#100) No permission to publish the video") {
+        return bad("Facebook says there is no permission to publish the video");
+    }
+    if subcode(459) {
+        return bad(
+            "Facebook is asking you to resolve a security check. Log in at facebook.com, complete it, then try again",
+        );
+    }
+    if subcode(492) {
+        return bad(
+            "Your Facebook user no longer has a role on this Page. Ask a Page admin to grant you a role, then reconnect the channel",
+        );
+    }
+    if has("must be granted before impersonating") {
+        return reconnect(
+            "Facebook Page permissions are missing. Reconnect the channel and allow every permission",
+        );
+    }
+    if subcode(33) && has("does not exist") {
+        return bad(
+            "The Facebook Page or post this was targeting no longer exists. Reconnect the channel and schedule again",
+        );
+    }
+    if has("Sorry, something went wrong") {
+        return Some(Classified::Retry(
+            "Facebook is temporarily unavailable".into(),
+        ));
+    }
+    // Postiz matches the bare text "490" anywhere in the body, which also
+    // hits ids and timestamps; only the subcode is matched here.
+    if subcode(490) {
+        return reconnect("The Facebook sign-in expired. Reconnect the Facebook Page channel");
+    }
+    if status == 401 {
+        return bad("Facebook refused the request with an unknown error. Try again later");
+    }
+    if (400..500).contains(&status) && status != 429 {
+        let msg = serde_json::from_str::<Value>(body)
+            .ok()
+            .and_then(|v| v["error"]["message"].as_str().map(String::from));
+        if let Some(m) = msg {
+            return Some(Classified::BadBody(format!("Facebook refused the request: {m}")));
+        }
+    }
+    None
+}
+
+fn schedule_fields(body: &mut Value, at: Option<DateTime<Utc>>) {
+    match at {
+        // Pages API posts guide: `published=false` with
+        // `scheduled_publish_time`, 10 minutes to 30 days ahead.
+        Some(at) => {
+            body["published"] = json!(false);
+            body["scheduled_publish_time"] = json!(at.timestamp());
+        }
+        None => body["published"] = json!(true),
+    }
+}
+
+fn release(v: &Value, fallback: impl Fn(&str) -> String) -> Result<Release, ProviderError> {
+    let id = v["id"].as_str().ok_or_else(|| {
+        ProviderError::Unknown("Facebook accepted the post but returned no id".into())
+    })?;
+    Ok(Release {
+        id: id.into(),
+        url: v["permalink_url"]
+            .as_str()
+            .map(String::from)
+            .unwrap_or_else(|| fallback(id)),
+        meta: Value::Null,
+    })
+}
+
+fn setting(post: &OutgoingPost, key: &str) -> Option<String> {
+    post.settings
+        .get(key)
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(String::from)
+}
+
+fn file_name(m: &MediaFile) -> String {
+    m.path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("media")
+        .to_string()
+}
+
+fn file_part(bytes: &[u8], name: &str, mime: &str) -> reqwest::multipart::Part {
+    let part = reqwest::multipart::Part::bytes(bytes.to_vec()).file_name(name.to_string());
+    part.mime_str(mime)
+        .unwrap_or_else(|_| reqwest::multipart::Part::bytes(bytes.to_vec()).file_name(name.to_string()))
+}
+
+fn is_video(m: &MediaFile) -> bool {
+    m.mime.starts_with("video/")
+}
+
+fn page_of(s: &Secrets) -> Result<String, ProviderError> {
+    s.get("pageId")
+        .and_then(Value::as_str)
+        .map(String::from)
+        .ok_or_else(|| {
+            ProviderError::Disconnected(
+                "the stored Facebook sign-in has no Page; reconnect the channel".into(),
+            )
+        })
+}
+
+fn check_photo(m: &MediaFile) -> Result<(), String> {
+    if !PHOTO_TYPES.contains(&m.mime.as_str()) {
+        return Err(format!(
+            "Facebook accepts JPEG, PNG, GIF, BMP and TIFF photos, not {}",
+            m.mime
+        ));
+    }
+    if let Ok(meta) = std::fs::metadata(&m.path)
+        && meta.len() > MAX_PHOTO_BYTES
+    {
+        return Err("Facebook photos can be at most 10 MB".into());
+    }
+    Ok(())
+}
+
+#[async_trait]
+impl Provider for Facebook {
+    fn info(&self) -> ProviderInfo {
+        ProviderInfo {
+            id: ID.into(),
+            name: "Facebook Page".into(),
+            fields: vec![
+                FieldSpec::new("client_id", "Client ID", FieldKind::Text, Some("App ID")),
+                FieldSpec::new(
+                    "client_secret",
+                    "Client secret",
+                    FieldKind::Password,
+                    Some("App secret"),
+                ),
+            ],
+            max_length: MAX_LENGTH,
+            supports_threads: true,
+            supports_media: true,
+            ..Default::default()
+        }
+    }
+
+    /// Postiz runs up to 500 Facebook jobs at once; a desktop app sends a few.
+    fn max_concurrent(&self) -> usize {
+        4
+    }
+
+    fn oauth(&self) -> Option<OAuthSpec> {
+        Some(self.spec())
+    }
+
+    fn platform_scheduling(&self) -> Option<PlatformScheduling> {
+        Some(PlatformScheduling {
+            min_lead_minutes: 10,
+            max_lead_minutes: 30 * 24 * 60,
+        })
+    }
+
+    /// Postiz `FacebookDto`: `url` and `title`. Not ported: `post_type`
+    /// (stories), `text_format_preset_id`, `made_with_ai`.
+    fn settings_fields(&self) -> Vec<SettingField> {
+        vec![
+            SettingField::new("url", "Link", SettingKind::Text).hint(
+                "Shown as a preview card; Facebook ignores it on posts with photos",
+            ),
+            SettingField::new("title", "Video title", SettingKind::Text)
+                .hint("Used only for video posts"),
+        ]
+    }
+
+    fn validate(&self, post: &OutgoingPost, is_reply: bool) -> Result<(), String> {
+        let n = post.content.chars().count();
+        if n > MAX_LENGTH {
+            return Err(format!(
+                "Facebook posts can be at most {MAX_LENGTH} characters (this one has {n})"
+            ));
+        }
+        if post.content.trim().is_empty() && post.media.is_empty() {
+            return Err("the post is empty".into());
+        }
+        let videos: Vec<&MediaFile> = post.media.iter().filter(|m| is_video(m)).collect();
+        if is_reply {
+            if !videos.is_empty() {
+                return Err("Facebook comments can't contain a video".into());
+            }
+            if post.media.len() > 1 {
+                return Err("a Facebook comment can have at most one photo".into());
+            }
+        } else if !videos.is_empty() {
+            if post.media.len() > 1 {
+                return Err("a Facebook post can have one video, or photos, but not both".into());
+            }
+            if videos[0].mime != "video/mp4" {
+                return Err("Facebook videos must be MP4 files".into());
+            }
+        }
+        for m in post.media.iter().filter(|m| !is_video(m)) {
+            check_photo(m)?;
+        }
+        if let Some(link) = setting(post, "url")
+            && !(link.starts_with("https://") || link.starts_with("http://"))
+        {
+            return Err("the link must start with http:// or https://".into());
+        }
+        Ok(())
+    }
+
+    /// Postiz `authenticate`: the code for a short-lived token, then that for
+    /// a long-lived one (fb_exchange_token), stored as valid for 59 days.
+    async fn exchange_code(
+        &self,
+        _ctx: &ProviderContext,
+        spec: &OAuthSpec,
+        app: &AppCredentials,
+        code: &str,
+        _code_verifier: Option<&str>,
+        redirect_uri: &str,
+    ) -> Result<TokenSet, ProviderError> {
+        let secret = app.client_secret().ok_or_else(|| {
+            ProviderError::BadBody("Enter the App secret of your Facebook app".into())
+        })?;
+        let short = self
+            .get(
+                &spec.token_url,
+                &[
+                    ("client_id", app.client_id()),
+                    ("redirect_uri", redirect_uri),
+                    ("client_secret", secret),
+                    ("code", code),
+                ],
+            )
+            .await?;
+        let short = TokenSet::from_json(short)?;
+        let long = self
+            .get(
+                &spec.token_url,
+                &[
+                    ("grant_type", "fb_exchange_token"),
+                    ("client_id", app.client_id()),
+                    ("client_secret", secret),
+                    ("fb_exchange_token", &short.access_token),
+                ],
+            )
+            .await?;
+        let mut long = TokenSet::from_json(long)?;
+        long.refresh_token = None;
+        long.expires_in = Some(TOKEN_DAYS * 24 * 3600);
+        Ok(long)
+    }
+
+    async fn oauth_connect(
+        &self,
+        ctx: &ProviderContext,
+        _app: &AppCredentials,
+        tokens: TokenSet,
+    ) -> Result<Connected, ProviderError> {
+        let token = tokens.access_token.clone();
+        // Postiz `checkScopes(this.scopes, permissions)`.
+        let perms = self
+            .get(&self.graph("/me/permissions"), &[("access_token", &token)])
+            .await?;
+        let granted: Vec<&str> = perms["data"]
+            .as_array()
+            .map(|a| {
+                a.iter()
+                    .filter(|p| p["status"] == "granted")
+                    .filter_map(|p| p["permission"].as_str())
+                    .collect()
+            })
+            .unwrap_or_default();
+        let missing: Vec<&str> = SCOPES
+            .iter()
+            .copied()
+            .filter(|s| !granted.contains(s))
+            .collect();
+        if !missing.is_empty() {
+            return Err(ProviderError::BadBody(format!(
+                "Facebook did not grant {}. Add the permission to your app if needed, then connect again and approve every permission",
+                missing.join(", ")
+            )));
+        }
+        let me = self
+            .get(
+                &self.graph("/me"),
+                &[("fields", "id,name,picture"), ("access_token", &token)],
+            )
+            .await?;
+        let mut secrets = tokens.into_secrets(ctx.now());
+        secrets.insert("userAccessToken".into(), json!(token));
+        Ok(Connected {
+            account: AccountDetails {
+                external_id: me["id"].as_str().unwrap_or_default().into(),
+                name: me["name"].as_str().unwrap_or_default().into(),
+                username: None,
+                avatar_url: me["picture"]["data"]["url"].as_str().map(String::from),
+            },
+            secrets,
+        })
+    }
+
+    fn needs_account_selection(&self) -> bool {
+        true
+    }
+
+    async fn list_accounts(
+        &self,
+        _ctx: &ProviderContext,
+        secrets: &Secrets,
+    ) -> Result<Vec<AccountOption>, ProviderError> {
+        Ok(self
+            .pages(oauth::access_token(secrets)?)
+            .await?
+            .iter()
+            .map(|p| AccountOption {
+                id: p["id"].as_str().unwrap_or_default().into(),
+                name: p["name"].as_str().unwrap_or_default().into(),
+                username: p["username"].as_str().map(String::from),
+                avatar_url: p["picture"]["data"]["url"].as_str().map(String::from),
+            })
+            .collect())
+    }
+
+    /// Postiz `fetchPageInformation`: the chosen Page's own token.
+    async fn select_account(
+        &self,
+        _ctx: &ProviderContext,
+        secrets: &Secrets,
+        account_id: &str,
+    ) -> Result<Connected, ProviderError> {
+        let user_token = oauth::access_token(secrets)?.to_string();
+        let pages = self.pages(&user_token).await?;
+        let page = pages
+            .iter()
+            .find(|p| p["id"].as_str() == Some(account_id))
+            .ok_or_else(|| {
+                ProviderError::BadBody("that Page is not in your Facebook accounts".into())
+            })?;
+        let Some(page_token) = page["access_token"].as_str() else {
+            return Err(ProviderError::BadBody(
+                "Your Facebook user has no permission to manage this Page. Ask a Page admin for full content access, then reconnect the channel".into(),
+            ));
+        };
+        let mut s = secrets.clone();
+        s.insert(oauth::ACCESS_TOKEN.into(), json!(page_token));
+        s.insert("userAccessToken".into(), json!(user_token));
+        s.insert("pageId".into(), json!(account_id));
+        Ok(Connected {
+            account: AccountDetails {
+                external_id: account_id.into(),
+                name: page["name"].as_str().unwrap_or_default().into(),
+                username: page["username"].as_str().map(String::from),
+                avatar_url: page["picture"]["data"]["url"].as_str().map(String::from),
+            },
+            secrets: s,
+        })
+    }
+
+    /// Postiz `refreshToken` returns empty tokens: Facebook sign-ins can't be
+    /// renewed without the person, so the channel needs a reconnect.
+    async fn refresh_with(
+        &self,
+        _ctx: &ProviderContext,
+        _secrets: &Secrets,
+    ) -> Result<Secrets, ProviderError> {
+        Err(ProviderError::Disconnected(
+            "Facebook sign-ins last about 60 days and can't be renewed automatically. Reconnect the Facebook Page channel".into(),
+        ))
+    }
+
+    async fn publish_with(
+        &self,
+        ctx: &ProviderContext,
+        secrets: &Secrets,
+        post: &OutgoingPost,
+    ) -> Result<PublishResult, ProviderError> {
+        let token = oauth::access_token(secrets)?.to_string();
+        let page = page_of(secrets)?;
+        let release = if post.media.first().is_some_and(is_video) {
+            self.publish_video(ctx, secrets, &page, &token, post).await?
+        } else {
+            self.publish_feed(ctx, &page, &token, post).await?
+        };
+        Ok(PublishResult::Done(release))
+    }
+
+    /// Postiz `comment`: a comment on the previous post of the thread, with
+    /// `fields=id,permalink_url`. Postiz sends the photo as `attachment_url`;
+    /// here it goes as multipart `source` (object/comments reference).
+    async fn comment_with(
+        &self,
+        ctx: &ProviderContext,
+        secrets: &Secrets,
+        post: &OutgoingPost,
+        reply_to: &ReplyTo,
+    ) -> Result<PublishResult, ProviderError> {
+        let token = oauth::access_token(secrets)?.to_string();
+        let url = self.graph(&format!("/{}/comments", reply_to.parent.id));
+        let query = [("access_token", token.as_str()), ("fields", "id,permalink_url")];
+        let v: Value = match post.media.first() {
+            None => {
+                let body = json!({ "message": post.content });
+                self.http
+                    .send_json(Effect::Publish, classify, |c| {
+                        c.post(&url).query(&query).json(&body)
+                    })
+                    .await?
+            }
+            Some(m) => {
+                let bytes = ctx.media_bytes(m).await?;
+                let name = file_name(m);
+                self.http
+                    .send_json(Effect::Publish, classify, |c| {
+                        let form = reqwest::multipart::Form::new()
+                            .text("message", post.content.clone())
+                            .part("source", file_part(&bytes, &name, &m.mime));
+                        c.post(&url).query(&query).multipart(form)
+                    })
+                    .await?
+            }
+        };
+        let parent = reply_to.parent.url.clone();
+        Ok(PublishResult::Done(release(&v, |_| parent.clone())?))
+    }
+}

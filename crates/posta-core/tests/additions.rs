@@ -186,8 +186,11 @@ fn registry_lists_builtins_and_mocks_on_request() {
         .map(|p| p.info().id)
         .collect::<Vec<_>>()
     };
-    assert_eq!(ids(false), ["bluesky", "mastodon"]);
-    assert_eq!(ids(true), ["bluesky", "mastodon", "mock", "mock-oauth"]);
+    assert_eq!(ids(false), ["bluesky", "facebook", "mastodon"]);
+    assert_eq!(
+        ids(true),
+        ["bluesky", "facebook", "mastodon", "mock", "mock-oauth"]
+    );
 }
 
 #[tokio::test]
