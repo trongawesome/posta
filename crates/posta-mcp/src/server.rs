@@ -1,13 +1,16 @@
-//! The MCP tools. Each tool is a thin wrapper over one `posta_core::Posta`
-//! method: it parses the assistant's arguments, calls the core and returns
-//! the result as JSON text. No business logic lives here.
+//! The MCP tools. Each tool parses the assistant's arguments, calls
+//! `posta_core::Posta` and returns a small JSON view. Rules about posts
+//! (validation, where a post is sent from, scheduling) live in the core;
+//! this layer adds argument checks, safety confirmations and wording for a
+//! model.
 
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, Duration, Utc};
 use posta_core::{
-    ChannelOverride, LateAction, NewPost, PostMode, PostPatch, PostStatus, Posta, ThreadItem,
+    Channel, ChannelOverride, LateAction, NewPost, PostMode, PostPatch, PostStatus, Posta,
+    ProviderInfo, ThreadItem,
 };
 use rmcp::handler::server::router::tool::ToolRouter;
 use rmcp::handler::server::wrapper::Parameters;
@@ -17,135 +20,240 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+use crate::{time, view};
+
 type ToolResult = Result<CallToolResult, McpError>;
 
 const INSTRUCTIONS: &str = "\
 Posta is the user's local social media scheduler. These tools read and change the \
-user's real posts and channels (connected social accounts).
+user's real posts on their connected social accounts (channels).
 
-Rules:
-- Call list_channels to get channel ids, and list_providers to learn each platform's \
-maximum post length and whether it supports threads and media. Write within those limits.
-- Before scheduling or publishing anything, show the user the exact text, media, \
-channels and time, and get an explicit yes. When unsure, create a draft (mode \"draft\"), \
-which never publishes.
-- Times are RFC 3339 in UTC, for example 2026-12-24T09:00:00Z. Convert the user's local \
-time to UTC and tell them the time back in their own timezone.
-- This server never publishes by itself. Scheduled posts are sent by the Posta desktop \
-app or by `posta daemon`; scheduler_status tells you whether one is running.
-- Before deleting a post, show the user which post (channel, time, text) and get a yes.";
+How to work:
+- Start with list_channels: it returns channel ids, each platform's rules (maximum \
+length and how it counts characters, media and thread support, per-post settings) and \
+the current time in the user's timezone.
+- Write within the platform's limits, then call validate_post to get every problem per \
+channel before saving. create_post checks again.
+- Times are ISO 8601 with an explicit offset, e.g. 2026-12-24T09:00:00+01:00 or \
+2026-12-24T08:00:00Z. A time without an offset is rejected. When the user says a local \
+time, use the timezone list_channels reports unless they name another, and tell them the \
+time back in their own timezone.
+- Before scheduling, show the user the exact text, media, channels and time. When unsure, \
+save a draft (mode \"draft\"), which never publishes.
+- Publishing immediately (mode \"now\", a time less than a minute away, or sending a late \
+post) and deleting a scheduled or published post need the user's explicit yes and \
+confirm: true.
+- This server never publishes by itself: the Posta desktop app or `posta daemon` sends \
+scheduled posts. Results say when neither is running; tell the user.
+- Connecting accounts, platform sign-in and storage bucket setup happen only in the Posta \
+app. If something needs them, tell the user to do it there.";
+
+/// Publishing at or before this long from now counts as "now".
+const IMMEDIATE_SECS: i64 = 60;
 
 fn json_result<T: Serialize>(value: &T) -> ToolResult {
-    let text = serde_json::to_string_pretty(value)
+    let text = serde_json::to_string(value)
         .map_err(|e| McpError::internal_error(format!("could not encode result: {e}"), None))?;
     Ok(CallToolResult::success(vec![ContentBlock::text(text)]))
 }
 
-/// A tool-level error: the assistant sees the message and can correct itself.
+/// A tool-level error: the assistant sees the sentence and can correct itself.
 fn tool_error(message: impl std::fmt::Display) -> ToolResult {
-    Ok(CallToolResult::error(vec![ContentBlock::text(format!(
-        "Error: {message}"
-    ))]))
+    Ok(CallToolResult::error(vec![ContentBlock::text(
+        message.to_string(),
+    )]))
 }
 
-fn parse_time(field: &str, s: &str) -> Result<DateTime<Utc>, String> {
-    DateTime::parse_from_rfc3339(s)
-        .map(|t| t.with_timezone(&Utc))
-        .map_err(|e| {
-            format!(
-                "{field} must be an RFC 3339 time such as 2026-12-24T09:00:00Z (got {s:?}: {e})"
-            )
-        })
+/// A core error as a sentence, with what to do about it where that helps.
+fn core_message(e: &posta_core::Error) -> String {
+    let msg = e.to_string();
+    let hint = match e.code() {
+        "not_found" => " Call list_channels or list_posts for current ids.",
+        "media_host_required" => {
+            " The user has to connect a storage bucket in the Posta app (Settings); this server can't set it up."
+        }
+        "keychain" => " The Posta app may need to be opened once to unlock the keychain.",
+        c if c.starts_with("provider_") => {
+            " If the channel's sign-in expired, the user must reconnect it in the Posta app."
+        }
+        _ => "",
+    };
+    format!("{msg}{hint}")
 }
 
 macro_rules! core {
     ($e:expr) => {
         match $e {
             Ok(v) => v,
-            Err(err) => return tool_error(err),
+            Err(err) => return tool_error(core_message(&err)),
         }
     };
 }
+
+macro_rules! check {
+    ($e:expr) => {
+        match $e {
+            Ok(v) => v,
+            Err(msg) => return tool_error(msg),
+        }
+    };
+}
+
+fn opt_time(field: &str, s: Option<&str>) -> Result<Option<DateTime<Utc>>, String> {
+    s.map(|s| time::parse(field, s)).transpose()
+}
+
+const TIME_RULE: &str = "ISO 8601 with an explicit offset, e.g. 2026-12-24T09:00:00+01:00 or 2026-12-24T08:00:00Z; times without an offset are rejected";
 
 // ---------- tool arguments ----------
 
 #[derive(Debug, Clone, Copy, Deserialize, JsonSchema, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub enum ModeArg {
-    /// Save only; never published until changed. The safe default.
+    /// Save only; never published until changed. The safe choice when unsure.
     Draft,
-    /// Publish at `publishAt`.
+    /// Publish at publishAt.
     Schedule,
-    /// Publish as soon as the Posta scheduler runs.
+    /// Publish as soon as the Posta scheduler runs. Needs confirm: true.
     Now,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct OverrideArg {
-    /// Replacement text for this channel only.
+    /// Text for this channel instead of the shared content.
     #[serde(default)]
     pub content: Option<String>,
-    /// Provider-specific settings for this channel (JSON object).
+    /// This platform's per-post settings as {key: value}; the keys, types, choices and
+    /// required ones are in list_channels (platforms.<platform>.settings).
     #[serde(default)]
-    pub settings: Option<Value>,
+    pub settings: Option<serde_json::Map<String, Value>>,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ThreadItemArg {
-    /// Text of this follow-up post.
+    /// Text of this reply.
     pub content: String,
-    /// Media ids (from import_media or list_media) for this follow-up post.
+    /// Media ids (from import_media or list_media) for this reply.
     #[serde(default)]
     pub media_ids: Vec<String>,
+    /// Minutes to wait after the previous post in the thread is published (default 0).
+    #[serde(default)]
+    #[schemars(range(min = 0, max = 10080))]
+    pub delay_minutes: Option<u32>,
 }
 
+/// The post itself, shared by validate_post and create_post.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
-pub struct CreatePostArgs {
-    /// Channel ids from list_channels. One post is created per channel; they share a groupId.
+pub struct DraftArgs {
+    /// Channel ids from list_channels. One post per channel is created; they share a groupId.
     pub channel_ids: Vec<String>,
-    /// Text of the post.
+    /// Text of the post (plain text). Used for every channel without its own perChannel content.
     pub content: String,
-    /// Optional per-channel overrides, keyed by channel id.
+    /// Per-channel text and settings, keyed by channel id (each key must be in channelIds).
     #[serde(default)]
     pub per_channel: HashMap<String, OverrideArg>,
-    /// Optional follow-up posts, published as a thread (replies) on platforms that support
-    /// threads. Check supportsThreads in list_providers.
+    /// Replies posted after the first post as a thread, in order. Only for platforms with
+    /// supportsThreads.
     #[serde(default)]
     pub thread: Vec<ThreadItemArg>,
     /// Media ids (from import_media or list_media) for the first post.
     #[serde(default)]
     pub media_ids: Vec<String>,
-    /// "draft" (default), "schedule" or "now".
-    #[serde(default)]
-    pub mode: Option<ModeArg>,
-    /// Publish time, RFC 3339 UTC (e.g. 2026-12-24T09:00:00Z). Required for mode "schedule".
-    /// Optional for drafts (planned time).
+    /// When to publish: ISO 8601 with an explicit offset, e.g. 2026-12-24T09:00:00+01:00 or
+    /// 2026-12-24T08:00:00Z. Times without an offset are rejected. Required for mode
+    /// "schedule"; optional for drafts (planned time).
     #[serde(default)]
     pub publish_at: Option<String>,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
-pub struct ListPostsArgs {
-    /// Start of the window, RFC 3339 UTC. Omit for no lower bound.
+pub struct CreatePostArgs {
+    #[serde(flatten)]
+    pub post: DraftArgs,
+    /// "draft" saves without publishing; "schedule" publishes at publishAt; "now" publishes
+    /// immediately and needs confirm: true.
+    pub mode: ModeArg,
+    /// Set to true only after the user explicitly approved publishing right away. Needed for
+    /// mode "now" and for a publishAt less than a minute away or in the past.
     #[serde(default)]
-    pub from: Option<String>,
-    /// End of the window, RFC 3339 UTC. Omit for no upper bound.
-    #[serde(default)]
-    pub to: Option<String>,
-    /// Only posts with this status: draft, scheduled, publishing, published, failed, needs_review.
-    #[serde(default)]
-    pub status: Option<String>,
+    pub confirm: bool,
+}
+
+#[derive(Debug, Clone, Copy, Deserialize, JsonSchema, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum StatusArg {
+    Draft,
+    Scheduled,
+    Publishing,
+    Published,
+    Failed,
+    NeedsReview,
+}
+
+impl From<StatusArg> for PostStatus {
+    fn from(s: StatusArg) -> Self {
+        match s {
+            StatusArg::Draft => PostStatus::Draft,
+            StatusArg::Scheduled => PostStatus::Scheduled,
+            StatusArg::Publishing => PostStatus::Publishing,
+            StatusArg::Published => PostStatus::Published,
+            StatusArg::Failed => PostStatus::Failed,
+            StatusArg::NeedsReview => PostStatus::NeedsReview,
+        }
+    }
+}
+
+fn default_limit() -> usize {
+    25
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
-pub struct IdArgs {
-    /// Post id.
+pub struct ListPostsArgs {
+    /// Start of the window (a post's time is its publishAt, or its creation time for undated
+    /// drafts). ISO 8601 with an explicit offset. Omit for no lower bound.
+    #[serde(default)]
+    pub from: Option<String>,
+    /// End of the window, same format. Omit for no upper bound.
+    #[serde(default)]
+    pub to: Option<String>,
+    /// Only posts with this status.
+    #[serde(default)]
+    pub status: Option<StatusArg>,
+    /// Only posts on this channel.
+    #[serde(default)]
+    pub channel_id: Option<String>,
+    /// Include thread replies as separate items (default false: each first post shows a
+    /// replies count instead).
+    #[serde(default)]
+    pub include_replies: bool,
+    /// Most posts to return (1-100, default 25).
+    #[serde(default = "default_limit")]
+    #[schemars(range(min = 1, max = 100))]
+    pub limit: usize,
+    /// Skip this many posts (use nextOffset from the previous page).
+    #[serde(default)]
+    pub offset: usize,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct PostIdArgs {
+    /// Post id (from list_posts or create_post).
     pub id: String,
+}
+
+#[derive(Debug, Clone, Copy, Deserialize, JsonSchema, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum NewStatusArg {
+    /// Stop it from publishing; it stays saved.
+    Draft,
+    /// Publish at publishAt. Also retries a failed or needs_review post.
+    Scheduled,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -156,43 +264,100 @@ pub struct UpdatePostArgs {
     /// New text.
     #[serde(default)]
     pub content: Option<String>,
-    /// New provider settings (JSON object); replaces the existing settings.
+    /// New per-post settings as {key: value}; replaces all existing settings.
     #[serde(default)]
-    pub settings: Option<Value>,
+    pub settings: Option<serde_json::Map<String, Value>>,
     /// Media ids; replaces all media on the post. An empty list removes all media.
     #[serde(default)]
     pub media_ids: Option<Vec<String>>,
-    /// New publish time, RFC 3339 UTC.
+    /// New publish time (reschedule): ISO 8601 with an explicit offset, e.g.
+    /// 2026-12-24T09:00:00+01:00. Times without an offset are rejected.
     #[serde(default)]
     pub publish_at: Option<String>,
-    /// "draft" (stop it from publishing) or "scheduled" (publish at publishAt).
+    /// "draft" stops it from publishing; "scheduled" publishes it at publishAt.
     #[serde(default)]
-    pub status: Option<String>,
+    pub status: Option<NewStatusArg>,
+    /// Set to true only after the user explicitly approved publishing right away; needed when
+    /// the change would publish it less than a minute from now.
+    #[serde(default)]
+    pub confirm: bool,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct DeletePostArgs {
+    /// Post id.
+    pub id: String,
+    /// Set to true only after the user explicitly approved deleting this post. Needed for
+    /// scheduled, published and needs_review posts.
+    #[serde(default)]
+    pub confirm: bool,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ImportMediaArgs {
-    /// Absolute path of an image or video file on this computer.
+    /// Absolute path of an image or video file on this computer (~ is allowed).
     pub path: String,
 }
 
-#[derive(Debug, Clone, Copy, Deserialize, JsonSchema)]
+fn default_media_limit() -> usize {
+    20
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ListMediaArgs {
+    /// Most items to return (1-100, default 20), newest first.
+    #[serde(default = "default_media_limit")]
+    #[schemars(range(min = 1, max = 100))]
+    pub limit: usize,
+    /// Skip this many items (use nextOffset from the previous page).
+    #[serde(default)]
+    pub offset: usize,
+}
+
+fn default_attention_limit() -> usize {
+    10
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AttentionArgs {
+    /// Most posts to return per group (late, failed, needs_review); 1-50, default 10.
+    #[serde(default = "default_attention_limit")]
+    #[schemars(range(min = 1, max = 50))]
+    pub limit: usize,
+}
+
+#[derive(Debug, Clone, Copy, Deserialize, JsonSchema, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub enum LateActionArg {
-    /// Publish it now.
+    /// Publish it now. Needs confirm: true.
     Send,
-    /// Do not publish it; it goes back to draft.
+    /// Do not publish it; it and the rest of its thread go back to draft.
     Skip,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ResolveLateArgs {
-    /// Post id from list_late_posts.
+    /// Post id from list_posts_needing_attention (late).
     pub id: String,
-    /// "send" or "skip".
+    /// "send" publishes now (needs confirm: true); "skip" turns it back into a draft.
     pub action: LateActionArg,
+    /// Set to true only after the user explicitly approved sending it now.
+    #[serde(default)]
+    pub confirm: bool,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct SettingOptionsArgs {
+    /// Channel id from list_channels.
+    pub channel_id: String,
+    /// The setting's key (from list_channels, platforms.<platform>.settings).
+    pub key: String,
 }
 
 // ---------- server ----------
@@ -203,6 +368,36 @@ pub struct PostaServer {
     tool_router: ToolRouter<Self>,
 }
 
+/// Channels and platform descriptions, loaded once per call.
+struct Lookup {
+    channels: HashMap<String, Channel>,
+    order: Vec<String>,
+    platforms: HashMap<String, ProviderInfo>,
+}
+
+impl Lookup {
+    fn info(&self, channel_id: &str) -> Option<&ProviderInfo> {
+        self.channels
+            .get(channel_id)
+            .and_then(|c| self.platforms.get(&c.provider))
+    }
+
+    fn unknown_channel(&self, id: &str) -> String {
+        let known: Vec<String> = self
+            .order
+            .iter()
+            .take(10)
+            .map(|id| format!("{id} = {}", view::channel_label(&self.channels[id])))
+            .collect();
+        format!(
+            "There is no channel with id {id:?}. Use an id from list_channels: {}.",
+            known.join("; ")
+        )
+    }
+}
+
+const NO_CHANNELS: &str = "No channels are connected yet. Ask the user to connect a social account in the Posta app (Channels, then Connect); accounts can't be connected through this server.";
+
 impl PostaServer {
     pub fn new(posta: Posta) -> Self {
         Self {
@@ -211,76 +406,83 @@ impl PostaServer {
         }
     }
 
+    async fn lookup(&self) -> posta_core::Result<Lookup> {
+        let list = self.posta.channels().await?;
+        let platforms = self
+            .posta
+            .providers()
+            .await
+            .into_iter()
+            .map(|p| (p.id.clone(), p))
+            .collect();
+        Ok(Lookup {
+            order: list.iter().map(|c| c.id.clone()).collect(),
+            channels: list.into_iter().map(|c| (c.id.clone(), c)).collect(),
+            platforms,
+        })
+    }
+
+    async fn bucket_ready(&self) -> bool {
+        matches!(self.posta.media_bucket().await, Ok(Some(_)))
+    }
+
     /// Scheduler state plus a plain-language note for the assistant.
     async fn scheduler_note(&self) -> Value {
         match self.posta.scheduler_status().await {
             Ok(s) => {
                 let note = if s.running {
-                    "A Posta scheduler (the app or `posta daemon`) is running; it checks for due posts about every 15 seconds."
+                    "A Posta scheduler (the app or `posta daemon`) is running; it sends due posts within about 15 seconds."
                 } else {
-                    "No Posta scheduler is running, so nothing will be published until the \
-                     user opens the Posta app or runs `posta daemon`. Tell the user."
+                    "No Posta scheduler is running right now, so posts sent from this computer go out only once the user opens the Posta app or runs `posta daemon`. Tell the user."
                 };
-                json!({ "status": s, "note": note })
+                let mut v =
+                    json!({ "running": s.running, "lateCount": s.late_count, "note": note });
+                if let Some(at) = s.next_post_at {
+                    v["nextPostAt"] = json!(time::utc(at));
+                    v["nextPostAtLocal"] = json!(time::local(at));
+                }
+                v
             }
-            Err(e) => json!({ "error": e.to_string() }),
+            Err(e) => json!({ "error": core_message(&e) }),
         }
     }
-}
 
-#[tool_router]
-impl PostaServer {
-    /// List the user's connected social media channels (accounts). Returns id, provider
-    /// (platform id, matching list_providers), name, username, and whether the channel is
-    /// disabled or needs reconnecting. Use these ids in create_post.
-    #[tool(annotations(
-        title = "List channels",
-        read_only_hint = true,
-        open_world_hint = false
-    ))]
-    async fn list_channels(&self) -> ToolResult {
-        json_result(&core!(self.posta.channels().await))
-    }
-
-    /// List the social platforms Posta supports, with each one's maxLength (maximum characters
-    /// per post), supportsThreads and supportsMedia. Check these before writing a post so it
-    /// fits the platform.
-    #[tool(annotations(
-        title = "List providers",
-        read_only_hint = true,
-        open_world_hint = false
-    ))]
-    async fn list_providers(&self) -> ToolResult {
-        json_result(&self.posta.providers().await)
-    }
-
-    /// Create a post on one or more channels. Modes: "draft" saves it without publishing
-    /// (default; use it whenever you are unsure); "schedule" publishes at publishAt (RFC 3339
-    /// UTC); "now" publishes as soon as possible. IMPORTANT: before using "schedule" or "now",
-    /// show the user the exact text, media, channels and time and get their explicit
-    /// confirmation. Keep content within the platform's maxLength (see list_providers). This
-    /// server does not publish by itself: the result includes scheduler status, and if no
-    /// scheduler is running, tell the user to open the Posta app or run `posta daemon`.
-    #[tool(annotations(
-        title = "Create post",
-        read_only_hint = false,
-        destructive_hint = false,
-        idempotent_hint = false,
-        open_world_hint = true
-    ))]
-    async fn create_post(&self, Parameters(args): Parameters<CreatePostArgs>) -> ToolResult {
+    /// Checks the arguments and builds the core's `NewPost`.
+    fn new_post(&self, look: &Lookup, args: DraftArgs, mode: PostMode) -> Result<NewPost, String> {
+        if look.channels.is_empty() {
+            return Err(NO_CHANNELS.into());
+        }
         if args.channel_ids.is_empty() {
-            return tool_error("channelIds must list at least one channel id (see list_channels)");
+            return Err(
+                "channelIds is empty. Pass at least one channel id from list_channels.".into(),
+            );
         }
-        let mode = args.mode.unwrap_or(ModeArg::Draft);
-        let publish_at = match args.publish_at.as_deref() {
-            Some(s) => Some(core!(parse_time("publishAt", s))),
-            None => None,
-        };
-        if mode == ModeArg::Schedule && publish_at.is_none() {
-            return tool_error("mode \"schedule\" needs publishAt (RFC 3339 UTC)");
+        let mut seen = std::collections::HashSet::new();
+        for id in &args.channel_ids {
+            if !look.channels.contains_key(id) {
+                return Err(look.unknown_channel(id));
+            }
+            if !seen.insert(id) {
+                return Err(format!(
+                    "channelIds lists {id:?} twice; list each channel once."
+                ));
+            }
         }
-        let new_post = NewPost {
+        for key in args.per_channel.keys() {
+            if !args.channel_ids.contains(key) {
+                return Err(format!(
+                    "perChannel has an entry for {key:?}, which is not in channelIds. Key perChannel by the channel ids you post to."
+                ));
+            }
+        }
+        let publish_at = opt_time("publishAt", args.publish_at.as_deref())?;
+        if mode == PostMode::Schedule && publish_at.is_none() {
+            return Err(format!(
+                "mode \"schedule\" needs publishAt ({TIME_RULE}). It is now {} in this computer's timezone.",
+                time::local(Utc::now())
+            ));
+        }
+        Ok(NewPost {
             channel_ids: args.channel_ids,
             content: args.content,
             per_channel: args
@@ -291,7 +493,7 @@ impl PostaServer {
                         id,
                         ChannelOverride {
                             content: o.content,
-                            settings: o.settings,
+                            settings: o.settings.map(Value::Object),
                         },
                     )
                 })
@@ -302,100 +504,545 @@ impl PostaServer {
                 .map(|t| ThreadItem {
                     content: t.content,
                     media: t.media_ids,
-                    ..Default::default()
+                    delay_minutes: t.delay_minutes,
                 })
                 .collect(),
             media: args.media_ids,
-            publish_at,
-            mode: match mode {
-                ModeArg::Draft => PostMode::Draft,
-                ModeArg::Schedule => PostMode::Schedule,
-                ModeArg::Now => PostMode::Now,
+            publish_at: if mode == PostMode::Now {
+                None
+            } else {
+                publish_at
             },
+            mode,
+        })
+    }
+
+    /// Validates `new` for each channel separately, so every channel's
+    /// problem is reported, and predicts where each would be sent from.
+    async fn check_channels(&self, look: &Lookup, new: &NewPost) -> (bool, Vec<Value>) {
+        let mut all_ok = true;
+        let mut out = Vec::new();
+        for cid in &new.channel_ids {
+            let ch = &look.channels[cid];
+            let mut single = new.clone();
+            single.channel_ids = vec![cid.clone()];
+            single.per_channel.retain(|k, _| k == cid);
+            if single.mode == PostMode::Draft {
+                single.mode = if single.publish_at.is_some() {
+                    PostMode::Schedule
+                } else {
+                    PostMode::Now
+                };
+            }
+            let mut problems = Vec::new();
+            if ch.disabled {
+                problems.push(
+                    "This channel is disabled in Posta, so its posts fail. The user can enable it in the Posta app.".to_string(),
+                );
+            }
+            if ch.needs_reconnect {
+                problems.push(
+                    "This channel's sign-in expired. The user must reconnect it in the Posta app before it can post.".to_string(),
+                );
+            }
+            if let Err(e) = self.posta.validate_post(&single).await {
+                problems.push(core_message(&e));
+            }
+            let ov = new.per_channel.get(cid);
+            let content = ov
+                .and_then(|o| o.content.as_deref())
+                .unwrap_or(&new.content);
+            let settings = ov
+                .and_then(|o| o.settings.clone())
+                .unwrap_or_else(|| json!({}));
+            let mut v = json!({
+                "channelId": cid,
+                "channel": view::channel_label(ch),
+                "ok": problems.is_empty(),
+            });
+            if !problems.is_empty() {
+                all_ok = false;
+                v["problems"] = json!(problems);
+            }
+            if let Some(info) = look.info(cid) {
+                v["characters"] = view::characters(info, content, &settings);
+                if !new.thread.is_empty() {
+                    let counts: Vec<Value> = new
+                        .thread
+                        .iter()
+                        .map(|t| view::characters(info, &t.content, &json!({}))["count"].clone())
+                        .collect();
+                    v["threadCharacters"] = Value::Array(counts);
+                }
+                if let Ok(m) = self.posta.predict_send_from(&single).await
+                    && let Some(s) = m.get(cid)
+                {
+                    v["sendFrom"] = json!(s.as_str());
+                    v["sendFromNote"] = json!(view::send_from_note(*s, &info.name));
+                }
+            }
+            out.push(v);
+        }
+        (all_ok, out)
+    }
+
+    /// The other posts of a post's thread on the same channel, in order.
+    async fn thread_of(
+        &self,
+        post: &posta_core::Post,
+    ) -> posta_core::Result<Vec<posta_core::Post>> {
+        let all = self.posta.list_posts(None, None, None).await?;
+        Ok(all
+            .into_iter()
+            .filter(|p| p.group_id == post.group_id)
+            .collect())
+    }
+}
+
+fn immediate_message(at: DateTime<Utc>, what: &str) -> String {
+    let when = if at <= Utc::now() {
+        "is in the past"
+    } else {
+        "is less than a minute away"
+    };
+    format!(
+        "publishAt {} ({}) {when}, so {what} would publish right away. If the user explicitly approved publishing now, call again with confirm: true; otherwise pick a later time. It is now {} in this computer's timezone.",
+        time::utc(at),
+        time::local(at),
+        time::local(Utc::now())
+    )
+}
+
+#[tool_router]
+impl PostaServer {
+    /// Start here. Lists the user's connected social channels (accounts) with their ids and
+    /// state, the rules of each of their platforms (maxLength and how characters are counted,
+    /// text format, thread and media support, whether media needs a storage bucket, and the
+    /// per-post settings with types, choices and which are required), and the current time in
+    /// the user's timezone. Use the ids in validate_post and create_post.
+    #[tool(annotations(
+        title = "List channels and platform rules",
+        read_only_hint = true,
+        open_world_hint = false
+    ))]
+    async fn list_channels(&self) -> ToolResult {
+        let look = core!(self.lookup().await);
+        let now = time::now_view();
+        if look.channels.is_empty() {
+            return json_result(&json!({ "channels": [], "message": NO_CHANNELS, "now": now }));
+        }
+        let bucket = self.bucket_ready().await;
+        let channels: Vec<Value> = look
+            .order
+            .iter()
+            .map(|id| view::channel_view(&look.channels[id]))
+            .collect();
+        let mut platforms = serde_json::Map::new();
+        for c in look.channels.values() {
+            if let Some(info) = look.platforms.get(&c.provider) {
+                platforms
+                    .entry(c.provider.clone())
+                    .or_insert_with(|| view::platform_rules(info, bucket));
+            }
+        }
+        json_result(&json!({ "channels": channels, "platforms": platforms, "now": now }))
+    }
+
+    /// List every platform Posta supports (not only connected ones) with its character limit
+    /// and thread/media support, and whether the user has a channel on it. Use it to tell the
+    /// user which accounts they could connect; connecting happens in the Posta app.
+    #[tool(annotations(
+        title = "List supported platforms",
+        read_only_hint = true,
+        open_world_hint = false
+    ))]
+    async fn list_platforms(&self) -> ToolResult {
+        let look = core!(self.lookup().await);
+        let mut list: Vec<&ProviderInfo> = look.platforms.values().collect();
+        list.sort_by(|a, b| a.name.cmp(&b.name));
+        let out: Vec<Value> = list
+            .into_iter()
+            .map(|p| {
+                json!({
+                    "platform": p.id,
+                    "name": p.name,
+                    "maxLength": p.max_length,
+                    "supportsThreads": p.supports_threads,
+                    "supportsMedia": p.supports_media,
+                    "connectedChannels": look.channels.values().filter(|c| c.provider == p.id).count(),
+                })
+            })
+            .collect();
+        json_result(&json!({
+            "platforms": out,
+            "connectNote": "Accounts are connected in the Posta app (Channels, then Connect).",
+        }))
+    }
+
+    /// Get the valid choices for one per-post setting of a channel, such as TikTok's
+    /// privacy_level, when list_channels marks the setting with optionsFor. May ask the
+    /// platform, so the answer reflects the user's account.
+    #[tool(annotations(
+        title = "Get setting choices",
+        read_only_hint = true,
+        open_world_hint = true
+    ))]
+    async fn get_setting_options(
+        &self,
+        Parameters(args): Parameters<SettingOptionsArgs>,
+    ) -> ToolResult {
+        let look = core!(self.lookup().await);
+        if look.channels.is_empty() {
+            return tool_error(NO_CHANNELS);
+        }
+        let Some(info) = look.info(&args.channel_id) else {
+            return tool_error(look.unknown_channel(&args.channel_id));
         };
-        let posts = core!(self.posta.create_post(new_post).await);
-        let mut out = json!({ "posts": posts });
-        if mode != ModeArg::Draft {
+        let Some(field) = info.settings_fields.iter().find(|f| f.key == args.key) else {
+            let keys: Vec<&str> = info
+                .settings_fields
+                .iter()
+                .map(|f| f.key.as_str())
+                .collect();
+            return tool_error(if keys.is_empty() {
+                format!("{} posts have no settings.", info.name)
+            } else {
+                format!(
+                    "{} has no setting {:?}. Its settings are: {}.",
+                    info.name,
+                    args.key,
+                    keys.join(", ")
+                )
+            });
+        };
+        if let Some(tool) = &field.options_tool {
+            let options = core!(
+                self.posta
+                    .run_provider_tool(&args.channel_id, tool, json!({}))
+                    .await
+            );
+            return json_result(&json!({ "key": field.key, "options": options }));
+        }
+        if field.options.is_empty() {
+            return tool_error(format!(
+                "{} ({}) is a {} setting without a list of choices; any value of that type is accepted.",
+                field.label,
+                field.key,
+                match field.kind {
+                    posta_core::SettingKind::Checkbox => "true/false",
+                    posta_core::SettingKind::Number => "number",
+                    _ => "text",
+                }
+            ));
+        }
+        json_result(&json!({ "key": field.key, "options": field.options }))
+    }
+
+    /// Check a post before saving it, without saving anything. Returns, for each channel, ok
+    /// or every problem in plain language (length, media, required settings, thread support,
+    /// a time in the past, a channel needing reconnection), the character count as the
+    /// platform counts it, and where it would be sent from (this computer or the platform).
+    /// Takes the same post fields as create_post. Times: ISO 8601 with an explicit offset.
+    #[tool(annotations(
+        title = "Validate post",
+        read_only_hint = true,
+        open_world_hint = false
+    ))]
+    async fn validate_post(&self, Parameters(args): Parameters<DraftArgs>) -> ToolResult {
+        let look = core!(self.lookup().await);
+        let new = check!(self.new_post(&look, args, PostMode::Draft));
+        let (ok, channels) = self.check_channels(&look, &new).await;
+        let mut out = json!({ "ok": ok, "channels": channels });
+        if let Some(at) = new.publish_at {
+            out["publishAt"] = json!(time::utc(at));
+            out["publishAtLocal"] = json!(time::local(at));
+        }
+        json_result(&out)
+    }
+
+    /// Create a post on one or more channels, optionally with per-channel text and settings, a
+    /// thread of replies (with delays) and media (import local files with import_media first).
+    /// mode "draft" saves it without publishing; "schedule" publishes at publishAt (ISO 8601
+    /// with an explicit offset; times without one are rejected); "now" publishes immediately and
+    /// needs confirm: true, as does a publishAt less than a minute away. Before "schedule" or
+    /// "now", show the user the exact text, media, channels and time and get a yes. Scheduled
+    /// posts are checked first; if any channel has a problem nothing is saved and every problem
+    /// is returned. This server does not publish: the result says whether the Posta app or
+    /// `posta daemon` is running to send it.
+    #[tool(annotations(
+        title = "Create post",
+        read_only_hint = false,
+        destructive_hint = false,
+        idempotent_hint = false,
+        open_world_hint = true
+    ))]
+    async fn create_post(&self, Parameters(args): Parameters<CreatePostArgs>) -> ToolResult {
+        let look = core!(self.lookup().await);
+        let mode = match args.mode {
+            ModeArg::Draft => PostMode::Draft,
+            ModeArg::Schedule => PostMode::Schedule,
+            ModeArg::Now => PostMode::Now,
+        };
+        if mode == PostMode::Now && args.post.publish_at.is_some() {
+            return tool_error(
+                "mode \"now\" publishes immediately and takes no publishAt. Use mode \"schedule\" to publish at a time.",
+            );
+        }
+        let new = check!(self.new_post(&look, args.post, mode));
+        if !args.confirm {
+            if mode == PostMode::Now {
+                return tool_error(
+                    "mode \"now\" publishes to the user's real account immediately. Show the user the exact text, media and channels, and after they explicitly say yes call again with confirm: true. To publish later, use mode \"schedule\" with publishAt.",
+                );
+            }
+            if mode == PostMode::Schedule
+                && let Some(at) = new.publish_at
+                && at <= Utc::now() + Duration::seconds(IMMEDIATE_SECS)
+            {
+                return tool_error(immediate_message(at, "this post"));
+            }
+        }
+        let (ok, checks) = self.check_channels(&look, &new).await;
+        if mode != PostMode::Draft && !ok {
+            let lines: Vec<String> = checks
+                .iter()
+                .filter(|c| c["ok"] == false)
+                .map(|c| {
+                    format!(
+                        "- {} [{}]: {}",
+                        c["channel"].as_str().unwrap_or_default(),
+                        c["channelId"].as_str().unwrap_or_default(),
+                        c["problems"]
+                            .as_array()
+                            .map(|a| a
+                                .iter()
+                                .filter_map(Value::as_str)
+                                .collect::<Vec<_>>()
+                                .join(" "))
+                            .unwrap_or_default()
+                    )
+                })
+                .collect();
+            return tool_error(format!(
+                "Nothing was saved. Fix these problems and try again (or save it with mode \"draft\"):\n{}",
+                lines.join("\n")
+            ));
+        }
+        let thread_len = new.thread.len();
+        let posts = core!(self.posta.create_post(new).await);
+        let roots: Vec<Value> = posts
+            .iter()
+            .filter(|p| p.parent_id.is_none())
+            .map(|p| {
+                let mut v = view::post_view(p, &look.channels, false);
+                if thread_len > 0 {
+                    v["threadReplies"] = json!(thread_len);
+                }
+                if let Some(c) = checks
+                    .iter()
+                    .find(|c| c["channelId"] == json!(p.channel_id))
+                {
+                    v["characters"] = c["characters"].clone();
+                    if mode == PostMode::Draft && c["ok"] == false {
+                        v["problemsIfScheduled"] = c["problems"].clone();
+                    }
+                }
+                v
+            })
+            .collect();
+        let mut out = json!({
+            "saved": if mode == PostMode::Draft { "draft" } else { "scheduled" },
+            "groupId": posts.first().map(|p| p.group_id.clone()),
+            "posts": roots,
+        });
+        if mode != PostMode::Draft {
             out["scheduler"] = self.scheduler_note().await;
         }
         json_result(&out)
     }
 
-    /// List posts in a time window, RFC 3339 UTC (a post's time is its publishAt, or its
-    /// creation time for undated drafts), optionally filtered by status (draft, scheduled,
-    /// publishing, published, failed, needs_review). Either bound may be omitted, but prefer a
-    /// window, e.g. from now to 30 days ahead for "upcoming posts". Thread replies have a
-    /// parentId.
+    /// List posts in a time window, oldest first, with short previews; paginated (limit,
+    /// offset, nextOffset). Filter by status (e.g. scheduled for "what's coming up", failed for
+    /// problems) and channel. Times: ISO 8601 with an explicit offset; prefer a window such as
+    /// from now to 30 days ahead. Use get_post for a post's full text, thread and attempt log.
     #[tool(annotations(title = "List posts", read_only_hint = true, open_world_hint = false))]
     async fn list_posts(&self, Parameters(args): Parameters<ListPostsArgs>) -> ToolResult {
-        let from = match args.from.as_deref() {
-            Some(s) => Some(core!(parse_time("from", s))),
-            None => None,
-        };
-        let to = match args.to.as_deref() {
-            Some(s) => Some(core!(parse_time("to", s))),
-            None => None,
-        };
-        let status = match args.status.as_deref() {
-            Some(s) => Some(core!(PostStatus::parse(s).ok_or_else(|| format!(
-                "unknown status {s:?}; use draft, scheduled, publishing, published, failed or needs_review"
-            )))),
-            None => None,
-        };
-        json_result(&core!(self.posta.list_posts(from, to, status).await))
+        let from = check!(opt_time("from", args.from.as_deref()));
+        let to = check!(opt_time("to", args.to.as_deref()));
+        if let (Some(f), Some(t)) = (from, to)
+            && f > t
+        {
+            return tool_error("from is after to; swap them.");
+        }
+        let look = core!(self.lookup().await);
+        if let Some(c) = &args.channel_id
+            && !look.channels.contains_key(c)
+        {
+            return tool_error(look.unknown_channel(c));
+        }
+        let limit = args.limit.clamp(1, 100);
+        let posts = core!(
+            self.posta
+                .list_posts(from, to, args.status.map(Into::into))
+                .await
+        );
+        let mut replies: HashMap<String, usize> = HashMap::new();
+        if !args.include_replies {
+            for p in &posts {
+                if p.parent_id.is_some() {
+                    *replies
+                        .entry(format!("{}/{}", p.group_id, p.channel_id))
+                        .or_default() += 1;
+                }
+            }
+        }
+        let matching: Vec<&posta_core::Post> = posts
+            .iter()
+            .filter(|p| args.channel_id.as_ref().is_none_or(|c| &p.channel_id == c))
+            .filter(|p| args.include_replies || p.parent_id.is_none())
+            .collect();
+        let total = matching.len();
+        let page: Vec<Value> = matching
+            .into_iter()
+            .skip(args.offset)
+            .take(limit)
+            .map(|p| {
+                let mut v = view::post_view(p, &look.channels, false);
+                if let Some(n) = replies.get(&format!("{}/{}", p.group_id, p.channel_id)) {
+                    v["threadReplies"] = json!(n);
+                }
+                v
+            })
+            .collect();
+        let mut out = json!({ "total": total, "offset": args.offset, "posts": page });
+        if args.offset + limit < total {
+            out["nextOffset"] = json!(args.offset + limit);
+        }
+        json_result(&out)
     }
 
-    /// Get one post by id, with its status, publish time, media, error and published URL.
+    /// Get one post in full: text, settings, media, status, times (UTC and the user's local
+    /// time), where it is sent from, its URL once published, and, for problems, the error,
+    /// the publish attempt log and what to do next. Also lists the rest of its thread and the
+    /// same post on other channels.
     #[tool(annotations(title = "Get post", read_only_hint = true, open_world_hint = false))]
-    async fn get_post(&self, Parameters(args): Parameters<IdArgs>) -> ToolResult {
-        json_result(&core!(self.posta.get_post(&args.id).await))
+    async fn get_post(&self, Parameters(args): Parameters<PostIdArgs>) -> ToolResult {
+        let post = core!(self.posta.get_post(&args.id).await);
+        let look = core!(self.lookup().await);
+        let mut out = view::post_view(&post, &look.channels, true);
+        if let Some(step) = view::next_step(&post) {
+            out["nextStep"] = json!(step);
+        }
+        let attempts = core!(self.posta.attempts(&post.id).await);
+        if !attempts.is_empty() {
+            let skip = attempts.len().saturating_sub(10);
+            out["attempts"] = json!(
+                attempts
+                    .iter()
+                    .skip(skip)
+                    .map(|(n, outcome, msg)| json!({ "attempt": n, "outcome": outcome, "message": msg }))
+                    .collect::<Vec<_>>()
+            );
+        }
+        let group = core!(self.thread_of(&post).await);
+        let thread: Vec<Value> = group
+            .iter()
+            .filter(|p| p.channel_id == post.channel_id && p.id != post.id)
+            .map(|p| view::post_view(p, &look.channels, false))
+            .collect();
+        if !thread.is_empty() {
+            out["thread"] = json!(thread);
+        }
+        let others: Vec<Value> = group
+            .iter()
+            .filter(|p| p.channel_id != post.channel_id && p.parent_id.is_none())
+            .map(|p| {
+                json!({
+                    "id": p.id,
+                    "channel": look.channels.get(&p.channel_id).map(view::channel_label),
+                    "status": p.status.as_str(),
+                })
+            })
+            .collect();
+        if !others.is_empty() {
+            out["otherChannels"] = json!(others);
+        }
+        json_result(&out)
     }
 
-    /// Change a post that has not been published: its text, settings, media (replaces all),
-    /// publish time, or status ("draft" to stop it publishing, "scheduled" to publish at
-    /// publishAt). Only the fields you pass change. Show the user the change and get a yes
-    /// before scheduling.
+    /// Change a post that has not been published: text, settings (replaces all), media
+    /// (replaces all), publish time (reschedule: ISO 8601 with an explicit offset), or status
+    /// ("draft" stops it publishing; "scheduled" publishes at publishAt and also retries a
+    /// failed or needs_review post). Only the fields you pass change. A change that would
+    /// publish it less than a minute from now needs confirm: true. Show the user the change
+    /// and get a yes first.
     #[tool(annotations(
-        title = "Update post",
+        title = "Update or reschedule post",
         read_only_hint = false,
         destructive_hint = false,
         idempotent_hint = true,
         open_world_hint = true
     ))]
     async fn update_post(&self, Parameters(args): Parameters<UpdatePostArgs>) -> ToolResult {
-        let publish_at = match args.publish_at.as_deref() {
-            Some(s) => Some(core!(parse_time("publishAt", s))),
-            None => None,
-        };
-        let status = match args.status.as_deref() {
-            None => None,
-            Some("draft") => Some(PostStatus::Draft),
-            Some("scheduled") => Some(PostStatus::Scheduled),
-            Some(other) => {
+        let publish_at = check!(opt_time("publishAt", args.publish_at.as_deref()));
+        let current = core!(self.posta.get_post(&args.id).await);
+        if matches!(
+            current.status,
+            PostStatus::Published | PostStatus::Publishing
+        ) {
+            return tool_error(format!(
+                "This post is {} and can't be changed here. {}",
+                current.status.as_str(),
+                view::next_step(&current).unwrap_or_default()
+            ));
+        }
+        let status = args.status.map(|s| match s {
+            NewStatusArg::Draft => PostStatus::Draft,
+            NewStatusArg::Scheduled => PostStatus::Scheduled,
+        });
+        let will_be = status.unwrap_or(current.status);
+        let effective_at = publish_at.or(current.publish_at);
+        if will_be == PostStatus::Scheduled {
+            let Some(at) = effective_at else {
                 return tool_error(format!(
-                    "status can only be set to \"draft\" or \"scheduled\" (got {other:?})"
+                    "To schedule this post it needs a publishAt ({TIME_RULE})."
                 ));
+            };
+            let changes_timing = status == Some(PostStatus::Scheduled) || publish_at.is_some();
+            if changes_timing
+                && !args.confirm
+                && at <= Utc::now() + Duration::seconds(IMMEDIATE_SECS)
+            {
+                return tool_error(immediate_message(at, "this change"));
             }
-        };
+        }
         let patch = PostPatch {
             content: args.content,
-            settings: args.settings,
+            settings: args.settings.map(Value::Object),
             media: args.media_ids,
             publish_at,
             status,
         };
         let post = core!(self.posta.update_post(&args.id, patch).await);
-        let mut out = json!({ "post": post });
-        if status == Some(PostStatus::Scheduled) {
+        let look = core!(self.lookup().await);
+        let mut out = json!({ "post": view::post_view(&post, &look.channels, true) });
+        if let Some(info) = look.info(&post.channel_id) {
+            out["characters"] = view::characters(info, &post.content, &post.settings);
+            if post.status == PostStatus::Scheduled {
+                out["sendFromNote"] = json!(view::send_from_note(post.send_from, &info.name));
+            }
+        }
+        if post.status == PostStatus::Scheduled {
             out["scheduler"] = self.scheduler_note().await;
         }
         json_result(&out)
     }
 
-    /// Delete a post (and the rest of its thread) from Posta. This cannot be undone. Deleting
-    /// a published post only removes Posta's record; it stays live on the platform. A post
-    /// that is being sent right now cannot be deleted. Show the user which post (channel, time,
-    /// text) will be deleted and get confirmation first.
+    /// Delete a post and the rest of its thread from Posta. Cannot be undone. Deleting a
+    /// scheduled post cancels it; deleting a published post only removes Posta's record (it
+    /// stays live on the platform). Scheduled, published and needs_review posts need confirm:
+    /// true after the user approved; drafts and failed posts don't. Show the user which post
+    /// (channel, time, text) first.
     #[tool(annotations(
         title = "Delete post",
         read_only_hint = false,
@@ -403,13 +1050,47 @@ impl PostaServer {
         idempotent_hint = true,
         open_world_hint = false
     ))]
-    async fn delete_post(&self, Parameters(args): Parameters<IdArgs>) -> ToolResult {
+    async fn delete_post(&self, Parameters(args): Parameters<DeletePostArgs>) -> ToolResult {
+        let post = core!(self.posta.get_post(&args.id).await);
+        let look = core!(self.lookup().await);
+        let label = look
+            .channels
+            .get(&post.channel_id)
+            .map(view::channel_label)
+            .unwrap_or_else(|| post.channel_id.clone());
+        let needs_confirm = matches!(
+            post.status,
+            PostStatus::Scheduled | PostStatus::Published | PostStatus::NeedsReview
+        );
+        if needs_confirm && !args.confirm {
+            let when = post
+                .publish_at
+                .map(|t| format!(" for {}", time::local(t)))
+                .unwrap_or_default();
+            let effect = match post.status {
+                PostStatus::Published => {
+                    " Deleting removes only Posta's record; the post stays live on the platform."
+                }
+                PostStatus::Scheduled => " Deleting cancels it.",
+                _ => "",
+            };
+            return tool_error(format!(
+                "This post is {}{when} on {label}: \"{}\".{effect} Show the user this post, and after they explicitly agree call again with confirm: true.",
+                post.status.as_str(),
+                view::preview(&post.content, 80)
+            ));
+        }
         core!(self.posta.delete_post(&args.id).await);
-        json_result(&json!({ "deleted": args.id }))
+        let mut out = json!({ "deleted": args.id, "channel": label, "was": post.status.as_str() });
+        if post.status == PostStatus::Published {
+            out["note"] = json!("Removed from Posta only; it is still live on the platform.");
+        }
+        json_result(&out)
     }
 
-    /// Copy an image or video from an absolute path on this computer into Posta's media
-    /// library. Returns the media item; pass its id in mediaIds of create_post or update_post.
+    /// Copy an image or video from a path on this computer into Posta's media library and
+    /// return its id; pass the id in mediaIds of create_post, validate_post or update_post.
+    /// Check list_media first to reuse a file already imported.
     #[tool(annotations(
         title = "Import media",
         read_only_hint = false,
@@ -418,45 +1099,124 @@ impl PostaServer {
         open_world_hint = false
     ))]
     async fn import_media(&self, Parameters(args): Parameters<ImportMediaArgs>) -> ToolResult {
-        let path = std::path::PathBuf::from(&args.path);
+        let raw = args.path.trim();
+        let path = match raw.strip_prefix("~/") {
+            Some(rest) => match std::env::var_os("HOME") {
+                Some(home) => std::path::PathBuf::from(home).join(rest),
+                None => std::path::PathBuf::from(raw),
+            },
+            None => std::path::PathBuf::from(raw),
+        };
         if !path.is_absolute() {
-            return tool_error(format!("path must be absolute (got {:?})", args.path));
+            return tool_error(format!(
+                "path must be absolute, such as /Users/me/Pictures/photo.jpg (got {raw:?})."
+            ));
         }
-        json_result(&core!(self.posta.import_media(&path).await))
+        if !path.is_file() {
+            return tool_error(format!(
+                "There is no file at {}. Check the path.",
+                path.display()
+            ));
+        }
+        let m = core!(self.posta.import_media(&path).await);
+        json_result(&json!({
+            "id": m.id,
+            "file": path.file_name().map(|f| f.to_string_lossy().into_owned()),
+            "mime": m.mime,
+            "size": m.size,
+            "width": m.width,
+            "height": m.height,
+        }))
     }
 
-    /// List the media library (images and videos already imported), newest first. Reuse these
-    /// ids instead of importing the same file again.
+    /// List the media library (images and videos already imported), newest first, paginated.
     #[tool(annotations(title = "List media", read_only_hint = true, open_world_hint = false))]
-    async fn list_media(&self) -> ToolResult {
-        json_result(&core!(self.posta.list_media().await))
+    async fn list_media(&self, Parameters(args): Parameters<ListMediaArgs>) -> ToolResult {
+        let all = core!(self.posta.list_media().await);
+        let limit = args.limit.clamp(1, 100);
+        let page: Vec<Value> = all
+            .iter()
+            .skip(args.offset)
+            .take(limit)
+            .map(|m| {
+                json!({
+                    "id": m.id,
+                    "mime": m.mime,
+                    "size": m.size,
+                    "width": m.width,
+                    "height": m.height,
+                    "importedAt": time::utc(m.created_at),
+                })
+            })
+            .collect();
+        let mut out = json!({ "total": all.len(), "offset": args.offset, "media": page });
+        if args.offset + limit < all.len() {
+            out["nextOffset"] = json!(args.offset + limit);
+        }
+        json_result(&out)
     }
 
     /// Whether a Posta scheduler (the desktop app or `posta daemon`) is running, when the next
-    /// post is due, and how many posts are late. If none is running, scheduled posts will not
-    /// go out: tell the user to open Posta or run `posta daemon`.
+    /// post is due, how many posts are late, and the current time in the user's timezone. If
+    /// none is running, posts sent from this computer will not go out: tell the user.
     #[tool(annotations(
         title = "Scheduler status",
         read_only_hint = true,
         open_world_hint = false
     ))]
     async fn scheduler_status(&self) -> ToolResult {
-        json_result(&self.scheduler_note().await)
+        let mut out = self.scheduler_note().await;
+        out["now"] = time::now_view();
+        json_result(&out)
     }
 
-    /// List posts whose publish time passed while no scheduler was running and that are
-    /// waiting for a decision. Ask the user, then call resolve_late_post for each.
+    /// What needs the user's decision: late posts (their time passed while no scheduler ran;
+    /// send or skip with resolve_late_post), failed posts and posts needing review (Posta could
+    /// not confirm they were published). Each with its error. Use get_post for the attempt log.
     #[tool(annotations(
-        title = "List late posts",
+        title = "Posts needing attention",
         read_only_hint = true,
         open_world_hint = false
     ))]
-    async fn list_late_posts(&self) -> ToolResult {
-        json_result(&core!(self.posta.late_posts().await))
+    async fn list_posts_needing_attention(
+        &self,
+        Parameters(args): Parameters<AttentionArgs>,
+    ) -> ToolResult {
+        let look = core!(self.lookup().await);
+        let limit = args.limit.clamp(1, 50);
+        let group = |posts: Vec<posta_core::Post>, hint: &str| {
+            json!({
+                "count": posts.len(),
+                "posts": posts.iter().take(limit).map(|p| view::post_view(p, &look.channels, false)).collect::<Vec<_>>(),
+                "whatToDo": hint,
+            })
+        };
+        let late = core!(self.posta.late_posts().await);
+        let failed = core!(
+            self.posta
+                .list_posts(None, None, Some(PostStatus::Failed))
+                .await
+        );
+        let review = core!(
+            self.posta
+                .list_posts(None, None, Some(PostStatus::NeedsReview))
+                .await
+        );
+        let nothing = late.is_empty() && failed.is_empty() && review.is_empty();
+        let mut out = json!({
+            "late": group(late, "Ask the user, then resolve_late_post with \"send\" (and confirm: true) or \"skip\"."),
+            "failed": group(failed, "get_post shows why. Fix it, then update_post with status \"scheduled\" to retry, or delete_post."),
+            "needsReview": group(review, "Ask the user to check the platform; then update_post with status \"scheduled\" to send again, or delete_post with confirm: true if it was published."),
+        });
+        if nothing {
+            out["message"] = json!("Nothing needs attention.");
+        }
+        json_result(&out)
     }
 
-    /// Decide what happens to a late post: "send" publishes it now, "skip" does not publish
-    /// it. Ask the user first; sending publishes to their real account.
+    /// Decide what happens to a late post (from list_posts_needing_attention): "send"
+    /// publishes it now and needs confirm: true after the user approved; "skip" turns it and
+    /// the rest of its thread back into a draft.
     #[tool(annotations(
         title = "Resolve late post",
         read_only_hint = false,
@@ -465,13 +1225,19 @@ impl PostaServer {
         open_world_hint = true
     ))]
     async fn resolve_late_post(&self, Parameters(args): Parameters<ResolveLateArgs>) -> ToolResult {
+        if args.action == LateActionArg::Send && !args.confirm {
+            return tool_error(
+                "\"send\" publishes this post to the user's real account now. Show the user the post, and after they explicitly say yes call again with confirm: true. \"skip\" turns it back into a draft instead.",
+            );
+        }
         let action = match args.action {
             LateActionArg::Send => LateAction::Send,
             LateActionArg::Skip => LateAction::Skip,
         };
-        let result = core!(self.posta.resolve_late(&args.id, action).await);
-        let mut out = json!({ "result": result });
-        if matches!(args.action, LateActionArg::Send) {
+        let post = core!(self.posta.resolve_late(&args.id, action).await);
+        let look = core!(self.lookup().await);
+        let mut out = json!({ "post": view::post_view(&post, &look.channels, false) });
+        if args.action == LateActionArg::Send {
             out["scheduler"] = self.scheduler_note().await;
         }
         json_result(&out)

@@ -6,6 +6,8 @@
 
 mod config;
 mod server;
+mod time;
+mod view;
 
 use std::process::ExitCode;
 

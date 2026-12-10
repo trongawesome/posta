@@ -1,11 +1,24 @@
-//! Spawns the real `posta-mcp` binary and speaks MCP to it over stdio.
+//! Spawns the real `posta-mcp` binary and speaks MCP to it over stdio, with
+//! the mock provider and a temporary data directory. Every tool is called,
+//! including its failure paths.
 
+use std::path::Path;
 use std::process::Stdio;
+use std::sync::Arc;
 use std::time::Duration;
 
+use chrono::{Duration as Span, Utc};
+use posta_core::providers::mock::MockProvider;
+use posta_core::{
+    FileSecretStore, MockClock, NewPost, PostMode, Posta, PostaOptions, ProviderError,
+    ProviderRegistry, SchedulerConfig,
+};
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, Lines};
 use tokio::process::{Child, ChildStdin, ChildStdout, Command};
+
+/// A timezone without daylight saving, so local times are predictable.
+const TZ: &str = "Asia/Ho_Chi_Minh";
 
 struct Client {
     child: Child,
@@ -15,11 +28,12 @@ struct Client {
 }
 
 impl Client {
-    fn spawn(data_dir: &std::path::Path) -> Self {
+    async fn start(data_dir: &Path) -> Self {
         let mut child = Command::new(env!("CARGO_BIN_EXE_posta-mcp"))
             .env("POSTA_DATA_DIR", data_dir)
             .env("POSTA_ENABLE_MOCK", "1")
             .env("POSTA_SECRETS", "file")
+            .env("TZ", TZ)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::inherit())
@@ -28,12 +42,30 @@ impl Client {
             .expect("spawn posta-mcp");
         let stdin = child.stdin.take().unwrap();
         let lines = BufReader::new(child.stdout.take().unwrap()).lines();
-        Self {
+        let mut c = Self {
             child,
             stdin,
             lines,
             next_id: 1,
-        }
+        };
+        let init = c
+            .request(
+                "initialize",
+                json!({
+                    "protocolVersion": "2025-06-18",
+                    "capabilities": {},
+                    "clientInfo": { "name": "posta-mcp-test", "version": "0" }
+                }),
+            )
+            .await;
+        assert_eq!(init["serverInfo"]["name"], "posta");
+        assert!(init["capabilities"]["tools"].is_object());
+        let instructions = init["instructions"].as_str().unwrap();
+        assert!(instructions.contains("confirm: true"), "{instructions}");
+        assert!(instructions.contains("offset"), "{instructions}");
+        c.send(json!({ "jsonrpc": "2.0", "method": "notifications/initialized" }))
+            .await;
+        c
     }
 
     async fn send(&mut self, msg: Value) {
@@ -43,7 +75,8 @@ impl Client {
         self.stdin.flush().await.unwrap();
     }
 
-    async fn request(&mut self, method: &str, params: Value) -> Value {
+    /// Sends a request and returns the whole response message.
+    async fn raw(&mut self, method: &str, params: Value) -> Value {
         let id = self.next_id;
         self.next_id += 1;
         self.send(json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params }))
@@ -57,186 +90,828 @@ impl Client {
             let msg: Value = serde_json::from_str(&line)
                 .unwrap_or_else(|e| panic!("stdout line is not JSON ({e}): {line}"));
             if msg["id"] == json!(id) {
-                assert!(msg.get("error").is_none(), "{method} failed: {msg}");
-                return msg["result"].clone();
+                return msg;
             }
         }
     }
 
-    /// Calls a tool and returns its JSON text payload.
-    async fn call(&mut self, name: &str, arguments: Value) -> Value {
+    async fn request(&mut self, method: &str, params: Value) -> Value {
+        let msg = self.raw(method, params).await;
+        assert!(msg.get("error").is_none(), "{method} failed: {msg}");
+        msg["result"].clone()
+    }
+
+    async fn tool(&mut self, name: &str, arguments: Value) -> (bool, String) {
         let result = self
             .request(
                 "tools/call",
                 json!({ "name": name, "arguments": arguments }),
             )
             .await;
-        let text = result["content"][0]["text"].as_str().unwrap_or_default();
-        assert_ne!(
-            result["isError"],
-            json!(true),
-            "{name} returned an error: {text}"
-        );
-        serde_json::from_str(text)
+        let text = result["content"][0]["text"]
+            .as_str()
+            .unwrap_or_default()
+            .to_string();
+        (result["isError"] == json!(true), text)
+    }
+
+    /// Calls a tool that must succeed and returns its JSON payload.
+    async fn call(&mut self, name: &str, arguments: Value) -> Value {
+        let (is_error, text) = self.tool(name, arguments).await;
+        assert!(!is_error, "{name} returned an error: {text}");
+        serde_json::from_str(&text)
             .unwrap_or_else(|e| panic!("{name} text is not JSON ({e}): {text}"))
+    }
+
+    /// Calls a tool that must fail with a tool error and returns the message.
+    async fn fail(&mut self, name: &str, arguments: Value) -> String {
+        let (is_error, text) = self.tool(name, arguments).await;
+        assert!(is_error, "{name} should have failed but returned: {text}");
+        assert!(
+            serde_json::from_str::<Value>(&text).is_err(),
+            "errors are sentences, not JSON: {text}"
+        );
+        text
+    }
+
+    async fn stop(mut self) {
+        drop(self.stdin);
+        let _ = tokio::time::timeout(Duration::from_secs(10), self.child.wait()).await;
     }
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn draft_post_round_trip_over_stdio() {
-    let dir = tempfile::tempdir().unwrap();
+struct Seed {
+    alice: String,
+    bob: String,
+    failed: String,
+    review: String,
+    published: String,
+    late: String,
+}
 
-    // Connect a mock channel through the core, as the app or CLI would.
-    // SAFETY: set before any other thread reads the environment in this test binary.
-    unsafe {
-        std::env::set_var("POSTA_ENABLE_MOCK", "1");
-        std::env::set_var("POSTA_SECRETS", "file");
+fn now_post(channel: &str, content: &str) -> NewPost {
+    NewPost {
+        channel_ids: vec![channel.into()],
+        content: content.into(),
+        mode: PostMode::Now,
+        ..Default::default()
     }
-    let channel_id = {
-        let posta = posta_core::Posta::open(dir.path()).unwrap();
+}
+
+/// Two mock channels, plus a failed, a needs_review, a published and a late
+/// post, made through the core with a clock one hour in the past (as the app
+/// or daemon would have, earlier).
+async fn seed(dir: &Path) -> Seed {
+    let mock = Arc::new(MockProvider::new());
+    let mut registry = ProviderRegistry::new();
+    registry.register(mock.clone());
+    let start = Utc::now() - Span::hours(1);
+    let posta = Posta::open_with(
+        dir,
+        PostaOptions {
+            clock: Arc::new(MockClock::new(start)),
+            secrets: Box::new(FileSecretStore::new(dir.join("secrets.json"))),
+            registry,
+            config: SchedulerConfig::default(),
+        },
+    )
+    .unwrap();
+    let channel = async |name: &str| {
         let mut fields = serde_json::Map::new();
-        fields.insert("name".into(), json!("tester"));
+        fields.insert("name".into(), json!(name));
         posta.add_channel("mock", fields).await.unwrap().id
     };
+    let alice = channel("Alice").await;
+    let bob = channel("Bob").await;
 
-    let mut client = Client::spawn(dir.path());
+    mock.fail_next(ProviderError::BadBody("the mock refused this post".into()));
+    let failed = posta
+        .create_post(now_post(&alice, "This one fails"))
+        .await
+        .unwrap()[0]
+        .id
+        .clone();
+    posta.tick().await.unwrap();
 
-    let init = client
-        .request(
-            "initialize",
-            json!({
-                "protocolVersion": "2025-06-18",
-                "capabilities": {},
-                "clientInfo": { "name": "posta-mcp-test", "version": "0" }
-            }),
-        )
-        .await;
-    assert_eq!(init["serverInfo"]["name"], "posta");
-    assert!(init["capabilities"]["tools"].is_object());
-    assert!(init["instructions"].as_str().unwrap().contains("draft"));
-    client
-        .send(json!({ "jsonrpc": "2.0", "method": "notifications/initialized" }))
-        .await;
+    mock.fail_next(ProviderError::Unknown("the connection dropped".into()));
+    let review = posta
+        .create_post(now_post(&alice, "Did this one go out?"))
+        .await
+        .unwrap()[0]
+        .id
+        .clone();
+    posta.tick().await.unwrap();
 
-    let tools = client.request("tools/list", json!({})).await;
-    let mut names: Vec<&str> = tools["tools"]
+    let published = posta
+        .create_post(now_post(&bob, "Already live"))
+        .await
+        .unwrap()[0]
+        .id
+        .clone();
+    posta.tick().await.unwrap();
+
+    // Due 40 minutes ago in real time: more than the 10-minute catch-up window.
+    let late = posta
+        .create_post(NewPost {
+            channel_ids: vec![bob.clone()],
+            content: "Missed while the computer was off".into(),
+            mode: PostMode::Schedule,
+            publish_at: Some(start + Span::minutes(20)),
+            ..Default::default()
+        })
+        .await
+        .unwrap()[0]
+        .id
+        .clone();
+
+    for (id, status) in [
+        (&failed, "failed"),
+        (&review, "needs_review"),
+        (&published, "published"),
+        (&late, "scheduled"),
+    ] {
+        assert_eq!(
+            posta.get_post(id).await.unwrap().status.as_str(),
+            status,
+            "seed post {id}"
+        );
+    }
+    Seed {
+        alice,
+        bob,
+        failed,
+        review,
+        published,
+        late,
+    }
+}
+
+fn tool_names(list: &Value) -> Vec<String> {
+    let mut names: Vec<String> = list["tools"]
         .as_array()
         .unwrap()
         .iter()
-        .map(|t| t["name"].as_str().unwrap())
+        .map(|t| t["name"].as_str().unwrap().to_string())
         .collect();
     names.sort();
+    names
+}
+
+fn find<'a>(list: &'a Value, name: &str) -> &'a Value {
+    list["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["name"] == name)
+        .unwrap_or_else(|| panic!("tool {name} listed"))
+}
+
+/// A 1x1 PNG.
+const PNG: &[u8] = &[
+    0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52,
+    0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00, 0x1F, 0x15, 0xC4,
+    0x89, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9C, 0x63, 0x00, 0x01, 0x00, 0x00,
+    0x05, 0x00, 0x01, 0x0D, 0x0A, 0x2D, 0xB4, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4E, 0x44, 0xAE,
+    0x42, 0x60, 0x82,
+];
+
+#[tokio::test(flavor = "multi_thread")]
+async fn every_tool_over_stdio() {
+    let dir = tempfile::tempdir().unwrap();
+    let seed = seed(dir.path()).await;
+    let (alice, bob) = (seed.alice.clone(), seed.bob.clone());
+    let mut c = Client::start(dir.path()).await;
+
+    // ---- tools/list: names, annotations, schemas
+    let tools = c.request("tools/list", json!({})).await;
     assert_eq!(
-        names,
+        tool_names(&tools),
         [
             "create_post",
             "delete_post",
             "get_post",
+            "get_setting_options",
             "import_media",
             "list_channels",
-            "list_late_posts",
             "list_media",
+            "list_platforms",
             "list_posts",
-            "list_providers",
+            "list_posts_needing_attention",
             "resolve_late_post",
             "scheduler_status",
             "update_post",
+            "validate_post",
         ]
     );
-    let delete = tools["tools"]
+    for name in [
+        "list_channels",
+        "list_platforms",
+        "get_setting_options",
+        "validate_post",
+        "list_posts",
+        "get_post",
+        "list_media",
+        "scheduler_status",
+        "list_posts_needing_attention",
+    ] {
+        assert_eq!(
+            find(&tools, name)["annotations"]["readOnlyHint"],
+            true,
+            "{name}"
+        );
+    }
+    assert_eq!(
+        find(&tools, "delete_post")["annotations"]["destructiveHint"],
+        true
+    );
+    for name in [
+        "create_post",
+        "update_post",
+        "import_media",
+        "resolve_late_post",
+    ] {
+        let a = &find(&tools, name)["annotations"];
+        assert_eq!(a["readOnlyHint"], false, "{name}");
+        assert_eq!(a["destructiveHint"], false, "{name}");
+    }
+    let create = find(&tools, "create_post");
+    let schema = &create["inputSchema"];
+    let required: Vec<&str> = schema["required"]
         .as_array()
         .unwrap()
         .iter()
-        .find(|t| t["name"] == "delete_post")
-        .unwrap();
-    assert_eq!(delete["annotations"]["destructiveHint"], true);
-    let create = tools["tools"]
+        .map(|v| v.as_str().unwrap())
+        .collect();
+    for r in ["channelIds", "content", "mode"] {
+        assert!(required.contains(&r), "{required:?}");
+    }
+    let modes: Vec<&str> = schema["$defs"]["ModeArg"]["oneOf"]
         .as_array()
         .unwrap()
         .iter()
-        .find(|t| t["name"] == "create_post")
-        .unwrap();
+        .map(|v| v["const"].as_str().unwrap())
+        .collect();
+    assert_eq!(modes, ["draft", "schedule", "now"]);
     assert!(
-        create["description"]
+        schema["properties"]["publishAt"]["description"]
             .as_str()
             .unwrap()
-            .contains("confirmation")
+            .contains("offset")
     );
-    assert!(create["inputSchema"]["properties"]["channelIds"].is_object());
+    assert!(schema["properties"]["confirm"].is_object());
+    assert!(find(&tools, "delete_post")["inputSchema"]["properties"]["confirm"].is_object());
 
-    let channels = client.call("list_channels", json!({})).await;
-    assert_eq!(channels[0]["id"], json!(channel_id));
-
-    let providers = client.call("list_providers", json!({})).await;
-    let mock = providers
+    // ---- list_channels: channels, platform rules, current time
+    let ch = c.call("list_channels", json!({})).await;
+    let ids: Vec<&str> = ch["channels"]
         .as_array()
         .unwrap()
         .iter()
-        .find(|p| p["id"] == "mock")
-        .expect("mock provider listed");
-    assert!(mock["maxLength"].as_u64().unwrap() > 0);
+        .map(|c| c["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(ids, [alice.as_str(), bob.as_str()]);
+    assert_eq!(ch["channels"][0]["platform"], "mock");
+    assert_eq!(ch["channels"][0]["state"], "ok");
+    let mock = &ch["platforms"]["mock"];
+    assert_eq!(mock["maxLength"], 500);
+    assert_eq!(mock["supportsThreads"], true);
+    assert!(mock["countedAs"].as_str().unwrap().contains("code points"));
+    assert_eq!(ch["now"]["timezone"], TZ);
+    assert!(ch["now"]["local"].as_str().unwrap().ends_with("+07:00"));
+    assert!(ch["now"]["utc"].as_str().unwrap().ends_with('Z'));
 
-    let created = client
+    // ---- list_platforms
+    let pl = c.call("list_platforms", json!({})).await;
+    let m = pl["platforms"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["platform"] == "mock")
+        .unwrap();
+    assert_eq!(m["connectedChannels"], 2);
+    assert!(pl["platforms"].as_array().unwrap().len() > 1);
+    assert!(pl["connectNote"].as_str().unwrap().contains("Posta app"));
+
+    // ---- get_setting_options: errors are readable
+    let e = c
+        .fail(
+            "get_setting_options",
+            json!({ "channelId": alice, "key": "privacy" }),
+        )
+        .await;
+    assert!(e.contains("no settings"), "{e}");
+    let e = c
+        .fail(
+            "get_setting_options",
+            json!({ "channelId": "nope", "key": "x" }),
+        )
+        .await;
+    assert!(e.contains("list_channels") && e.contains(&alice), "{e}");
+
+    // ---- validate_post: per-channel problems, counts, sendFrom
+    let long = "a".repeat(501);
+    let v = c
         .call(
-            "create_post",
+            "validate_post",
             json!({
-                "channelIds": [channel_id],
-                "content": "Hello from the MCP test",
-                "publishAt": "2030-01-02T09:00:00Z"
+                "channelIds": [alice, bob],
+                "content": "Hi 😀",
+                "perChannel": { (bob.clone()): { "content": long } },
+                "thread": [{ "content": "Second part" }],
+                "publishAt": "2030-01-02T09:00:00+07:00"
             }),
         )
         .await;
-    let post = &created["posts"][0];
-    assert_eq!(post["status"], "draft");
-    assert_eq!(post["channelId"], json!(channel_id));
-    let post_id = post["id"].as_str().unwrap().to_string();
-
-    let listed = client
+    assert_eq!(v["ok"], false);
+    assert_eq!(v["publishAtLocal"], "2030-01-02T09:00:00+07:00");
+    assert_eq!(v["publishAt"], "2030-01-02T02:00:00Z");
+    let a = &v["channels"][0];
+    assert_eq!(a["channelId"], json!(alice));
+    assert_eq!(a["ok"], true);
+    assert_eq!(a["characters"]["count"], 4, "{a}");
+    assert_eq!(a["characters"]["max"], 500);
+    assert_eq!(a["threadCharacters"], json!([11]));
+    assert_eq!(a["sendFrom"], "this_computer");
+    let b = &v["channels"][1];
+    assert_eq!(b["ok"], false);
+    assert_eq!(b["characters"]["count"], 501);
+    let problem = b["problems"][0].as_str().unwrap();
+    assert!(problem.contains("at most 500 characters"), "{problem}");
+    // A time in the past is a problem too.
+    let v = c
         .call(
-            "list_posts",
-            json!({ "from": "2030-01-01T00:00:00Z", "to": "2030-01-03T00:00:00Z" }),
+            "validate_post",
+            json!({ "channelIds": [alice], "content": "x", "publishAt": "2001-01-01T00:00:00Z" }),
         )
         .await;
-    let listed = listed.as_array().unwrap();
-    assert_eq!(listed.len(), 1, "{listed:?}");
-    assert_eq!(listed[0]["id"], json!(post_id));
-    assert_eq!(listed[0]["content"], "Hello from the MCP test");
+    assert_eq!(v["ok"], false);
+    assert!(
+        v["channels"][0]["problems"][0]
+            .as_str()
+            .unwrap()
+            .contains("past")
+    );
+    let e = c
+        .fail(
+            "validate_post",
+            json!({ "channelIds": [alice], "content": "x", "perChannel": { (bob.clone()): { "content": "y" } } }),
+        )
+        .await;
+    assert!(
+        e.contains("perChannel") && e.contains("not in channelIds"),
+        "{e}"
+    );
 
-    // "now" makes the post due immediately and reports that no scheduler runs.
-    let now = client
+    // ---- time parsing
+    let e = c
+        .fail(
+            "create_post",
+            json!({ "channelIds": [alice], "content": "x", "mode": "schedule", "publishAt": "2030-01-02T09:00" }),
+        )
+        .await;
+    assert!(e.contains("no timezone offset"), "{e}");
+    assert!(e.contains("2030-01-02T09:00:00+07:00"), "{e}");
+    assert!(e.contains("2030-01-02T09:00:00Z"), "{e}");
+    let e = c
+        .fail(
+            "create_post",
+            json!({ "channelIds": [alice], "content": "x", "mode": "schedule", "publishAt": "2030-01-02" }),
+        )
+        .await;
+    assert!(e.contains("without a time of day"), "{e}");
+    let e = c
+        .fail(
+            "create_post",
+            json!({ "channelIds": [alice], "content": "x", "mode": "schedule", "publishAt": "next friday" }),
+        )
+        .await;
+    assert!(e.contains("ISO 8601"), "{e}");
+    let e = c
+        .fail(
+            "create_post",
+            json!({ "channelIds": [alice], "content": "x", "mode": "schedule" }),
+        )
+        .await;
+    assert!(e.contains("needs publishAt"), "{e}");
+    let e = c
+        .fail("list_posts", json!({ "from": "2030-01-02 10:00" }))
+        .await;
+    assert!(e.contains("from") && e.contains("offset"), "{e}");
+
+    // ---- create_post: schedule on two channels with per-channel text and a thread
+    let created = c
         .call(
             "create_post",
-            json!({ "channelIds": [channel_id], "content": "Right away", "mode": "now" }),
+            json!({
+                "channelIds": [alice, bob],
+                "content": "Launch day",
+                "perChannel": { (bob.clone()): { "content": "Launch day, Bob's version" } },
+                "thread": [{ "content": "More details", "delayMinutes": 30 }],
+                "mode": "schedule",
+                "publishAt": "2030-01-02T09:00:00+07:00"
+            }),
         )
         .await;
-    assert_eq!(now["posts"][0]["status"], "scheduled");
-    assert_eq!(now["scheduler"]["status"]["running"], false);
+    assert_eq!(created["saved"], "scheduled");
+    let posts = created["posts"].as_array().unwrap();
+    assert_eq!(posts.len(), 2);
+    assert_eq!(posts[0]["status"], "scheduled");
+    assert_eq!(posts[0]["publishAt"], "2030-01-02T02:00:00Z");
+    assert_eq!(posts[0]["publishAtLocal"], "2030-01-02T09:00:00+07:00");
+    assert_eq!(posts[0]["threadReplies"], 1);
+    assert_eq!(posts[0]["sendFrom"], "this_computer");
+    assert_eq!(posts[1]["preview"], "Launch day, Bob's version");
+    assert_eq!(created["scheduler"]["running"], false);
     assert!(
-        now["scheduler"]["note"]
+        created["scheduler"]["note"]
             .as_str()
             .unwrap()
             .contains("posta daemon")
     );
+    let launch_alice = posts[0]["id"].as_str().unwrap().to_string();
 
-    // A bad argument comes back as a tool error, not a crash.
-    let bad = client
-        .request(
-            "tools/call",
-            json!({ "name": "create_post", "arguments": {
-                "channelIds": [channel_id], "content": "x", "mode": "schedule"
-            }}),
+    // A scheduled post with a problem on one channel saves nothing.
+    let before = c
+        .call("list_posts", json!({ "includeReplies": true }))
+        .await["total"]
+        .clone();
+    let e = c
+        .fail(
+            "create_post",
+            json!({
+                "channelIds": [alice, bob],
+                "content": "ok",
+                "perChannel": { (bob.clone()): { "content": long } },
+                "mode": "schedule",
+                "publishAt": "2030-01-03T09:00:00Z"
+            }),
         )
         .await;
-    assert_eq!(bad["isError"], true);
+    assert!(e.starts_with("Nothing was saved"), "{e}");
     assert!(
-        bad["content"][0]["text"]
+        e.contains(&bob) && !e.contains(&format!("[{alice}]")),
+        "{e}"
+    );
+    let after = c
+        .call("list_posts", json!({ "includeReplies": true }))
+        .await["total"]
+        .clone();
+    assert_eq!(before, after);
+
+    // Unknown channel, empty channel list, duplicate.
+    let e = c
+        .fail(
+            "create_post",
+            json!({ "channelIds": ["nope"], "content": "x", "mode": "draft" }),
+        )
+        .await;
+    assert!(
+        e.contains("There is no channel") && e.contains("Alice (mock)"),
+        "{e}"
+    );
+    let e = c
+        .fail(
+            "create_post",
+            json!({ "channelIds": [], "content": "x", "mode": "draft" }),
+        )
+        .await;
+    assert!(e.contains("at least one channel"), "{e}");
+    // A bad enum value is rejected by the schema with the valid choices.
+    let bad = c
+        .raw(
+            "tools/call",
+            json!({ "name": "create_post", "arguments": { "channelIds": [alice], "content": "x", "mode": "later" } }),
+        )
+        .await;
+    let msg = bad.to_string();
+    assert!(msg.contains("later") && msg.contains("schedule"), "{msg}");
+
+    // ---- confirm guard for publishing now
+    let e = c
+        .fail(
+            "create_post",
+            json!({ "channelIds": [alice], "content": "Right away", "mode": "now" }),
+        )
+        .await;
+    assert!(e.contains("confirm: true"), "{e}");
+    let soon = (Utc::now() + Span::seconds(20)).to_rfc3339();
+    let e = c
+        .fail(
+            "create_post",
+            json!({ "channelIds": [alice], "content": "Soon", "mode": "schedule", "publishAt": soon }),
+        )
+        .await;
+    assert!(
+        e.contains("less than a minute away") && e.contains("confirm: true"),
+        "{e}"
+    );
+    let e = c
+        .fail(
+            "create_post",
+            json!({ "channelIds": [alice], "content": "x", "mode": "now", "publishAt": soon, "confirm": true }),
+        )
+        .await;
+    assert!(e.contains("takes no publishAt"), "{e}");
+    let now = c
+        .call(
+            "create_post",
+            json!({ "channelIds": [alice], "content": "Right away", "mode": "now", "confirm": true }),
+        )
+        .await;
+    assert_eq!(now["posts"][0]["status"], "scheduled");
+    let now_id = now["posts"][0]["id"].as_str().unwrap().to_string();
+
+    // ---- drafts are saved even with problems, which are reported
+    let draft = c
+        .call(
+            "create_post",
+            json!({ "channelIds": [bob], "content": long, "mode": "draft" }),
+        )
+        .await;
+    assert_eq!(draft["saved"], "draft");
+    assert_eq!(draft["posts"][0]["status"], "draft");
+    assert!(
+        draft["posts"][0]["problemsIfScheduled"][0]
             .as_str()
             .unwrap()
-            .contains("publishAt")
+            .contains("500")
     );
+    let draft_id = draft["posts"][0]["id"].as_str().unwrap().to_string();
+    assert!(draft.get("scheduler").is_none());
 
-    drop(client.stdin);
-    let _ = tokio::time::timeout(Duration::from_secs(10), client.child.wait()).await;
+    // ---- import_media and list_media
+    let e = c
+        .fail("import_media", json!({ "path": "relative/photo.png" }))
+        .await;
+    assert!(e.contains("absolute"), "{e}");
+    let e = c
+        .fail(
+            "import_media",
+            json!({ "path": dir.path().join("missing.png") }),
+        )
+        .await;
+    assert!(e.contains("There is no file"), "{e}");
+    let png = dir.path().join("photo.png");
+    std::fs::write(&png, PNG).unwrap();
+    let media = c.call("import_media", json!({ "path": png })).await;
+    assert_eq!(media["mime"], "image/png");
+    assert_eq!(media["file"], "photo.png");
+    let media_id = media["id"].as_str().unwrap().to_string();
+    let lm = c.call("list_media", json!({ "limit": 5 })).await;
+    assert_eq!(lm["total"], 1);
+    assert_eq!(lm["media"][0]["id"], json!(media_id));
+    assert!(lm.get("nextOffset").is_none());
+    let with_media = c
+        .call(
+            "create_post",
+            json!({ "channelIds": [alice], "content": "With a photo", "mediaIds": [media_id], "mode": "draft" }),
+        )
+        .await;
+    assert_eq!(with_media["posts"][0]["mediaCount"], 1);
+    let e = c
+        .fail(
+            "create_post",
+            json!({ "channelIds": [alice], "content": "x", "mediaIds": ["no-such-media"], "mode": "schedule", "publishAt": "2030-01-03T09:00:00Z" }),
+        )
+        .await;
+    assert!(e.contains("no-such-media"), "{e}");
+
+    // ---- list_posts: window, filters, replies, pagination
+    let window = c
+        .call(
+            "list_posts",
+            json!({ "from": "2030-01-02T08:00:00+07:00", "to": "2030-01-02T10:00:00+07:00" }),
+        )
+        .await;
+    assert_eq!(window["total"], 2, "{window}");
+    assert_eq!(window["posts"][0]["threadReplies"], 1);
+    let with_replies = c
+        .call(
+            "list_posts",
+            json!({ "from": "2030-01-02T01:00:00Z", "to": "2030-01-02T03:00:00Z", "includeReplies": true }),
+        )
+        .await;
+    assert_eq!(with_replies["total"], 4);
+    let page = c
+        .call(
+            "list_posts",
+            json!({ "status": "scheduled", "channelId": alice, "limit": 1 }),
+        )
+        .await;
+    assert_eq!(page["posts"].as_array().unwrap().len(), 1);
+    assert_eq!(page["nextOffset"], 1);
+    assert!(page["total"].as_u64().unwrap() >= 2);
+    let page2 = c
+        .call(
+            "list_posts",
+            json!({ "status": "scheduled", "channelId": alice, "limit": 1, "offset": 1 }),
+        )
+        .await;
+    assert_ne!(page2["posts"][0]["id"], page["posts"][0]["id"]);
+    let bad_status = c
+        .raw(
+            "tools/call",
+            json!({ "name": "list_posts", "arguments": { "status": "pending" } }),
+        )
+        .await;
+    assert!(
+        bad_status.to_string().contains("needs_review"),
+        "{bad_status}"
+    );
+    let e = c
+        .fail(
+            "list_posts",
+            json!({ "from": "2030-01-03T00:00:00Z", "to": "2030-01-02T00:00:00Z" }),
+        )
+        .await;
+    assert!(e.contains("swap"), "{e}");
+
+    // ---- get_post: full text, thread, other channels; attempt log for failures
+    let got = c.call("get_post", json!({ "id": launch_alice })).await;
+    assert_eq!(got["content"], "Launch day");
+    assert_eq!(got["channel"], "Alice (mock)");
+    assert_eq!(
+        got["thread"][0]["publishAtLocal"],
+        "2030-01-02T09:30:00+07:00"
+    );
+    assert_eq!(got["otherChannels"][0]["channel"], "Bob (mock)");
+    let failed = c.call("get_post", json!({ "id": seed.failed })).await;
+    assert_eq!(failed["status"], "failed");
+    assert!(failed["error"].as_str().unwrap().contains("mock refused"));
+    assert_eq!(failed["attempts"][0]["outcome"], "failed");
+    assert!(failed["nextStep"].as_str().unwrap().contains("update_post"));
+    let e = c.fail("get_post", json!({ "id": "nope" })).await;
+    assert!(e.contains("Could not find post nope"), "{e}");
+
+    // ---- list_posts_needing_attention
+    let att = c.call("list_posts_needing_attention", json!({})).await;
+    assert_eq!(att["late"]["count"], 1);
+    assert_eq!(att["late"]["posts"][0]["id"], json!(seed.late));
+    assert_eq!(att["failed"]["count"], 1);
+    assert_eq!(att["needsReview"]["count"], 1);
+    assert_eq!(att["needsReview"]["posts"][0]["id"], json!(seed.review));
+    assert!(att.get("message").is_none());
+
+    // ---- scheduler_status
+    let st = c.call("scheduler_status", json!({})).await;
+    assert_eq!(st["running"], false);
+    assert_eq!(st["lateCount"], 1);
+    assert!(st["now"]["local"].as_str().unwrap().ends_with("+07:00"));
+
+    // ---- resolve_late_post: send needs confirm; skip makes a draft
+    let e = c
+        .fail(
+            "resolve_late_post",
+            json!({ "id": seed.late, "action": "send" }),
+        )
+        .await;
+    assert!(e.contains("confirm: true"), "{e}");
+    let skipped = c
+        .call(
+            "resolve_late_post",
+            json!({ "id": seed.late, "action": "skip" }),
+        )
+        .await;
+    assert_eq!(skipped["post"]["status"], "draft");
+    let e = c
+        .fail(
+            "resolve_late_post",
+            json!({ "id": seed.late, "action": "send", "confirm": true }),
+        )
+        .await;
+    assert!(e.contains("not scheduled"), "{e}");
+
+    // ---- update_post: reschedule, edit, guard, refusals
+    let moved = c
+        .call(
+            "update_post",
+            json!({ "id": launch_alice, "publishAt": "2030-02-01T18:00:00+07:00" }),
+        )
+        .await;
+    assert_eq!(moved["post"]["publishAtLocal"], "2030-02-01T18:00:00+07:00");
+    assert_eq!(moved["post"]["status"], "scheduled");
+    assert!(moved["scheduler"].is_object());
+    let e = c
+        .fail(
+            "update_post",
+            json!({ "id": launch_alice, "content": "b".repeat(600) }),
+        )
+        .await;
+    assert!(e.contains("500 characters"), "{e}");
+    let e = c
+        .fail(
+            "update_post",
+            json!({ "id": launch_alice, "publishAt": "2001-01-01T00:00:00Z" }),
+        )
+        .await;
+    assert!(
+        e.contains("in the past") && e.contains("confirm: true"),
+        "{e}"
+    );
+    let e = c
+        .fail(
+            "update_post",
+            json!({ "id": launch_alice, "publishAt": "2030-02-01 18:00" }),
+        )
+        .await;
+    assert!(e.contains("no timezone offset"), "{e}");
+    let edited = c
+        .call(
+            "update_post",
+            json!({ "id": launch_alice, "content": "Launch day 😀", "status": "draft" }),
+        )
+        .await;
+    assert_eq!(edited["post"]["status"], "draft");
+    assert_eq!(edited["characters"]["count"], 12);
+    // Retrying a failed post at its old (past) time is "publish now".
+    let e = c
+        .fail(
+            "update_post",
+            json!({ "id": seed.failed, "status": "scheduled" }),
+        )
+        .await;
+    assert!(e.contains("confirm: true"), "{e}");
+    let retried = c
+        .call(
+            "update_post",
+            json!({ "id": seed.failed, "status": "scheduled", "publishAt": "2030-03-01T09:00:00Z" }),
+        )
+        .await;
+    assert_eq!(retried["post"]["status"], "scheduled");
+    let e = c
+        .fail(
+            "update_post",
+            json!({ "id": seed.published, "content": "changed" }),
+        )
+        .await;
+    assert!(e.contains("published") && e.contains("platform"), "{e}");
+    let e = c
+        .fail(
+            "update_post",
+            json!({ "id": draft_id, "status": "scheduled" }),
+        )
+        .await;
+    assert!(e.contains("needs a publishAt"), "{e}");
+
+    // ---- delete_post: confirm for scheduled/published/needs_review only
+    let e = c.fail("delete_post", json!({ "id": now_id })).await;
+    assert!(
+        e.contains("scheduled") && e.contains("Right away") && e.contains("confirm: true"),
+        "{e}"
+    );
+    let del = c
+        .call("delete_post", json!({ "id": now_id, "confirm": true }))
+        .await;
+    assert_eq!(del["deleted"], json!(now_id));
+    assert_eq!(del["was"], "scheduled");
+    let e = c.fail("delete_post", json!({ "id": seed.published })).await;
+    assert!(e.contains("stays live"), "{e}");
+    let del = c
+        .call(
+            "delete_post",
+            json!({ "id": seed.published, "confirm": true }),
+        )
+        .await;
+    assert!(del["note"].as_str().unwrap().contains("still live"));
+    let e = c.fail("delete_post", json!({ "id": seed.review })).await;
+    assert!(e.contains("needs_review"), "{e}");
+    let del = c.call("delete_post", json!({ "id": draft_id })).await;
+    assert_eq!(del["was"], "draft");
+    let e = c.fail("delete_post", json!({ "id": draft_id })).await;
+    assert!(e.contains("Could not find"), "{e}");
+
+    c.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn no_channels_points_to_the_app() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut c = Client::start(dir.path()).await;
+    let ch = c.call("list_channels", json!({})).await;
+    assert_eq!(ch["channels"], json!([]));
+    assert!(ch["message"].as_str().unwrap().contains("Posta app"));
+    let e = c
+        .fail(
+            "create_post",
+            json!({ "channelIds": ["x"], "content": "x", "mode": "draft" }),
+        )
+        .await;
+    assert!(
+        e.contains("No channels are connected") && e.contains("Posta app"),
+        "{e}"
+    );
+    let e = c
+        .fail(
+            "validate_post",
+            json!({ "channelIds": ["x"], "content": "x" }),
+        )
+        .await;
+    assert!(e.contains("No channels are connected"), "{e}");
+    let att = c.call("list_posts_needing_attention", json!({})).await;
+    assert_eq!(att["message"], "Nothing needs attention.");
+    let lm = c.call("list_media", json!({})).await;
+    assert_eq!(lm["total"], 0);
+    c.stop().await;
 }
 
 #[test]

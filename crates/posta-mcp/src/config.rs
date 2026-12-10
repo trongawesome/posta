@@ -49,9 +49,11 @@ pub fn render(client: Client, exe: &Path, data_dir: Option<&str>) -> String {
                 .map(|d| format!(" --env POSTA_DATA_DIR={}", shell_quote(d)))
                 .unwrap_or_default();
             let json = server_json(&exe, data_dir, "mcpServers");
+            // `--env` takes several values, so a name right after it would be
+            // read as one more; `--transport stdio` separates them.
             format!(
                 "# Register Posta with Claude Code (available in every project):\n\
-                 claude mcp add --scope user{env_flag} posta -- {cmd}\n\
+                 claude mcp add --scope user{env_flag} --transport stdio posta -- {cmd}\n\
                  \n\
                  # Or, for one project only, put this in .mcp.json at the project root:\n\
                  {json}\n",
@@ -67,7 +69,7 @@ pub fn render(client: Client, exe: &Path, data_dir: Option<&str>) -> String {
                 .unwrap_or_default();
             format!(
                 "# Register Posta with Codex:\n\
-                 codex mcp add{env_flag} posta -- {cmd}\n\
+                 codex mcp add posta{env_flag} -- {cmd}\n\
                  \n\
                  # Or add this to ~/.codex/config.toml:\n\
                  [mcp_servers.posta]\n\
@@ -90,7 +92,7 @@ pub fn render(client: Client, exe: &Path, data_dir: Option<&str>) -> String {
 }
 
 fn server_json(exe: &str, data_dir: Option<&str>, key: &str) -> String {
-    let mut server = serde_json::json!({ "command": exe, "args": [] });
+    let mut server = serde_json::json!({ "type": "stdio", "command": exe, "args": [] });
     if let Some(d) = data_dir {
         server["env"] = serde_json::json!({ "POSTA_DATA_DIR": d });
     }
@@ -111,8 +113,18 @@ mod tests {
     #[test]
     fn claude_snippet_uses_absolute_path() {
         let out = render(Client::Claude, Path::new("/opt/posta/posta-mcp"), None);
-        assert!(out.contains("claude mcp add --scope user posta -- /opt/posta/posta-mcp"));
+        assert!(out.contains(
+            "claude mcp add --scope user --transport stdio posta -- /opt/posta/posta-mcp"
+        ));
         assert!(out.contains("\"command\": \"/opt/posta/posta-mcp\""));
+    }
+
+    #[test]
+    fn claude_env_flag_does_not_swallow_the_name() {
+        let out = render(Client::Claude, Path::new("/x/posta-mcp"), Some("/data"));
+        assert!(out.contains(
+            "claude mcp add --scope user --env POSTA_DATA_DIR=/data --transport stdio posta -- /x/posta-mcp"
+        ));
     }
 
     #[test]
@@ -121,7 +133,7 @@ mod tests {
         assert!(out.contains("[mcp_servers.posta]"));
         assert!(out.contains("command = \"/x/posta-mcp\""));
         assert!(out.contains("env = { POSTA_DATA_DIR = \"/data\" }"));
-        assert!(out.contains("codex mcp add --env POSTA_DATA_DIR=/data posta -- /x/posta-mcp"));
+        assert!(out.contains("codex mcp add posta --env POSTA_DATA_DIR=/data -- /x/posta-mcp"));
     }
 
     #[test]
@@ -130,5 +142,6 @@ mod tests {
         let json: String = out.lines().filter(|l| !l.starts_with('#')).collect();
         let v: serde_json::Value = serde_json::from_str(&json).unwrap();
         assert_eq!(v["mcpServers"]["posta"]["command"], "/x/posta-mcp");
+        assert_eq!(v["mcpServers"]["posta"]["type"], "stdio");
     }
 }

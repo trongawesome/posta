@@ -141,7 +141,31 @@ Every command accepts `--json` for machine-readable output and `--data-dir <fold
 
 ## Connecting an AI assistant (MCP)
 
-`posta-mcp` is a [Model Context Protocol](https://modelcontextprotocol.io) server that talks to the assistant over standard input and output. It gives the assistant tools to list channels and platforms, create, list, update and delete posts, import and list media, and check the scheduler and late posts. The assistant can schedule posts, but they are only published while the desktop app or `posta daemon` is running.
+`posta-mcp` is a [Model Context Protocol](https://modelcontextprotocol.io) server that talks to the assistant over standard input and output. It works on the same data as the desktop app. The assistant can draft, check, schedule, edit, reschedule and delete posts; it never publishes by itself. Posts are only sent while the desktop app or `posta daemon` is running, and tool results say when neither is.
+
+Tools:
+
+| Tool | What it does |
+|---|---|
+| `list_channels` | Connected channels, each platform's rules (character limit and how it counts, text format, threads, media, storage bucket, per-post settings) and the current time in your timezone |
+| `list_platforms` | Every supported platform and whether you have a channel on it |
+| `get_setting_options` | Valid choices for a per-post setting that depends on the account (for example TikTok privacy) |
+| `validate_post` | Checks a post without saving it: every problem per channel, character counts, and whether it is sent from this computer or by the platform |
+| `create_post` | Creates a draft or scheduled post on several channels, with per-channel text and settings, media and a thread of replies with delays |
+| `list_posts` | Posts in a time window, filtered by status or channel, with short previews and pages |
+| `get_post` | One post in full, with its thread, the publish attempt log and what to do next |
+| `update_post` | Edits or reschedules a post that has not been published, or retries a failed one |
+| `delete_post` | Deletes a post and its thread |
+| `import_media`, `list_media` | Adds a file from your computer to the media library; lists the library |
+| `scheduler_status` | Whether the app or daemon is running, the next post and late posts |
+| `list_posts_needing_attention` | Late, failed and needs-review posts |
+| `resolve_late_post` | Sends a late post now or turns it back into a draft |
+
+Rules the server enforces:
+
+- Times must carry a timezone offset (`2026-12-24T09:00:00+01:00` or `2026-12-24T08:00:00Z`). A time without one is rejected, and the error suggests the same time in your computer's timezone.
+- Publishing right away (mode `now`, a time less than a minute away, or sending a late post) and deleting a scheduled, published or needs-review post need `confirm: true`, which the assistant should only send after you said yes.
+- Connecting accounts, signing in to platforms and setting up a storage bucket are only possible in the desktop app. The server never returns credentials.
 
 Build it (see above), then ask it for the exact setup for your assistant. It prints commands that contain the full path to the program you ran:
 
@@ -157,14 +181,15 @@ Example output, for a copy at `/usr/local/bin/posta-mcp`:
 
 ```text
 # Register Posta with Claude Code (available in every project):
-claude mcp add --scope user posta -- /usr/local/bin/posta-mcp
+claude mcp add --scope user --transport stdio posta -- /usr/local/bin/posta-mcp
 
 # Or, for one project only, put this in .mcp.json at the project root:
 {
   "mcpServers": {
     "posta": {
       "args": [],
-      "command": "/usr/local/bin/posta-mcp"
+      "command": "/usr/local/bin/posta-mcp",
+      "type": "stdio"
     }
   }
 }
@@ -191,7 +216,8 @@ args = []
   "mcpServers": {
     "posta": {
       "args": [],
-      "command": "/usr/local/bin/posta-mcp"
+      "command": "/usr/local/bin/posta-mcp",
+      "type": "stdio"
     }
   }
 }
