@@ -287,19 +287,25 @@ async fn every_tool_over_stdio() {
     assert_eq!(
         tool_names(&tools),
         [
+            "copy_post",
             "create_post",
             "delete_post",
             "get_post",
             "get_setting_options",
             "import_media",
             "list_channels",
+            "list_library",
             "list_media",
             "list_platforms",
             "list_posts",
             "list_posts_needing_attention",
+            "list_recurring_posts",
             "resolve_late_post",
             "scheduler_status",
+            "set_post_tags",
+            "stop_recurring_post",
             "update_post",
+            "update_recurring_post",
             "validate_post",
         ]
     );
@@ -313,6 +319,8 @@ async fn every_tool_over_stdio() {
         "list_media",
         "scheduler_status",
         "list_posts_needing_attention",
+        "list_recurring_posts",
+        "list_library",
     ] {
         assert_eq!(
             find(&tools, name)["annotations"]["readOnlyHint"],
@@ -930,6 +938,101 @@ async fn no_channels_points_to_the_app() {
     assert_eq!(att["message"], "Nothing needs attention.");
     let lm = c.call("list_media", json!({})).await;
     assert_eq!(lm["total"], 0);
+    c.stop().await;
+}
+
+/// Recurring posts, tags, copies and the library (additions 0.5).
+#[tokio::test(flavor = "multi_thread")]
+async fn recurring_posts_tags_copies_and_library_over_stdio() {
+    let dir = tempfile::tempdir().unwrap();
+    let seed = seed(dir.path()).await;
+    let mut c = Client::start(dir.path()).await;
+    let first = (Utc::now() + Span::days(2)).to_rfc3339();
+
+    let made = c
+        .call(
+            "create_post",
+            json!({
+                "channelIds": [seed.alice],
+                "content": "Weekly tip",
+                "publishAt": first,
+                "mode": "schedule",
+                "repeat": { "kind": "weekly", "weekdays": [0, 3] },
+                "tags": ["Tips"],
+            }),
+        )
+        .await;
+    assert_eq!(made["saved"], "recurring", "{made}");
+    let sid = made["recurringPost"]["id"].as_str().unwrap().to_string();
+    assert_eq!(made["posts"][0]["tags"][0], "Tips");
+    assert_eq!(made["posts"][0]["recurringPostId"], json!(sid));
+    let e = c
+        .fail(
+            "create_post",
+            json!({
+                "channelIds": [seed.alice],
+                "content": "x",
+                "mode": "draft",
+                "repeat": { "kind": "monthly" },
+            }),
+        )
+        .await;
+    assert!(e.contains("repeat needs mode"), "{e}");
+
+    let list = c.call("list_recurring_posts", json!({})).await;
+    assert_eq!(
+        list["recurringPosts"][0]["repeats"],
+        "every Monday, Thursday"
+    );
+    let tagged = c.call("list_posts", json!({ "tag": "tips" })).await;
+    assert_eq!(tagged["total"], 1, "{tagged}");
+
+    let changed = c
+        .call(
+            "update_recurring_post",
+            json!({ "id": sid, "content": "Weekly tip, edited", "repeat": { "kind": "days", "every": 1 } }),
+        )
+        .await;
+    assert_eq!(changed["replaced"], 1, "{changed}");
+    assert_eq!(changed["recurringPost"]["repeats"], "every day");
+
+    // Copy a published post as a draft to send again, and tag it.
+    let copy = c
+        .call(
+            "copy_post",
+            json!({ "id": seed.published, "republish": true }),
+        )
+        .await;
+    assert_eq!(copy["saved"], "draft");
+    let copy_id = copy["posts"][0]["id"].as_str().unwrap().to_string();
+    assert_eq!(copy["posts"][0]["copiedFrom"], json!(seed.published));
+    let e = c
+        .fail("copy_post", json!({ "id": copy_id, "republish": true }))
+        .await;
+    assert!(!e.is_empty());
+    let t = c
+        .call("set_post_tags", json!({ "id": copy_id, "tags": ["Again"] }))
+        .await;
+    assert_eq!(t["tags"], json!(["Again"]));
+
+    let lib = c.call("list_library", json!({})).await;
+    let names: Vec<&str> = lib["tags"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t["name"].as_str().unwrap())
+        .collect();
+    assert!(names.contains(&"Again") && names.contains(&"Tips"), "{lib}");
+
+    let e = c.fail("stop_recurring_post", json!({ "id": sid })).await;
+    assert!(e.contains("confirm: true"), "{e}");
+    let stopped = c
+        .call("stop_recurring_post", json!({ "id": sid, "confirm": true }))
+        .await;
+    assert!(
+        stopped["recurringPost"]["stoppedAt"].is_string(),
+        "{stopped}"
+    );
     c.stop().await;
 }
 

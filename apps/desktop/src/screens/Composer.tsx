@@ -1,12 +1,14 @@
 import { ThreadStatusList } from "../components/ThreadStatus";
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { addHours, format, isToday, isTomorrow, startOfHour } from "date-fns";
-import { ArrowDown, ArrowUp, ChevronDown, Cloud, ExternalLink, Laptop, Plus, Server, Trash2, TriangleAlert, Upload, X } from "lucide-react";
+import { ArrowDown, ArrowUp, ChevronDown, Cloud, Copy, ExternalLink, Laptop, Plus, Repeat2, Send, Server, Trash2, TriangleAlert, Upload, X } from "lucide-react";
 import * as api from "../lib/api";
 import { navigate, useStore } from "../lib/store";
-import type { Attempt, Channel, ChannelProblem, Media, MediaRef, NewPost, Post, PostMode, ProviderInfo, SendFrom, SettingField, ThreadEdit } from "../lib/types";
+import type { Attempt, Channel, ChannelProblem, CopyKind, Media, MediaRef, NewPost, Post, PostMode, PostSet, ProviderInfo, Repeat, SendFrom, Series, SettingField, ThreadEdit } from "../lib/types";
+import { LibraryBar, RepeatDetails, RepeatPicker, TagsField, autoSignature } from "../components/Library";
+import { repeatPhrase, repeatProblem } from "../lib/repeat";
 import { PlatformMark } from "../lib/platforms";
-import { countStored, isBlank } from "../lib/text";
+import { countStored, isBlank, toEditorHtml } from "../lib/text";
 import { PostEditor } from "../components/PostEditor";
 import { PlatformPreview } from "../components/Previews";
 import { Avatar, Button, ErrorNote, IconButton, MediaThumb, Modal, ModalHeader, STATUS_LABEL, Segmented, Spinner, StatusDot, useToast } from "../components/ui";
@@ -48,7 +50,7 @@ function initialSettings(fields: SettingField[]): Settings {
   return out;
 }
 
-export function Composer({ request, onClose }: { request: ComposerRequest; onClose: () => void }) {
+export function Composer({ request, onClose, onOpen }: { request: ComposerRequest; onClose: () => void; onOpen?: (r: ComposerRequest) => void }) {
   const { channels, providers, provider, postsChanged, postsVersion } = useStore();
   const toast = useToast();
   const editing = !!request.postId;
@@ -79,6 +81,14 @@ export function Composer({ request, onClose }: { request: ComposerRequest; onClo
   const [confirmDelete, setConfirmDelete] = useState(false);
   /** The saved thread as it is now, for each post's own status. Read again on every change. */
   const [chain, setChain] = useState<Post[]>([]);
+  const [tags, setTags] = useState<string[]>([]);
+  const loadedTags = useRef("[]");
+  /** How a new scheduled post repeats; null: it doesn't. */
+  const [repeat, setRepeat] = useState<Repeat | null>(null);
+  /** The recurring post an existing post belongs to. */
+  const [series, setSeries] = useState<Series | null>(null);
+  const [confirmStop, setConfirmStop] = useState(false);
+  const autoSigned = useRef(false);
 
   // Load an existing post, with the rest of its thread.
   useEffect(() => {
@@ -103,6 +113,9 @@ export function Composer({ request, onClose }: { request: ComposerRequest; onClo
         loadedReplies.current = replySignature(rs);
         if (p.settings && typeof p.settings === "object" && Object.keys(p.settings).length) setSettings({ [p.channelId]: p.settings as Settings });
         setMode(p.status === "draft" ? "draft" : "schedule");
+        setTags(p.tags ?? []);
+        loadedTags.current = JSON.stringify(p.tags ?? []);
+        if (p.seriesId) api.getSeries(p.seriesId).then(setSeries).catch(() => setSeries(null));
         // A failed or missed post keeps its old time only if that is still ahead.
         if (p.publishAt && new Date(p.publishAt).getTime() > Date.now()) setWhen(new Date(p.publishAt));
         else setWhen(defaultTime());
@@ -128,6 +141,72 @@ export function Composer({ request, onClose }: { request: ComposerRequest; onClo
     [selected, channels],
   );
   const infoFor = (c: Channel): ProviderInfo | undefined => provider(c.provider);
+
+  // A new post starts with the signature set to be added on its own (Postiz's auto-add).
+  useEffect(() => {
+    if (editing || autoSigned.current || request.setId) return;
+    autoSigned.current = true;
+    api
+      .listSignatures()
+      .then((sigs) => {
+        const sig = autoSignature(sigs, selected);
+        if (sig) setContent((c) => (isBlank(c) ? "<p></p>" + toEditorHtml(sig.content) : c));
+      })
+      .catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  /** Adds library text to the text in the current tab: a template fills an empty text, a signature goes at the end. */
+  const insertText = (text: string) => {
+    const add = toEditorHtml(text);
+    const join = (cur: string) => (isBlank(cur) ? add : toEditorHtml(cur) + add);
+    if (tab === SHARED) setContent(join);
+    else setOverrides((o) => ({ ...o, [tab]: join(o[tab] ?? content) }));
+  };
+
+  /** Starts the post from a saved set (channels that no longer exist are left out). */
+  const loadSet = (set: PostSet) => {
+    const known = new Set((channels ?? []).map((c) => c.id));
+    const ids = set.post.channelIds.filter((id) => known.has(id));
+    setSelected(ids);
+    setTab(SHARED);
+    setContent(set.post.content);
+    const ov: Record<string, string> = {};
+    const st: Record<string, Settings> = {};
+    for (const [id, o] of Object.entries(set.post.perChannel ?? {})) {
+      if (!known.has(id)) continue;
+      if (o.content != null) ov[id] = o.content;
+      if (o.settings && typeof o.settings === "object") st[id] = o.settings as Settings;
+    }
+    setOverrides(ov);
+    setSettings(st);
+    setReplies((set.post.thread ?? []).map((t) => newReply(t.content, t.delayMinutes ?? 0, null, t.media ?? [])));
+    api
+      .listMedia()
+      .then((all) =>
+        setMedia(
+          (set.post.media ?? [])
+            .map((id) => all.find((m) => m.id === id))
+            .filter((m): m is Media => !!m)
+            .map(toRef),
+        ),
+      )
+      .catch(() => {});
+    setTags(set.post.tags ?? []);
+    if (ids.length < set.post.channelIds.length) toast("Some channels of this set were removed and are left out");
+  };
+
+  useEffect(() => {
+    if (!request.setId) return;
+    api
+      .listSets()
+      .then((all) => {
+        const s = all.find((x) => x.id === request.setId);
+        if (s) loadSet(s);
+      })
+      .catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [request.setId]);
 
   // Setting fields per provider, as each provider supplies them.
   const fields = useProviderSettings(selectedChannels.map((c) => c.provider));
@@ -220,6 +299,7 @@ export function Composer({ request, onClose }: { request: ComposerRequest; onClo
     .map((c) => ({ channel: c, problem: channelProblem(c) }))
     .filter((x): x is { channel: Channel; problem: ChannelProblem } => !!x.problem && x.problem.code !== "media_host_required");
 
+  const repeating = !editing && mode === "schedule" && !!repeat;
   let blocker: string | null = null;
   if (!selected.length) blocker = "Choose at least one channel.";
   else if (empty) blocker = "Write something or add media.";
@@ -228,6 +308,7 @@ export function Composer({ request, onClose }: { request: ComposerRequest; onClo
   else if (overReplies.length) blocker = `A thread post is over the ${replyLimit?.toLocaleString()} character limit.`;
   else if (replies.length && !canThread) blocker = `${[...new Set(threadless.map((c) => infoFor(c)?.name ?? c.provider))].join(", ")} can’t take a thread. Remove the extra posts or that channel.`;
   else if (past) blocker = "That time has passed. Pick a later time or post now.";
+  else if (repeating && repeatProblem(repeat!)) blocker = repeatProblem(repeat!);
   else if (mode !== "draft" && needsHosting.length) blocker = "Connect a storage bucket in Settings before posting this media.";
   else if (shownProblems.length) blocker = shownProblems[0].problem.message.replace(/\.?$/, ".");
 
@@ -259,16 +340,66 @@ export function Composer({ request, onClose }: { request: ComposerRequest; onClo
           publishAt: mode === "now" ? new Date().toISOString() : when.toISOString(),
           status: mode === "draft" ? "draft" : "scheduled",
         });
+        if (JSON.stringify(tags) !== loadedTags.current) await api.setPostTags(existing.id, tags);
+      } else if (repeating) {
+        await api.createSeries(asNewPost(mode), repeat!, tags);
       } else {
-        await api.createPost(asNewPost(mode));
+        const made = await api.createPost(asNewPost(mode));
+        if (tags.length && made[0]) await api.setPostTags(made[0].id, tags);
       }
-      toast(mode === "draft" ? "Saved as draft" : mode === "now" ? "Sending now" : `Scheduled for ${whenLabel(when)}`);
+      toast(
+        mode === "draft"
+          ? "Saved as draft"
+          : mode === "now"
+            ? "Sending now"
+            : repeating
+              ? `Repeats ${repeatPhrase(repeat!)}, starting ${whenLabel(when)}`
+              : `Scheduled for ${whenLabel(when)}`,
+      );
       postsChanged();
       onClose();
     } catch (e) {
       if (api.errorCode(e) === "media_host_required") setHostingRefused(true);
       else setError((e as Error).message);
     } finally {
+      setSaving(false);
+    }
+  };
+
+  /** Duplicate or publish again: a new linked draft, opened for editing. */
+  const copy = async (kind: CopyKind) => {
+    if (!existing) return;
+    setSaving(true);
+    setError(null);
+    try {
+      const made = await api.copyPost(existing.id, { kind });
+      toast(kind === "republish" ? "Copy made to publish again. Pick a time and schedule it." : "Duplicated as a draft");
+      postsChanged();
+      if (made[0] && onOpen) onOpen({ postId: made[0].id });
+      else onClose();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const stopRepeating = async () => {
+    if (!series) return;
+    if (!confirmStop) {
+      setConfirmStop(true);
+      return;
+    }
+    setSaving(true);
+    try {
+      const r = await api.stopSeries(series.id);
+      const n = r.onPlatform.length;
+      const held = n ? ` ${n} already handed to the platform ${n === 1 ? "stays" : "stay"}; delete ${n === 1 ? "it" : "them"} there.` : "";
+      toast(`Stopped repeating.${held}`);
+      postsChanged();
+      onClose();
+    } catch (e) {
+      setError((e as Error).message);
       setSaving(false);
     }
   };
@@ -344,6 +475,35 @@ export function Composer({ request, onClose }: { request: ComposerRequest; onClo
                 </ul>
               )}
 
+              {series && (
+                <div className="flex items-center gap-2.5 rounded-[8px] border border-line bg-side px-3 py-2.5" role="note">
+                  <Repeat2 size={14} className="shrink-0" aria-hidden />
+                  <p className="flex-1 text-[#3d3d3b]">
+                    {series.stoppedAt ? "Was part of a recurring post (stopped)." : `Part of a recurring post: ${repeatPhrase(series.repeat)}.`}{" "}
+                    {!series.stoppedAt && !readOnly && "Changes here apply to this post only."}
+                  </p>
+                  {!series.stoppedAt && (
+                    <Button size="sm" variant={confirmStop ? "danger" : "secondary"} onClick={() => void stopRepeating()} onBlur={() => setConfirmStop(false)} disabled={saving}>
+                      {confirmStop ? "Click again to stop" : "Stop repeating"}
+                    </Button>
+                  )}
+                </div>
+              )}
+
+              {!readOnly && (
+                <LibraryBar
+                  channels={channels ?? []}
+                  onInsert={insertText}
+                  onLoadSet={loadSet}
+                  canSave={selected.length > 0 && !editing}
+                  onSaveSet={async (name) => {
+                    const { channelIds, content, perChannel, thread, media } = asNewPost("draft");
+                    await api.saveSet({ name, post: { channelIds, content, perChannel, thread, media, tags } });
+                    toast(`Saved the set “${name}”`);
+                  }}
+                />
+              )}
+
               <div className="rounded-[8px] border border-line focus-within:border-line-strong">
                 {selectedChannels.length > 1 && (
                   <div role="tablist" aria-label="Edit text for" className="scroll-quiet flex items-center gap-1 overflow-x-auto border-b border-line px-2 pt-1.5">
@@ -412,6 +572,10 @@ export function Composer({ request, onClose }: { request: ComposerRequest; onClo
               </div>
 
               <MediaSection media={media} onChange={setMedia} disabled={readOnly} />
+
+              {repeating && <RepeatDetails value={repeat!} onChange={setRepeat} first={when} />}
+
+              <TagsField value={tags} onChange={setTags} />
 
               {needsHosting.length > 0 && (
                 <div className="flex items-start gap-2.5 rounded-[8px] border border-line bg-side px-3 py-2.5" role="note">
@@ -523,6 +687,20 @@ export function Composer({ request, onClose }: { request: ComposerRequest; onClo
                 {confirmDelete ? (replies.length ? "Click again to delete the thread" : "Click again to delete") : "Delete"}
               </Button>
             )}
+            {existing && (
+              <>
+                <Button variant="ghost" onClick={() => void copy("duplicate")} disabled={saving} title="Make a draft copy of this post">
+                  <Copy size={14} aria-hidden />
+                  Duplicate
+                </Button>
+                {["published", "failed", "needs_review"].includes(existing.status) && (
+                  <Button variant="ghost" onClick={() => void copy("republish")} disabled={saving} title="Make a new post with the same content, to send again">
+                    <Send size={14} aria-hidden />
+                    Publish again
+                  </Button>
+                )}
+              </>
+            )}
             <div className="min-w-0 flex-1">
               <SendFromLine channels={selectedChannels} existing={existing} predicted={predicted} mode={mode} when={when} />
             </div>
@@ -539,8 +717,9 @@ export function Composer({ request, onClose }: { request: ComposerRequest; onClo
                   ]}
                 />
                 {mode === "schedule" && <DateTimeInput value={when} onChange={setWhen} invalid={past} />}
+                {mode === "schedule" && !editing && <RepeatPicker value={repeat} onChange={setRepeat} first={when} />}
                 <Button variant="primary" onClick={submit} busy={saving} disabled={!!blocker} title={blocker ?? undefined}>
-                  {mode === "draft" ? "Save draft" : mode === "now" ? "Post now" : editing ? "Save" : "Schedule"}
+                  {mode === "draft" ? "Save draft" : mode === "now" ? "Post now" : editing ? "Save" : repeating ? "Schedule repeats" : "Schedule"}
                 </Button>
               </>
             )}

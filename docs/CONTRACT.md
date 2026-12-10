@@ -129,3 +129,37 @@ All additive; existing calls and JSON keep their shape.
 - `ProviderInfo.sharesAppWith: string | absent`: the provider whose saved app credentials sign-in falls back to when none are saved for this one (`instagram-facebook` -> `facebook`).
 - `AppCredentialStatus.sharedFrom: string | absent`: when nothing is saved for the provider but its `sharesAppWith` provider has credentials saved, that provider's name; `fields` then holds their non-secret values and `configured` stays false. `begin_connect` uses them for fields left empty.
 - `Provider::connection_method()` and `Provider::shares_app_with()` (default `None`). Existing providers compile unchanged.
+
+## Additions 0.5: series and library
+
+All additive; existing calls and JSON keep their shape. Database migration 4 adds the tables `series`, `templates`, `signatures`, `sets`, `tags`, `post_tags` and the post columns `series_id`, `occurrence_at`, `series_detached`, `source_post_id`, `source_kind` (with a unique index on series, channel and occurrence time). Existing databases upgrade in place.
+
+Types (camelCase JSON):
+
+- `Post` gains `seriesId?`, `sourcePostId?`, `sourceKind?` (`"republish"` | `"duplicate"`) and `tags: [name]` (tags belong to the post's group, so every channel of it). All default when absent.
+- `PostQuery.tag?`: only posts carrying that tag (name, case ignored).
+- `Repeat`: `{kind: "days", every: 1..365}` | `{kind: "weekly", weekdays: [0..6]}` (0 = Monday) | `{kind: "monthly"}` (same day each month; the last day for shorter months). Times keep the first occurrence's wall-clock time in the computer's time zone.
+- `Series {id, repeat, post: NewPost, tags, startsAt, lastAt, upcoming: [time] (next five), stoppedAt?, createdAt, updatedAt}`, `SeriesCreated {series, posts}`, `SeriesPatch {post?, repeat?, tags?}`, `SeriesChange {series, replaced, onPlatform: [Post], keptEdited: [Post]}`.
+- `Tag {id, name, color, posts}`, `TagInput {id?, name, color?}`; `Template {id, name, content, createdAt, updatedAt}`, `TemplateInput {id?, name, content}`; `Signature {id, name, content, channelId? (null = every channel), autoAdd, createdAt, updatedAt}`, `SignatureInput`; `PostSet {id, name, post: SetPost, ...}`, `SetPost {channelIds, content, perChannel, thread, media, tags}`, `PostSetInput {id?, name, post}`.
+- `CopyPost {kind: "republish" | "duplicate" (default), mode (default draft), publishAt?, allChannels}`.
+
+Core (`Posta`):
+
+- `create_series(new, repeat, tags) -> SeriesCreated`: `new` must be `schedule` with `publishAt` (the first time); it is checked like `create_post`. Each occurrence is a real post with `seriesId`, published once under the scheduler's usual rules. Only the next occurrence exists ahead of time; the scheduler creates the one after it when its time comes (`series.last_at` moves forward only by compare-and-set in the insert transaction, plus the unique index, so restarts, a second process or the clock going back never create one twice). Times missed while Posta was not running become ordinary late posts (at most `series::MAX_MISSED` = 10, the most recent): none is sent on its own. An occurrence that no longer passes the checks is created `failed` with the reason. Channels removed later drop out of the series; with none left it stops.
+- `get_series`, `list_series`.
+- `update_series(id, SeriesPatch) -> SeriesChange`: replaces the upcoming occurrences not edited on their own and not handed to the platform (`replaced`); those are listed in `keptEdited` and `onPlatform`. A `publishAt` in `post` moves the next occurrence. Editing one occurrence (`update_post`, `save_thread`) detaches it from later series edits; deleting one is final and the series goes on.
+- `stop_series(id) -> SeriesChange`: no more occurrences; unsent ones are deleted except `keptEdited` and `onPlatform`; sent ones stay.
+- `copy_post(id, CopyPost) -> Vec<Post>`: a new linked post (`sourcePostId`, `sourceKind`) with the text, per-channel settings, media, thread with its delays and tags. `republish` only for published, failed or needs-review posts; `duplicate` for any. A draft by default; never part of a series.
+- Tags: `list_tags`, `save_tag(TagInput)` (create, rename, recolour; names are unique ignoring case), `delete_tag`, `set_post_tags(post_id, names)` (the complete list; missing names are created).
+- Templates, signatures, sets: `list_*`, `save_*` (create or update by `id`), `delete_*`. Saving a signature with `autoAdd` turns it off on the other signature of the same scope (one channel, or every channel). A signature for a channel is deleted with the channel.
+- `series::{check_repeat, describe, next_slot, upcoming}`.
+
+Tauri commands added: `create_series {post, repeat, tags}`, `get_series {id}`, `list_series {}`, `update_series {id, patch}`, `stop_series {id}`, `copy_post {id, copy}`, `set_post_tags {id, tags}`, `list_tags {}`, `save_tag {tag}`, `delete_tag {id}`, `list_templates {}`, `save_template {template}`, `delete_template {id}`, `list_signatures {}`, `save_signature {signature}`, `delete_signature {id}`, `list_sets {}`, `save_set {set}`, `delete_set {id}`. `list_posts` takes an optional `tag`.
+
+UI: the composer has Templates, Signatures and Sets menus above the text, "Save as set", a tags field, a repeat choice next to the time (presets as Postiz's repeat menu, plus days of the week and monthly), Duplicate and Publish again on saved posts, and a note with "Stop repeating" on occurrences. New posts start with the auto-add signature. The calendar filters by tag and marks occurrences and tags on cards. Settings has "Recurring posts" (edit or stop) and "Library" (tags, templates, signatures, sets).
+
+MCP: `create_post` takes `repeat` and `tags`; `list_posts` takes `tag`; post views show `tags`, `recurringPostId`, `copiedFrom`. New tools: `list_recurring_posts`, `update_recurring_post`, `stop_recurring_post` (needs `confirm`), `copy_post`, `set_post_tags`, `list_library`.
+
+CLI: `posta post create --repeat daily|every:<days>|weekly|biweekly|monthly|weekly:mon,thu --tag <name>`, `posta post list --tag`, `posta post copy <id> [--republish] [--all-channels] [--at|--now]`, `posta post tag <id> --tag ...`, `posta series list | update <id> [--text] [--repeat] [--tag] | stop <id>`, `posta tags list | delete`, `posta templates list | add | delete`, `posta signatures list | add [--channel] [--auto-add] | delete`, `posta sets list | delete`.
+
+Differences from Postiz, on purpose: Postiz re-publishes the same post row on each repeat and shows virtual future copies in the calendar; here each occurrence is a real post and the series lists its next times. Postiz's "month" is 30 days; here it is the same calendar day. Weekly-on-chosen-days, per-channel signatures, the tag filter and templates are additions. Postiz's duplicate opens a prefilled composer and its republish reschedules the same row; here both make a new linked draft so the original stays in the history.

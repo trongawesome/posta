@@ -428,7 +428,8 @@ impl Posta {
                    UNION ALL SELECT publish_at FROM posts \
                      WHERE status = 'scheduled' AND handed_off = 1 \
                    UNION ALL SELECT pending_next_at FROM posts \
-                     WHERE status = 'publishing' AND pending_next_at IS NOT NULL)",
+                     WHERE status = 'publishing' AND pending_next_at IS NOT NULL \
+                   UNION ALL SELECT last_at FROM series WHERE stopped_at IS NULL)",
                 [],
                 |r| r.get::<_, Option<String>>(0),
             )?)
@@ -502,6 +503,10 @@ impl Posta {
     /// already in flight, after marking handed-off posts whose time came as
     /// published.
     pub async fn dispatch_due(&self) -> Result<Vec<JoinHandle<()>>> {
+        // Recurring posts whose turn came get their next occurrence first.
+        if let Err(e) = self.materialize_series().await {
+            tracing::error!("scheduler: recurring posts: {e}");
+        }
         let now = self.now();
         let window = chrono::Duration::minutes(self.late_window_minutes().await?);
         let n = self.db(|c| {

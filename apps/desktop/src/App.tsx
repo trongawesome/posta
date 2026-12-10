@@ -71,7 +71,7 @@ function Shell() {
     <div className="flex h-full">
       <Sidebar route={route} channelFilter={channelFilter} onChannelFilter={setChannelFilter} />
       <main className="flex min-w-0 flex-1 flex-col">{main}</main>
-      {composer && <Composer request={composer} onClose={() => setComposer(null)} />}
+      {composer && <Composer key={composer.postId ?? composer.setId ?? "new"} request={composer} onClose={() => setComposer(null)} onOpen={setComposer} />}
     </div>
   );
 }

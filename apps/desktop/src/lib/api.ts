@@ -14,19 +14,33 @@ import type {
   ChannelProblem,
   ChannelRemoval,
   ConnectOutcome,
+  CopyPost,
   LateAction,
   Media,
   NewPost,
   Post,
   PostPatch,
+  PostSet,
+  PostSetInput,
   PostStatus,
   ProviderInfo,
+  Repeat,
   SchedulerStatus,
   SendFrom,
+  Series,
+  SeriesChange,
+  SeriesCreated,
+  SeriesPatch,
   SettingField,
+  Signature,
+  SignatureInput,
   SignInResult,
   SignInSession,
   StorageSettings,
+  Tag,
+  TagInput,
+  Template,
+  TemplateInput,
   ThreadEdit,
 } from "./types";
 
@@ -76,9 +90,9 @@ export const createPost = (post: NewPost): Promise<Post[]> => call("create_post"
 export const updatePost = (id: string, patch: PostPatch): Promise<Post> => call("update_post", { id, patch });
 export const deletePost = (id: string): Promise<void> => call("delete_post", { id });
 export const getPost = (id: string): Promise<Post> => call("get_post", { id });
-/** Posts whose time is within [from, to]; either bound may be left out. */
-export const listPosts = (from?: Date | null, to?: Date | null, status?: PostStatus | null): Promise<Post[]> =>
-  call("list_posts", { from: from?.toISOString() ?? null, to: to?.toISOString() ?? null, status: status ?? null });
+/** Posts whose time is within [from, to]; either bound may be left out. `tag`: only posts carrying it (case ignored). */
+export const listPosts = (from?: Date | null, to?: Date | null, status?: PostStatus | null, tag?: string | null): Promise<Post[]> =>
+  call("list_posts", { from: from?.toISOString() ?? null, to: to?.toISOString() ?? null, status: status ?? null, tag: tag ?? null });
 
 export const importMedia = (path: string): Promise<Media> => call("import_media", { path });
 export const listMedia = (): Promise<Media[]> => call("list_media");
@@ -278,6 +292,47 @@ export const threadOf = async (postId: string): Promise<Post[]> => (await call("
  * part of the thread is published. Resolves with the whole thread.
  */
 export const saveThread = (rootId: string, items: ThreadEdit[]): Promise<Post[]> => call("save_thread", { rootId, items });
+
+// ---------------------------------------------------------------- recurring posts (additions 0.5)
+
+/**
+ * Creates a recurring post: `post` must be scheduled (its publishAt is the
+ * first time). The first occurrence is created now, the next ones as their
+ * time comes; times missed while Posta was closed become late posts.
+ */
+export const createSeries = (post: NewPost, repeat: Repeat, tags: string[] = []): Promise<SeriesCreated> =>
+  call("create_series", { post, repeat, tags });
+export const getSeries = (id: string): Promise<Series> => call("get_series", { id });
+export const listSeries = (): Promise<Series[]> => call("list_series");
+/** Changes the whole series: upcoming occurrences not edited on their own and not held by the platform are replaced. */
+export const updateSeries = (id: string, patch: SeriesPatch): Promise<SeriesChange> => call("update_series", { id, patch });
+/** Stops a series: unsent occurrences are deleted, sent ones stay in the history. */
+export const stopSeries = (id: string): Promise<SeriesChange> => call("stop_series", { id });
+
+// ---------------------------------------------------------------- copies and tags (additions 0.5)
+
+/** Republish (sent, failed or needs-review posts) or duplicate (any post) as a new linked post, a draft by default. */
+export const copyPost = (id: string, copy: CopyPost = {}): Promise<Post[]> => call("copy_post", { id, copy });
+/** Sets a post's tags by name (on every channel of its group); unknown names are created. */
+export const setPostTags = (id: string, tags: string[]): Promise<Post> => call("set_post_tags", { id, tags });
+export const listTags = (): Promise<Tag[]> => call("list_tags");
+export const saveTag = (tag: TagInput): Promise<Tag> => call("save_tag", { tag });
+export const deleteTag = (id: string): Promise<void> => call("delete_tag", { id });
+
+// ---------------------------------------------------------------- library (additions 0.5)
+
+export const listTemplates = (): Promise<Template[]> => call("list_templates");
+export const saveTemplate = (template: TemplateInput): Promise<Template> => call("save_template", { template });
+export const deleteTemplate = (id: string): Promise<void> => call("delete_template", { id });
+
+export const listSignatures = (): Promise<Signature[]> => call("list_signatures");
+/** Turning auto-add on turns it off for the other signature of the same scope. */
+export const saveSignature = (signature: SignatureInput): Promise<Signature> => call("save_signature", { signature });
+export const deleteSignature = (id: string): Promise<void> => call("delete_signature", { id });
+
+export const listSets = (): Promise<PostSet[]> => call("list_sets");
+export const saveSet = (set: PostSetInput): Promise<PostSet> => call("save_set", { set });
+export const deleteSet = (id: string): Promise<void> => call("delete_set", { id });
 
 // ---------------------------------------------------------------- sign-in page
 

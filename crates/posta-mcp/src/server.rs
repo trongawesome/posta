@@ -9,8 +9,8 @@ use std::sync::Arc;
 
 use chrono::{DateTime, Duration, Utc};
 use posta_core::{
-    Channel, ChannelOverride, LateAction, NewPost, PostMode, PostPatch, PostQuery, PostStatus,
-    Posta, ProviderInfo, ThreadItem,
+    Channel, ChannelOverride, CopyKind, CopyPost, LateAction, NewPost, PostMode, PostPatch,
+    PostQuery, PostStatus, Posta, ProviderInfo, Repeat, SeriesPatch, ThreadItem,
 };
 use rmcp::handler::server::router::tool::ToolRouter;
 use rmcp::handler::server::wrapper::Parameters;
@@ -181,6 +181,86 @@ pub struct CreatePostArgs {
     /// mode "now" and for a publishAt less than a minute away or in the past.
     #[serde(default)]
     pub confirm: bool,
+    /// Repeat the post (mode "schedule" only; publishAt is the first time). Each time
+    /// becomes its own post; only the next one is created ahead of time.
+    #[serde(default)]
+    pub repeat: Option<RepeatArg>,
+    /// Tag names for the post (created if new).
+    #[serde(default)]
+    pub tags: Vec<String>,
+}
+
+/// How a recurring post repeats. Times keep the first post's time of day (local time).
+#[derive(Debug, Clone, Deserialize, JsonSchema, PartialEq, Eq)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum RepeatArg {
+    /// Every `every` days (1 daily, 7 weekly, 14 every two weeks).
+    Days {
+        #[schemars(range(min = 1, max = 365))]
+        every: u32,
+    },
+    /// On these days of the week: 0 = Monday ... 6 = Sunday.
+    Weekly { weekdays: Vec<u8> },
+    /// The same day each month (the last day for shorter months).
+    Monthly,
+}
+
+impl From<RepeatArg> for Repeat {
+    fn from(r: RepeatArg) -> Self {
+        match r {
+            RepeatArg::Days { every } => Repeat::Days { every },
+            RepeatArg::Weekly { weekdays } => Repeat::Weekly { weekdays },
+            RepeatArg::Monthly => Repeat::Monthly,
+        }
+    }
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateRecurringArgs {
+    /// Recurring post id (recurringPostId on a post, or from list_recurring_posts).
+    pub id: String,
+    /// New text for the upcoming posts.
+    #[serde(default)]
+    pub content: Option<String>,
+    /// New rule.
+    #[serde(default)]
+    pub repeat: Option<RepeatArg>,
+    /// New tags (replaces them).
+    #[serde(default)]
+    pub tags: Option<Vec<String>>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct StopRecurringArgs {
+    /// Recurring post id.
+    pub id: String,
+    /// Set to true only after the user explicitly approved stopping it: the unsent posts are deleted.
+    #[serde(default)]
+    pub confirm: bool,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct CopyPostArgs {
+    /// Post id to copy.
+    pub id: String,
+    /// true: publish a sent, failed or needs_review post again. false (default): duplicate any post.
+    #[serde(default)]
+    pub republish: bool,
+    /// Copy it on every channel of its group, not only this post's channel.
+    #[serde(default)]
+    pub all_channels: bool,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct SetTagsArgs {
+    /// Post id (tags apply to the post on every channel of its group).
+    pub id: String,
+    /// The complete new list of tag names; [] removes them all.
+    pub tags: Vec<String>,
 }
 
 #[derive(Debug, Clone, Copy, Deserialize, JsonSchema, PartialEq, Eq)]
@@ -227,6 +307,9 @@ pub struct ListPostsArgs {
     /// Only posts on this channel.
     #[serde(default)]
     pub channel_id: Option<String>,
+    /// Only posts with this tag (name, case ignored).
+    #[serde(default)]
+    pub tag: Option<String>,
     /// Include thread replies as separate items (default false: each first post shows a
     /// replies count instead).
     #[serde(default)]
@@ -881,7 +964,40 @@ impl PostaServer {
             ));
         }
         let thread_len = new.thread.len();
-        let posts = core!(self.posta.create_post(new).await);
+        if let Some(rule) = args.repeat {
+            if mode != PostMode::Schedule {
+                return tool_error(
+                    "repeat needs mode \"schedule\" with publishAt, the first time.",
+                );
+            }
+            let made = core!(
+                self.posta
+                    .create_series(new, rule.into(), args.tags.clone())
+                    .await
+            );
+            let roots: Vec<Value> = made
+                .posts
+                .iter()
+                .filter(|p| p.parent_id.is_none())
+                .map(|p| view::post_view(p, &look.channels, false))
+                .collect();
+            return json_result(&json!({
+                "saved": "recurring",
+                "recurringPost": series_view(&made.series),
+                "posts": roots,
+                "scheduler": self.scheduler_note().await,
+            }));
+        }
+        let mut posts = core!(self.posta.create_post(new).await);
+        if !args.tags.is_empty()
+            && let Some(first) = posts.first()
+        {
+            let first = first.id.clone();
+            core!(self.posta.set_post_tags(&first, args.tags.clone()).await);
+            for p in posts.iter_mut() {
+                *p = core!(self.posta.get_post(&p.id).await);
+            }
+        }
         let roots: Vec<Value> = posts
             .iter()
             .filter(|p| p.parent_id.is_none())
@@ -911,6 +1027,147 @@ impl PostaServer {
             out["scheduler"] = self.scheduler_note().await;
         }
         json_result(&out)
+    }
+
+    /// List recurring posts: the rule in words, the next times, the text and the tags.
+    #[tool(annotations(
+        title = "List recurring posts",
+        read_only_hint = true,
+        open_world_hint = false
+    ))]
+    async fn list_recurring_posts(&self) -> ToolResult {
+        let all = core!(self.posta.list_series().await);
+        json_result(&json!({ "recurringPosts": all.iter().map(series_view).collect::<Vec<_>>() }))
+    }
+
+    /// Change a recurring post's text, rule or tags. Upcoming posts not edited on their own
+    /// are replaced; posts edited on their own and posts already handed to the platform
+    /// (keptEdited, onPlatform) stay as they are. Sent posts never change.
+    #[tool(annotations(
+        title = "Update recurring post",
+        read_only_hint = false,
+        destructive_hint = false,
+        idempotent_hint = true,
+        open_world_hint = false
+    ))]
+    async fn update_recurring_post(
+        &self,
+        Parameters(args): Parameters<UpdateRecurringArgs>,
+    ) -> ToolResult {
+        let post = match args.content {
+            Some(c) => {
+                let mut p = core!(self.posta.get_series(&args.id).await).post;
+                p.content = c;
+                p.publish_at = None;
+                Some(p)
+            }
+            None => None,
+        };
+        let r = core!(
+            self.posta
+                .update_series(
+                    &args.id,
+                    SeriesPatch {
+                        post,
+                        repeat: args.repeat.map(Into::into),
+                        tags: args.tags,
+                    },
+                )
+                .await
+        );
+        json_result(&change_view(&r))
+    }
+
+    /// Stop a recurring post. Its unsent posts are deleted (sent ones stay); posts edited on
+    /// their own or already handed to the platform are kept and listed. Needs confirm: true.
+    #[tool(annotations(
+        title = "Stop recurring post",
+        read_only_hint = false,
+        destructive_hint = true,
+        idempotent_hint = true,
+        open_world_hint = false
+    ))]
+    async fn stop_recurring_post(
+        &self,
+        Parameters(args): Parameters<StopRecurringArgs>,
+    ) -> ToolResult {
+        if !args.confirm {
+            let s = core!(self.posta.get_series(&args.id).await);
+            return tool_error(format!(
+                "Stopping \"{}\" ({}) deletes its unsent posts. Ask the user, then call again with confirm: true.",
+                view::preview(&s.post.content, 60),
+                posta_core::series::describe(&s.repeat)
+            ));
+        }
+        let r = core!(self.posta.stop_series(&args.id).await);
+        json_result(&change_view(&r))
+    }
+
+    /// Copy a post as a new draft linked to it: a duplicate of any post, or (republish) a
+    /// sent, failed or needs_review post to send again. Text, per-channel settings, media,
+    /// thread and tags are copied. Schedule the copy with update_post.
+    #[tool(annotations(
+        title = "Copy post",
+        read_only_hint = false,
+        destructive_hint = false,
+        idempotent_hint = false,
+        open_world_hint = false
+    ))]
+    async fn copy_post(&self, Parameters(args): Parameters<CopyPostArgs>) -> ToolResult {
+        let look = core!(self.lookup().await);
+        let posts = core!(
+            self.posta
+                .copy_post(
+                    &args.id,
+                    CopyPost {
+                        kind: if args.republish {
+                            CopyKind::Republish
+                        } else {
+                            CopyKind::Duplicate
+                        },
+                        all_channels: args.all_channels,
+                        ..Default::default()
+                    },
+                )
+                .await
+        );
+        let roots: Vec<Value> = posts
+            .iter()
+            .filter(|p| p.parent_id.is_none())
+            .map(|p| view::post_view(p, &look.channels, false))
+            .collect();
+        json_result(&json!({ "saved": "draft", "posts": roots }))
+    }
+
+    /// Set a post's tags (the complete list, by name; new names are created). Tags apply to
+    /// the post on every channel of its group.
+    #[tool(annotations(
+        title = "Set post tags",
+        read_only_hint = false,
+        destructive_hint = false,
+        idempotent_hint = true,
+        open_world_hint = false
+    ))]
+    async fn set_post_tags(&self, Parameters(args): Parameters<SetTagsArgs>) -> ToolResult {
+        let p = core!(self.posta.set_post_tags(&args.id, args.tags).await);
+        json_result(&json!({ "id": p.id, "tags": p.tags }))
+    }
+
+    /// The user's library: tags (with post counts), templates (text to start from),
+    /// signatures (lines added at the end; autoAdd ones are added to new posts in the app)
+    /// and sets (saved channels, text, settings and tags).
+    #[tool(annotations(title = "List library", read_only_hint = true, open_world_hint = false))]
+    async fn list_library(&self) -> ToolResult {
+        let tags = core!(self.posta.list_tags().await);
+        let templates = core!(self.posta.list_templates().await);
+        let signatures = core!(self.posta.list_signatures().await);
+        let sets = core!(self.posta.list_sets().await);
+        json_result(&json!({
+            "tags": tags,
+            "templates": templates,
+            "signatures": signatures,
+            "sets": sets,
+        }))
     }
 
     /// List posts in a time window, oldest first, with short previews; paginated (limit,
@@ -943,6 +1200,7 @@ impl PostaServer {
                     roots_only: !args.include_replies,
                     limit: Some(limit),
                     offset: args.offset,
+                    tag: args.tag.clone(),
                 })
                 .await
         );
@@ -1322,6 +1580,44 @@ impl PostaServer {
         }
         json_result(&out)
     }
+}
+
+fn series_view(s: &posta_core::Series) -> Value {
+    let mut v = json!({
+        "id": s.id,
+        "repeats": posta_core::series::describe(&s.repeat),
+        "rule": s.repeat,
+        "channelIds": s.post.channel_ids,
+        "content": s.post.content,
+        "tags": s.tags,
+        "firstAt": time::utc(s.starts_at),
+    });
+    match s.stopped_at {
+        Some(t) => v["stoppedAt"] = json!(time::utc(t)),
+        None => {
+            v["nextTimes"] = json!(
+                std::iter::once(s.last_at)
+                    .chain(s.upcoming.iter().copied())
+                    .filter(|t| *t > Utc::now())
+                    .take(5)
+                    .map(time::local)
+                    .collect::<Vec<_>>()
+            )
+        }
+    }
+    v
+}
+
+fn change_view(r: &posta_core::SeriesChange) -> Value {
+    json!({
+        "recurringPost": series_view(&r.series),
+        "replaced": r.replaced,
+        "keptEdited": r.kept_edited.iter().map(|p| &p.id).collect::<Vec<_>>(),
+        "onPlatform": r.on_platform.iter().map(|p| &p.id).collect::<Vec<_>>(),
+        "note": if r.on_platform.is_empty() { Value::Null } else {
+            json!("Posts in onPlatform are already held by the platform; change or delete them there.")
+        },
+    })
 }
 
 #[tool_handler(router = self.tool_router)]

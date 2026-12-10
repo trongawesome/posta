@@ -401,6 +401,18 @@ pub struct Post {
     /// thread is published. 0 for first posts. Addition (0.3).
     #[serde(default)]
     pub delay_minutes: u32,
+    /// The recurring series this post is an occurrence of. Addition (0.5).
+    #[serde(default)]
+    pub series_id: Option<String>,
+    /// The post this one was republished or duplicated from. Addition (0.5).
+    #[serde(default)]
+    pub source_post_id: Option<String>,
+    /// `republish` or `duplicate`, with `source_post_id`. Addition (0.5).
+    #[serde(default)]
+    pub source_kind: Option<String>,
+    /// Tag names of the post's group, sorted. Addition (0.5).
+    #[serde(default)]
+    pub tags: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -515,6 +527,9 @@ pub struct PostQuery {
     /// Leave thread replies out.
     #[serde(default)]
     pub roots_only: bool,
+    /// Only posts with this tag (by name, any case). Addition (0.5).
+    #[serde(default)]
+    pub tag: Option<String>,
     /// Most items to return; `None` for all.
     #[serde(default)]
     pub limit: Option<usize>,
@@ -685,4 +700,218 @@ pub struct BucketConfig {
     /// path style when an endpoint is given, virtual-host style for AWS.
     #[serde(default)]
     pub virtual_host_style: Option<bool>,
+}
+
+// ------------------------------------------------------------ additions 0.5
+
+/// How a recurring post repeats. Times keep the first occurrence's
+/// wall-clock time in the computer's timezone.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum Repeat {
+    /// Every `every` days (1 to 365). Postiz offers 1 to 6, 7 and 14.
+    Days { every: u32 },
+    /// Every week on these weekdays, 0 = Monday ... 6 = Sunday.
+    Weekly { weekdays: Vec<u8> },
+    /// Every month on the first occurrence's day (the last day of shorter
+    /// months).
+    Monthly,
+}
+
+/// A recurring post.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Series {
+    pub id: String,
+    pub repeat: Repeat,
+    /// The post each occurrence is made from (`publishAt` and `mode` unused).
+    pub post: NewPost,
+    pub tags: Vec<String>,
+    /// The first occurrence; later ones keep its time of day.
+    pub starts_at: DateTime<Utc>,
+    /// The newest occurrence created so far.
+    pub last_at: DateTime<Utc>,
+    /// The next times after `last_at` (up to five), while it repeats.
+    pub upcoming: Vec<DateTime<Utc>>,
+    pub stopped_at: Option<DateTime<Utc>>,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+}
+
+/// What `create_series` made.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct SeriesCreated {
+    pub series: Series,
+    /// The first occurrence: one root post per channel, then its replies.
+    pub posts: Vec<Post>,
+}
+
+/// A change to a whole series.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct SeriesPatch {
+    /// The new post for occurrences not sent yet. Its `publishAt`, when
+    /// given, is the new time of the next occurrence.
+    #[serde(default)]
+    pub post: Option<NewPost>,
+    #[serde(default)]
+    pub repeat: Option<Repeat>,
+    #[serde(default)]
+    pub tags: Option<Vec<String>>,
+}
+
+/// What a series change or stop did.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct SeriesChange {
+    pub series: Series,
+    /// Occurrences not sent yet that were replaced or removed.
+    pub replaced: usize,
+    /// Occurrences already handed to the platform: they will still be
+    /// published there unless the user deletes them on the platform.
+    pub on_platform: Vec<Post>,
+    /// Occurrences edited on their own, left as they were.
+    pub kept_edited: Vec<Post>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Tag {
+    pub id: String,
+    pub name: String,
+    pub color: String,
+    /// Post groups carrying this tag.
+    pub posts: usize,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct TagInput {
+    /// Omit to create.
+    #[serde(default)]
+    pub id: Option<String>,
+    pub name: String,
+    /// `#rrggbb`; a palette color when omitted.
+    #[serde(default)]
+    pub color: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Template {
+    pub id: String,
+    pub name: String,
+    pub content: String,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct TemplateInput {
+    #[serde(default)]
+    pub id: Option<String>,
+    pub name: String,
+    pub content: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Signature {
+    pub id: String,
+    pub name: String,
+    pub content: String,
+    /// `None` for a signature for every channel.
+    pub channel_id: Option<String>,
+    /// Added to new posts by itself (at most one per scope).
+    pub auto_add: bool,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct SignatureInput {
+    #[serde(default)]
+    pub id: Option<String>,
+    pub name: String,
+    pub content: String,
+    #[serde(default)]
+    pub channel_id: Option<String>,
+    #[serde(default)]
+    pub auto_add: bool,
+}
+
+/// A saved starting point for a post: channels, text, per-channel text and
+/// settings, thread, media, tags.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct PostSet {
+    pub id: String,
+    pub name: String,
+    pub post: SetPost,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct SetPost {
+    #[serde(default)]
+    pub channel_ids: Vec<String>,
+    #[serde(default)]
+    pub content: String,
+    #[serde(default)]
+    pub per_channel: HashMap<String, ChannelOverride>,
+    #[serde(default)]
+    pub thread: Vec<ThreadItem>,
+    #[serde(default)]
+    pub media: Vec<String>,
+    #[serde(default)]
+    pub tags: Vec<String>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct PostSetInput {
+    #[serde(default)]
+    pub id: Option<String>,
+    pub name: String,
+    pub post: SetPost,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum CopyKind {
+    /// From a published or failed post: post it again.
+    Republish,
+    /// From any post.
+    #[default]
+    Duplicate,
+}
+
+impl CopyKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            CopyKind::Republish => "republish",
+            CopyKind::Duplicate => "duplicate",
+        }
+    }
+}
+
+/// How `copy_post` copies.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct CopyPost {
+    #[serde(default)]
+    pub kind: CopyKind,
+    /// `draft` (default), `schedule` (needs `publishAt`) or `now`.
+    #[serde(default)]
+    pub mode: PostMode,
+    #[serde(default)]
+    pub publish_at: Option<DateTime<Utc>>,
+    /// Copy the post on every channel of its group, not only this one.
+    #[serde(default)]
+    pub all_channels: bool,
 }
