@@ -9,6 +9,7 @@ pub mod channel_commands;
 pub mod commands;
 pub mod composer_commands;
 pub mod notifier;
+pub mod plug_commands;
 
 use std::sync::Mutex;
 use std::time::Duration;
@@ -234,6 +235,13 @@ pub fn run() {
             composer_commands::test_link_shortener,
             composer_commands::link_clicks,
             composer_commands::link_preview,
+            plug_commands::plug_support,
+            plug_commands::plug_rules,
+            plug_commands::save_plug_rule,
+            plug_commands::remove_plug_rule,
+            plug_commands::plug_activity,
+            plug_commands::post_plugs,
+            plug_commands::cancel_plug,
         ])
         .build(tauri::generate_context!())
         .expect("error while building Posta");

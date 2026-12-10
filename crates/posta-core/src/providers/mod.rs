@@ -832,6 +832,30 @@ pub trait Provider: Send + Sync {
         Ok(Vec::new())
     }
 
+    // -------------------------------------------------------------- plugs
+
+    /// Which plugs this platform has (Postiz `@Plug` / `@PostPlug`).
+    /// Default: none. Only declare a plug Postiz implements for the
+    /// platform, with a request you can point to. Addition (0.16).
+    fn plugs(&self) -> crate::plugs::PlugCaps {
+        crate::plugs::PlugCaps::default()
+    }
+
+    /// Reposts `target` (a post on this platform, by any account) as the
+    /// account in `secrets`. Used by the "repost" plugs. A reply plug uses
+    /// [`Provider::comment_with`] instead. Default: not supported.
+    /// Addition (0.16).
+    async fn repost(
+        &self,
+        _ctx: &ProviderContext,
+        _secrets: &Secrets,
+        _target: &Release,
+    ) -> Result<(), ProviderError> {
+        Err(ProviderError::BadBody(
+            "Posta can't repost on this platform".into(),
+        ))
+    }
+
     // -------------------------------------------------------------- tools
 
     /// Dynamic data the composer can ask for (Postiz integration functions,

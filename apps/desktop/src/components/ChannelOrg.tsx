@@ -13,6 +13,7 @@ import { useStore } from "../lib/store";
 import type { Channel } from "../lib/types";
 import { DEFAULT_TIME_SLOTS } from "../lib/mock";
 import { Avatar, Button, IconButton, Modal, ModalHeader, TextField, useToast } from "./ui";
+import { ChannelPlugsDialog, hasLikeRules, usePlugSupport } from "./ChannelPlugs";
 
 /** Closes a popover on an outside click or Esc. */
 function useDismiss(open: boolean, close: () => void) {
@@ -36,7 +37,7 @@ const ITEM = "flex min-h-8 py-1.5 w-full items-center gap-2 rounded-[5px] px-2 t
 
 // ---------------------------------------------------------------- channel menu
 
-type Dialog = "rename" | "slots" | "group" | null;
+type Dialog = "rename" | "slots" | "group" | "plugs" | null;
 
 /** The "…" menu of a channel row: rename, picture, time slots, group. */
 export function ChannelMenu({ channel }: { channel: Channel }) {
@@ -46,6 +47,7 @@ export function ChannelMenu({ channel }: { channel: Channel }) {
   const [dialog, setDialog] = useState<Dialog>(null);
   const [error, setError] = useState<string | null>(null);
   const ref = useDismiss(open, () => setOpen(false));
+  const plugSupport = usePlugSupport();
 
   const run = async (what: () => Promise<unknown>, done: string) => {
     setOpen(false);
@@ -67,6 +69,7 @@ export function ChannelMenu({ channel }: { channel: Channel }) {
     ...(channel.customPicture ? [{ label: "Reset picture", onSelect: () => run(() => api.resetChannelPicture(channel.id), "Picture reset") }] : []),
     { label: "Edit time slots", onSelect: () => (setOpen(false), setDialog("slots")) },
     { label: channel.customerId ? "Move to another group" : "Add to a group", onSelect: () => (setOpen(false), setDialog("group")) },
+    ...(hasLikeRules(plugSupport, channel.provider) ? [{ label: "Repost or reply after likes", onSelect: () => (setOpen(false), setDialog("plugs")) }] : []),
   ];
 
   return (
@@ -92,6 +95,7 @@ export function ChannelMenu({ channel }: { channel: Channel }) {
       {dialog === "rename" && <RenameDialog channel={channel} onClose={() => setDialog(null)} />}
       {dialog === "slots" && <TimeSlotsDialog channel={channel} onClose={() => setDialog(null)} />}
       {dialog === "group" && <GroupDialog channel={channel} onClose={() => setDialog(null)} />}
+      {dialog === "plugs" && <ChannelPlugsDialog channel={channel} onClose={() => setDialog(null)} />}
     </div>
   );
 }

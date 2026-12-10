@@ -204,6 +204,7 @@ CREATE INDEX post_tags_tag ON post_tags(tag_id);
     MEDIA_NAMES,
     crate::automation::AUTOMATION_MIGRATION,
     MEDIA_DETAILS_AND_LINKS,
+    crate::plugs::PLUGS_MIGRATION,
 ];
 
 /// Migration 6: channel organization (`channel_org.rs`). Self-contained:
@@ -581,7 +582,6 @@ mod tests {
             .iter()
             .position(|s| *s == MEDIA_DETAILS_AND_LINKS)
             .unwrap();
-        assert_eq!(pos, MIGRATIONS.len() - 1, "it is the last step");
         for (i, sql) in MIGRATIONS.iter().take(pos).enumerate() {
             c.execute_batch(sql).unwrap();
             c.pragma_update(None, "user_version", (i + 1) as i64)
@@ -618,6 +618,53 @@ mod tests {
             )
             .is_err()
         );
+    }
+
+    /// The plugs migration (0.16) upgrades a database built from every
+    /// earlier step, keeps its posts, and can run again unchanged.
+    #[test]
+    fn plugs_join_an_existing_database() {
+        let c = Connection::open_in_memory().unwrap();
+        let pos = MIGRATIONS
+            .iter()
+            .position(|s| *s == crate::plugs::PLUGS_MIGRATION)
+            .unwrap();
+        for (i, sql) in MIGRATIONS.iter().take(pos).enumerate() {
+            c.execute_batch(sql).unwrap();
+            c.pragma_update(None, "user_version", (i + 1) as i64)
+                .unwrap();
+        }
+        c.execute_batch(
+            "INSERT INTO channels (id, provider, external_id, name, created_at) \
+               VALUES ('c', 'x', '1', 'Ada', 't'); \
+             INSERT INTO posts (id, group_id, channel_id, content, status, created_at, updated_at) \
+               VALUES ('p', 'g', 'c', 'hi', 'published', 't', 't');",
+        )
+        .unwrap();
+        migrate(&c).unwrap();
+        assert_eq!(schema_version(&c).unwrap(), MIGRATIONS.len() as i64);
+        let n: i64 = c
+            .query_row("SELECT COUNT(*) FROM posts", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(n, 1);
+        c.execute_batch(
+            "INSERT INTO plug_watch (id, rule_id, post_id, plug, channel_id, state, created_at, updated_at) \
+               VALUES ('w', 'r', 'p', 'repost', 'c', 'watching', 't', 't');",
+        )
+        .unwrap();
+        // One action per post: a second repost row for the post is refused.
+        assert!(
+            c.execute_batch(
+                "INSERT INTO plug_watch (id, rule_id, post_id, plug, channel_id, state, created_at, updated_at) \
+                 VALUES ('w2', 'r2', 'p', 'repost', 'c', 'watching', 't', 't')"
+            )
+            .is_err()
+        );
+        c.execute_batch(crate::plugs::PLUGS_MIGRATION).unwrap();
+        let n: i64 = c
+            .query_row("SELECT COUNT(*) FROM plug_watch", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(n, 1);
     }
 
     /// The mention cache migration builds on a database at version 3 and

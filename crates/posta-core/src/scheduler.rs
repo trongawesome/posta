@@ -401,6 +401,11 @@ impl Posta {
             let this = self.clone();
             tokio::spawn(async move { this.run_feeds(std::future::pending::<()>()).await })
         };
+        // Plugs are checked while the scheduler runs (`plugs`).
+        let plugs = {
+            let this = self.clone();
+            tokio::spawn(async move { this.run_plugs(std::future::pending::<()>()).await })
+        };
         tokio::pin!(shutdown);
         let mut running: Vec<JoinHandle<()>> = Vec::new();
         loop {
@@ -418,6 +423,7 @@ impl Posta {
             }
         }
         feeds.abort();
+        plugs.abort();
         // Let sends in progress finish so they are not left unconfirmed.
         let _ = tokio::time::timeout(Duration::from_secs(30), async {
             for h in running {

@@ -5,6 +5,7 @@
 - Publish posts to your personal LinkedIn profile from Posta: text and links, with up to 20 images or one video.
 - Add comments under your post: each reply in a Posta thread becomes a text comment on the post.
 - Post up to 150 times a day. That is LinkedIn's daily limit per member for its posting service.
+- Have another LinkedIn account you connected comment on or repost your post, right away or up to 24 hours later ("Other accounts" in the composer).
 
 ## What you won't
 

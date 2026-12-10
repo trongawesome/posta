@@ -72,8 +72,8 @@ Version 1 scope, decided 2026-12-10: everything that works locally or with a key
 
 | Feature | Status | Size | Notes |
 |---|---|---|---|
-| Auto-repost or auto-reply past a like threshold | Queued | Medium | Works by polling while Posta runs |
-| Other accounts comment on or repost your post | Queued | Medium | |
+| Auto-repost or auto-reply past a like threshold | Done | Medium | X (repost, reply), Bluesky (repost, reply), Threads (reply). Polls while Posta runs: up to 3 checks per post, 6 hours apart; at most once per post. LinkedIn company pages left out (Posta has no LinkedIn Page channel) |
+| Other accounts comment on or repost your post | Done | Medium | X (repost), LinkedIn (repost, comment); delay 0 to 24 hours; at most once per account; cancelled if the post is deleted or not published |
 | Auto-post from RSS | Done | Medium | RSS and Atom; drafts or next free slot; never twice; at most 5 per check |
 | Outgoing webhooks on publish | Done | Small | Published, failed, needs attention; optional signing; retries; delivery log |
 | Local HTTP API | Done | Medium | Loopback only, off by default; docs/HTTP-API.md |
