@@ -46,6 +46,10 @@ import type {
   PostSetInput,
   PostStatus,
   ProviderInfo,
+  RelayCheck,
+  RelayRoute,
+  RelaySetupGuide,
+  RelayStatus,
   Repeat,
   SchedulerStatus,
   SendFrom,
@@ -1011,6 +1015,30 @@ function settleSession(s: MockSession) {
 
 let bucket: BucketConfig | null = null;
 
+// The relay (0.19): set up with any token except one containing "wrong".
+let relay: { url: string; account: string; at: string; version: number } | null = null;
+let relayAuto = true;
+const RELAY_VERSION = 1;
+const relayStatusNow = (): RelayStatus => ({
+  setUp: !!relay,
+  url: relay?.url ?? null,
+  auto: relayAuto,
+  deployedVersion: relay?.version ?? null,
+  bundledVersion: RELAY_VERSION,
+  updateAvailable: !!relay && relay.version < RELAY_VERSION,
+  accountName: relay?.account ?? null,
+  bucket: relay && bucket?.endpoint.includes("r2.cloudflarestorage.com") ? bucket.bucket : null,
+  lastContact: relay?.at ?? null,
+  lastProblem: null,
+  postsHeld: posts.filter((p) => p.sendFrom === "relay" && p.relayState).length,
+  relay: null,
+  nextRun: null,
+  dailyRequestsEstimate: 4320,
+  freeRequestsPerDay: 100000,
+});
+/** The platforms whose threads and text posts a relay can send in the mock, as in the core. */
+const RELAYABLE = new Set(["x", "bluesky", "mastodon"]);
+
 function checkBucket(c: BucketConfig) {
   if (c.endpoint.trim() && !/^https?:\/\//.test(c.endpoint.trim())) throw new PostaError("invalid", "The endpoint should be a web address starting with https://");
   if (!c.region.trim()) throw new PostaError("invalid", "Enter the region (auto for Cloudflare R2)");
@@ -1787,6 +1815,86 @@ export const mock = {
   async clear_media_bucket(): Promise<void> {
     await delay();
     bucket = null;
+  },
+
+  async relay_status(): Promise<RelayStatus> {
+    await delay();
+    return relayStatusNow();
+  },
+
+  async relay_setup_guide(): Promise<RelaySetupGuide> {
+    await delay(40);
+    const keys = encodeURIComponent(JSON.stringify([{ key: "workers_scripts", type: "edit" }, { key: "account_settings", type: "read" }]));
+    return {
+      privacy:
+        "Your relay is a small program that runs in your own Cloudflare account, not on a Posta server: Posta puts there only the posts you schedule for when this computer is off and the sign-ins needed to send them, encrypted. Nobody else, including Posta's makers, can read them, and removing the relay deletes all of it.",
+      steps: [
+        "Sign in to Cloudflare at dash.cloudflare.com, or create a free account.",
+        "Open the token link below. It fills in what Posta needs.",
+        'Check that the permissions read "Workers Scripts: Edit" and "Account Settings: Read", then choose Continue to summary and Create Token.',
+        "Copy the token, paste it into Posta, and choose Set up relay.",
+      ],
+      tokenUrl: `https://dash.cloudflare.com/profile/api-tokens?permissionGroupKeys=${keys}&accountId=*&zoneId=all&name=Posta%20Relay`,
+      permissions: ["Account · Workers Scripts · Edit", "Account · Account Settings · Read"],
+      freePlan: "Cloudflare's free plan is enough: the relay wakes once a minute and uses a few thousand of the 100,000 requests a day the free plan allows.",
+    };
+  },
+
+  async relay_connect(args: { token: string; accountId?: string | null }): Promise<RelayStatus> {
+    await delay(1_500);
+    if (!args.token.trim() || args.token.includes("wrong")) {
+      throw new PostaError("invalid", "Cloudflare did not accept this token. Copy it again from the Cloudflare page, or create a new one with the link");
+    }
+    relay = { url: "https://posta-relay.posta-1a2b.workers.dev", account: "My account", at: new Date().toISOString(), version: RELAY_VERSION };
+    changed();
+    return relayStatusNow();
+  },
+
+  async relay_update(): Promise<RelayStatus> {
+    await delay(1_000);
+    if (!relay) throw new PostaError("invalid", "Your relay is not set up");
+    relay = { ...relay, version: RELAY_VERSION, at: new Date().toISOString() };
+    return relayStatusNow();
+  },
+
+  async relay_check(): Promise<RelayCheck> {
+    await delay(800);
+    if (!relay) return { ok: false, reached: false, selfTest: false, problem: "no relay is set up", status: relayStatusNow() };
+    relay = { ...relay, at: new Date().toISOString() };
+    return { ok: true, reached: true, selfTest: true, problem: null, status: relayStatusNow() };
+  },
+
+  async relay_remove(): Promise<void> {
+    await delay(800);
+    for (const p of posts) {
+      if (p.sendFrom === "relay") {
+        p.sendFrom = "this_computer";
+        p.relayState = null;
+      }
+    }
+    relay = null;
+    relayAuto = true;
+    changed();
+  },
+
+  async set_relay_auto(args: { on: boolean }): Promise<void> {
+    await delay(40);
+    relayAuto = args.on;
+  },
+
+  async relay_route(args: { id: string }): Promise<RelayRoute> {
+    await delay(40);
+    const p = posts.find((x) => x.id === args.id);
+    if (!p) throw new PostaError("not_found", `Could not find post ${args.id}. It may have been deleted.`);
+    if (p.sendFrom === "platform") return { sendFrom: "platform", reason: null };
+    if (p.relayState) return { sendFrom: "relay", reason: null };
+    if (!relay) return { sendFrom: "this_computer", reason: "no relay is set up" };
+    if (!relayAuto) return { sendFrom: "this_computer", reason: '"Use the relay when possible" is turned off' };
+    const ch = channels.find((c) => c.id === p.channelId);
+    const name = ch ? (infoOf(ch.provider)?.name ?? ch.provider) : "";
+    if (ch && !RELAYABLE.has(ch.provider)) return { sendFrom: "this_computer", reason: `your relay can't send ${name} posts yet` };
+    if (p.media.length) return { sendFrom: "this_computer", reason: `your relay can't send ${name} posts with pictures or video yet` };
+    return { sendFrom: "this_computer", reason: p.relayNote ?? null };
   },
 
   async validate_post(args: NewPost): Promise<void> {

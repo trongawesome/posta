@@ -566,19 +566,21 @@ impl Posta {
         self.inner.secrets.delete(RELAY_KEY)?;
         self.inner.secrets.delete(CF_KEY)?;
         self.db(|c| {
+            let tx = db::write_tx(c)?;
             for k in [
                 DEPLOYED_SETTING,
                 LAST_CONTACT_SETTING,
                 LAST_PROBLEM_SETTING,
                 AUTO_SETTING,
             ] {
-                c.execute("DELETE FROM settings WHERE key = ?1", params![k])?;
+                tx.execute("DELETE FROM settings WHERE key = ?1", params![k])?;
             }
-            c.execute(
+            tx.execute(
                 "UPDATE posts SET send_from = 'this_computer', relay_note = NULL \
                  WHERE send_from = 'relay' AND handed_off = 0 AND status IN ('scheduled', 'draft')",
                 [],
             )?;
+            tx.commit()?;
             Ok(())
         })?;
         self.changed();

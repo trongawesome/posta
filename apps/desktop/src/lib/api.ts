@@ -39,6 +39,10 @@ import type {
   PostSetInput,
   PostStatus,
   PlatformPostList,
+  RelayCheck,
+  RelayRoute,
+  RelaySetupGuide,
+  RelayStatus,
   ProviderInfo,
   Repeat,
   SchedulerStatus,
@@ -256,6 +260,26 @@ export const testStorage = async (settings: StorageSettings): Promise<{ message:
   return { message: t("api.storageTestWorked") };
 };
 export const clearStorageSettings = (): Promise<void> => call("clear_media_bucket");
+
+// ------------------------------------------------- relay (computer off, 0.19)
+
+/** The relay as Posta last saw it (no network). */
+export const relayStatus = (): Promise<RelayStatus> => call("relay_status");
+/** The setup steps and the pre-filled Cloudflare token link. */
+export const relaySetupGuide = (): Promise<RelaySetupGuide> => call("relay_setup_guide");
+/** Checks the Cloudflare token, deploys the relay in that account and tests it. The token stays in the keychain. */
+export const relayConnect = (token: string, accountId?: string | null): Promise<RelayStatus> =>
+  call("relay_connect", { token, accountId: accountId ?? null });
+/** Deploys the relay this Posta carries (same keys, same storage). */
+export const relayUpdate = (): Promise<RelayStatus> => call("relay_update");
+/** Reaches the relay, runs its self-test and brings results home. */
+export const relayCheck = (): Promise<RelayCheck> => call("relay_check");
+/** Takes every post back, then deletes the relay and its storage. */
+export const relayRemove = (): Promise<void> => call("relay_remove");
+/** "Use the relay when possible". */
+export const setRelayAuto = (on: boolean): Promise<void> => call("set_relay_auto", { on });
+/** Where a saved post is sent from and why. */
+export const relayRoute = (id: string): Promise<RelayRoute> => call("relay_route", { id });
 
 // ---------------------------------------------------------------- post checks
 

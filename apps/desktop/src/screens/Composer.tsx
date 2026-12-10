@@ -4,7 +4,7 @@ import { addHours, format, startOfHour } from "date-fns";
 import { coreMessage, coreText, errorText, t, tr } from "../i18n";
 import { formatDate, formatNumber } from "../i18n/format";
 import { isTodayZoned, isTomorrowZoned, nowZoned, unzoned, zoned } from "../lib/zone";
-import { ArrowDown, ArrowUp, ChartLine, ChevronDown, Cloud, Copy, ExternalLink, Laptop, Plus, Repeat2, Send, Server, Trash2, TriangleAlert, Upload, X } from "lucide-react";
+import { ArrowDown, ArrowUp, ChartLine, ChevronDown, Cloud, Copy, ExternalLink, Laptop, Plus, RadioTower, Repeat2, Send, Server, Trash2, TriangleAlert, Upload, X } from "lucide-react";
 import * as api from "../lib/api";
 import { navigate, useStore } from "../lib/store";
 import type { Attempt, Channel, ChannelProblem, CopyKind, Media, MediaRef, NewPost, Post, PostMode, PostSet, ProviderInfo, Repeat, SendFrom, Series, SettingField, ThreadEdit } from "../lib/types";
@@ -1728,6 +1728,7 @@ const SEND_FROM: Record<SendFrom, { icon: ReactNode }> = {
   this_computer: { icon: <Laptop size={14} aria-hidden /> },
   platform: { icon: <Server size={14} aria-hidden /> },
   cloud: { icon: <Cloud size={14} aria-hidden /> },
+  relay: { icon: <RadioTower size={14} aria-hidden /> },
 };
 const sendFromPlace = (from: SendFrom): string => t(`composer.sendFrom.place.${from}`);
 
@@ -1749,7 +1750,8 @@ function SendFromLine({
   if (mode === "draft" || !channels.length) return null;
   const groups = new Map<SendFrom, Channel[]>();
   for (const c of channels) {
-    const from = predicted?.[c.id] ?? existing?.sendFrom ?? "this_computer";
+    // A post the relay holds stays the relay's whatever the prediction says.
+    const from = existing?.relayState ? "relay" : (predicted?.[c.id] ?? existing?.sendFrom ?? "this_computer");
     groups.set(from, [...(groups.get(from) ?? []), c]);
   }
   const needsComputer = groups.has("this_computer") && mode === "schedule";
@@ -1764,7 +1766,25 @@ function SendFromLine({
       <span className="truncate">
         {groups.size > 1 ? t("composer.sendFrom.several", { parts: parts.map((p) => p.text).join("; ") }) : parts[0].text}
         {needsComputer && t("composer.sendFrom.keepAwake", { when: whenLabel(when) })}
+        {existing && mode === "schedule" && <RelayReason post={existing} />}
       </span>
     </p>
   );
+}
+
+/** Why a saved post is not with the relay, when a relay is set up (0.19). */
+function RelayReason({ post }: { post: Post }) {
+  const { postsVersion } = useStore();
+  const [reason, setReason] = useState<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    Promise.all([api.relayStatus(), api.relayRoute(post.id)])
+      .then(([s, r]) => live && setReason(s.setUp && r.sendFrom === "this_computer" && r.reason ? r.reason : null))
+      .catch(() => live && setReason(null));
+    return () => {
+      live = false;
+    };
+  }, [post.id, postsVersion]);
+  if (!reason) return null;
+  return <> {t("composer.sendFrom.relayReason", { reason: coreMessage(reason) ?? reason })}</>;
 }

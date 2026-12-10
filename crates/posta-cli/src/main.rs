@@ -27,6 +27,7 @@ mod ai;
 mod automation;
 mod org;
 mod plugs;
+mod relay;
 mod settings;
 mod workspaces;
 
@@ -99,6 +100,10 @@ enum Cmd {
     /// App settings: the time zone.
     #[command(subcommand)]
     Settings(settings::SettingsCmd),
+    /// Publish while your computer is off: a relay in your own Cloudflare
+    /// account (status, guide, setup, check, update, remove).
+    #[command(subcommand)]
+    Relay(relay::RelayCmd),
     /// Post new items of RSS and Atom feeds.
     #[command(subcommand)]
     Feeds(automation::FeedsCmd),
@@ -1302,6 +1307,7 @@ async fn run(cli: Cli) -> Result<()> {
         Cmd::Groups(cmd) => org::run_groups(&posta, &out, cmd).await?,
         Cmd::Ai(cmd) => ai::run(&posta, &out, cmd).await?,
         Cmd::Settings(cmd) => settings::run(&posta, &out, cmd).await?,
+        Cmd::Relay(cmd) => relay::run(&posta, &out, cmd).await?,
         Cmd::Feeds(cmd) => automation::run_feeds(&posta, &out, cmd).await?,
         Cmd::Webhooks(cmd) => automation::run_webhooks(&posta, &out, cmd).await?,
         Cmd::Workspaces(_) => unreachable!("handled above"),

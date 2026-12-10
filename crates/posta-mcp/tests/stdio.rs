@@ -375,6 +375,11 @@ async fn every_tool_over_stdio() {
             "list_webhooks",
             "list_workspaces",
             "mark_post_not_sent",
+            "relay_check",
+            "relay_remove",
+            "relay_setup_guide",
+            "relay_status",
+            "relay_update",
             "rename_channel",
             "resolve_late_post",
             "save_plug_rule",
@@ -411,6 +416,8 @@ async fn every_tool_over_stdio() {
         "list_plugs",
         "list_workspaces",
         "find_platform_posts",
+        "relay_status",
+        "relay_setup_guide",
     ] {
         assert_eq!(
             find(&tools, name)["annotations"]["readOnlyHint"],
@@ -1664,4 +1671,53 @@ async fn import_media_reads_only_allowed_folders() {
         .unwrap();
     assert_eq!(out.status.code(), Some(2));
     assert!(String::from_utf8_lossy(&out.stderr).contains("not a folder"));
+}
+
+/// The relay tools (additions 0.19): the assistant can coach the setup and
+/// read the status, but never takes the Cloudflare token; updating and
+/// removing need the user's confirmation, and nothing is done without a
+/// relay.
+#[tokio::test(flavor = "multi_thread")]
+async fn relay_tools() {
+    let dir = tempfile::tempdir().unwrap();
+    seed(dir.path()).await;
+    let mut c = Client::start(dir.path()).await;
+    let st = c.call("relay_status", json!({})).await;
+    assert_eq!(st["status"]["setUp"], false, "{st}");
+    assert!(
+        st["note"]
+            .as_str()
+            .unwrap()
+            .contains("Never ask the user to paste the token")
+    );
+    let g = c.call("relay_setup_guide", json!({})).await;
+    assert!(
+        g["guide"]["tokenUrl"]
+            .as_str()
+            .unwrap()
+            .starts_with("https://dash.cloudflare.com/profile/api-tokens?permissionGroupKeys=")
+    );
+    assert_eq!(g["guide"]["permissions"].as_array().unwrap().len(), 2);
+    assert!(g["guide"]["steps"].as_array().unwrap().len() >= 3);
+    let check = c.call("relay_check", json!({})).await;
+    assert_eq!(check["ok"], false);
+    assert!(
+        check["problem"]
+            .as_str()
+            .unwrap()
+            .contains("no relay is set up"),
+        "{check}"
+    );
+    // No tool takes a token.
+    let tools = c.request("tools/list", json!({})).await;
+    for t in tools["tools"].as_array().unwrap() {
+        if t["name"].as_str().unwrap().starts_with("relay_") {
+            assert!(t["inputSchema"]["properties"].get("token").is_none(), "{t}");
+        }
+    }
+    let err = c.confirmed_fail("relay_update", json!({})).await;
+    assert!(err.contains("relay is set up"), "{err}");
+    let (why, _) = c.refused("relay_remove", json!({})).await;
+    assert!(why.contains("deletes the relay"), "{why}");
+    c.stop().await;
 }

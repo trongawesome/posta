@@ -11,6 +11,7 @@ pub mod composer_commands;
 pub mod lang;
 pub mod notifier;
 pub mod plug_commands;
+pub mod relay_commands;
 pub mod workspace_commands;
 
 use std::sync::Mutex;
@@ -255,6 +256,14 @@ pub fn run() {
             automation_commands::regenerate_local_api_token,
             automation_commands::upload_media_from_url,
             calendar_commands::query_posts,
+            relay_commands::relay_status,
+            relay_commands::relay_setup_guide,
+            relay_commands::relay_connect,
+            relay_commands::relay_update,
+            relay_commands::relay_check,
+            relay_commands::relay_remove,
+            relay_commands::set_relay_auto,
+            relay_commands::relay_route,
             calendar_commands::move_post,
             calendar_commands::search_media,
             composer_commands::media_support,

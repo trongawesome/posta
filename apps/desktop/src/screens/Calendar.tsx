@@ -18,7 +18,7 @@ import {
   subMonths,
   subWeeks,
 } from "date-fns";
-import { Check, ChevronDown, ChevronLeft, ChevronRight, Plus, Repeat2, Search, Tag as TagIcon, X } from "lucide-react";
+import { Check, ChevronDown, ChevronLeft, ChevronRight, Plus, RadioTower, Repeat2, Search, Tag as TagIcon, X } from "lucide-react";
 import * as api from "../lib/api";
 import { useStore } from "../lib/store";
 import type { Channel, Post, PostStatus, Tag } from "../lib/types";
@@ -801,7 +801,7 @@ function PostCard({ post, replies = [], onOpen, compact, roomy }: { post: Post; 
         replies: replies.map((r, i) => t("calendar.cardReply", { number: i + 1, state: r.status === "scheduled" ? t("calendar.replyState.waiting") : t(`calendar.replyState.${r.status}`) })).join(", "),
       })
     : "";
-  const repeating = post.seriesId ? t("calendar.cardRepeating") : "";
+  const repeating = (post.seriesId ? t("calendar.cardRepeating") : "") + (post.relayState ? t("calendar.cardRelay") : "");
   const tags = post.tags?.length ? t("calendar.cardTagged", { tags: post.tags.join(", ") }) : "";
   const time = formatDate(when, "HH:mm");
   const head = ch ? t("calendar.cardLabelChannel", { status: statusLabel(post.status), channel: ch.name, time }) : t("calendar.cardLabel", { status: statusLabel(post.status), time });
@@ -832,6 +832,7 @@ function PostCard({ post, replies = [], onOpen, compact, roomy }: { post: Post; 
           {ch && <PlatformMark provider={ch.provider} size={12} />}
           <span className="shrink-0 text-muted tabular-nums">{formatDate(when, "HH:mm")}</span>
           {post.seriesId && <Repeat2 size={11} className="shrink-0 text-muted" aria-hidden />}
+          {post.relayState && <RadioTower size={11} className="shrink-0 text-muted" aria-hidden />}
           <span dir="auto" className="min-w-0 flex-1 truncate">{previewText(post.content)}</span>
           <ReplyDots replies={replies} />
         </button>
@@ -854,6 +855,7 @@ function PostCard({ post, replies = [], onOpen, compact, roomy }: { post: Post; 
             <span className="text-[11px] text-muted tabular-nums">{formatDate(when, "HH:mm")}</span>
             {roomy && ch && <span className="min-w-0 truncate text-[11px] text-muted">{ch.name}</span>}
             {post.seriesId && <Repeat2 size={11} className="text-muted" aria-hidden />}
+            {post.relayState && <RadioTower size={11} className="text-muted" aria-hidden />}
             <span className="flex-1" />
             <TagDots names={post.tags ?? []} />
             <StatusDot status={post.status} />

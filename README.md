@@ -138,6 +138,12 @@ posta status
 posta post late
 posta post resolve <post-id> send     # or: skip (turns it back into a draft)
 
+# Publish while this computer is off: a relay in your own Cloudflare account
+# (see docs/guides/relay.md; the token is read from stdin, never a flag)
+posta relay guide
+pbpaste | posta relay setup --token-from-stdin
+posta relay status
+
 # Publish scheduled posts without the desktop app, until Ctrl-C
 posta daemon
 ```
@@ -165,6 +171,8 @@ Tools:
 | `scheduler_status` | Whether the app or daemon is running, the next post and late posts |
 | `list_posts_needing_attention` | Late, failed and needs-review posts |
 | `resolve_late_post` | Sends a late post now or turns it back into a draft |
+| `relay_status`, `relay_setup_guide`, `relay_check` | Publishing while your computer is off: the relay's state, the setup steps to coach you through, and a health check |
+| `relay_update`, `relay_remove` | Updates or removes the relay in your Cloudflare account (always confirmed first) |
 
 Rules the server enforces:
 
@@ -172,6 +180,7 @@ Rules the server enforces:
 - A call that publishes now or within 15 minutes, changes a post that is about to go out, sends a failed, needs-review or late post again, deletes anything, or creates or changes something that posts by itself (a recurring post, a plug rule) is refused the first time, with a one-time `confirmationToken` and a sentence saying exactly what would happen. The assistant should show you that and call again with the token only after you agree. The token works once, for 5 minutes, and only for that exact call. This cannot prove you agreed (the assistant holds the token); it makes each such step a second, deliberate call that you can see.
 - `import_media` reads only files in your home folder, not in hidden folders (names starting with a dot) and not in Posta's own data folder; images up to 50 MB and videos up to 1 GB, regular files only. To let it read another folder, add `--allow-import-from <folder>` (repeatable) to the server's command.
 - Connecting accounts, signing in to platforms and setting up a storage bucket are only possible in the desktop app. The server never returns credentials.
+- Setting up the relay (publishing while your computer is off, [docs/guides/relay.md](docs/guides/relay.md)): the assistant can walk you through it with `relay_setup_guide` and check it with `relay_check`, but it never sees the Cloudflare token. You paste the token into the app (Settings, Computer off), or run `posta relay setup --token-from-stdin` in your own terminal.
 
 Build it (see above), then ask it for the exact setup for your assistant. It prints commands that contain the full path to the program you ran:
 

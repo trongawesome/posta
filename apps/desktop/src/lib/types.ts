@@ -226,7 +226,56 @@ export type PostStatus =
   | "failed"
   | "needs_review";
 
-export type SendFrom = "this_computer" | "platform" | "cloud";
+export type SendFrom = "this_computer" | "platform" | "cloud" | "relay";
+
+/** The relay's hold on a post (0.19): being handed over, held, or being taken back. */
+export type RelayState = "handing" | "held" | "taking";
+
+/** The relay as Posta last saw it (relay_status). */
+export interface RelayStatus {
+  setUp: boolean;
+  url?: string | null;
+  /** Posts go to the relay when it can send them. */
+  auto: boolean;
+  deployedVersion?: number | null;
+  bundledVersion: number;
+  updateAvailable: boolean;
+  accountName?: string | null;
+  /** The R2 bucket bound to it (the media bucket), if any. */
+  bucket?: string | null;
+  lastContact?: string | null;
+  lastProblem?: string | null;
+  postsHeld: number;
+  relay?: unknown;
+  /** The time of the next post it holds. */
+  nextRun?: string | null;
+  dailyRequestsEstimate: number;
+  freeRequestsPerDay: number;
+}
+
+/** What relay_check found. */
+export interface RelayCheck {
+  ok: boolean;
+  reached: boolean;
+  selfTest: boolean;
+  problem?: string | null;
+  status: RelayStatus;
+}
+
+/** The setup steps (relay_setup_guide). */
+export interface RelaySetupGuide {
+  privacy: string;
+  steps: string[];
+  tokenUrl: string;
+  permissions: string[];
+  freePlan: string;
+}
+
+/** Where a saved post is sent from and why (relay_route). */
+export interface RelayRoute {
+  sendFrom: SendFrom;
+  reason?: string | null;
+}
 
 /** A media item attached to a post: a snapshot of the library entry. */
 export interface MediaRef {
@@ -257,6 +306,10 @@ export interface Post {
   /** `error` as a coded message, for its translation. */
   errorCoded?: Coded | null;
   sendFrom: SendFrom;
+  /** Set while the relay holds the post (0.19). */
+  relayState?: RelayState | null;
+  /** Why the post stays on this computer, or came back from the relay. */
+  relayNote?: string | null;
   createdAt: string;
   updatedAt: string;
   /** For a thread reply: minutes after the previous post is published. 0 for first posts. */
