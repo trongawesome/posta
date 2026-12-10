@@ -24,7 +24,9 @@ import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import type { Node as PMNode } from "@tiptap/pm/model";
 import type { SuggestionKeyDownProps, SuggestionProps } from "@tiptap/suggestion";
 import { AtSign, Bold as BoldIcon, Heading2, Link2, List, ListOrdered, Smile, Underline as UnderlineIcon } from "lucide-react";
-import { toEditorHtml } from "../lib/text";
+import { mentionAs, toEditorHtml, type MentionTarget } from "../lib/text";
+import * as api from "../lib/api";
+import type { MentionCandidate } from "../lib/types";
 import { Button, escapeLayer } from "./ui";
 
 /**
@@ -47,6 +49,8 @@ export interface PostEditorProps {
   readOnly?: boolean;
   /** Show the formatting toolbar. */
   toolbar?: boolean;
+  /** What typing `@` offers. Absent: nothing (plain typing). */
+  mentions?: MentionSetup | null;
   "aria-label"?: string;
   "aria-describedby"?: string;
 }
@@ -82,7 +86,7 @@ function serialise(editor: Editor): string {
 // ---------------------------------------------------------------- over-limit highlight
 
 /** Document position where the plain text passes `limit`, or null. Mirrors toPlainText. */
-function overLimitStart(doc: PMNode, limit: number): number | null {
+function overLimitStart(doc: PMNode, limit: number, target?: MentionTarget): number | null {
   let count = 0;
   let first = true;
   let result: number | null = null;
@@ -110,7 +114,10 @@ function overLimitStart(doc: PMNode, limit: number): number | null {
           u += ch.length;
         }
       } else {
-        const len = child.type.name === "mention" ? [...`@${child.attrs.label ?? child.attrs.id ?? ""}`].length : 1;
+        const len =
+          child.type.name === "mention"
+            ? [...mentionAs(target, String(child.attrs.id ?? ""), `@${child.attrs.label ?? child.attrs.id ?? ""}`, child.attrs.platform)].length
+            : 1;
         if (count + len > limit) {
           result = at;
           return;
@@ -150,6 +157,7 @@ function overLimitStart(doc: PMNode, limit: number): number | null {
 
 interface OverLimitStorage {
   limit: number | undefined;
+  target: MentionTarget | undefined;
 }
 
 const overLimitKey = new PluginKey("overLimit");
@@ -157,7 +165,7 @@ const overLimitKey = new PluginKey("overLimit");
 const OverLimit = Extension.create<object, OverLimitStorage>({
   name: "overLimit",
   addStorage() {
-    return { limit: undefined };
+    return { limit: undefined, target: undefined };
   },
   addProseMirrorPlugins() {
     const storage = this.storage;
@@ -167,7 +175,7 @@ const OverLimit = Extension.create<object, OverLimitStorage>({
         props: {
           decorations(state) {
             if (storage.limit === undefined) return null;
-            const start = overLimitStart(state.doc, storage.limit);
+            const start = overLimitStart(state.doc, storage.limit, storage.target);
             if (start === null || start >= state.doc.content.size) return null;
             return DecorationSet.create(state.doc, [Decoration.inline(start, state.doc.content.size, { class: "over-limit" })]);
           },
@@ -177,114 +185,287 @@ const OverLimit = Extension.create<object, OverLimitStorage>({
   },
 });
 
-// ---------------------------------------------------------------- mention (placeholder)
+// ---------------------------------------------------------------- mentions
+
+/**
+ * What typing `@` does in this editor. The composer decides it from where
+ * the text goes (see Composer's `mentionSetup`), following Postiz: accounts
+ * are searched for one platform at a time.
+ */
+export interface MentionSetup {
+  /** Channel whose platform is searched; null when there is no list (no search, or several platforms). */
+  channelId: string | null;
+  /** Provider id stored on a picked mention (data-mention-platform). */
+  platform: string | null;
+  /** Platform name, for "Search X accounts". */
+  platformName: string;
+  /** One sentence shown instead of a list. */
+  hint: string | null;
+  /** How the text's platform writes mentions, for the over-limit highlight. */
+  target?: MentionTarget;
+}
+
+/** Wait after the last key before asking the platform (Postiz waits 500 ms). */
+const SEARCH_DEBOUNCE_MS = 350;
+/** Fewest characters searched (the core and Postiz say 2). */
+const MIN_QUERY = 2;
+
+type MentionRef = { current: MentionSetup | null | undefined };
+type MentionAttrs = { id: string; label: string; platform: string | null };
 
 // Postiz writes mentions as <span data-mention-id="…" data-mention-label="…">@name</span>.
-// Account search needs each platform's API, so for now the suggestion offers
-// exactly what was typed.
-const PostaMention = Mention.extend({
-  parseHTML() {
-    return [
-      {
-        tag: "span[data-mention-id]",
-        getAttrs: (el: HTMLElement) => ({
-          id: el.getAttribute("data-mention-id"),
-          label: el.getAttribute("data-mention-label") ?? (el.textContent ?? "").replace(/^@/, ""),
+// Posta adds data-mention-platform: the platform the account was found on, so
+// other platforms get the mention's text instead (posta-core text.rs).
+function mentionExtension(setup: MentionRef) {
+  return Mention.extend({
+    addAttributes() {
+      return {
+        ...this.parent?.(),
+        platform: { default: null },
+      };
+    },
+    parseHTML() {
+      return [
+        {
+          tag: "span[data-mention-id]",
+          getAttrs: (el: HTMLElement) => ({
+            id: el.getAttribute("data-mention-id"),
+            label: el.getAttribute("data-mention-label") ?? (el.textContent ?? "").replace(/^@/, ""),
+            platform: el.getAttribute("data-mention-platform"),
+          }),
+        },
+      ];
+    },
+    renderHTML({ node }) {
+      const label = node.attrs.label ?? node.attrs.id;
+      return [
+        "span",
+        mergeAttributes({
+          class: "mention",
+          "data-mention-id": node.attrs.id,
+          "data-mention-label": label,
+          ...(node.attrs.platform ? { "data-mention-platform": node.attrs.platform } : {}),
         }),
-      },
-    ];
-  },
-  renderHTML({ node }) {
-    const label = node.attrs.label ?? node.attrs.id;
-    return ["span", mergeAttributes({ class: "mention", "data-mention-id": node.attrs.id, "data-mention-label": label }), `@${label}`];
-  },
-  renderText({ node }) {
-    return `@${node.attrs.label ?? node.attrs.id}`;
-  },
-}).configure({
-  suggestion: {
-    char: "@",
-    items: ({ query }: { query: string }) => (query.trim() ? [query.trim()] : []),
-    render: mentionPopup,
-  },
-});
+        `@${label}`,
+      ];
+    },
+    renderText({ node }) {
+      return `@${node.attrs.label ?? node.attrs.id}`;
+    },
+  }).configure({
+    suggestion: {
+      char: "@",
+      // A list only where there is something to say: a search, or a hint.
+      allow: () => !!setup.current && (!!setup.current.channelId || !!setup.current.hint),
+      items: () => [],
+      render: () => mentionPopup(setup),
+    },
+  });
+}
 
-function mentionPopup() {
+let popupSeq = 0;
+
+/** The suggestion list: plain DOM, positioned at the caret, above the modal. */
+function mentionPopup(setup: MentionRef) {
+  const listId = `mention-list-${++popupSeq}`;
   let el: HTMLDivElement | null = null;
-  let props: SuggestionProps<string> | null = null;
-  let registered = false;
+  let props: SuggestionProps<MentionAttrs> | null = null;
+  let items: MentionCandidate[] = [];
+  let selected = 0;
+  let status: string | null = null;
+  let searched = "";
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let seq = 0;
+
+  const dom = () => props?.editor.view.dom as HTMLElement | undefined;
+  const optionId = (i: number) => `${listId}-${i}`;
+
+  const pick = (i: number) => {
+    const cfg = setup.current;
+    const item = items[i];
+    if (!props || !cfg || !item) return;
+    props.command({ id: item.id, label: item.label, platform: cfg.platform });
+  };
+
+  const place = () => {
+    if (!el || !props) return;
+    const rect = props.clientRect?.();
+    if (!rect) return;
+    const h = el.offsetHeight;
+    const below = rect.bottom + 6;
+    const top = below + h > window.innerHeight - 8 && rect.top - h - 6 > 8 ? rect.top - h - 6 : below;
+    el.style.left = `${Math.max(8, Math.min(rect.left, window.innerWidth - el.offsetWidth - 8))}px`;
+    el.style.top = `${top}px`;
+  };
 
   const draw = () => {
     if (!el || !props) return;
-    const rect = props.clientRect?.();
-    if (rect) {
-      el.style.left = `${rect.left}px`;
-      el.style.top = `${rect.bottom + 6}px`;
-    }
-    const q = props.query.trim();
+    const cfg = setup.current;
     el.replaceChildren();
-    const row = document.createElement("div");
-    if (q) {
-      const b = document.createElement("button");
-      b.type = "button";
-      b.className = "mention-item";
-      b.textContent = `Mention @${q}`;
-      b.onmousedown = (e) => {
-        e.preventDefault();
-        props?.command({ id: q, label: q });
-      };
-      row.append(b);
+    const ed = dom();
+    if (items.length) {
+      const list = document.createElement("div");
+      list.id = listId;
+      list.setAttribute("role", "listbox");
+      list.setAttribute("aria-label", `${cfg?.platformName ?? ""} accounts`);
+      items.forEach((it, i) => {
+        const row = document.createElement("div");
+        row.id = optionId(i);
+        row.setAttribute("role", "option");
+        row.setAttribute("aria-selected", String(i === selected));
+        row.className = `mention-item${i === selected ? " is-selected" : ""}`;
+        const pic = it.avatarUrl ? document.createElement("img") : document.createElement("span");
+        pic.className = "mention-avatar";
+        pic.setAttribute("aria-hidden", "true");
+        if (pic instanceof HTMLImageElement) {
+          pic.src = it.avatarUrl!;
+          pic.alt = "";
+          pic.referrerPolicy = "no-referrer";
+        } else pic.textContent = (it.label.trim()[0] ?? "@").toUpperCase();
+        const text = document.createElement("span");
+        text.className = "mention-text";
+        const name = document.createElement("span");
+        name.className = "mention-name";
+        name.textContent = it.label;
+        text.append(name);
+        if (it.handle && it.handle !== `@${it.label}`) {
+          const handle = document.createElement("span");
+          handle.className = "mention-handle";
+          handle.textContent = it.handle;
+          text.append(handle);
+        }
+        row.append(pic, text);
+        row.onmousedown = (e) => {
+          e.preventDefault();
+          pick(i);
+        };
+        row.onmousemove = () => {
+          if (selected !== i) {
+            selected = i;
+            draw();
+          }
+        };
+        list.append(row);
+      });
+      el.append(list);
+      ed?.setAttribute("aria-controls", listId);
+      ed?.setAttribute("aria-activedescendant", optionId(selected));
+    } else {
+      ed?.removeAttribute("aria-controls");
+      ed?.removeAttribute("aria-activedescendant");
     }
-    const hint = document.createElement("p");
-    hint.className = "mention-hint";
-    hint.textContent = q ? "Press Enter to add. Account search comes later." : "Type a name after @";
-    el.append(row, hint);
+    if (status) {
+      const p = document.createElement("p");
+      p.className = "mention-hint";
+      p.setAttribute("role", "status");
+      p.textContent = status;
+      el.append(p);
+    }
+    ed?.setAttribute("aria-expanded", String(items.length > 0));
+    place();
+  };
+
+  const refresh = () => {
+    const cfg = setup.current;
+    if (!props || !cfg) return;
+    const q = props.query.trim().replace(/^@/, "");
+    if (!cfg.channelId) {
+      items = [];
+      status = cfg.hint;
+      draw();
+      return;
+    }
+    if (q === searched) return draw();
+    searched = q;
+    clearTimeout(timer);
+    const mine = ++seq;
+    if ([...q].length < MIN_QUERY) {
+      items = [];
+      status = `Type a name to search ${cfg.platformName} accounts.`;
+      draw();
+      return;
+    }
+    status = items.length ? status : "Searching…";
+    draw();
+    const channelId = cfg.channelId;
+    timer = setTimeout(() => {
+      api
+        .searchMentions(channelId, q)
+        .then((r) => {
+          if (mine !== seq) return;
+          items = r.items;
+          selected = 0;
+          status = r.message ?? (r.items.length ? null : `No ${cfg.platformName} account found for “${q}”.${cfg.hint ? ` ${cfg.hint}` : ""}`);
+          draw();
+        })
+        .catch((e: Error) => {
+          if (mine !== seq) return;
+          items = [];
+          status = e.message;
+          draw();
+        });
+    }, SEARCH_DEBOUNCE_MS);
+  };
+
+  const close = () => {
+    clearTimeout(timer);
+    seq++;
+    const ed = dom();
+    ed?.removeAttribute("aria-controls");
+    ed?.removeAttribute("aria-activedescendant");
+    ed?.setAttribute("aria-expanded", "false");
+    if (el) {
+      el.remove();
+      el = null;
+      escapeLayer.close();
+    }
   };
 
   return {
-    onStart(p: SuggestionProps<string>) {
+    onStart(p: SuggestionProps<MentionAttrs>) {
       props = p;
       el = document.createElement("div");
-      el.className = "mention-popup";
-      el.setAttribute("role", "listbox");
-      el.setAttribute("aria-label", "Mention");
+      el.className = "mention-popup anim-pop";
       document.body.append(el);
       escapeLayer.open();
-      registered = true;
-      draw();
+      dom()?.setAttribute("aria-autocomplete", "list");
+      refresh();
     },
-    onUpdate(p: SuggestionProps<string>) {
+    onUpdate(p: SuggestionProps<MentionAttrs>) {
       props = p;
-      draw();
+      refresh();
     },
     onKeyDown({ event }: SuggestionKeyDownProps) {
-      if (event.key === "Escape") {
-        el?.remove();
-        el = null;
+      if (event.key === "Escape") return true; // the plugin then ends the suggestion
+      if (!items.length) return false;
+      if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+        selected = (selected + (event.key === "ArrowDown" ? 1 : items.length - 1)) % items.length;
+        draw();
         return true;
       }
-      if (event.key === "Enter" && props?.query.trim()) {
-        props.command({ id: props.query.trim(), label: props.query.trim() });
+      if (event.key === "Enter" || event.key === "Tab") {
+        pick(selected);
         return true;
       }
       return false;
     },
     onExit() {
-      el?.remove();
-      el = null;
+      close();
       props = null;
-      if (registered) escapeLayer.close();
-      registered = false;
     },
   };
 }
 
 // ---------------------------------------------------------------- editor
 
-export function PostEditor({ id, value, onChange, placeholder, limit, minHeight = 160, autoFocus, readOnly, toolbar = false, ...aria }: PostEditorProps) {
+export function PostEditor({ id, value, onChange, placeholder, limit, minHeight = 160, autoFocus, readOnly, toolbar = false, mentions, ...aria }: PostEditorProps) {
   const lastEmitted = useRef(value);
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;
+  // Read by the suggestion when `@` is typed, so it follows the channels chosen.
+  const mentionRef = useRef(mentions);
+  mentionRef.current = mentions;
+  const [mentionExt] = useState(() => mentionExtension(mentionRef));
 
   const editor = useEditor({
     extensions: [
@@ -298,7 +479,7 @@ export function PostEditor({ id, value, onChange, placeholder, limit, minHeight 
       OrderedList,
       ListItem,
       Link.configure({ openOnClick: false, autolink: true, defaultProtocol: "https", HTMLAttributes: { target: null, rel: null } }),
-      PostaMention,
+      mentionExt,
       HardBreak,
       UndoRedo,
       Placeholder.configure({ placeholder: placeholder ?? "" }),
@@ -336,11 +517,14 @@ export function PostEditor({ id, value, onChange, placeholder, limit, minHeight 
     editor?.setEditable(!readOnly);
   }, [editor, readOnly]);
 
+  const target = mentions?.target;
   useEffect(() => {
     if (!editor) return;
-    (editor.storage as unknown as { overLimit: OverLimitStorage }).overLimit.limit = limit;
+    const storage = (editor.storage as unknown as { overLimit: OverLimitStorage }).overLimit;
+    storage.limit = limit;
+    storage.target = target;
     editor.view.dispatch(editor.state.tr.setMeta(overLimitKey, limit ?? null));
-  }, [editor, limit]);
+  }, [editor, limit, target?.platform, target?.format]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <div className="relative">

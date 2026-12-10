@@ -383,6 +383,15 @@ pub struct SettingOptionsArgs {
     pub key: String,
 }
 
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct SearchMentionsArgs {
+    /// Channel id from list_channels. Its platform is searched.
+    pub channel_id: String,
+    /// A name or handle, at least 2 characters. On X it must be the exact username.
+    pub query: String,
+}
+
 // ---------- server ----------
 
 #[derive(Clone)]
@@ -640,6 +649,18 @@ impl PostaServer {
 
 /// A problem from `validate_post_all` as a sentence, with the same hints
 /// `core_message` adds.
+/// Text for an HTML attribute value in double quotes.
+fn attr(s: &str) -> String {
+    text(s).replace('"', "&quot;")
+}
+
+/// Text for HTML element content.
+fn text(s: &str) -> String {
+    s.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+}
+
 fn problem_message(p: &posta_core::PostProblem) -> String {
     let hint = match p.code.as_str() {
         "not_found" => " Call list_channels or list_media for current ids.",
@@ -788,6 +809,58 @@ impl PostaServer {
             ));
         }
         json_result(&json!({ "key": field.key, "options": field.options }))
+    }
+
+    /// Find accounts to mention on a channel's platform (X: the exact username; Bluesky: a
+    /// name or handle search). Each result has a `span` to put in that channel's text; Posta
+    /// turns it into the platform's mention when sending. Other platforms get the span's
+    /// text (@Name), so put mentions in perChannel.<channelId>.content. Platforms without
+    /// search answer with a sentence saying so.
+    #[tool(annotations(
+        title = "Search accounts to mention",
+        read_only_hint = true,
+        open_world_hint = true
+    ))]
+    async fn search_mentions(
+        &self,
+        Parameters(args): Parameters<SearchMentionsArgs>,
+    ) -> ToolResult {
+        let look = core!(self.lookup().await);
+        if look.channels.is_empty() {
+            return tool_error(NO_CHANNELS);
+        }
+        let Some(info) = look.info(&args.channel_id) else {
+            return tool_error(look.unknown_channel(&args.channel_id));
+        };
+        let platform = info.id.clone();
+        let found = core!(
+            self.posta
+                .search_mentions(&args.channel_id, &args.query)
+                .await
+        );
+        let accounts: Vec<Value> = found
+            .items
+            .iter()
+            .map(|m| {
+                json!({
+                    "id": m.id,
+                    "name": m.label,
+                    "handle": m.handle,
+                    "span": format!(
+                        "<span data-mention-id=\"{}\" data-mention-label=\"{}\" data-mention-platform=\"{}\">@{}</span>",
+                        attr(&m.id),
+                        attr(&m.label),
+                        attr(&platform),
+                        text(&m.label)
+                    ),
+                })
+            })
+            .collect();
+        let mut out = json!({ "accounts": accounts });
+        if let Some(m) = found.message {
+            out["note"] = json!(m);
+        }
+        json_result(&out)
     }
 
     /// Check a post before saving it, without saving anything. Returns, for each channel, ok

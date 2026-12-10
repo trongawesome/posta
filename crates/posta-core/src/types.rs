@@ -139,6 +139,53 @@ pub struct ProviderInfo {
     /// (0.4).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shares_app_with: Option<String>,
+    /// The composer can search accounts to mention on this platform
+    /// (`Posta::search_mentions`, `Provider::searches_mentions`). Addition
+    /// (0.6).
+    #[serde(default)]
+    pub mention_search: bool,
+    /// One plain sentence about mentions on this platform, shown when the
+    /// person types `@` (LinkedIn: why it can't search). Addition (0.6).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mention_hint: Option<String>,
+    /// How a mention is written in the text sent (`Provider::mention_format`):
+    /// `handle` (`@id`), `linkedin` (`@[Name](urn:li:organization:id)`) or
+    /// `discord`; absent: the mention's text (`@Name`). Addition (0.6).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mention_format: Option<String>,
+}
+
+/// An account that can be mentioned (`Posta::search_mentions`). Addition
+/// (0.6).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct MentionCandidate {
+    /// What the platform needs to write the mention: the handle on X and
+    /// Bluesky (Postiz's `id`). Goes into `data-mention-id`.
+    pub id: String,
+    /// The display name. Goes into `data-mention-label` and the span text.
+    pub label: String,
+    /// The handle to show under the name (`@name`), when the platform has
+    /// one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub handle: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub avatar_url: Option<String>,
+}
+
+/// The answer to a mention search. Addition (0.6).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct MentionSearch {
+    /// At most [`crate::MAX_MENTION_RESULTS`] accounts: accounts found
+    /// before on this platform whose name or handle contains the query,
+    /// then what the platform returned now.
+    pub items: Vec<MentionCandidate>,
+    /// Set when the platform could not be asked (rate limit, expired
+    /// sign-in, a network problem): one plain sentence. `items` then holds
+    /// only accounts found before.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
 }
 
 /// One way to connect a platform that can be connected in more than one way.

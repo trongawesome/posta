@@ -118,6 +118,7 @@ pub fn run() {
             commands::validate_post,
             commands::predict_send_from,
             commands::run_provider_tool,
+            commands::search_mentions,
             commands::validate_post_all,
             commands::save_thread,
             commands::post_family,

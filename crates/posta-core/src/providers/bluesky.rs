@@ -4,6 +4,18 @@
 //! The service URL comes from the channel's fields, so tests point it at a
 //! local mock server. Like Postiz, every publish signs in again with the app
 //! password, so there is no token to refresh.
+//!
+//! Mentions (Postiz `mention` / `mentionFormat`, bluesky.provider.ts:1065-1098):
+//! the composer searches accounts with `app.bsky.actor.searchActors` and
+//! writes `@handle`. Postiz signs in for every search; Bluesky allows only
+//! 30 sign-ins per 5 minutes per account, so searches here reuse one
+//! session per account until Bluesky says it expired. When publishing,
+//! each `@handle` becomes a mention facet with the account's DID
+//! (`com.atproto.identity.resolveHandle`), as Postiz's `RichText.detectFacets`
+//! does; a handle that does not resolve stays plain text.
+
+use std::collections::HashMap;
+use std::sync::Mutex;
 
 use async_trait::async_trait;
 use regex::Regex;
@@ -13,8 +25,8 @@ use unicode_segmentation::UnicodeSegmentation;
 
 use super::http::{Classified, Effect, HttpClient};
 use super::{
-    AccountDetails, Connected, MediaFile, OutgoingPost, Provider, ProviderError, Release, ReplyTo,
-    Secrets, field,
+    AccountDetails, Connected, MediaFile, MentionCandidate, OutgoingPost, Provider,
+    ProviderContext, ProviderError, Release, ReplyTo, Secrets, field,
 };
 use crate::types::{AuthKind, FieldKind, FieldSpec, Fields, ProviderInfo};
 
@@ -23,9 +35,14 @@ pub const MAX_IMAGES: usize = 4;
 /// Bluesky's blob limit is about 1 MB; Postiz shrinks images to 976 KB.
 pub const MAX_IMAGE_BYTES: usize = 976 * 1024;
 
+/// Most accounts one search asks Bluesky for.
+const SEARCH_LIMIT: usize = 10;
+
 pub struct Bluesky {
     http: HttpClient,
     app_url: String,
+    /// Access tokens for mention searches, per `service identifier`.
+    search_sessions: Mutex<HashMap<String, String>>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -41,6 +58,7 @@ impl Bluesky {
         Self {
             http,
             app_url: "https://bsky.app".into(),
+            search_sessions: Mutex::new(HashMap::new()),
         }
     }
 
@@ -61,6 +79,52 @@ impl Bluesky {
         self.http
             .send_json(Effect::Safe, classify_login, |c| c.post(&url).json(&body))
             .await
+    }
+
+    /// Mention facets for each `@handle` that resolves to an account
+    /// (`RichText.detectFacets`). One request per handle, no retry; a
+    /// failure leaves that handle as text.
+    async fn mention_facets(&self, service: &str, token: &str, text: &str) -> Vec<Value> {
+        let mut out = Vec::new();
+        for (start, end, handle) in mention_handles(text) {
+            let url = format!("{service}/xrpc/com.atproto.identity.resolveHandle");
+            let Ok(r) = self
+                .http
+                .send_once(|c| c.get(&url).bearer_auth(token).query(&[("handle", &handle)]))
+                .await
+            else {
+                continue;
+            };
+            if !(200..300).contains(&r.status) {
+                continue;
+            }
+            let did = r.json::<Value>().ok().and_then(|v| v["did"].as_str().map(String::from));
+            if let Some(did) = did {
+                out.push(json!({
+                    "index": { "byteStart": start, "byteEnd": end },
+                    "features": [{ "$type": "app.bsky.richtext.facet#mention", "did": did }],
+                }));
+            }
+        }
+        out
+    }
+
+    /// An access token for searches, signing in when none is kept.
+    async fn search_token(&self, secrets: &Secrets, fresh: bool) -> Result<String, ProviderError> {
+        let service = secret(secrets, "service")?;
+        let identifier = secret(secrets, "identifier")?;
+        let key = format!("{service} {identifier}");
+        if !fresh && let Some(t) = self.search_sessions.lock().unwrap().get(&key) {
+            return Ok(t.clone());
+        }
+        let session = self
+            .login(&service, &identifier, &secret(secrets, "password")?)
+            .await?;
+        self.search_sessions
+            .lock()
+            .unwrap()
+            .insert(key, session.access_jwt.clone());
+        Ok(session.access_jwt)
     }
 
     async fn upload(
@@ -123,7 +187,11 @@ impl Bluesky {
             "text": post.content,
             "createdAt": chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
         });
-        let facets = facets(&post.content);
+        let mut facets = facets(&post.content);
+        facets.extend(
+            self.mention_facets(&service, &session.access_jwt, &post.content)
+                .await,
+        );
         if !facets.is_empty() {
             record["facets"] = Value::Array(facets);
         }
@@ -246,6 +314,32 @@ pub fn facets(text: &str) -> Vec<Value> {
     out
 }
 
+/// `@handle` mentions in `text` as (byte start of `@`, byte end, handle),
+/// with the atproto `RichText` rule: `@` after the start, a space or `(`,
+/// then a domain-like handle with at least one dot. A trailing `.` is not
+/// part of the handle.
+pub fn mention_handles(text: &str) -> Vec<(usize, usize, String)> {
+    let re = Regex::new(r"(?:^|\s|\()(@)([a-zA-Z0-9.-]+)").expect("regex");
+    let mut out = Vec::new();
+    for c in re.captures_iter(text) {
+        let at = c.get(1).expect("group");
+        let h = c.get(2).expect("group");
+        let handle = h.as_str().trim_end_matches('.');
+        let valid = handle.contains('.')
+            && handle
+                .split('.')
+                .all(|l| !l.is_empty() && !l.starts_with('-') && !l.ends_with('-'))
+            && handle
+                .rsplit('.')
+                .next()
+                .is_some_and(|tld| tld.chars().next().is_some_and(|ch| ch.is_ascii_alphabetic()));
+        if valid {
+            out.push((at.start(), h.start() + handle.len(), handle.to_string()));
+        }
+    }
+    out
+}
+
 /// Shrinks an image over the blob limit by 10% steps, re-encoding as JPEG.
 fn shrink_image(bytes: Vec<u8>, mime: &str) -> Result<(Vec<u8>, String), ProviderError> {
     if bytes.len() <= MAX_IMAGE_BYTES {
@@ -313,6 +407,73 @@ impl Provider for Bluesky {
     fn mention_format(&self) -> Option<super::MentionFormat> {
         // bluesky.provider.ts mentionFormat: `@handle`.
         Some(super::MentionFormat::Handle)
+    }
+
+    fn searches_mentions(&self) -> bool {
+        true
+    }
+
+    /// Postiz `mention`: `searchActors({ q })`, each actor as
+    /// `{ id: handle, label: displayName, image: avatar }`. Postiz drops
+    /// actors without a display name; here the handle stands in.
+    async fn search_mentions(
+        &self,
+        _ctx: &ProviderContext,
+        secrets: &Secrets,
+        query: &str,
+    ) -> Result<Vec<MentionCandidate>, ProviderError> {
+        let service = secret(secrets, "service")?;
+        let url = format!("{service}/xrpc/app.bsky.actor.searchActors");
+        let limit = SEARCH_LIMIT.to_string();
+        let mut fresh = false;
+        loop {
+            let token = self.search_token(secrets, fresh).await?;
+            let r = self
+                .http
+                .send_once(|c| {
+                    c.get(&url)
+                        .bearer_auth(&token)
+                        .query(&[("q", query), ("limit", limit.as_str())])
+                })
+                .await?;
+            let body = r.text();
+            let expired = r.status == 401
+                || body.contains("ExpiredToken")
+                || body.contains("InvalidToken");
+            if expired && !fresh {
+                fresh = true;
+                continue;
+            }
+            if !(200..300).contains(&r.status) {
+                if expired {
+                    return Err(ProviderError::BadBody(
+                        "Bluesky did not accept the sign-in for searching. Try again, or reconnect the channel".into(),
+                    ));
+                }
+                return Err(super::http::search_error("Bluesky", r.status, &body));
+            }
+            let v: Value = serde_json::from_str(&body).map_err(|_| {
+                ProviderError::BadBody("Bluesky sent an answer Posta could not read".into())
+            })?;
+            let actors = v["actors"].as_array().cloned().unwrap_or_default();
+            return Ok(actors
+                .iter()
+                .filter_map(|a| {
+                    let handle = a["handle"].as_str().filter(|h| !h.is_empty())?;
+                    let label = a["displayName"]
+                        .as_str()
+                        .map(str::trim)
+                        .filter(|n| !n.is_empty())
+                        .unwrap_or(handle);
+                    Some(MentionCandidate {
+                        id: handle.into(),
+                        label: label.into(),
+                        handle: Some(format!("@{handle}")),
+                        avatar_url: a["avatar"].as_str().map(String::from),
+                    })
+                })
+                .collect());
+        }
     }
 
     fn max_concurrent(&self) -> usize {
@@ -426,6 +587,19 @@ impl Provider for Bluesky {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn finds_mention_handles_like_richtext() {
+        let t = "hi @alice.bsky.social and (@bob.dev. not@me.com @nodot @-x.com";
+        let found: Vec<_> = mention_handles(t).into_iter().map(|(s, e, h)| (&t[s..e], h)).collect();
+        assert_eq!(
+            found,
+            vec![
+                ("@alice.bsky.social", "alice.bsky.social".to_string()),
+                ("@bob.dev", "bob.dev".to_string()),
+            ]
+        );
+    }
 
     #[test]
     fn link_facets_use_byte_offsets() {

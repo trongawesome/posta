@@ -111,6 +111,21 @@ ALTER TABLE posts ADD COLUMN pending_waited_ms INTEGER NOT NULL DEFAULT 0;
 UPDATE posts SET pending_waited_ms = (pending_checks + 1) * 20000
  WHERE pending_data IS NOT NULL;
 "#,
+    r#"
+-- Accounts found by mention searches, per platform (provider id), offered
+-- again for later searches whose text they contain (Postiz's `mentions`
+-- table, integration.repository.ts getMentions / insertMentions).
+-- Self-contained: touches no other table, so it can move to any position.
+CREATE TABLE IF NOT EXISTS mention_cache (
+    platform   TEXT NOT NULL,
+    id         TEXT NOT NULL,
+    label      TEXT NOT NULL,
+    handle     TEXT,
+    avatar_url TEXT,
+    found_at   TEXT NOT NULL,
+    PRIMARY KEY (platform, id)
+);
+"#,
 ];
 
 pub fn open(path: &Path) -> Result<Connection> {
@@ -294,5 +309,35 @@ mod tests {
         // Four checks 20 s apart, the fifth already scheduled.
         assert_eq!(waited("a"), 100_000);
         assert_eq!(waited("b"), 0);
+    }
+
+    /// The mention cache migration builds on a database at version 3 and
+    /// does not depend on what any other later migration adds.
+    #[test]
+    fn mention_cache_migrates_from_version_three() {
+        let c = Connection::open_in_memory().unwrap();
+        for (i, sql) in MIGRATIONS.iter().take(3).enumerate() {
+            c.execute_batch(sql).unwrap();
+            c.pragma_update(None, "user_version", (i + 1) as i64)
+                .unwrap();
+        }
+        migrate(&c).unwrap();
+        assert_eq!(schema_version(&c).unwrap(), MIGRATIONS.len() as i64);
+        c.execute(
+            "INSERT INTO mention_cache (platform, id, label, found_at) \
+             VALUES ('x', '1', 'Ada', 't')",
+            [],
+        )
+        .unwrap();
+        let mention_sql = MIGRATIONS
+            .iter()
+            .find(|s| s.contains("mention_cache"))
+            .unwrap();
+        // Running it again (as when renumbered at a merge) changes nothing.
+        c.execute_batch(mention_sql).unwrap();
+        let n: i64 = c
+            .query_row("SELECT COUNT(*) FROM mention_cache", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(n, 1);
     }
 }

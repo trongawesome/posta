@@ -26,6 +26,8 @@ import type {
   LateAction,
   Media,
   MediaRef,
+  MentionCandidate,
+  MentionSearch,
   NewPost,
   Post,
   PostFamily,
@@ -131,6 +133,22 @@ const app = (idLabel: string, secretLabel?: string): ProviderInfo["fields"] => [
   ...(secretLabel ? [{ key: "client_secret", label: secretLabel, kind: "password" as const, hint: null, defaultValue: null, required: true }] : []),
 ];
 
+/** Accounts the mock "finds" when mentioning. */
+const MOCK_MENTIONS: Record<string, MentionCandidate[]> = {
+  x: [
+    { id: "ada_dev", label: "Ada Okafor", handle: "@ada_dev" },
+    { id: "posta_app", label: "Posta", handle: "@posta_app" },
+    { id: "lindqvist", label: "Lindqvist Studio", handle: "@lindqvist" },
+  ],
+  bluesky: [
+    { id: "alice.bsky.social", label: "Alice Moreau", handle: "@alice.bsky.social" },
+    { id: "alicia.dev", label: "Alicia Chen", handle: "@alicia.dev" },
+    { id: "ali.bsky.social", label: "Ali Haddad", handle: "@ali.bsky.social" },
+    { id: "bob.bsky.social", label: "Bob Tanaka", handle: "@bob.bsky.social" },
+    { id: "posta.bsky.social", label: "Posta", handle: "@posta.bsky.social" },
+  ],
+};
+
 const providers: ProviderInfo[] = [
   base({
     id: "bluesky",
@@ -138,6 +156,8 @@ const providers: ProviderInfo[] = [
     authKind: "fields",
     countedAs: "graphemes (what a reader sees as one character)",
     maxLength: 300,
+    mentionSearch: true,
+    mentionFormat: "handle",
     supportsThreads: true,
     supportsMedia: true,
     fields: [
@@ -150,6 +170,7 @@ const providers: ProviderInfo[] = [
     id: "mastodon",
     name: "Mastodon",
     authKind: "fields",
+    mentionHint: "Posta can't search Mastodon accounts. Type @user@server; it goes out as you wrote it.",
     countedAs: "Unicode characters (code points)",
     maxLength: 500,
     supportsThreads: true,
@@ -169,6 +190,9 @@ const providers: ProviderInfo[] = [
     authKind: "oauth",
     countedAs: "X weighted count: every link counts as 23, most emoji and CJK characters count as 2",
     maxLength: 280,
+    mentionSearch: true,
+    mentionFormat: "handle",
+    mentionHint: "X finds an account by its exact username, like @posta_app. Accounts found before are offered as you type.",
     supportsThreads: true,
     supportsMedia: true,
     fields: app("Client ID"),
@@ -184,6 +208,9 @@ const providers: ProviderInfo[] = [
     name: "LinkedIn",
     authKind: "oauth",
     maxLength: 3000,
+    mentionFormat: "linkedin",
+    mentionHint:
+      "Posta can't search LinkedIn. Only company pages can be mentioned, and finding them needs a LinkedIn permission Posta's sign-in doesn't have; people can't be looked up by apps. A typed @name goes out as plain text.",
     supportsThreads: false,
     supportsMedia: true,
     fields: app("Client ID", "Client secret"),
@@ -249,6 +276,7 @@ const providers: ProviderInfo[] = [
     id: "threads",
     name: "Threads",
     authKind: "oauth",
+    mentionHint: "Posta can't search Threads accounts. Type the @username; it goes out as you wrote it.",
     countedAs: "characters, with an emoji counting as its size in bytes",
     maxLength: 500,
     supportsThreads: true,
@@ -681,7 +709,7 @@ function checkPost(args: NewPost, scheduled: boolean) {
     const problem = checkSettings(info.settingsFields, (override?.settings ?? {}) as Record<string, unknown>);
     if (problem) throw new PostaError("invalid", `${info.name}: ${problem}`);
     for (const text of [content, ...thread.map((t) => t.content)]) {
-      const n = countStored(text);
+      const n = countStored(text, { platform: ch.provider, format: info.mentionFormat });
       if (n > info.maxLength) throw new PostaError("invalid", `${info.name}: posts can be at most ${info.maxLength} characters (this one has ${n})`);
     }
   }
@@ -1119,6 +1147,23 @@ export const mock = {
       out[id] = planSendFrom(ch.provider, scheduled ? args.publishAt : null, (args.thread ?? []).length > 0);
     }
     return out;
+  },
+
+  /** Sample accounts in the shape of the core's search_mentions (X: exact username; Bluesky: searchActors). */
+  async search_mentions(args: { channelId: string; query: string }): Promise<MentionSearch> {
+    await delay(250);
+    const ch = channels.find((c) => c.id === args.channelId);
+    if (!ch) throw new PostaError("not_found", `Could not find channel ${args.channelId}. It may have been deleted.`);
+    const info = infoOf(ch.provider)!;
+    if (!info.mentionSearch) throw new PostaError("invalid", info.mentionHint ?? `Posta can't search ${info.name} accounts to mention`);
+    const q = args.query.trim().replace(/^@/, "").toLowerCase();
+    if ([...q].length < 2) return { items: [] };
+    // Typing "ratelimit" shows how a platform's refusal reads in the list.
+    if (q === "ratelimit") return { items: [], message: `${info.name} is limiting searches right now. Wait a minute, then type again.` };
+    if (ch.needsReconnect) throw new PostaError("provider_disconnected", `The ${info.name} sign-in for this channel has expired. Reconnect it in Channels to search again.`);
+    const people = MOCK_MENTIONS[ch.provider] ?? [];
+    const items = ch.provider === "x" ? people.filter((p) => p.id.toLowerCase() === q) : people.filter((p) => p.label.toLowerCase().includes(q) || p.id.toLowerCase().includes(q));
+    return { items: items.slice(0, 10) };
   },
 
   async run_provider_tool(args: { channelId: string; tool: string; input?: unknown }): Promise<unknown> {

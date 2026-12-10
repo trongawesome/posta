@@ -84,6 +84,26 @@ export interface ProviderInfo {
   connectionMethod?: ConnectionMethod;
   /** Sign-in falls back to the app keys saved for this provider (instagram-facebook: facebook). */
   sharesAppWith?: string;
+  /** Accounts to mention can be searched (search_mentions). */
+  mentionSearch?: boolean;
+  /** One sentence about mentions on this platform, shown when typing @. */
+  mentionHint?: string;
+  /** How a mention is written in the text sent: handle (@id), linkedin (@[Name](urn:li:organization:id)), discord; absent: @Name. */
+  mentionFormat?: "handle" | "linkedin" | "discord";
+}
+
+/** An account that can be mentioned. `id` goes into data-mention-id. */
+export interface MentionCandidate {
+  id: string;
+  label: string;
+  handle?: string | null;
+  avatarUrl?: string | null;
+}
+
+/** The answer to search_mentions: at most 10 accounts, and a sentence when the platform couldn't be asked. */
+export interface MentionSearch {
+  items: MentionCandidate[];
+  message?: string | null;
 }
 
 /** One way to connect a platform. The setup screen offers the methods of a group, lowest rank first. */

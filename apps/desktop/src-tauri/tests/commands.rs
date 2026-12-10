@@ -15,8 +15,8 @@ use posta_core::{
 use posta_desktop_lib::changes;
 use posta_desktop_lib::commands::{
     ops, AddChannelArgs, BeginConnectArgs, BucketArgs, ChooseAccountsArgs, FinishWithUrlArgs,
-    IdArgs, ImportMediaArgs, ListPostsArgs, ProviderArgs, RunToolArgs, SessionArgs,
-    SetChannelDisabledArgs, SetLateWindowArgs, TestBucketArgs, UpdatePostArgs,
+    IdArgs, ImportMediaArgs, ListPostsArgs, ProviderArgs, RunToolArgs, SearchMentionsArgs,
+    SessionArgs, SetChannelDisabledArgs, SetLateWindowArgs, TestBucketArgs, UpdatePostArgs,
 };
 use serde_json::{json, Value};
 use wiremock::matchers::{method, path, path_regex};
@@ -790,6 +790,13 @@ async fn validate_predict_tool_and_media_host_required() {
     .await
     .unwrap_err();
     assert_eq!(err.code, "invalid");
+
+    // Mention search: this platform has none, which is said in a sentence.
+    let args: SearchMentionsArgs =
+        serde_json::from_value(json!({"channelId": ch.id, "query": "@ada"})).unwrap();
+    let err = ops::search_mentions(&posta, args).await.unwrap_err();
+    assert_eq!(err.code, "invalid");
+    assert!(err.message.contains("can't search"), "{}", err.message);
 }
 
 #[tokio::test(flavor = "multi_thread")]

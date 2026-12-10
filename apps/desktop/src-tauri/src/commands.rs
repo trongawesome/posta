@@ -12,8 +12,8 @@ use std::collections::HashMap;
 use chrono::{DateTime, Utc};
 use posta_core::{
     AppCredentialStatus, BucketConfig, Channel, ChannelCheck, ChannelRemoval, ConnectOutcome,
-    ConnectStart, Fields, LateAction, Media, NewPost, Post, PostFamily, PostPatch, PostStatus,
-    Posta, ProviderInfo, SchedulerStatus, SendFrom, ThreadEdit,
+    ConnectStart, Fields, LateAction, Media, MentionSearch, NewPost, Post, PostFamily, PostPatch,
+    PostStatus, Posta, ProviderInfo, SchedulerStatus, SendFrom, ThreadEdit,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -137,6 +137,14 @@ pub struct RunToolArgs {
     pub tool: String,
     #[serde(default)]
     pub input: Value,
+}
+
+/// `search_mentions`: accounts to mention on the channel's platform.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SearchMentionsArgs {
+    pub channel_id: String,
+    pub query: String,
 }
 
 /// `save_thread`: the first post of the thread and the whole new list of
@@ -388,6 +396,13 @@ pub mod ops {
             .map_err(message)
     }
 
+    /// Accounts to mention (`Posta::search_mentions`).
+    pub async fn search_mentions(p: &Posta, a: SearchMentionsArgs) -> CmdResult<MentionSearch> {
+        p.search_mentions(&a.channel_id, &a.query)
+            .await
+            .map_err(message)
+    }
+
     /// Every problem per channel (`Posta::validate_post_all`).
     pub async fn validate_post_all(p: &Posta, a: NewPost) -> CmdResult<Vec<ChannelCheck>> {
         p.validate_post_all(&a).await.map_err(message)
@@ -621,6 +636,14 @@ pub async fn predict_send_from(
 #[tauri::command]
 pub async fn run_provider_tool(posta: State<'_, Posta>, args: RunToolArgs) -> CmdResult<Value> {
     ops::run_provider_tool(&posta, args).await
+}
+
+#[tauri::command]
+pub async fn search_mentions(
+    posta: State<'_, Posta>,
+    args: SearchMentionsArgs,
+) -> CmdResult<MentionSearch> {
+    ops::search_mentions(&posta, args).await
 }
 
 #[tauri::command]
