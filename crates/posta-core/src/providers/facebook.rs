@@ -1201,15 +1201,15 @@ fn page_of(s: &Secrets) -> Result<String, ProviderError> {
 
 fn check_photo(m: &MediaFile) -> Result<(), String> {
     if !PHOTO_TYPES.contains(&m.mime.as_str()) {
-        return Err(format!(
-            "Facebook accepts JPEG, PNG, GIF, BMP and TIFF photos, not {}",
-            m.mime
-        ));
+        return Err(crate::messages::Msg::FacebookPhotoType {
+            mime: m.mime.clone(),
+        }
+        .into());
     }
     if let Ok(meta) = std::fs::metadata(&m.path)
         && meta.len() > MAX_PHOTO_BYTES
     {
-        return Err("Facebook photos can be at most 10 MB".into());
+        return Err(crate::messages::Msg::FacebookPhotoTooBig.into());
     }
     Ok(())
 }
@@ -1308,26 +1308,26 @@ impl Provider for Facebook {
     /// can't take them (channels with nothing recorded let Facebook decide).
     fn validate_with(&self, ctx: &ValidationContext, post: &OutgoingPost) -> Result<(), String> {
         if ctx.is_reply && is_story(&ctx.root_settings) {
-            return Err("a Facebook story can't have thread replies; remove them, or post it as a Post".into());
+            return Err(crate::messages::Msg::FacebookStoryNoReplies.into());
         }
         if ctx.is_reply && lacks_permission(ctx, COMMENT_PERMISSION) {
-            return Err("thread replies are posted as comments, and this channel was connected without permission to comment. Reconnect it in Channels with \"Also post thread replies as comments\" turned on, or remove the replies".into());
+            return Err(crate::messages::Msg::RepliesNeedCommentPermission.into());
         }
         self.validate(post, ctx.is_reply)
     }
 
     fn validate(&self, post: &OutgoingPost, is_reply: bool) -> Result<(), String> {
         if post.content.trim().is_empty() && post.media.is_empty() {
-            return Err("the post is empty".into());
+            return Err(crate::messages::Msg::PostEmpty.into());
         }
         let videos: Vec<&MediaFile> = post.media.iter().filter(|m| is_video(m)).collect();
         // Postiz checkValidity (facebook.provider.ts:94-106).
         if !is_reply && is_story(&post.settings) {
             if post.media.is_empty() {
-                return Err("a Facebook story needs at least one photo or video".into());
+                return Err(crate::messages::Msg::FacebookStoryNeedsMedia.into());
             }
             if videos.iter().any(|v| v.mime != "video/mp4") {
-                return Err("Facebook videos must be MP4 files".into());
+                return Err(crate::messages::Msg::FacebookVideoMp4.into());
             }
             for m in post.media.iter().filter(|m| !is_video(m)) {
                 check_photo(m)?;
@@ -1336,17 +1336,17 @@ impl Provider for Facebook {
         }
         if is_reply {
             if !videos.is_empty() {
-                return Err("Facebook comments can't contain a video".into());
+                return Err(crate::messages::Msg::FacebookCommentNoVideo.into());
             }
             if post.media.len() > 1 {
-                return Err("a Facebook comment can have at most one photo".into());
+                return Err(crate::messages::Msg::FacebookCommentOnePhoto.into());
             }
         } else if !videos.is_empty() {
             if post.media.len() > 1 {
-                return Err("a Facebook post can have one video, or photos, but not both".into());
+                return Err(crate::messages::Msg::FacebookVideoOrPhotos.into());
             }
             if videos[0].mime != "video/mp4" {
-                return Err("Facebook videos must be MP4 files".into());
+                return Err(crate::messages::Msg::FacebookVideoMp4.into());
             }
         }
         for m in post.media.iter().filter(|m| !is_video(m)) {
@@ -1355,7 +1355,7 @@ impl Provider for Facebook {
         if let Some(link) = setting(post, "url")
             && !(link.starts_with("https://") || link.starts_with("http://"))
         {
-            return Err("the link must start with http:// or https://".into());
+            return Err(crate::messages::Msg::FacebookLinkScheme.into());
         }
         Ok(())
     }
@@ -1861,7 +1861,7 @@ impl Provider for Facebook {
         let page = page_of(secrets)?;
         if is_story(&post.settings) || !release.id.starts_with(&format!("{page}_")) {
             return Err(ProviderError::BadBody(
-                "Facebook lets apps change the text of a Page post only; stories, videos and reels can't be changed".into(),
+                crate::messages::Msg::FacebookEditPostsOnly.into(),
             ));
         }
         let token = oauth::access_token(secrets)?.to_string();

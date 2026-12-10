@@ -16,7 +16,7 @@ import { previewText } from "../lib/text";
 import { Button, EmptyState, ErrorNote, MediaThumb, statusLabel, Spinner, StatusDot } from "../components/ui";
 import { MoveDialog, MoveError, PostMenu, isOverdue, useMovePost } from "../components/MovePost";
 import type { ComposerRequest } from "./Calendar";
-import { errorText, t } from "../i18n";
+import { coreMessage, errorText, t } from "../i18n";
 import { formatDate } from "../i18n/format";
 
 export type ListTab = "all" | "scheduled" | "draft" | "published" | "attention";
@@ -212,7 +212,7 @@ function ListRow({ post, onOpen, onMove }: { post: Post; onOpen: () => void; onM
           ))}
         </div>
         <p dir="auto" className="mt-0.5 line-clamp-2 text-[13px] leading-[1.4]">{previewText(post.content) || <span className="text-faint">{t("postList.emptyPost")}</span>}</p>
-        {post.error && (post.status === "failed" || post.status === "needs_review") && <p className="mt-0.5 line-clamp-1 text-[12px] text-st-failed">{post.error}</p>}
+        {post.error && (post.status === "failed" || post.status === "needs_review") && <p className="mt-0.5 line-clamp-1 text-[12px] text-st-failed">{coreMessage(post.error, post.errorCoded)}</p>}
       </div>
       {thumb && <MediaThumb media={thumb} className="pointer-events-none h-10 w-10 shrink-0 rounded-[5px] object-cover" />}
       <PostMenu post={post} onOpen={onOpen} onMove={onMove} className="relative shrink-0 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100" />

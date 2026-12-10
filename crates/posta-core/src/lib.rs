@@ -21,6 +21,7 @@ pub mod media;
 pub mod media_details;
 pub mod media_host;
 pub mod mentions;
+pub mod messages;
 pub mod notices;
 pub mod oauth;
 pub mod plugs;
@@ -724,7 +725,7 @@ impl Posta {
         new: &NewPost,
     ) -> Result<(PostStatus, Option<DateTime<Utc>>)> {
         if new.channel_ids.is_empty() {
-            return Err(Error::Invalid("pick at least one channel".into()));
+            return Err(crate::messages::Msg::PickChannel.into());
         }
         let now = self.now();
         Ok(match new.mode {
@@ -733,10 +734,10 @@ impl Posta {
             PostMode::Schedule => {
                 let at = new
                     .publish_at
-                    .ok_or_else(|| Error::Invalid("a scheduled post needs publishAt".into()))?;
+                    .ok_or_else(|| -> Error { crate::messages::Msg::NeedsPublishAt.into() })?;
                 let window = chrono::Duration::minutes(self.late_window_minutes().await?);
                 if at < now - window {
-                    return Err(Error::Invalid("publishAt is in the past".into()));
+                    return Err(crate::messages::Msg::PublishAtPast.into());
                 }
                 (PostStatus::Scheduled, Some(at))
             }
@@ -782,7 +783,7 @@ impl Posta {
             }
             if status != PostStatus::Draft {
                 check_settings(&p.settings_fields(), &settings)
-                    .map_err(|m| Error::Invalid(format!("{}: {m}", info.name)))?;
+                    .map_err(|m| platform_problem(&info.name, m))?;
                 let base = self.validation_ctx(cid, &settings)?;
                 self.check_one(p.as_ref(), &base, &content, &root_media, &settings, false)?;
                 let empty = Value::Object(Default::default());
@@ -829,10 +830,7 @@ impl Posta {
             )));
         }
         if self.is_handed_off(id)? {
-            return Err(Error::Invalid(
-                "this post is already scheduled on the platform. Change it there, or delete it there and here and create a new one"
-                    .into(),
-            ));
+            return Err(crate::messages::Msg::AlreadyScheduledOnPlatform.into());
         }
         if let Some(s) = patch.status
             && !matches!(s, PostStatus::Draft | PostStatus::Scheduled)
@@ -848,7 +846,7 @@ impl Posta {
             .transpose()?;
         let publish_at = patch.publish_at.or(post.publish_at);
         if patch.status == Some(PostStatus::Scheduled) && publish_at.is_none() {
-            return Err(Error::Invalid("a scheduled post needs publishAt".into()));
+            return Err(crate::messages::Msg::NeedsPublishAt.into());
         }
         let new_status = patch.status.unwrap_or(post.status);
         let ch = self.get_channel(&post.channel_id).await?;
@@ -867,7 +865,7 @@ impl Posta {
             let info = p.info();
             if !reply {
                 check_settings(&p.settings_fields(), &settings)
-                    .map_err(|m| Error::Invalid(format!("{}: {m}", info.name)))?;
+                    .map_err(|m| platform_problem(&info.name, m))?;
             }
             let root_settings = if reply {
                 self.root_settings_of(&post)?
@@ -992,10 +990,9 @@ impl Posta {
                 "{name} fetches media from a web address. Connect a storage bucket in Settings first"
             )));
         }
-        providers::check_post(p, &ctx, &out).map_err(|m| Error::Invalid(format!("{name}: {m}")))?;
+        providers::check_post(p, &ctx, &out).map_err(|m| platform_problem(&name, m))?;
         if !reply {
-            plugs::check_post_plugs(p, settings)
-                .map_err(|m| Error::Invalid(format!("{name}: {m}")))?;
+            plugs::check_post_plugs(p, settings).map_err(|m| platform_problem(&name, m))?;
         }
         Ok(())
     }
@@ -1016,7 +1013,7 @@ impl Posta {
     pub async fn delete_post(&self, id: &str) -> Result<()> {
         let post = self.get_post(id).await?;
         if post.status == PostStatus::Publishing {
-            return Err(Error::Invalid("the post is being sent right now".into()));
+            return Err(crate::messages::Msg::PostBeingSent.into());
         }
         self.db(|c| Ok(c.execute("DELETE FROM posts WHERE id = ?1", params![id])?))?;
         self.changed();
@@ -1201,9 +1198,9 @@ impl Posta {
                 S3Host::new(self.complete_bucket(c)?, self.inner.clock.clone())
                     .map_err(Error::Invalid)?,
             ),
-            None => self
-                .media_host()
-                .ok_or_else(|| Error::MediaHostRequired("no storage bucket is set up".into()))?,
+            None => self.media_host().ok_or_else(|| {
+                Error::MediaHostRequired(crate::messages::Msg::NoBucket.to_string())
+            })?,
         };
         media_host::check_host(host.as_ref())
             .await
@@ -1294,17 +1291,26 @@ pub fn check_settings(
         };
         if empty {
             if f.required {
-                return Err(format!("{} is required", f.label));
+                return Err(crate::messages::Msg::FieldRequired {
+                    field: f.label.clone(),
+                }
+                .into());
             }
             continue;
         }
         let v = v.expect("not empty");
         match f.kind {
             SettingKind::Number if !v.is_number() => {
-                return Err(format!("{} must be a number", f.label));
+                return Err(crate::messages::Msg::FieldNumber {
+                    field: f.label.clone(),
+                }
+                .into());
             }
             SettingKind::Checkbox if !v.is_boolean() => {
-                return Err(format!("{} must be on or off", f.label));
+                return Err(crate::messages::Msg::FieldOnOff {
+                    field: f.label.clone(),
+                }
+                .into());
             }
             SettingKind::Select if !f.options.is_empty() => {
                 let s = v
@@ -1312,7 +1318,11 @@ pub fn check_settings(
                     .map(String::from)
                     .unwrap_or_else(|| v.to_string());
                 if !f.options.iter().any(|o| o.value == s) {
-                    return Err(format!("{} has an unknown choice `{s}`", f.label));
+                    return Err(crate::messages::Msg::FieldUnknownChoice {
+                        field: f.label.clone(),
+                        choice: s,
+                    }
+                    .into());
                 }
             }
             _ => {}
@@ -1320,7 +1330,11 @@ pub fn check_settings(
         if let (Some(max), Some(s)) = (f.max_length, v.as_str())
             && s.chars().count() > max
         {
-            return Err(format!("{} can be at most {max} characters", f.label));
+            return Err(crate::messages::Msg::FieldTooLong {
+                field: f.label.clone(),
+                max,
+            }
+            .into());
         }
     }
     Ok(())
@@ -1349,4 +1363,13 @@ fn insert_post(c: &Connection, p: &PostInsert) -> Result<()> {
         ],
     )?;
     Ok(())
+}
+
+/// "<platform>: <problem>", the error of a check that failed for a platform.
+fn platform_problem(platform: &str, problem: String) -> Error {
+    messages::Msg::PlatformProblem {
+        platform: platform.to_string(),
+        detail: problem.into(),
+    }
+    .into()
 }

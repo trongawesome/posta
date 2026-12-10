@@ -514,12 +514,15 @@ impl Posta {
     pub async fn test_link_shortener(&self, input: Option<ShortenerInput>) -> Result<String> {
         let service = match input {
             Some(i) => self.shortener_from(&i)?.0,
-            None => self.shortener()?.ok_or_else(|| {
-                Error::Invalid("no link shortener is set up. Choose one in Settings, Links".into())
-            })?,
+            None => self
+                .shortener()?
+                .ok_or_else(|| Error::from(crate::messages::Msg::NoShortener))?,
         };
         service.check().await?;
-        Ok(format!("{} accepted the key", service.name()))
+        Ok(crate::messages::Msg::ShortenerAccepted {
+            service: service.name().to_string(),
+        }
+        .to_string())
     }
 
     /// The settings of the thread's first post for `post`.
@@ -656,7 +659,7 @@ impl Posta {
         let mut links = Vec::new();
         for (original, short) in rows {
             let (clicks, error) = match &service {
-                None => (None, Some("No link shortener is set up now".to_string())),
+                None => (None, Some(crate::messages::Msg::NoShortenerNow.to_string())),
                 Some(s) => match s.clicks(&short).await {
                     Ok(n) => (n, None),
                     Err(e) => (None, Some(e.to_string())),

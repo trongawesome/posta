@@ -495,30 +495,33 @@ impl Provider for Threads {
     fn validate(&self, post: &OutgoingPost, _is_reply: bool) -> Result<(), String> {
         // Length (MAX_TEXT, counted by `text_length`) is checked by the core.
         if post.media.is_empty() && post.content.trim().is_empty() {
-            return Err("a Threads post without photos or videos needs text".into());
+            return Err(crate::messages::Msg::ThreadsNeedsText.into());
         }
         if post.media.len() > MAX_ITEMS {
-            return Err(format!(
-                "Threads takes at most {MAX_ITEMS} photos or videos in one post (this one has {})",
-                post.media.len()
-            ));
+            return Err(crate::messages::Msg::ThreadsTooManyItems {
+                max: MAX_ITEMS,
+                count: post.media.len(),
+            }
+            .into());
         }
         for m in &post.media {
             if !is_image(m) && !is_video(m) {
-                return Err(format!(
-                    "Threads takes JPEG and PNG photos and MP4 or MOV videos, not {}",
-                    m.mime
-                ));
+                return Err(crate::messages::Msg::ThreadsFileType {
+                    mime: m.mime.clone(),
+                }
+                .into());
             }
             if m.alt.as_deref().is_some_and(|a| a.chars().count() > MAX_ALT) {
-                return Err(format!("alt text can be at most {MAX_ALT} characters"));
+                return Err(crate::messages::Msg::AltTooLong { max: MAX_ALT }.into());
             }
         }
         let links = count_links(&post.content);
         if links > MAX_LINKS {
-            return Err(format!(
-                "Threads allows at most {MAX_LINKS} links in one post (this one has {links})"
-            ));
+            return Err(crate::messages::Msg::ThreadsTooManyLinks {
+                max: MAX_LINKS,
+                count: links,
+            }
+            .into());
         }
         Ok(())
     }

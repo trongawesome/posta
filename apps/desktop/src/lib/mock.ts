@@ -590,7 +590,7 @@ let posts: Post[] = emptyStart
       seedPost(0, "Shipping the new export flow today. Two clicks instead of seven, and it finally remembers your last folder.", at(0, 9, 30), "published", [1]),
       seedPost(1, "Three things I learned running our first in-person workshop: start with the mess, let people touch the prototype early, and end ten minutes before you think you should.", at(0, 12), "published", [2]),
       seedPost(2, "We’re open late on Thursday for the winter market. Come say hello and see the new ceramics line.", at(1, 10), "published", [0]),
-      seedPost(0, "Small thread on how we price custom commissions, since a few of you asked.", at(1, 16, 15), "failed", [], { error: "X rejected the request: the access token has expired. Reconnect the channel and try again." }),
+      seedPost(0, "Small thread on how we price custom commissions, since a few of you asked.", at(1, 16, 15), "failed", [], { error: "Channel disconnected: the access token has expired", errorCoded: { code: "provider_disconnected", params: { detail: "the access token has expired" } } }),
       seedPost(1, "Hiring: we’re looking for a part-time studio assistant, two days a week. Details: https://lindqvist.studio/jobs/assistant", at(2, 8, 45), "published", [], { settings: { shortenLinks: true } }),
       seedPost(0, "Behind the scenes from this week’s photo shoot.", subHours(now, 2), "scheduled", [3]),
       seedPost(2, "Gift cards are back for the holidays, available in the shop and online.", at(3, 11), "scheduled", [6]),
@@ -599,7 +599,10 @@ let posts: Post[] = emptyStart
       seedPost(0, "Friday studio playlist is up. Mostly piano, some rain.", at(4, 15), "draft"),
       seedPost(2, "Closed Saturday for inventory. Back Sunday at 10.", at(5, 9), "scheduled"),
       seedPost(1, "Draft: what a good client brief looks like, with an example you can copy.", at(6, 10, 30), "draft", [6]),
-      seedPost(4, "Late opening tonight, see you at the market.", at(2, 18), "needs_review", [], { error: "The connection dropped after the post was sent. Posta can’t tell whether Bluesky received it. Check your profile, then send it again or mark it as done." }),
+      seedPost(4, "Late opening tonight, see you at the market.", at(2, 18), "needs_review", [], {
+        error: `This post was sent to ${channels[4]?.name ?? "Bluesky"}, but Posta couldn't confirm it was published. Check the account before posting again, to avoid a duplicate. (the platform did not answer in time)`,
+        errorCoded: { code: "needs_review", params: { channel: channels[4]?.name ?? "Bluesky", detail: { code: "no_answer_in_time", params: {} } } },
+      }),
       seedPost(3, "New glaze tests from the kiln this morning.", at(4, 12), "scheduled", [0]),
       seedPost(5, "Ten seconds of wheel throwing, slowed down.", at(5, 16), "draft", [5]),
       seedPost(4, "Glaze notes from this week, for anyone who asked about the blue.", at(0, 14), "published"),
@@ -1057,7 +1060,11 @@ function checkPost(args: NewPost, scheduled: boolean) {
     if (problem) throw new PostaError("invalid", `${info.name}: ${problem}`);
     for (const text of [content, ...thread.map((t) => t.content)]) {
       const n = countStored(text, { platform: ch.provider, format: info.mentionFormat });
-      if (n > info.maxLength) throw new PostaError("invalid", `${info.name}: posts can be at most ${info.maxLength} characters (this one has ${n})`);
+      if (n > info.maxLength) {
+        // As the core writes it: "<platform>: <platform> posts can be at most ...", with its code.
+        const inner = { code: "posts_too_long", params: { platform: info.name, max: info.maxLength, count: n } };
+        throw new PostaError("invalid", `${info.name}: ${info.name} posts can be at most ${info.maxLength} characters (this one has ${n})`, { code: "platform_problem", params: { platform: info.name, detail: inner } });
+      }
     }
   }
 }
@@ -1860,7 +1867,10 @@ export const mock = {
     if (root.status === "scheduled" && info)
       for (const it of args.items) {
         const n = countStored(it.content);
-        if (n > info.maxLength) throw new PostaError("invalid", `${info.name}: thread replies can be at most ${info.maxLength} characters (this one has ${n})`);
+        if (n > info.maxLength) {
+          const inner = { code: "replies_too_long", params: { platform: info.name, max: info.maxLength, count: n } };
+          throw new PostaError("invalid", `${info.name}: ${info.name} thread replies can be at most ${info.maxLength} characters (this one has ${n})`, { code: "platform_problem", params: { platform: info.name, detail: inner } });
+        }
       }
     const itemMedia = args.items.map((it) => refsFor(it.media));
     const keep = new Set(args.items.map((i) => i.id).filter(Boolean));
@@ -1909,7 +1919,7 @@ export const mock = {
           checkPost(post, true);
         } catch (e) {
           const err = e as Error;
-          problems.push({ code: e instanceof PostaError ? e.code : "invalid", message: err.message, postIndex: index });
+          problems.push({ code: e instanceof PostaError ? e.code : "invalid", message: err.message, coded: e instanceof PostaError ? e.coded : null, postIndex: index });
         }
       };
       const override = args.perChannel?.[id];
@@ -1917,7 +1927,7 @@ export const mock = {
       thread.forEach((t, i) => one({ channelIds: [id], content: t.content, media: t.media, mode: "schedule" }, i + 1));
       if (thread.length && !infoOf(channels.find((c) => c.id === id)?.provider ?? "")?.supportsThreads) {
         const name = infoOf(channels.find((c) => c.id === id)?.provider ?? "")?.name ?? "This platform";
-        problems.push({ code: "invalid", message: `${name} does not support threads`, postIndex: null });
+        problems.push({ code: "invalid", message: `${name} does not support threads`, coded: { code: "no_threads", params: { platform: name } }, postIndex: null });
       }
       return { channelId: id, problems };
     });

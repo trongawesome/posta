@@ -693,6 +693,7 @@ pub fn post_row(r: &Row) -> rusqlite::Result<Post> {
         publish_at: opt_ts(r.get(8)?)?,
         published_at: opt_ts(r.get(9)?)?,
         release_url: r.get(10)?,
+        error_coded: crate::messages::recognise_opt(r.get::<_, Option<String>>(11)?.as_deref()),
         error: r.get(11)?,
         send_from: SendFrom::parse(&r.get::<_, String>(12)?),
         created_at: parse_ts(&r.get::<_, String>(13)?)?,

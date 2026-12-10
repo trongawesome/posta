@@ -8,7 +8,7 @@ import { useStore } from "../lib/store";
 import { PlatformMark } from "../lib/platforms";
 import type { Feed, FeedMode, LocalApiStatus, Webhook, WebhookDelivery, WebhookEvent } from "../lib/types";
 import { Button, ErrorNote, IconButton, Spinner, TextField, Toggle, useToast } from "../components/ui";
-import { errorText, t, tr } from "../i18n";
+import { coreMessage, errorText, t, tr } from "../i18n";
 import { formatDate, relativeTime } from "../i18n/format";
 
 export function Automation() {
@@ -273,8 +273,8 @@ function Feeds() {
                     {f.checkedAt ? t("automation.feed.checkedAgo", { when: ago(f.checkedAt) ?? "" }) : t("automation.feed.notChecked")}
                     {f.postedCount > 0 && ` · ${t("automation.feed.postsMade", { count: f.postedCount })}`}
                   </p>
-                  {f.lastError && <p className="mt-1 text-[12px] text-st-failed">{f.lastError}</p>}
-                  {f.note && <p className="mt-1 text-[12px] text-st-review">{f.note}</p>}
+                  {f.lastError && <p className="mt-1 text-[12px] text-st-failed">{coreMessage(f.lastError, f.lastErrorCoded)}</p>}
+                  {f.note && <p className="mt-1 text-[12px] text-st-review">{coreMessage(f.note, f.noteCoded)}</p>}
                   <Actions>
                     <Button size="sm" variant="ghost" busy={busy === f.id} disabled={!f.enabled} onClick={() => void check(f)}>
                       {t("automation.feed.checkNow")}
@@ -479,7 +479,7 @@ function DeliveryLine({ d }: { d: WebhookDelivery }) {
         {ok ? t("automation.delivery.delivered") : d.outcome === "failed" ? t("automation.delivery.failed") : t("automation.delivery.sending")}
         {d.statusCode ? ` (${d.statusCode})` : ""}
         {d.attempts > 1 ? ` ${t("automation.delivery.afterTries", { count: d.attempts })}` : ""}
-        {d.message ? `. ${d.message}` : ""}
+        {d.message ? `. ${coreMessage(d.message, d.messageCoded)}` : ""}
       </span>
     </li>
   );
@@ -595,7 +595,7 @@ function Webhooks() {
                             : "automation.webhook.lastSending",
                         { when: ago(h.lastDelivery.createdAt) ?? "" },
                       )}
-                      {h.lastDelivery.outcome === "failed" && h.lastDelivery.message ? `: ${h.lastDelivery.message}` : ""}
+                      {h.lastDelivery.outcome === "failed" && h.lastDelivery.message ? `: ${coreMessage(h.lastDelivery.message, h.lastDelivery.messageCoded)}` : ""}
                     </p>
                   )}
                   <Actions>

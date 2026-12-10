@@ -77,7 +77,11 @@ fn feed_row(r: &Row) -> rusqlite::Result<Feed> {
         checked_at: time(r.get(8)?),
         next_check_at: time(r.get(9)?),
         failures: r.get::<_, i64>(10)?.max(0) as u32,
+        last_error_coded: crate::messages::recognise_opt(
+            r.get::<_, Option<String>>(11)?.as_deref(),
+        ),
         last_error: r.get(11)?,
+        note_coded: crate::messages::recognise_opt(r.get::<_, Option<String>>(12)?.as_deref()),
         note: r.get(12)?,
         posted_count: r.get::<_, i64>(13)?.max(0) as u32,
         last_posted_at: time(r.get(14)?),
@@ -325,11 +329,12 @@ impl Posta {
         };
         let _guard = self.inner.automation.feed_lock.lock().await;
         let fetched = if restart {
-            Some(
-                fetch_feed(&url, None, None)
-                    .await
-                    .map_err(|e| Error::Invalid(format!("Posta could not read this feed. {e}")))?,
-            )
+            Some(fetch_feed(&url, None, None).await.map_err(|e| -> Error {
+                crate::messages::Msg::FeedUnreadable {
+                    detail: e.to_string().into(),
+                }
+                .into()
+            })?)
         } else {
             None
         };
@@ -544,10 +549,7 @@ impl Posta {
         let mut last_error = None;
         let now_s = ts(now);
         if channel_ids.is_empty() && !to_post.is_empty() {
-            last_error = Some(
-                "This feed has no channels left to post to. Pick channels, and new items will be posted again."
-                    .to_string(),
-            );
+            last_error = Some(crate::messages::Msg::FeedNoChannels.to_string());
             self.db(|c| {
                 for item in &to_post {
                     mark_seen(c, &feed.id, item, None, &now_s)?;
@@ -673,7 +675,7 @@ impl Posta {
         let now = ts(self.now());
         let error_msg = error
             .as_ref()
-            .map(|e| format!("Saved as a draft because it could not be scheduled: {e}"));
+            .map(|e| crate::messages::Msg::FeedSavedAsDraft { detail: e.into() }.to_string());
         let done = self.insert_planned(&new, status, at, &plans, |tx, group| {
             if !mark_seen(tx, &fid, item, Some(group), &now)? {
                 return Ok(false);
@@ -698,7 +700,13 @@ impl Posta {
                 posts.push(p);
             }
         }
-        let note = error.map(|e| format!("“{}” was saved as a draft: {e}", item.title));
+        let note = error.map(|e| {
+            crate::messages::Msg::FeedItemSavedAsDraft {
+                title: item.title.clone(),
+                detail: e.into(),
+            }
+            .to_string()
+        });
         Ok((posts, note))
     }
 

@@ -44,6 +44,33 @@ test("English catalogue is well formed", () => {
   }
 });
 
+// tests/core-messages.json is the core's list of coded messages (code →
+// English template), written by crates/posta-core/src/messages.rs; its test
+// fails when the file is not current. Every code needs a coreMsg.<code> entry
+// with the same placeholders, and every coreMsg entry needs a code.
+test("every coded message from the core has an English entry, and back", () => {
+  const core = JSON.parse(read("./core-messages.json"));
+  const codes = Object.keys(core);
+  assert.ok(codes.length > 100, `core-messages.json lists ${codes.length} codes`);
+  const keys = Object.keys(en).filter((k) => k.startsWith("coreMsg."));
+  const missing = codes.filter((c) => !(`coreMsg.${c}` in en));
+  const extra = keys.map((k) => k.slice("coreMsg.".length)).filter((c) => !(c in core));
+  assert.deepEqual(missing, [], "codes without a coreMsg entry in en.json");
+  assert.deepEqual(extra, [], "coreMsg entries in en.json without a code in the core");
+  const problems = [];
+  for (const c of codes) {
+    const v = en[`coreMsg.${c}`];
+    const want = placeholders(core[c])[0];
+    const got = placeholders(typeof v === "string" ? v : v.other)[0];
+    if (got !== want) problems.push(`coreMsg.${c}: {${got}} instead of the core's {${want}}`);
+    // Plural forms are picked by `count`, so only a message with {count} has them.
+    if (typeof v !== "string" && !want.split(",").includes("count")) problems.push(`coreMsg.${c}: plural forms without {count}`);
+    // English shows the core's own sentence; the entry must say the same.
+    if ((typeof v === "string" ? v : v.other) !== core[c]) problems.push(`coreMsg.${c}: differs from the core's English`);
+  }
+  assert.deepEqual(problems, []);
+});
+
 test("every language has a catalogue and lang-init.js knows it", () => {
   const codes = languageCodes();
   assert.ok(codes.length >= 15, `languages.ts lists ${codes.length} languages`);

@@ -756,32 +756,33 @@ impl Provider for TikTok {
 
     fn validate(&self, post: &OutgoingPost, is_reply: bool) -> Result<(), String> {
         if is_reply {
-            return Err("TikTok does not support threads".into());
+            return Err(crate::messages::Msg::TiktokNoThreads.into());
         }
         let media = &post.media;
         // Postiz checkValidity (lines 56-91).
         if media.is_empty() {
-            return Err("add a video or at least one photo: a TikTok post needs media".into());
+            return Err(crate::messages::Msg::TiktokNeedsMedia.into());
         }
         let videos = media.iter().filter(|m| is_video(m)).count();
         if videos > 0 && media.len() > 1 {
-            return Err("a TikTok post is one video, or one or more photos, not both".into());
+            return Err(crate::messages::Msg::TiktokVideoOrPhotos.into());
         }
         let is_photo = videos == 0;
         if is_photo {
             if media.len() > MAX_PHOTOS {
-                return Err(format!(
-                    "a TikTok photo post can have at most {MAX_PHOTOS} photos (this one has {})",
-                    media.len()
-                ));
+                return Err(crate::messages::Msg::TiktokTooManyPhotos {
+                    max: MAX_PHOTOS,
+                    count: media.len(),
+                }
+                .into());
             }
             for (i, m) in media.iter().enumerate() {
                 if !matches!(m.mime.as_str(), "image/jpeg" | "image/png" | "image/webp") {
-                    return Err(format!(
-                        "photo {} is {}; TikTok takes JPEG, PNG (sent as JPEG) or WebP",
-                        i + 1,
-                        m.mime
-                    ));
+                    return Err(crate::messages::Msg::TiktokPhotoType {
+                        n: i + 1,
+                        mime: m.mime.clone(),
+                    }
+                    .into());
                 }
                 let dims = match (m.width, m.height) {
                     (Some(w), Some(h)) => Some((w, h)),
@@ -790,10 +791,13 @@ impl Provider for TikTok {
                 if let Some((w, h)) = dims
                     && w.min(h) > MAX_PHOTO_SHORT_SIDE
                 {
-                    return Err(format!(
-                        "photo {} is {w}x{h}; TikTok allows at most {MAX_PHOTO_SHORT_SIDE} px on the shorter side",
-                        i + 1
-                    ));
+                    return Err(crate::messages::Msg::TiktokPhotoTooBig {
+                        n: i + 1,
+                        width: w,
+                        height: h,
+                        max: MAX_PHOTO_SHORT_SIDE,
+                    }
+                    .into());
                 }
             }
         }
@@ -802,27 +806,20 @@ impl Provider for TikTok {
         if let Some(t) = text(s, "title")
             && utf16(t) > 90
         {
-            return Err("the title can be at most 90 characters".into());
+            return Err(crate::messages::Msg::TiktokTitleTooLong.into());
         }
         if posting_method(s) == DIRECT_POST {
             let privacy = text(s, "privacy_level");
             let Some(privacy) = privacy else {
-                return Err(
-                    "choose who can see this post: TikTok has no default, you pick it for every post (or send it to your TikTok inbox as a draft)"
-                        .into(),
-                );
+                return Err(crate::messages::Msg::TiktokChooseAudience.into());
             };
             let organic = flag(s, "brand_organic_toggle");
             let branded = flag(s, "brand_content_toggle");
             if flag(s, "disclose") && !organic && !branded {
-                return Err(
-                    "you turned on content disclosure: choose \"Your brand\", \"Branded content\", or both".into(),
-                );
+                return Err(crate::messages::Msg::TiktokDisclosure.into());
             }
             if branded && privacy == "SELF_ONLY" {
-                return Err(
-                    "branded content can't be private: choose another audience than \"Only me\", or turn off \"Branded content\"".into(),
-                );
+                return Err(crate::messages::Msg::TiktokBrandedPrivate.into());
             }
         }
         Ok(())

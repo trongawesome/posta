@@ -4,7 +4,7 @@
 // `render.analytics.tsx`; route `#/analytics[/<channel>[/post/<post>]]`.
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { errorText, t } from "../i18n";
+import { coreMessage, errorText, t } from "../i18n";
 import { formatDate } from "../i18n/format";
 import { ChartLine } from "lucide-react";
 import * as api from "../lib/api";
@@ -175,7 +175,7 @@ function ChannelStats({ channel, postId }: { channel: Channel; postId?: string }
         {data && data.status !== "ok" && (
           <StatusPanel
             status={data.status}
-            reason={data.reason}
+            reason={coreMessage(data.reason, data.reasonCoded)}
             permission={data.permission}
             provider={channel.provider}
             channelId={channel.id}

@@ -681,7 +681,7 @@ impl Provider for Linkedin {
     /// organization scopes of the vetted Community Management API, which a
     /// self-serve app with [`SCOPES`] does not get.
     fn analytics_unavailable(&self) -> Option<String> {
-        Some("LinkedIn shares statistics only with apps it has approved for its Community Management API, after a review. Posta connects your personal profile with LinkedIn's self-serve products (Share on LinkedIn and Sign in with LinkedIn), which can publish posts but can't read follower counts or post statistics. Open your post on LinkedIn to see its numbers.".into())
+        Some(crate::messages::Msg::LinkedinNoStats.to_string())
     }
 
     /// Postiz `LinkedinDto` (dtos/posts/providers-settings/linkedin.dto.ts):
@@ -704,23 +704,24 @@ impl Provider for Linkedin {
     /// and the documented image count.
     fn validate(&self, post: &OutgoingPost, is_reply: bool) -> Result<(), String> {
         if is_reply && !post.media.is_empty() {
-            return Err("Comments can only contain text.".into());
+            return Err(crate::messages::Msg::LinkedinCommentsText.into());
         }
         if !is_reply && carousel(post) && (post.media.len() < 2 || post.media.iter().any(is_video)) {
-            return Err("Carousel can only be created with 2 or more images and no videos.".into());
+            return Err(crate::messages::Msg::LinkedinCarousel.into());
         }
         let videos = post.media.iter().filter(|m| is_video(m)).count();
         if videos > 0 && post.media.len() > 1 {
-            return Err("Can have maximum 1 media when selecting a video.".into());
+            return Err(crate::messages::Msg::LinkedinOneVideo.into());
         }
         if post.media.len() > MAX_IMAGES {
-            return Err(format!(
-                "LinkedIn posts can have at most {MAX_IMAGES} images (this one has {})",
-                post.media.len()
-            ));
+            return Err(crate::messages::Msg::LinkedinTooManyImages {
+                max: MAX_IMAGES,
+                count: post.media.len(),
+            }
+            .into());
         }
         if post.content.trim().is_empty() && post.media.is_empty() {
-            return Err("the post is empty".into());
+            return Err(crate::messages::Msg::PostEmpty.into());
         }
         Ok(())
     }
@@ -1079,7 +1080,7 @@ impl Provider for Linkedin {
         PlatformPostsInfo {
             available: false,
             reason: Some(
-                "LinkedIn lets only apps it has approved read your posts, so Posta can't list them. Open the post on LinkedIn and copy its address instead".into(),
+                crate::messages::Msg::LinkedinNoPostList.into(),
             ),
             permissions: vec!["r_member_social".into()],
             ..Default::default()
@@ -1110,7 +1111,7 @@ impl Provider for Linkedin {
         if !(release.id.starts_with("urn:li:share:") || release.id.starts_with("urn:li:ugcPost:"))
         {
             return Err(ProviderError::BadBody(
-                "Posta can change only a LinkedIn post this way, not a comment".into(),
+                crate::messages::Msg::LinkedinEditPostsOnly.into(),
             ));
         }
         let token = oauth::access_token(secrets)?.to_string();

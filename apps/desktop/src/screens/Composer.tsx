@@ -1,7 +1,7 @@
 import { ThreadStatusList } from "../components/ThreadStatus";
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { addHours, format, startOfHour } from "date-fns";
-import { coreText, errorText, t, tr } from "../i18n";
+import { coreMessage, coreText, errorText, t, tr } from "../i18n";
 import { formatDate, formatNumber } from "../i18n/format";
 import { isTodayZoned, isTomorrowZoned, nowZoned, unzoned, zoned } from "../lib/zone";
 import { ArrowDown, ArrowUp, ChartLine, ChevronDown, Cloud, Copy, ExternalLink, Laptop, Plus, Repeat2, Send, Server, Trash2, TriangleAlert, Upload, X } from "lucide-react";
@@ -382,7 +382,7 @@ export function Composer({ request, onClose, onOpen }: { request: ComposerReques
   else if (past) blocker = t("composer.blocker.past");
   else if (repeating && repeatProblem(repeat!)) blocker = repeatProblem(repeat!);
   else if (mode !== "draft" && needsHosting.length) blocker = t("composer.blocker.needsHosting");
-  else if (shownProblems.length) blocker = coreText(shownProblems[0].problem.code, shownProblems[0].problem.message).replace(/\.?$/, ".");
+  else if (shownProblems.length) blocker = coreText(shownProblems[0].problem.code, shownProblems[0].problem.message, shownProblems[0].problem.coded).replace(/\.?$/, ".");
 
   const toggleChannel = (id: string) => {
     if (editing) return;
@@ -554,7 +554,7 @@ export function Composer({ request, onClose, onOpen }: { request: ComposerReques
                       <li key={c.id} className="flex items-start gap-2 text-[12px] text-st-failed" role="alert">
                         <PlatformMark provider={c.provider} size={12} className="mt-[3px]" />
                         <span>
-                          <span className="font-medium">{c.name}</span> · {coreText(problem.code, problem.message)}
+                          <span className="font-medium">{c.name}</span> · {coreText(problem.code, problem.message, problem.coded)}
                         </span>
                       </li>
                     ))}
@@ -1246,7 +1246,7 @@ function ChannelSettings({
           ))}
           {problem && problem.code !== "media_host_required" && (
             <p className="text-[12px] text-st-failed" role="alert">
-              {coreText(problem.code, problem.message)}
+              {coreText(problem.code, problem.message, problem.coded)}
             </p>
           )}
           {tiktok && (
@@ -1497,7 +1497,7 @@ function ProblemPanel({ post }: { post: Post }) {
   }, [post.id]);
   const review = post.status === "needs_review";
   const message =
-    post.error ?? (review ? t("composer.problem.review") : t("composer.problem.failed"));
+    coreMessage(post.error, post.errorCoded) ?? (review ? t("composer.problem.review") : t("composer.problem.failed"));
   return (
     <div className="rounded-[8px] border border-danger-line bg-danger-bg" role="alert">
       <div className="flex items-start gap-3 px-3 py-2.5">
@@ -1534,7 +1534,7 @@ function ProblemPanel({ post }: { post: Post }) {
                   <span className={`w-[58px] shrink-0 font-medium ${a.outcome === "ok" ? "text-st-published" : a.outcome === "failed" ? "text-st-failed" : "text-st-review"}`}>
                     {outcomeLabel(a.outcome)}
                   </span>
-                  <span className="min-w-0 flex-1 text-ink-soft">{a.message ?? ""}</span>
+                  <span className="min-w-0 flex-1 text-ink-soft">{coreMessage(a.message, a.messageCoded) ?? ""}</span>
                 </li>
               ))}
             </ol>

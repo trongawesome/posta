@@ -3,7 +3,7 @@
 // in the composer.
 
 import { useCallback, useEffect, useState } from "react";
-import { errorText, t } from "../i18n";
+import { coreMessage, errorText, t } from "../i18n";
 import { formatDate } from "../i18n/format";
 import { ExternalLink } from "lucide-react";
 import * as api from "../lib/api";
@@ -69,7 +69,7 @@ export function PostStatistics({ post, channel, platform, onClose }: { post: Pos
           {data && data.status !== "ok" && (
             <StatusPanel
               status={data.status}
-              reason={data.reason}
+              reason={coreMessage(data.reason, data.reasonCoded)}
               permission={data.permission}
               provider={data.provider}
               channelId={data.channelId}

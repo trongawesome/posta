@@ -4,7 +4,7 @@ import { zoned } from "../lib/zone";
 // published: the first post live, a reply sending, the rest waiting.
 
 import { formatDate } from "../i18n/format";
-import { t } from "../i18n";
+import { coreMessage, t } from "../i18n";
 import { ExternalLink } from "lucide-react";
 import type { Post, PostStatus } from "../lib/types";
 import { statusLabel, StatusDot } from "./ui";
@@ -95,7 +95,7 @@ export function ThreadStatusList({ chain }: { chain: Post[] }) {
               <span className="w-[72px] shrink-0 text-muted">{i === 0 ? t("thread.firstPost") : t("thread.replyN", { n: i })}</span>
               <span className="w-[86px] shrink-0 font-medium">{threadStatusLabel(p.status, i > 0)}</span>
               <span className="min-w-0 flex-1 truncate text-muted">
-                {p.status === "failed" && p.error ? p.error : at ? (p.status === "published" ? formatDate(zoned(at), "EEE d MMM, HH:mm") : t("thread.dueAt", { time: formatDate(zoned(at), "EEE d MMM, HH:mm") })) : ""}
+                {p.status === "failed" && p.error ? coreMessage(p.error, p.errorCoded) : at ? (p.status === "published" ? formatDate(zoned(at), "EEE d MMM, HH:mm") : t("thread.dueAt", { time: formatDate(zoned(at), "EEE d MMM, HH:mm") })) : ""}
               </span>
               {p.releaseUrl && (
                 <a href={p.releaseUrl} target="_blank" rel="noreferrer" className="inline-flex shrink-0 items-center gap-1 text-ink underline underline-offset-2">

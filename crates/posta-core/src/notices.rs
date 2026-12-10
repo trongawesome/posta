@@ -24,6 +24,7 @@ use rusqlite::params;
 use serde::{Deserialize, Serialize};
 
 use crate::db;
+use crate::messages::Msg;
 use crate::types::{Channel, Post};
 use crate::{Posta, Result};
 
@@ -148,20 +149,16 @@ fn name_list(names: &[&str]) -> String {
     match names.len() {
         0 => String::new(),
         1 => names[0].to_string(),
-        n if n <= MAX_NAMES => format!("{} and {}", names[..n - 1].join(", "), names[n - 1]),
-        n => format!(
-            "{} and {} more",
-            names[..MAX_NAMES].join(", "),
-            n - MAX_NAMES
-        ),
-    }
-}
-
-fn plural(n: usize, one: &str, many: &str) -> String {
-    if n == 1 {
-        format!("1 {one}")
-    } else {
-        format!("{n} {many}")
+        n if n <= MAX_NAMES => Msg::NamesAnd {
+            first: names[..n - 1].join(", "),
+            last: names[n - 1].to_string(),
+        }
+        .to_string(),
+        n => Msg::NamesMore {
+            names: names[..MAX_NAMES].join(", "),
+            count: n - MAX_NAMES,
+        }
+        .to_string(),
     }
 }
 
@@ -191,59 +188,83 @@ pub fn group_notices(events: &[NoticeEvent], kinds: &NoticeKinds) -> Vec<Notice>
             if e.preview.is_empty() {
                 String::new()
             } else {
-                format!(": “{}”", shorten(&e.preview, MAX_PREVIEW))
+                shorten(&e.preview, MAX_PREVIEW)
             }
         };
         let (title, body) = match (kind, n) {
             (NoticeKind::Published, 1) => (
-                format!("Posted to {}", one.channel_name),
-                format!("Your post is live on {}{}", one.platform, quoted(one)),
+                Msg::NoticePublished {
+                    channel: one.channel_name.clone(),
+                }
+                .to_string(),
+                match quoted(one) {
+                    q if q.is_empty() => Msg::NoticeLive {
+                        platform: one.platform.clone(),
+                    },
+                    preview => Msg::NoticeLiveQuote {
+                        platform: one.platform.clone(),
+                        preview,
+                    },
+                }
+                .to_string(),
             ),
             (NoticeKind::Published, _) => (
-                format!("{} published", plural(n, "post", "posts")),
-                format!("Posted to {}.", name_list(&names)),
+                Msg::NoticePublishedMany { count: n }.to_string(),
+                Msg::NoticePublishedManyBody {
+                    names: name_list(&names).into(),
+                }
+                .to_string(),
             ),
             (NoticeKind::Failed, 1) => (
-                format!("Couldn’t post to {}", one.channel_name),
+                Msg::NoticeFailed {
+                    channel: one.channel_name.clone(),
+                }
+                .to_string(),
                 one.detail
                     .as_deref()
                     .map(|d| shorten(d, MAX_DETAIL))
-                    .unwrap_or_else(|| "Open the post to see what went wrong.".into()),
+                    .unwrap_or_else(|| Msg::NoticeFailedOpen.to_string()),
             ),
             (NoticeKind::Failed, _) => (
-                format!("{} couldn’t be sent", plural(n, "post", "posts")),
-                format!(
-                    "To {}. Open Posta to see what went wrong.",
-                    name_list(&names)
-                ),
+                Msg::NoticeFailedMany { count: n }.to_string(),
+                Msg::NoticeFailedManyBody {
+                    names: name_list(&names).into(),
+                }
+                .to_string(),
             ),
             (NoticeKind::Attention, 1) => (
-                format!("A post to {} needs you", one.channel_name),
+                Msg::NoticeAttention {
+                    channel: one.channel_name.clone(),
+                }
+                .to_string(),
                 one.detail
                     .as_deref()
                     .map(|d| shorten(d, MAX_DETAIL))
-                    .unwrap_or_else(|| "Open the post to decide what to do.".into()),
+                    .unwrap_or_else(|| Msg::NoticeAttentionOpen.to_string()),
             ),
             (NoticeKind::Attention, _) => (
-                format!("{} need you", plural(n, "post", "posts")),
-                format!(
-                    "To {}. Open Posta to send them or keep them as drafts.",
-                    name_list(&names)
-                ),
+                Msg::NoticeAttentionMany { count: n }.to_string(),
+                Msg::NoticeAttentionManyBody {
+                    names: name_list(&names).into(),
+                }
+                .to_string(),
             ),
             (NoticeKind::Reconnect, 1) => (
-                format!("Reconnect {}", one.channel_name),
-                format!(
-                    "Posta is no longer signed in to {}. Posts to it can’t go out until you reconnect it.",
-                    one.platform
-                ),
+                Msg::NoticeReconnect {
+                    channel: one.channel_name.clone(),
+                }
+                .to_string(),
+                Msg::NoticeReconnectBody {
+                    platform: one.platform.clone(),
+                }
+                .to_string(),
             ),
             (NoticeKind::Reconnect, _) => (
-                format!("{} need reconnecting", plural(n, "channel", "channels")),
-                format!(
-                    "Posta is no longer signed in to {}. Posts to them can’t go out until you reconnect them.",
-                    name_list(&names)
-                ),
+                Msg::NoticeReconnectMany { count: n }.to_string(),
+                Msg::NoticeReconnectManyBody {
+                    names: name_list(&names).into(),
+                }
+                .to_string(),
             ),
         };
         out.push(Notice {

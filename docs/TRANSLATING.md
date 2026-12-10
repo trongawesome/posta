@@ -55,14 +55,30 @@ A catalogue is one JSON object. Each key maps to a text:
 - Call `t` while rendering, not at module level.
 - Build a sentence as one key with placeholders, never from pieces, so a language can change the word order. Don't change the case of translated text in code.
 - Dates for people: `formatDate(date, "EEE d MMM")` from `i18n/format.ts` (English keeps the date-fns pattern; other languages get Intl's own order). Numbers: `formatNumber`. "3 days ago": `relativeTime`.
-- Errors: `errorText(e)` instead of `e.message`, and `coreText(code, message)` for a `{code, message}` from the core.
+- Errors: `errorText(e)` instead of `e.message`, `coreText(code, message, coded)` for a `{code, message, coded}` from the core, and `coreMessage(text, textCoded)` for any other sentence the core wrote (a post's error, a reason, an activity message). Never compare or match the core's English in the app: use the code.
 - Layout: use logical classes (`ms-`, `me-`, `ps-`, `pe-`, `start-`, `end-`, `border-s`, `text-start`) so right-to-left languages mirror; mirror arrows that point "forward" with `rtl:-scale-x-100`.
 - `pnpm test` fails when a `.tsx`/`.ts` file has text written into it (`tests/i18n-scan.mjs` lists them). Names that are the same everywhere are on the allow-list there; a line that must keep literal text (a code sample) can carry an `// i18n-ignore` comment.
 
+## Messages from the core
+
+The Rust core (`crates/posta-core`) writes its user-facing sentences through one list, `Msg` in `crates/posta-core/src/messages.rs`: every variant has a stable code, an English template and typed parameters (`{ code: "rate_limited_publish", params: { detail: "..." } }`). The English text is unchanged for the CLI, the MCP server and logs; the app gets the code beside it (`errorCoded` on a post, `coded` on an error or a composer problem, `reasonCoded`, `messageCoded`, `lastErrorCoded`, `noteCoded`) and shows `coreMsg.<code>` from the catalogue.
+
+- Translate `coreMsg.*` like any other key. Many start with a small letter and have no full stop: they are pieces that go inside another message (`{detail}`, `{reason}`), so keep them that way. The app capitalises the first letter of the outer message.
+- A parameter may itself be another message (`{detail}`, `{hint}`, `{names}`, `{title}`): it arrives translated. `{answer}` and `{error}` are a platform's or the system's own words, shown as they came.
+- Plural forms are picked by `{count}` only.
+- `apps/desktop/tests/core-messages.json` is the core's list (code and English); `cargo test` fails when it is out of date (rewrite it with `POSTA_WRITE_MESSAGES=1 cargo test -p posta-core messages`), and `pnpm test` fails when `en.json` lacks a code, has a `coreMsg` key the core doesn't, or its English differs.
+- Adding a message: add a `Msg` variant (code, English, parameters), build the text with `Msg::X { .. }.to_string()` (or `.into()` for an error), regenerate the list, and add `coreMsg.<code>` to every catalogue.
+
+## Tray menu and notifications
+
+The native side (`apps/desktop/src-tauri/src/lang.rs`) embeds the same catalogues at build time. The window saves its choice in the data folder (`interface-language`: a code or `system`) whenever it starts or the language changes; the tray menu is rebuilt then, and notifications are translated through their codes. "Match system" reads the computer's languages in Rust. Keys: `tray.open`, `tray.quit`, `notifications.test.*`, and the `coreMsg.notice_*` messages.
+
 ## What stays in English
 
-- **Messages written by the core** (`crates/posta-core`): validation problems ("X: the post is over 280 characters"), scheduler and retry reasons, notices, a platform's own error text, sign-in and connection errors, AI test results. The core returns them as English sentences, mostly with the general code `invalid`, so the app can't translate them without guessing from the text. Where the code alone says what happened, the app shows a translation: `ai_no_key`, `ai_wrong_key`, `ai_no_credit`, `ai_rate_limited`, `ai_model_not_found`, `ai_busy`, `ai_offline`, `ai_bad_answer` and `media_host_required` (keys `coreError.*`); in English the core's own sentence is shown, since it names the service. Follow-up: give the core's messages codes with parameters so the app can translate them.
+- **A platform's own words** inside a message from the core ("X: Rate limit exceeded"): the lead-in is translated, the platform's text after it stays as the platform wrote it.
+- **Core messages that have no code yet**: sign-in and connection errors from the connect flow, AI test results, and the plainer checks on names and settings (a channel or tag name too long, a time slot list too long). They show as the core wrote them, in English. When you meet one, it needs a code in `crates/posta-core/src/messages.rs` (see "Messages from the core" below), not a catalogue entry alone.
 - **Field labels and help that come from the core's provider list** (what a platform asks for when connecting with your own keys), and the **setup guides** (`docs/guides`, shown on the own-keys screens).
 - **The command line (`posta`) and the MCP server (`posta-mcp`)**.
-- **The tray menu (Open Posta, Quit Posta) and desktop notifications**, which the native side writes.
+- **Numbers in desktop notifications** are plain digits (the window writes them the language's way).
+- **Notification bodies that quote a long problem**: they are shortened to fit, and a shortened sentence can't be read back into its code, so it stays English.
 - **The sample data** of the browser preview.

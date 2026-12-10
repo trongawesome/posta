@@ -21,6 +21,12 @@ pub struct SetThemeArgs {
 }
 
 #[derive(Debug, Clone, Deserialize)]
+pub struct SetInterfaceLanguageArgs {
+    /// A language code from `src/i18n/languages.ts`, or "system".
+    pub language: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
 pub struct SetNotificationSettingsArgs {
     pub settings: NotificationSettings,
 }
@@ -150,6 +156,24 @@ pub async fn set_theme<R: Runtime>(
     Ok(t)
 }
 
+/// Keeps the interface language the page chose where Rust can read it at the
+/// next start (the data folder), and translates the tray menu now. Returns
+/// the language in use ("system" resolved).
+#[tauri::command]
+pub async fn set_interface_language<R: Runtime>(
+    app: AppHandle<R>,
+    args: SetInterfaceLanguageArgs,
+) -> CmdResult<String> {
+    let root = posta_core::Workspaces::from_env().root().to_path_buf();
+    let code = crate::lang::save_choice(&root, &args.language).map_err(|e| {
+        message(posta_core::Error::Invalid(format!(
+            "Could not save the interface language: {e}"
+        )))
+    })?;
+    crate::retranslate_tray(&app);
+    Ok(code.to_string())
+}
+
 #[tauri::command]
 pub async fn notification_settings(
     posta: State<'_, Posta>,
@@ -176,12 +200,13 @@ pub async fn send_test_notification<R: Runtime>(app: AppHandle<R>, args: NoArgs)
     let _ = args;
     app.notification()
         .builder()
-        .title("Notifications are on")
-        .body("Posta will tell you here when something needs you.")
+        .title(crate::lang::t("notifications.test.title", &[]))
+        .body(crate::lang::t("notifications.test.body", &[]))
         .show()
         .map_err(|e| crate::commands::CmdError {
             code: "notification".into(),
             message: format!("Could not show a notification: {e}"),
+            coded: None,
         })
 }
 

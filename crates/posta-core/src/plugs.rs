@@ -51,6 +51,7 @@ use crate::Posta;
 use crate::analytics::{AnalyticsStatus, PermissionHint};
 use crate::db::ts;
 use crate::error::{Error, Result};
+use crate::messages::Msg;
 use crate::providers::{
     OutgoingPost, PendingCheck, Provider, ProviderError, PublishResult, Release, ReplyTo,
     ValidationContext,
@@ -390,6 +391,10 @@ pub struct PlugActivity {
     /// A sentence from Posta about the outcome.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub message: Option<String>,
+    /// `message` as a coded message for the app's translation
+    /// ([`crate::messages`]). Addition (0.18).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message_coded: Option<crate::messages::Coded>,
     /// The reply or comment on the platform.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub result_url: Option<String>,
@@ -428,8 +433,12 @@ pub struct PlugRun {
 pub fn post_plugs_of(settings: &Value) -> std::result::Result<Vec<PostPlug>, String> {
     match settings.get(SETTINGS_KEY) {
         None | Some(Value::Null) => Ok(Vec::new()),
-        Some(v) => serde_json::from_value(v.clone())
-            .map_err(|e| format!("the choices for other accounts can't be read ({e})")),
+        Some(v) => serde_json::from_value(v.clone()).map_err(|e| {
+            Msg::PlugChoicesUnreadable {
+                error: e.to_string(),
+            }
+            .to_string()
+        }),
     }
 }
 
@@ -442,16 +451,13 @@ pub fn check_post_plugs(p: &dyn Provider, settings: &Value) -> std::result::Resu
     let name = p.info().name;
     for pl in &plugs {
         if !caps.others(pl.plug) {
-            return Err(format!(
-                "other accounts can't {} on {name} in Posta",
-                pl.plug.as_str()
-            ));
+            return Err(Msg::others_cant(pl.plug, name).to_string());
         }
         if pl.channel_ids.is_empty() {
-            return Err("choose at least one account to act on the post".into());
+            return Err(Msg::PlugChooseAccount.to_string());
         }
         if pl.delay_minutes > MAX_DELAY_MINUTES {
-            return Err("the delay can be at most 7 days".into());
+            return Err(Msg::PlugDelayTooLong.to_string());
         }
         if pl.plug.takes_text() {
             check_text(p, pl.text.as_deref())?;
@@ -465,7 +471,7 @@ pub fn check_post_plugs(p: &dyn Provider, settings: &Value) -> std::result::Resu
 fn check_text(p: &dyn Provider, text: Option<&str>) -> std::result::Result<String, String> {
     let text = text.map(str::trim).unwrap_or_default();
     if text.is_empty() {
-        return Err("write the text to post".into());
+        return Err(Msg::PlugWriteText.to_string());
     }
     let post = OutgoingPost {
         post_id: String::new(),
@@ -532,6 +538,7 @@ fn watch_row(r: &Row) -> rusqlite::Result<PlugActivity> {
         next_at: opt_t(r.get(7)?),
         likes: r.get::<_, Option<i64>>(8)?.map(|n| n.max(0) as u64),
         threshold: r.get(9)?,
+        message_coded: crate::messages::recognise_opt(r.get::<_, Option<String>>(10)?.as_deref()),
         message: r.get(10)?,
         result_url: r.get(11)?,
         updated_at: opt_t(r.get(12)?),
@@ -554,6 +561,7 @@ fn job_row(r: &Row) -> rusqlite::Result<PlugActivity> {
         text: r.get(5)?,
         state: PlugState::parse(&r.get::<_, String>(6)?),
         next_at: opt_t(r.get(7)?),
+        message_coded: crate::messages::recognise_opt(r.get::<_, Option<String>>(8)?.as_deref()),
         message: r.get(8)?,
         result_url: r.get(9)?,
         updated_at: opt_t(r.get(10)?),
@@ -667,15 +675,10 @@ impl Posta {
         let p = self.provider(&ch.provider)?;
         let name = p.info().name;
         if !p.plugs().likes(input.plug) {
-            return Err(Error::Invalid(format!(
-                "Posta can't {} automatically on {name}",
-                input.plug.as_str()
-            )));
+            return Err(Msg::posta_cant(input.plug, name).into());
         }
         if input.likes == 0 || input.likes > 10_000_000 {
-            return Err(Error::Invalid(
-                "the number of likes must be between 1 and 10,000,000".into(),
-            ));
+            return Err(Msg::PlugLikesRange.into());
         }
         let text = if input.plug.takes_text() {
             Some(check_text(p.as_ref(), input.text.as_deref()).map_err(Error::Invalid)?)
@@ -713,7 +716,7 @@ impl Posta {
                 }
             };
             if !enabled {
-                cancel_watching(&tx, &id, "The rule was turned off", &now)?;
+                cancel_watching(&tx, &id, &Msg::RuleTurnedOff.to_string(), &now)?;
             } else {
                 tx.execute(
                     "UPDATE plug_watch SET threshold = ?2 WHERE rule_id = ?1 AND state = 'watching'",
@@ -750,7 +753,7 @@ impl Posta {
         let n = self.db(|c| {
             let tx = c.unchecked_transaction()?;
             let n = tx.execute("DELETE FROM plug_rules WHERE id = ?1", params![id])?;
-            cancel_watching(&tx, id, "The rule was removed", &now)?;
+            cancel_watching(&tx, id, &Msg::RuleRemoved.to_string(), &now)?;
             tx.commit()?;
             Ok(n)
         })?;
@@ -889,7 +892,7 @@ impl Posta {
                     ),
                     PostStatus::Failed | PostStatus::NeedsReview => (
                         PlugState::Cancelled,
-                        Some("The post was not published".to_string()),
+                        Some(Msg::PostNotPublished.to_string()),
                         None,
                     ),
                     _ => (PlugState::Planned, None, None),
@@ -909,6 +912,7 @@ impl Posta {
                     delay_minutes: Some(pl.delay_minutes),
                     text: pl.text.clone().filter(|_| pl.plug.takes_text()),
                     next_at,
+                    message_coded: crate::messages::recognise_opt(message.as_deref()),
                     message,
                     result_url: None,
                     updated_at: None,
@@ -1005,7 +1009,7 @@ impl Posta {
         let now_t = self.now();
         let now = ts(now_t);
         let stale = ts(now_t - chrono::Duration::minutes(STALE_SENDING_MINUTES));
-        let msg = "Posta stopped while sending this. Check the account: it may have gone out";
+        let msg = &Msg::PlugStoppedWhileSending.to_string();
         let n = self.db(|c| {
             let tx = c.unchecked_transaction()?;
             let mut n = 0;
@@ -1226,7 +1230,7 @@ impl Posta {
             .and_then(|s| parse_t(&s).ok()))
         })?;
         let Some(published) = published else {
-            self.close_claimed(&claim, "cancelled", "The post is no longer published")?;
+            self.close_claimed(&claim, "cancelled", &Msg::PostNoLongerPublished.to_string())?;
             return Ok((false, 0));
         };
         let stats = match self.post_analytics(post_id, true).await {
@@ -1235,7 +1239,10 @@ impl Posta {
                 self.close_claimed(
                     &claim,
                     "cancelled",
-                    &format!("Posta could not read the post ({e})"),
+                    &Msg::PlugPostUnreadable {
+                        detail: e.to_string().into(),
+                    }
+                    .to_string(),
                 )?;
                 return Ok((false, 0));
             }
@@ -1253,7 +1260,15 @@ impl Posta {
                                 "UPDATE plug_watch SET state = 'stopped', read_errors = ?2, \
                                  checks = checks - 1, message = ?3, claim = NULL, updated_at = ?4 \
                                  WHERE id = ?1",
-                                params![id, errors, format!("The likes could not be read: {reason}"), now],
+                                params![
+                                    id,
+                                    errors,
+                                    Msg::LikesUnreadable {
+                                        reason: (&reason).into()
+                                    }
+                                    .to_string(),
+                                    now
+                                ],
                             )?;
                         } else {
                             c.execute(
@@ -1276,21 +1291,20 @@ impl Posta {
             _ => {
                 let reason = stats
                     .reason
-                    .unwrap_or_else(|| "The platform gave no statistics for this post".into());
+                    .unwrap_or_else(|| Msg::NoStatistics.to_string());
                 self.close_claimed(
                     &claim,
                     "stopped",
-                    &format!("The likes could not be read: {reason}"),
+                    &Msg::LikesUnreadable {
+                        reason: reason.into(),
+                    }
+                    .to_string(),
                 )?;
                 return Ok((true, 0));
             }
         };
         let Some(likes) = likes else {
-            self.close_claimed(
-                &claim,
-                "stopped",
-                "The platform gave no like count for this post",
-            )?;
+            self.close_claimed(&claim, "stopped", &Msg::NoLikeCount.to_string())?;
             return Ok((true, 0));
         };
         let mut sent = 0;
@@ -1325,10 +1339,12 @@ impl Posta {
                             id,
                             likes as i64,
                             rule.likes,
-                            format!(
-                                "The post had {likes} of {} likes after {checks} checks",
-                                rule.likes
-                            ),
+                            Msg::LikesBelowThreshold {
+                                likes,
+                                needed: rule.likes,
+                                count: checks,
+                            }
+                            .to_string(),
                             now
                         ],
                     )?;
@@ -1391,7 +1407,7 @@ impl Posta {
             _ => text.map(Action::Reply),
         };
         let acted = match action {
-            None => Acted::Failed("The rule has no text to reply with".into()),
+            None => Acted::Failed(Msg::RuleNoText.to_string()),
             Some(a) => {
                 self.act(&post_id, &channel_id, a, &format!("plug-watch-{id}"))
                     .await
@@ -1448,7 +1464,7 @@ impl Posta {
             _ => text.map(Action::Reply),
         };
         let acted = match action {
-            None => Acted::Failed("There is no text to comment with".into()),
+            None => Acted::Failed(Msg::NoCommentText.to_string()),
             Some(a) => {
                 self.act(&post_id, &channel_id, a, &format!("plug-job-{id}"))
                     .await
@@ -1485,9 +1501,12 @@ impl Posta {
                     params![
                         id,
                         again,
-                        format!(
-                            "Try {attempts} of {MAX_ATTEMPTS} did not go through, trying again: {m}"
-                        ),
+                        Msg::PlugTryFailed {
+                            attempt: attempts,
+                            max: MAX_ATTEMPTS,
+                            detail: m.into(),
+                        }
+                        .to_string(),
                         now
                     ],
                 )?,
@@ -1527,8 +1546,15 @@ impl Posta {
     async fn act(&self, post_id: &str, channel_id: &str, action: Action, key: &str) -> Acted {
         let release = match self.db(|c| release_of(c, post_id)) {
             Ok(Some(r)) => r,
-            Ok(None) => return Acted::Failed("The post has no address on the platform".into()),
-            Err(e) => return Acted::Retry(format!("could not read the post: {e}")),
+            Ok(None) => return Acted::Failed(Msg::PostNoAddress.to_string()),
+            Err(e) => {
+                return Acted::Retry(
+                    Msg::PostUnreadable {
+                        detail: e.to_string().into(),
+                    }
+                    .to_string(),
+                );
+            }
         };
         let post_channel: Option<String> = self
             .db(|c| {
@@ -1545,41 +1571,63 @@ impl Posta {
         let ch = match self.get_channel(channel_id).await {
             Ok(c) => c,
             Err(_) => {
-                return Acted::Failed("The account that should act was removed from Posta".into());
+                return Acted::Failed(Msg::ActorRemoved.to_string());
             }
         };
         if post_channel.as_deref() != Some(ch.provider.as_str()) {
-            return Acted::Failed("The account that should act is on another platform".into());
+            return Acted::Failed(Msg::ActorOtherPlatform.to_string());
         }
         if ch.disabled {
-            return Acted::Failed(format!("{} is turned off in Posta", ch.name));
+            return Acted::Failed(
+                Msg::ChannelTurnedOff {
+                    channel: ch.name.clone(),
+                }
+                .to_string(),
+            );
         }
         if ch.needs_reconnect {
-            return Acted::Failed(format!("{} needs to be reconnected first", ch.name));
+            return Acted::Failed(
+                Msg::ChannelReconnectFirst {
+                    channel: ch.name.clone(),
+                }
+                .to_string(),
+            );
         }
         let Some(p) = self.inner.registry.get(&ch.provider) else {
-            return Acted::Failed("This platform is not available in this build".into());
+            return Acted::Failed(Msg::PlatformNotInThisBuild.to_string());
         };
         let secrets = match self.inner.secrets.get(&ch.id) {
             Ok(Some(s)) => s,
             Ok(None) => {
                 let _ = self.mark_reconnect(&ch.id);
-                return Acted::Failed(format!(
-                    "The sign-in of {} is missing; reconnect it",
-                    ch.name
-                ));
+                return Acted::Failed(
+                    Msg::ChannelSignInMissing {
+                        channel: ch.name.clone(),
+                    }
+                    .to_string(),
+                );
             }
-            Err(e) => return Acted::Retry(format!("could not read the sign-in: {e}")),
+            Err(e) => {
+                return Acted::Retry(
+                    Msg::SignInUnreadable {
+                        detail: e.to_string().into(),
+                    }
+                    .to_string(),
+                );
+            }
         };
         let mut secrets = match self.fresh_secrets(&p, &ch.id, secrets).await {
             Ok(s) => s,
             Err(ProviderError::Retryable(m)) => return Acted::Retry(m),
             Err(e) => {
                 let _ = self.mark_reconnect(&ch.id);
-                return Acted::Failed(format!(
-                    "The sign-in of {} expired and could not be renewed; reconnect it ({e})",
-                    ch.name
-                ));
+                return Acted::Failed(
+                    Msg::ChannelSignInNotRenewed {
+                        channel: ch.name.clone(),
+                        detail: e.to_string().into(),
+                    }
+                    .to_string(),
+                );
             }
         };
         let text = match &action {
@@ -1617,10 +1665,7 @@ impl Posta {
             };
             let result = match tokio::time::timeout(ACTION_TIMEOUT, call).await {
                 Err(_) => {
-                    return Acted::Unknown(
-                        "The platform did not answer in time. Check the account: it may have gone out"
-                            .into(),
-                    );
+                    return Acted::Unknown(Msg::PlugNoAnswer.to_string());
                 }
                 Ok(r) => r,
             };
@@ -1636,16 +1681,24 @@ impl Posta {
                         Err(ProviderError::Retryable(m)) => Acted::Retry(m),
                         Err(e) => {
                             let _ = self.mark_reconnect(&ch.id);
-                            Acted::Failed(format!(
-                                "The sign-in of {} expired and could not be renewed; reconnect it ({e})",
-                                ch.name
-                            ))
+                            Acted::Failed(
+                                Msg::ChannelSignInNotRenewed {
+                                    channel: ch.name.clone(),
+                                    detail: e.to_string().into(),
+                                }
+                                .to_string(),
+                            )
                         }
                     }
                 }
                 Err(ProviderError::RefreshToken) => {
                     let _ = self.mark_reconnect(&ch.id);
-                    Acted::Failed(format!("The sign-in of {} expired; reconnect it", ch.name))
+                    Acted::Failed(
+                        Msg::ChannelSignInExpired {
+                            channel: ch.name.clone(),
+                        }
+                        .to_string(),
+                    )
                 }
                 Err(ProviderError::BadBody(m)) | Err(ProviderError::MediaHostRequired(m)) => {
                     Acted::Failed(crate::error::sentence(&m))
@@ -1655,9 +1708,9 @@ impl Posta {
                     Acted::Failed(crate::error::sentence(&m))
                 }
                 Err(ProviderError::Retryable(m)) => Acted::Retry(m),
-                Err(ProviderError::Unknown(m)) => Acted::Unknown(format!(
-                    "Posta could not confirm it went out. Check the account before doing it by hand ({m})"
-                )),
+                Err(ProviderError::Unknown(m)) => {
+                    Acted::Unknown(Msg::PlugUnconfirmed { detail: m.into() }.to_string())
+                }
             };
         }
     }
@@ -1686,7 +1739,7 @@ impl Posta {
             }
         }
         Err(ProviderError::Unknown(
-            "the platform was still processing the reply".into(),
+            Msg::ReplyStillProcessing.to_string(),
         ))
     }
 }
@@ -1711,27 +1764,23 @@ fn job_problem(
     channels: &std::collections::HashMap<String, String>,
 ) -> Option<String> {
     let Some(p) = p else {
-        return Some("This platform is not available in this build".into());
+        return Some(Msg::PlatformNotInThisBuild.to_string());
     };
     if !p.plugs().others(pl.plug) {
-        return Some(format!(
-            "Other accounts can't {} on {} in Posta",
-            pl.plug.as_str(),
-            p.info().name
+        return Some(crate::error::sentence(
+            &Msg::others_cant(pl.plug, p.info().name).to_string(),
         ));
     }
     if other == post_channel {
-        return Some("An account can't act on its own post this way".into());
+        return Some(Msg::OwnPost.to_string());
     }
     match channels.get(other) {
-        None => Some("The account that should act was removed from Posta".into()),
-        Some(prov) if prov != provider => {
-            Some("The account that should act is on another platform".into())
-        }
+        None => Some(Msg::ActorRemoved.to_string()),
+        Some(prov) if prov != provider => Some(Msg::ActorOtherPlatform.to_string()),
         Some(_)
             if pl.plug.takes_text() && pl.text.as_deref().is_none_or(|t| t.trim().is_empty()) =>
         {
-            Some("There is no text to comment with".into())
+            Some(Msg::NoCommentText.to_string())
         }
         Some(_) => None,
     }

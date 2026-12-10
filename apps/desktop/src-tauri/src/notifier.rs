@@ -145,8 +145,8 @@ impl<R: tauri::Runtime> NoticeSink for SystemSink<R> {
             .notification()
             .builder()
             .id(id)
-            .title(&notice.title)
-            .body(&notice.body)
+            .title(crate::lang::core(&notice.title))
+            .body(crate::lang::core(&notice.body))
             .show();
         if let Err(e) = shown {
             eprintln!("posta: could not show a notification: {e}");

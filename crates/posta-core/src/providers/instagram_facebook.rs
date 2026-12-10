@@ -369,9 +369,10 @@ impl Provider for InstagramFacebook {
             && let Some(perms) = granted(&ctx.channel)
             && !perms.iter().any(|p| p == COMMENT_SCOPE)
         {
-            return Err(format!(
-                "first comments need the {COMMENT_SCOPE} permission, which this channel was connected without. Add it to your Meta app's Instagram use case, then reconnect the channel in Channels with \"Also post thread replies as comments\" turned on, or remove the replies"
-            ));
+            return Err(crate::messages::Msg::InstagramCommentPermission {
+                permission: COMMENT_SCOPE.into(),
+            }
+            .into());
         }
         Ok(())
     }

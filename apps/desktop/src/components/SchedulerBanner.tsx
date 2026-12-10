@@ -6,12 +6,13 @@
 import { useEffect, useState } from "react";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { ErrorNote } from "./ui";
-import { t } from "../i18n";
+import { coreMessage, t, type Coded } from "../i18n";
 
 type SchedulerProblem = {
   workspaceId: string;
   workspaceName: string;
   reason: string;
+  reasonCoded?: Coded | null;
   /** "Posts in <workspace> are not being sent: <reason>" */
   message: string;
   at: string;
@@ -49,7 +50,7 @@ export function SchedulerBanner() {
   return (
     <div className="flex flex-col gap-2 px-4 pt-3">
       {problems.map((p) => (
-        <ErrorNote key={p.workspaceId} message={t("schedulerBanner.notSending", { workspace: p.workspaceName, reason: p.reason })} />
+        <ErrorNote key={p.workspaceId} message={t("schedulerBanner.notSending", { workspace: p.workspaceName, reason: coreMessage(p.reason, p.reasonCoded) })} />
       ))}
     </div>
   );

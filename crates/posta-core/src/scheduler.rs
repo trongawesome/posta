@@ -57,6 +57,7 @@ use crate::Posta;
 use crate::automation::WebhookEvent;
 use crate::db::{self, ts};
 use crate::error::{Error, Result};
+use crate::messages::Msg;
 use crate::providers::{
     MediaFile, OutgoingPost, PendingCheck, Provider, ProviderContext, ProviderError, PublishResult,
     Release, ReplyTo, Secrets,
@@ -164,10 +165,11 @@ impl Default for SchedulerConfig {
 }
 
 pub fn needs_review_message(channel: &str, detail: &str) -> String {
-    format!(
-        "This post was sent to {channel}, but Posta couldn't confirm it was published. \
-         Check the account before posting again, to avoid a duplicate. ({detail})"
-    )
+    Msg::NeedsReview {
+        channel: channel.into(),
+        detail: detail.into(),
+    }
+    .to_string()
 }
 
 /// Builds the provider view of a post for validation at create time.
@@ -375,7 +377,7 @@ impl Posta {
                      claim_owner = NULL, claimed_at = NULL WHERE id = ?1",
                     params![
                         id,
-                        needs_review_message(name, "Posta stopped while sending it"),
+                        needs_review_message(name, &Msg::StoppedWhileSending.to_string()),
                         now
                     ],
                 )?;
@@ -384,12 +386,7 @@ impl Posta {
                      message = 'interrupted' WHERE post_id = ?1 AND finished_at IS NULL",
                     params![id, now],
                 )?;
-                fail_rest_of_thread(
-                    c,
-                    id,
-                    "Not sent: an earlier post in this thread needs review",
-                    &now,
-                )?;
+                fail_rest_of_thread(c, id, &Msg::ThreadEarlierNeedsReview.to_string(), &now)?;
             }
             Ok(rows.into_iter().map(|(id, _)| id).collect::<Vec<_>>())
         })?;
@@ -750,9 +747,7 @@ impl Posta {
         scheduled_for: Option<DateTime<Utc>>,
     ) -> Outcome {
         let Some(provider) = provider else {
-            return Outcome::Failed(
-                "this channel's platform is not available in this build".into(),
-            );
+            return Outcome::Failed(Msg::PlatformNotInBuild.into());
         };
         let prepared = match self.prepare(id, provider.as_ref()).await {
             Ok(p) => p,
@@ -796,11 +791,11 @@ impl Posta {
                 }
                 Err(CallError::Timeout) => Outcome::NeedsReview(needs_review_message(
                     &channel_name,
-                    "the platform did not answer in time",
+                    &Msg::NoAnswerInTime.to_string(),
                 )),
                 Err(CallError::Panic) => Outcome::NeedsReview(needs_review_message(
                     &channel_name,
-                    "internal error while sending",
+                    &Msg::InternalErrorSending.to_string(),
                 )),
                 Err(CallError::Provider(e)) => match e {
                     ProviderError::RefreshToken if !refreshed => {
@@ -816,10 +811,9 @@ impl Posta {
                             Err(e) => refresh_failure(e),
                         }
                     }
-                    ProviderError::RefreshToken => Outcome::Disconnected(
-                        "The sign-in expired and could not be renewed; reconnect the channel"
-                            .into(),
-                    ),
+                    ProviderError::RefreshToken => {
+                        Outcome::Disconnected(Msg::SignInNotRenewed.into())
+                    }
                     ProviderError::BadBody(m) => Outcome::Failed(m),
                     ProviderError::MediaHostRequired(m) => {
                         Outcome::Failed(crate::error::sentence(&m))
@@ -873,16 +867,25 @@ impl Posta {
         id: &str,
         provider: &dyn Provider,
     ) -> std::result::Result<Prepared, Outcome> {
-        let retry = |e: Error| Outcome::Retry(format!("could not prepare the post: {e}"));
+        let retry = |e: Error| {
+            Outcome::Retry(
+                Msg::PrepareFailed {
+                    detail: e.to_string().into(),
+                }
+                .into(),
+            )
+        };
         let post = self.get_post(id).await.map_err(retry)?;
         let (channel, secrets) = self.channel_secrets(&post.channel_id).await?;
         let mut media = Vec::new();
         for m in &post.media {
             if !std::path::Path::new(&m.path).exists() {
-                return Err(Outcome::Failed(format!(
-                    "A media file of this post is missing ({})",
-                    m.path
-                )));
+                return Err(Outcome::Failed(
+                    Msg::MediaFileMissing {
+                        path: m.path.clone(),
+                    }
+                    .into(),
+                ));
             }
             let (width, height) = self
                 .get_media(&m.id)
@@ -918,9 +921,7 @@ impl Posta {
                 match (root, parent) {
                     (Some(root), Some(parent)) => Some(ReplyTo { root, parent }),
                     _ => {
-                        return Err(Outcome::Failed(
-                            "The post this replies to has no platform address".into(),
-                        ));
+                        return Err(Outcome::Failed(Msg::ReplyParentNoAddress.into()));
                     }
                 }
             }
@@ -947,24 +948,29 @@ impl Posta {
         &self,
         channel_id: &str,
     ) -> std::result::Result<(crate::types::Channel, Secrets), Outcome> {
-        let channel = self
-            .get_channel(channel_id)
-            .await
-            .map_err(|e| Outcome::Retry(format!("could not prepare the post: {e}")))?;
+        let channel = self.get_channel(channel_id).await.map_err(|e| {
+            Outcome::Retry(
+                Msg::PrepareFailed {
+                    detail: e.to_string().into(),
+                }
+                .into(),
+            )
+        })?;
         if channel.disabled {
-            return Err(Outcome::Failed("The channel is disabled".into()));
+            return Err(Outcome::Failed(Msg::ChannelDisabled.into()));
         }
         if channel.needs_reconnect {
-            return Err(Outcome::Failed(
-                "The channel needs to be reconnected before it can post".into(),
-            ));
+            return Err(Outcome::Failed(Msg::ChannelNeedsReconnect.into()));
         }
         match self.inner.secrets.get(&channel.id) {
             Ok(Some(s)) => Ok((channel, s)),
-            Ok(None) => Err(Outcome::Disconnected(
-                "The channel's sign-in is missing; reconnect it".into(),
+            Ok(None) => Err(Outcome::Disconnected(Msg::SignInMissing.into())),
+            Err(e) => Err(Outcome::Retry(
+                Msg::SignInUnreadable {
+                    detail: e.to_string().into(),
+                }
+                .into(),
             )),
-            Err(e) => Err(Outcome::Retry(format!("could not read the sign-in: {e}"))),
         }
     }
 
@@ -1065,10 +1071,14 @@ impl Posta {
             errors,
             waited_ms,
         } = so_far;
-        let post = self
-            .get_post(id)
-            .await
-            .map_err(|e| Outcome::NeedsReview(format!("could not read the post: {e}")))?;
+        let post = self.get_post(id).await.map_err(|e| {
+            Outcome::NeedsReview(
+                Msg::PostUnreadable {
+                    detail: e.to_string().into(),
+                }
+                .into(),
+            )
+        })?;
         let channel_name = self
             .get_channel(&post.channel_id)
             .await
@@ -1077,13 +1087,11 @@ impl Posta {
         let review =
             |detail: &str| Outcome::NeedsReview(needs_review_message(&channel_name, detail));
         let Some(provider) = self.inner.registry.get(provider_id) else {
-            return Err(review(
-                "this channel's platform is not available in this build",
-            ));
+            return Err(review(&Msg::PlatformNotInBuild.to_string()));
         };
         let mut secrets = match self.inner.secrets.get(&post.channel_id) {
             Ok(Some(s)) => s,
-            _ => return Err(review("the channel's sign-in is missing")),
+            _ => return Err(review(&Msg::SignInMissingChecking.to_string())),
         };
         if let Ok(s) = self
             .fresh_secrets(&provider, &post.channel_id, secrets.clone())
@@ -1096,10 +1104,9 @@ impl Posta {
         // time the app was closed.
         let next = |data: Value, errors: i64| -> std::result::Result<NextCheck, Outcome> {
             if waited_ms >= pending_budget_ms(cfg) {
-                return Err(review(&format!(
-                    "the platform was still processing it after {} status checks",
-                    checks + 1
-                )));
+                return Err(review(
+                    &Msg::StillProcessing { count: checks + 1 }.to_string(),
+                ));
             }
             let delay = pending_delay(cfg, provider.pending_check_after(&data), checks + 1);
             Ok(NextCheck {
@@ -1149,9 +1156,12 @@ impl Posta {
                             secrets = new;
                             continue;
                         }
-                        Err(e) => Err(review(&format!(
-                            "the sign-in expired while checking the post ({e})"
-                        ))),
+                        Err(e) => Err(review(
+                            &Msg::SignInExpiredCheckingBecause {
+                                detail: e.to_string().into(),
+                            }
+                            .to_string(),
+                        )),
                     }
                 }
                 Err(CallError::Provider(ProviderError::BadBody(m)))
@@ -1160,24 +1170,29 @@ impl Posta {
                 }
                 Err(CallError::Provider(ProviderError::Disconnected(m))) => {
                     let _ = self.mark_reconnect(&post.channel_id);
-                    Err(review(&format!(
-                        "the channel was disconnected while checking ({m})"
-                    )))
+                    Err(review(
+                        &Msg::DisconnectedChecking { detail: m.into() }.to_string(),
+                    ))
                 }
                 Err(CallError::Provider(ProviderError::RefreshToken)) => {
-                    Err(review("the sign-in expired while checking the post"))
+                    Err(review(&Msg::SignInExpiredChecking.to_string()))
                 }
                 // A finalize that may have published (a 5xx, a broken
                 // connection) is settled now, not retried at the next check.
                 Err(CallError::Provider(ProviderError::Unknown(m))) => Err(review(&m)),
                 Err(e) => {
                     let detail = match e {
-                        CallError::Timeout => "the status check did not answer in time".to_string(),
-                        CallError::Panic => "internal error while checking".to_string(),
+                        CallError::Timeout => Msg::CheckNoAnswer.to_string(),
+                        CallError::Panic => Msg::InternalErrorChecking.to_string(),
                         CallError::Provider(p) => p.to_string(),
                     };
                     if errors + 1 >= cfg.max_pending_errors as i64 {
-                        Err(review(&format!("the status checks kept failing: {detail}")))
+                        Err(review(
+                            &Msg::ChecksKeptFailing {
+                                detail: detail.into(),
+                            }
+                            .to_string(),
+                        ))
                     } else {
                         next(data, errors + 1)
                     }
@@ -1378,7 +1393,7 @@ impl Posta {
                 }
                 Outcome::Failed(m) => {
                     set_final(&tx, id, "failed", &m, &now)?;
-                    fail_rest_of_thread(&tx, id, "Not sent: an earlier post in this thread failed", &now)?;
+                    fail_rest_of_thread(&tx, id, &Msg::ThreadEarlierFailed.to_string(), &now)?;
                     ("failed", Some(m))
                 }
                 Outcome::Disconnected(m) => {
@@ -1388,7 +1403,7 @@ impl Posta {
                          WHERE id = (SELECT channel_id FROM posts WHERE id = ?1)",
                         params![id],
                     )?;
-                    fail_rest_of_thread(&tx, id, "Not sent: an earlier post in this thread failed", &now)?;
+                    fail_rest_of_thread(&tx, id, &Msg::ThreadEarlierFailed.to_string(), &now)?;
                     ("disconnected", Some(m))
                 }
                 Outcome::Retry(m) if attempt < max => {
@@ -1398,16 +1413,25 @@ impl Posta {
                         params![
                             id,
                             ts(now_t + backoff),
-                            format!("Attempt {attempt} of {max} failed, will retry: {m}"),
+                            Msg::AttemptFailedWillRetry {
+                                attempt,
+                                max,
+                                detail: (&m).into(),
+                            }
+                            .to_string(),
                             now
                         ],
                     )?;
                     ("retry", Some(m))
                 }
                 Outcome::Retry(m) => {
-                    let msg = format!("{m} (gave up after {attempt} attempts)");
+                    let msg = Msg::GaveUp {
+                        detail: m.into(),
+                        count: attempt,
+                    }
+                    .to_string();
                     set_final(&tx, id, "failed", &msg, &now)?;
-                    fail_rest_of_thread(&tx, id, "Not sent: an earlier post in this thread failed", &now)?;
+                    fail_rest_of_thread(&tx, id, &Msg::ThreadEarlierFailed.to_string(), &now)?;
                     ("failed", Some(msg))
                 }
                 Outcome::NeedsReview(m) => {
@@ -1415,7 +1439,7 @@ impl Posta {
                     fail_rest_of_thread(
                         &tx,
                         id,
-                        "Not sent: an earlier post in this thread needs review",
+                        &Msg::ThreadEarlierNeedsReview.to_string(),
                         &now,
                     )?;
                     ("needs_review", Some(m))
@@ -1469,9 +1493,12 @@ fn outcome_word(o: &Outcome) -> &'static str {
 fn refresh_failure(e: ProviderError) -> Outcome {
     match e {
         ProviderError::Retryable(m) => Outcome::Retry(m),
-        e => Outcome::Disconnected(format!(
-            "The sign-in expired and could not be renewed; reconnect the channel ({e})"
-        )),
+        e => Outcome::Disconnected(
+            Msg::SignInNotRenewedBecause {
+                detail: e.to_string().into(),
+            }
+            .into(),
+        ),
     }
 }
 
