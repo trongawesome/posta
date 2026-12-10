@@ -1265,7 +1265,12 @@ impl Posta {
         let me = self.inner.owner.clone();
         let mut lost: Option<String> = None;
         self.db(|c| {
-            let tx = c.unchecked_transaction()?;
+            // IMMEDIATE: the transaction reads the claim, then writes. A
+            // deferred one that has read cannot wait for another process's
+            // write (SQLite answers "database is locked" at once instead of
+            // using the busy timeout), which left a sent post in
+            // `publishing` when two processes finished at the same moment.
+            let tx = rusqlite::Transaction::new_unchecked(c, rusqlite::TransactionBehavior::Immediate)?;
             // Only the claim's holder records the outcome: a post another
             // process took over (marked for review as interrupted, deleted,
             // sent by hand) keeps what that process decided.

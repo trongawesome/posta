@@ -48,6 +48,10 @@ pub(crate) struct Session {
     rx: Option<oneshot::Receiver<CallbackParams>>,
     server: Option<tokio::task::JoinHandle<()>>,
     cancel: Arc<Notify>,
+    /// Set by `cancel_connect` before the session (and its listener) is
+    /// dropped, so a waiting `finish_connect` reports the cancel whichever
+    /// of the two it sees first.
+    cancelled: Arc<std::sync::atomic::AtomicBool>,
     deadline: tokio::time::Instant,
     /// After sign-in, while the user picks accounts.
     signed_in: Option<Secrets>,
@@ -268,6 +272,7 @@ impl Posta {
                 rx: Some(rx),
                 server: Some(server),
                 cancel: Arc::new(Notify::new()),
+                cancelled: Arc::default(),
                 deadline: now + timeout,
                 signed_in: None,
                 accounts: Vec::new(),
@@ -283,7 +288,7 @@ impl Posta {
     /// Waits for the browser to come back, then creates the channel (or asks
     /// which accounts to add).
     pub async fn finish_connect(&self, session_id: &str) -> Result<ConnectOutcome> {
-        let (rx, cancel, deadline) = {
+        let (rx, cancel, cancelled, deadline) = {
             let mut sessions = self.inner.oauth_sessions.lock().unwrap();
             let s = sessions
                 .get_mut(session_id)
@@ -292,14 +297,30 @@ impl Posta {
                 .rx
                 .take()
                 .ok_or_else(|| Error::Invalid("this sign-in is already being finished".into()))?;
-            (rx, s.cancel.clone(), s.deadline)
+            (rx, s.cancel.clone(), s.cancelled.clone(), s.deadline)
         };
+        let cancelled_err = || Error::Connect("the sign-in was cancelled".into());
+        let timed_out = || {
+            Error::Connect(
+                "the sign-in timed out. Start again, or paste the address the browser ended on"
+                    .into(),
+            )
+        };
+        // A cancel drops the listener too (the answer channel closes) and a
+        // deadline stops it: the closed channel is reported as what closed it.
         let params = tokio::select! {
-            r = rx => r.map_err(|_| Error::Connect("the sign-in listener stopped".into())),
-            _ = cancel.notified() => Err(Error::Connect("the sign-in was cancelled".into())),
-            _ = tokio::time::sleep_until(deadline) => Err(Error::Connect(
-                "the sign-in timed out. Start again, or paste the address the browser ended on".into(),
-            )),
+            biased;
+            _ = cancel.notified() => Err(cancelled_err()),
+            r = rx => r.map_err(|_| {
+                if cancelled.load(std::sync::atomic::Ordering::SeqCst) {
+                    cancelled_err()
+                } else if tokio::time::Instant::now() >= deadline {
+                    timed_out()
+                } else {
+                    Error::Connect("the sign-in listener stopped".into())
+                }
+            }),
+            _ = tokio::time::sleep_until(deadline) => Err(timed_out()),
         };
         match params {
             Ok(p) => self.complete_connect(session_id, p).await,
@@ -343,6 +364,7 @@ impl Posta {
         let s = self.inner.oauth_sessions.lock().unwrap().remove(session_id);
         match s {
             Some(s) => {
+                s.cancelled.store(true, std::sync::atomic::Ordering::SeqCst);
                 s.cancel.notify_one();
                 Ok(())
             }
