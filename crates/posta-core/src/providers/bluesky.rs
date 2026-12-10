@@ -896,6 +896,142 @@ impl Provider for Bluesky {
             .collect())
     }
 
+    /// Relay plan, the same requests as `post` for a text post: sign in
+    /// (`createSession`, a new session that leaves the app's alone), read
+    /// the record under the post's fixed key (an earlier attempt ends the
+    /// post there), then `createRecord` under that key (a repeat is
+    /// refused by Bluesky, so it is `publish_dedup`). Replies point at the
+    /// first post and the previous one by the values those steps
+    /// extracted.
+    fn relay_plan(
+        &self,
+        input: &crate::relay::plan::RelayInput,
+    ) -> Result<crate::relay::plan::RelayParts, String> {
+        use crate::relay::plan::*;
+        if input.posts.iter().any(|p| p.media_count > 0) {
+            return Err(crate::messages::Msg::RelayMediaNotYet {
+                platform: "Bluesky".into(),
+            }
+            .into());
+        }
+        if input
+            .posts
+            .iter()
+            .any(|p| !mention_handles(&p.content).is_empty())
+        {
+            return Err(crate::messages::Msg::RelayMentionsNotYet.into());
+        }
+        let service = secret(input.secrets, "service").map_err(|e| e.to_string())?;
+        let mut secrets = std::collections::BTreeMap::new();
+        for k in ["identifier", "password"] {
+            secrets.insert(
+                k.to_string(),
+                secret(input.secrets, k).map_err(|e| e.to_string())?,
+            );
+        }
+        let login_refused = |contains: Option<&str>, status: Option<u16>, m: &str| ClassifyRule {
+            status,
+            contains: contains.map(String::from),
+            class: ClassAs::Disconnect,
+            message: Some(m.into()),
+        };
+        let segments = input
+            .posts
+            .iter()
+            .enumerate()
+            .map(|(i, p)| {
+                let rkey = record_key(POST_COLLECTION, &p.post_id);
+                let session = Step::new(
+                    "session",
+                    StepEffect::Safe,
+                    crate::relay::plan::Request::new(
+                        "POST",
+                        format!("{service}/xrpc/com.atproto.server.createSession"),
+                    )
+                    .json(json!({
+                        "identifier": "{{secret.identifier}}",
+                        "password": "{{secret.password}}",
+                    })),
+                )
+                .extract("jwt", "/accessJwt")
+                .extract("did", "/did")
+                .extract("handle", "/handle")
+                .classify(login_refused(
+                    Some("AuthFactorTokenRequired"),
+                    None,
+                    "Bluesky asked for a two-factor code; use an app password instead",
+                ))
+                .classify(login_refused(
+                    None,
+                    Some(401),
+                    "Bluesky rejected the identifier or app password; reconnect the channel",
+                ));
+                let mut existing = Step::new(
+                    "existing",
+                    StepEffect::Safe,
+                    crate::relay::plan::Request::new(
+                        "GET",
+                        format!(
+                            "{service}/xrpc/com.atproto.repo.getRecord?repo={{{{v.did}}}}&collection={POST_COLLECTION}&rkey={rkey}"
+                        ),
+                    )
+                    .header("Authorization", "Bearer {{v.jwt}}"),
+                )
+                .extract("uri", "/uri")
+                .extract("cid", "/cid");
+                existing.optional = true;
+                existing.done_if = Some(DoneIf { status: 200 });
+                let mut record = json!({
+                    "$type": POST_COLLECTION,
+                    "text": p.content,
+                    "createdAt": "{{now}}",
+                });
+                let f = facets(&p.content);
+                if !f.is_empty() {
+                    record["facets"] = Value::Array(f);
+                }
+                if i > 0 {
+                    record["reply"] = json!({
+                        "root": { "uri": seg_var(0, "uri"), "cid": seg_var(0, "cid") },
+                        "parent": { "uri": seg_var(i - 1, "uri"), "cid": seg_var(i - 1, "cid") },
+                    });
+                }
+                let create = Step::new(
+                    "create",
+                    StepEffect::PublishDedup,
+                    crate::relay::plan::Request::new(
+                        "POST",
+                        format!("{service}/xrpc/com.atproto.repo.createRecord"),
+                    )
+                    .header("Authorization", "Bearer {{v.jwt}}")
+                    .json(json!({
+                        "repo": "{{v.did}}",
+                        "collection": POST_COLLECTION,
+                        "rkey": rkey,
+                        "record": record,
+                    })),
+                )
+                .extract("uri", "/uri")
+                .extract("cid", "/cid");
+                Segment {
+                    post_id: p.post_id.clone(),
+                    delay_minutes: if i == 0 { 0 } else { p.delay_minutes },
+                    steps: vec![session, existing, create],
+                    release: ReleaseTemplate {
+                        id: "{{v.uri}}".into(),
+                        url: format!("{}/profile/{{{{v.handle}}}}/post/{rkey}", self.app_url),
+                        meta: json!({ "uri": "{{v.uri}}", "cid": "{{v.cid}}" }),
+                    },
+                }
+            })
+            .collect();
+        Ok(RelayParts {
+            auth: Auth::Static,
+            segments,
+            secrets,
+        })
+    }
+
     fn live_edit(&self) -> LiveEditInfo {
         LiveEditInfo {
             available: false,

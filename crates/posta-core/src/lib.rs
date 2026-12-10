@@ -26,6 +26,7 @@ pub mod notices;
 pub mod oauth;
 pub mod plugs;
 pub mod providers;
+pub mod relay;
 pub mod remote;
 pub mod scheduler;
 pub mod scheduler_state;

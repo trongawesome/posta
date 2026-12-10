@@ -1883,5 +1883,22 @@
   "tray.open": "Apri Posta",
   "tray.quit": "Esci da Posta",
   "notifications.test.title": "Le notifiche sono attive",
-  "notifications.test.body": "Posta ti avviserà qui quando qualcosa richiede la tua attenzione."
+  "notifications.test.body": "Posta ti avviserà qui quando qualcosa richiede la tua attenzione.",
+  "coreMsg.relay_auto_off": "\"Use the relay when possible\" is turned off",
+  "coreMsg.relay_held_by_platform": "{platform} holds this post itself until its time",
+  "coreMsg.relay_lease_busy": "your relay is sending a post for this account right now; try again in a minute",
+  "coreMsg.relay_lease_unreachable": "your relay renews this account's sign-in and Posta couldn't reach it; try again in a moment",
+  "coreMsg.relay_lost_post": "your relay no longer knows this post, and its time has passed",
+  "coreMsg.relay_media_not_yet": "your relay can't send {platform} posts with pictures or video yet",
+  "coreMsg.relay_mentions_not_yet": "your relay can't send Bluesky posts that mention accounts yet",
+  "coreMsg.relay_not_set_up": "no relay is set up",
+  "coreMsg.relay_platform_not_yet": "your relay can't send {platform} posts yet",
+  "coreMsg.relay_refused": "your relay did not take this post ({detail})",
+  "coreMsg.relay_replies_not_yet": "your relay can't send {platform} threads yet",
+  "coreMsg.relay_sign_in_runs_out": "the {platform} sign-in runs out before this post's time; Posta hands it to your relay once the sign-in is renewed",
+  "coreMsg.relay_started_change": "your relay has started sending this post, so it can't be changed now",
+  "coreMsg.relay_still_running": "{count} posts are being sent by your relay right now. Try removing it again in a few minutes",
+  "coreMsg.relay_too_soon": "it goes out too soon to hand it to your relay",
+  "coreMsg.relay_unclear": "your relay sent it but couldn't confirm it was published ({detail})",
+  "coreMsg.relay_unreachable_change": "your relay holds this post and Posta couldn't reach it. Check the internet connection and try again"
 }

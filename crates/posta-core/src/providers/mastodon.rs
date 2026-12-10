@@ -417,6 +417,7 @@ impl Mastodon {
         secrets: &Secrets,
         post: &OutgoingPost,
         reply_to: Option<&str>,
+        scheduled_for: Option<chrono::DateTime<chrono::Utc>>,
     ) -> Result<Release, ProviderError> {
         let base = secret(secrets, "instanceUrl")?;
         let token = secret(secrets, "accessToken")?;
@@ -438,6 +439,12 @@ impl Mastodon {
         }
         if let Some(id) = reply_to {
             body["in_reply_to_id"] = json!(id);
+        }
+        // Held by Mastodon until then (addition 0.19): the answer is a
+        // `ScheduledStatus`, which has no address until it is published.
+        if let Some(at) = scheduled_for {
+            body["scheduled_at"] =
+                json!(at.to_rfc3339_opts(chrono::SecondsFormat::Millis, true));
         }
         let url = format!("{base}/api/v1/statuses");
         // Mastodon keeps the status made with an `Idempotency-Key` (for about
@@ -462,6 +469,13 @@ impl Mastodon {
                 "Mastodon accepted the post but did not return its id".into(),
             ));
         };
+        if scheduled_for.is_some() {
+            return Ok(Release {
+                id: id.into(),
+                url: String::new(),
+                meta: json!({ "scheduled": true }),
+            });
+        }
         Ok(Release {
             id: id.into(),
             url: v
@@ -946,7 +960,107 @@ impl Provider for Mastodon {
         secrets: &Secrets,
         post: &OutgoingPost,
     ) -> Result<Release, ProviderError> {
-        self.post(secrets, post, None).await
+        self.post(secrets, post, None, None).await
+    }
+
+    /// With `ctx.scheduled_for()`, Mastodon holds the post (`scheduled_at`).
+    async fn publish_with(
+        &self,
+        ctx: &ProviderContext,
+        secrets: &Secrets,
+        post: &OutgoingPost,
+    ) -> Result<super::PublishResult, ProviderError> {
+        self.post(secrets, post, None, ctx.scheduled_for())
+            .await
+            .map(super::PublishResult::Done)
+    }
+
+    /// Mastodon holds scheduled statuses itself: `scheduled_at` must be at
+    /// least 5 minutes ahead (6 here, for the time the request takes). No
+    /// documented upper bound; a year is Posta's.
+    fn platform_scheduling(&self) -> Option<crate::types::PlatformScheduling> {
+        Some(crate::types::PlatformScheduling {
+            min_lead_minutes: 6,
+            max_lead_minutes: 365 * 24 * 60,
+        })
+    }
+
+    /// Relay plan for threads (single posts are held by Mastodon): the
+    /// same `POST /api/v1/statuses` as `post`, with the same
+    /// `Idempotency-Key`, each reply on the previous post's id.
+    fn relay_plan(
+        &self,
+        input: &crate::relay::plan::RelayInput,
+    ) -> Result<crate::relay::plan::RelayParts, String> {
+        use crate::relay::plan::*;
+        if input.posts.len() < 2 {
+            return Err(crate::messages::Msg::RelayHeldByPlatform {
+                platform: "Mastodon".into(),
+            }
+            .into());
+        }
+        if input.posts.iter().any(|p| p.media_count > 0) {
+            return Err(crate::messages::Msg::RelayMediaNotYet {
+                platform: "Mastodon".into(),
+            }
+            .into());
+        }
+        let base = secret(input.secrets, "instanceUrl").map_err(|e| e.to_string())?;
+        let token = secret(input.secrets, "accessToken").map_err(|e| e.to_string())?;
+        let mut secrets = std::collections::BTreeMap::new();
+        secrets.insert("accessToken".to_string(), token);
+        let visibility = input.posts[0]
+            .settings
+            .get("visibility")
+            .and_then(Value::as_str)
+            .unwrap_or("public")
+            .to_string();
+        let segments = input
+            .posts
+            .iter()
+            .enumerate()
+            .map(|(i, p)| {
+                // A reply has no settings of its own; `post` reads the
+                // reply's (empty) settings, so replies are public.
+                let vis = if i == 0 { visibility.as_str() } else { "public" };
+                let mut body = json!({ "status": p.content, "visibility": vis });
+                if i > 0 {
+                    body["in_reply_to_id"] = json!(seg_var(i - 1, "id"));
+                }
+                Segment {
+                    post_id: p.post_id.clone(),
+                    delay_minutes: if i == 0 { 0 } else { p.delay_minutes },
+                    steps: vec![Step::new(
+                        "status",
+                        StepEffect::PublishDedup,
+                        crate::relay::plan::Request::new("POST", format!("{base}/api/v1/statuses"))
+                            .bearer()
+                            .header("Idempotency-Key", "{{postId}}")
+                            .json(body),
+                    )
+                    .extract("id", "/id")
+                    .extract("url", "/url")
+                    .classify(ClassifyRule {
+                        status: Some(401),
+                        contains: None,
+                        class: ClassAs::Disconnect,
+                        message: Some(
+                            "Mastodon rejected the access token; reconnect the channel".into(),
+                        ),
+                    })],
+                    release: ReleaseTemplate {
+                        id: "{{v.id}}".into(),
+                        url: "{{v.url}}".into(),
+                        meta: Value::Null,
+                    },
+                }
+            })
+            .collect();
+        Ok(RelayParts {
+            auth: Auth::Static,
+            segments,
+            secrets,
+        })
     }
 
     async fn comment(
@@ -955,7 +1069,7 @@ impl Provider for Mastodon {
         post: &OutgoingPost,
         reply_to: &ReplyTo,
     ) -> Result<Release, ProviderError> {
-        self.post(secrets, post, Some(&reply_to.parent.id)).await
+        self.post(secrets, post, Some(&reply_to.parent.id), None).await
     }
 
     // ------------------------------------------------------- analytics

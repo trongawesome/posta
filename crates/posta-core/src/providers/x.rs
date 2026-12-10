@@ -758,6 +758,84 @@ impl Provider for X {
         self.create(ctx, secrets, post, Some(reply_to)).await
     }
 
+    /// Relay plan: the same `POST /2/tweets` bodies as `create` (no media),
+    /// replies chained on the previous post's id. X rotates refresh tokens,
+    /// so the relay holds the channel's lease and refreshes with the same
+    /// grant as `oauth::refresh_tokens`.
+    fn relay_plan(
+        &self,
+        input: &crate::relay::plan::RelayInput,
+    ) -> Result<crate::relay::plan::RelayParts, String> {
+        use crate::relay::plan::*;
+        if input.posts.iter().any(|p| p.media_count > 0) {
+            return Err(crate::messages::Msg::RelayMediaNotYet {
+                platform: "X".into(),
+            }
+            .into());
+        }
+        let app = AppCredentials::from_secrets(input.secrets)
+            .ok_or_else(|| String::from("the stored sign-in has no app credentials"))?;
+        let spec = self.spec();
+        let mut secrets = std::collections::BTreeMap::new();
+        secrets.insert("clientId".into(), app.client_id().to_string());
+        let mut fields = vec![
+            ("grant_type".into(), "refresh_token".into()),
+            ("refresh_token".into(), "{{auth.refreshToken}}".into()),
+            (spec.client_id_param.clone(), "{{secret.clientId}}".into()),
+        ];
+        if let Some(s) = app.client_secret() {
+            secrets.insert("clientSecret".into(), s.to_string());
+            fields.push(("client_secret".into(), "{{secret.clientSecret}}".into()));
+        }
+        let refresh = crate::relay::plan::Request::new("POST", spec.token_url.clone())
+            .header("Accept", "application/json")
+            .form(fields);
+        let user = username(input.secrets);
+        let segments = input
+            .posts
+            .iter()
+            .enumerate()
+            .map(|(i, p)| {
+                let reply = (i > 0).then(|| seg_var(i - 1, "id"));
+                let body = tweet_body(&p.content, &p.settings, &[], reply.as_deref());
+                Segment {
+                    post_id: p.post_id.clone(),
+                    delay_minutes: if i == 0 { 0 } else { p.delay_minutes },
+                    steps: vec![
+                        Step::new(
+                            "tweet",
+                            StepEffect::Publish,
+                            crate::relay::plan::Request::new(
+                                "POST",
+                                format!("{}/2/tweets", self.api),
+                            )
+                            .bearer()
+                            .json(body),
+                        )
+                        .extract("id", "/data/id"),
+                    ],
+                    release: ReleaseTemplate {
+                        id: "{{v.id}}".into(),
+                        url: format!("https://x.com/{user}/status/{{{{v.id}}}}"),
+                        meta: Value::Null,
+                    },
+                }
+            })
+            .collect();
+        Ok(RelayParts {
+            auth: Auth::Lease {
+                refresh,
+                map: TokenMap {
+                    access_token: "/access_token".into(),
+                    refresh_token: "/refresh_token".into(),
+                    expires_in: "/expires_in".into(),
+                },
+            },
+            segments,
+            secrets,
+        })
+    }
+
     /// Postiz `checkPostStatus` (x.provider.ts:918-1009).
     ///
     /// `attempting` is set when the post was handed to `finalize` (the core

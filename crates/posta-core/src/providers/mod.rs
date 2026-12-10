@@ -1162,6 +1162,24 @@ pub trait Provider: Send + Sync {
         ))
     }
 
+    // -------------------------------------------------------------- relay
+
+    /// Compiles a scheduled post and its thread into the steps of a relay
+    /// plan (`relay::plan`), next to this provider's own publishing code so
+    /// both stay one implementation of the platform. `Err` is the one
+    /// sentence saying why the post stays on this computer (a coded
+    /// [`crate::messages::Msg`]). Must not touch the network. Addition
+    /// (0.19); default: not relayed.
+    fn relay_plan(
+        &self,
+        _input: &crate::relay::plan::RelayInput,
+    ) -> Result<crate::relay::plan::RelayParts, String> {
+        Err(crate::messages::Msg::RelayPlatformNotYet {
+            platform: self.info().name,
+        }
+        .into())
+    }
+
     // -------------------------------------------------------------- tools
 
     /// Dynamic data the composer can ask for (Postiz integration functions,

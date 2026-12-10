@@ -730,6 +730,24 @@ messages! {
     BucketRefused { code: String } = "bucket_refused" => "the storage bucket refused access ({code}); check the keys and their permissions";
     BucketNotFound = "bucket_not_found" => "the storage bucket was not found; check its name and endpoint";
     BucketHttp { status: u32, code: String } = "bucket_http" => "the storage bucket answered HTTP {status} {code}";
+    // ------------------------------------------------------------ Posta Relay
+    RelayPlatformNotYet { platform: String } = "relay_platform_not_yet" => "your relay can't send {platform} posts yet";
+    RelayMediaNotYet { platform: String } = "relay_media_not_yet" => "your relay can't send {platform} posts with pictures or video yet";
+    RelayRepliesNotYet { platform: String } = "relay_replies_not_yet" => "your relay can't send {platform} threads yet";
+    RelayMentionsNotYet = "relay_mentions_not_yet" => "your relay can't send Bluesky posts that mention accounts yet";
+    RelayHeldByPlatform { platform: String } = "relay_held_by_platform" => "{platform} holds this post itself until its time";
+    RelaySignInRunsOut { platform: String } = "relay_sign_in_runs_out" => "the {platform} sign-in runs out before this post's time; Posta hands it to your relay once the sign-in is renewed";
+    RelayTooSoon = "relay_too_soon" => "it goes out too soon to hand it to your relay";
+    RelayNotSetUp = "relay_not_set_up" => "no relay is set up";
+    RelayAutoOff = "relay_auto_off" => "\"Use the relay when possible\" is turned off";
+    RelayUnreachableChange = "relay_unreachable_change" => "your relay holds this post and Posta couldn't reach it. Check the internet connection and try again";
+    RelayStartedChange = "relay_started_change" => "your relay has started sending this post, so it can't be changed now";
+    RelayUnclear { detail: Detail } = "relay_unclear" => "your relay sent it but couldn't confirm it was published ({detail})";
+    RelayLostPost = "relay_lost_post" => "your relay no longer knows this post, and its time has passed";
+    RelayLeaseUnreachable = "relay_lease_unreachable" => "your relay renews this account's sign-in and Posta couldn't reach it; try again in a moment";
+    RelayLeaseBusy = "relay_lease_busy" => "your relay is sending a post for this account right now; try again in a minute";
+    RelayRefused { detail: Detail } = "relay_refused" => "your relay did not take this post ({detail})";
+    RelayStillRunning { count: usize } = "relay_still_running" => "{count} posts are being sent by your relay right now. Try removing it again in a few minutes";
     LinkedinNoStats = "linkedin_no_stats" => "LinkedIn shares statistics only with apps it has approved for its Community Management API, after a review. Posta connects your personal profile with LinkedIn's self-serve products (Share on LinkedIn and Sign in with LinkedIn), which can publish posts but can't read follower counts or post statistics. Open your post on LinkedIn to see its numbers.";
 }
 
