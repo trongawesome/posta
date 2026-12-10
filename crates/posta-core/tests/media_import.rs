@@ -36,6 +36,7 @@ fn media_files(dir: &Path) -> Vec<String> {
         .unwrap_or_default()
 }
 
+#[cfg(unix)]
 #[test]
 fn a_fifo_is_refused_without_blocking() {
     let dir = tempfile::tempdir().unwrap();
@@ -68,6 +69,7 @@ fn a_file_over_the_cap_is_refused_before_it_is_read() {
     assert_eq!(media_files(&media_dir), Vec::<String>::new());
 }
 
+#[cfg(unix)]
 #[test]
 fn a_symlink_to_a_regular_file_is_read_and_a_directory_is_not() {
     let dir = tempfile::tempdir().unwrap();

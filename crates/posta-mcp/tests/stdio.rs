@@ -1523,6 +1523,8 @@ async fn plug_tools() {
 /// import_media reads only from the home folder, outside hidden folders and
 /// Posta's data, or from a folder allowed with --allow-import-from; never a
 /// FIFO or other special file.
+// Links, named pipes and a HOME folder: Unix only.
+#[cfg(unix)]
 #[tokio::test(flavor = "multi_thread")]
 async fn import_media_reads_only_allowed_folders() {
     let home = tempfile::Builder::new().prefix("home").tempdir().unwrap();
