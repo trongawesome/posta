@@ -260,14 +260,14 @@
   "facebook": {
     "limits": [
       "You can: Publish posts with text, photos and videos to a Facebook Page you manage.",
-      "You can: Add comments under your post: each reply in a Posta thread becomes a comment from the Page, with text and at most one photo.",
+      "You can: Add comments under your post, if you turn on \"Also post thread replies as comments\" when you connect: each reply in a Posta thread becomes a comment from the Page, with text and at most one photo. It needs two more permissions in your app.",
       "You can: Let Facebook hold a scheduled post, from 10 minutes to 30 days ahead, so it goes out even when your computer is off.",
       "You can't: Reach the public straight away. Your app stays in development mode (Meta's unreviewed test state). Meta says that anything created in development mode \"can only be seen by role users\": people with a role on your app. Your posts may be visible only to you until Meta reviews your app. Review needs Meta's App Review and Business Verification.",
       "You can't: Post to a personal Facebook profile. Meta only allows posting to Pages.",
       "If you would rather skip this setup, \"Connect with Posta\" will connect Facebook in one click with an app Meta has already reviewed. It is coming later and will be part of the paid service."
     ],
     "before": [
-      "You will create a developer app: a registration that lets Posta post for you. It lives in your own Meta developer account.",
+      "You will create a developer app: a registration that lets Posta post for you. It lives in your own Meta developer account. You don't need to publish it: unpublished, it works for you and anyone with a role on it.",
       "A Facebook account.",
       "A Facebook Page on which you can create content.",
       "Posta open on the Facebook setup screen, so you can copy the values it shows you."
@@ -324,9 +324,10 @@
         "link": null
       },
       {
-        "title": "Click Add next to pages_manage_engagement, and also next to pages_read_user_content.",
-        "body": "Posta uses the first to post thread replies as comments on your post. Meta will not accept it unless the second is added too.",
-        "link": null
+        "title": "Only if you turn on \"Also post thread replies as comments\" in Posta: click Add next to pages_manage_engagement, and also next to pages_read_user_content.",
+        "body": "Posta uses the first to post thread replies as comments on your post. Meta will not accept it unless the second is added too. Leave this step out if you won't post threads: Posta then does not ask for either.",
+        "link": null,
+        "option": "comments"
       },
       {
         "title": "In the left menu, click Facebook Login for Business, then Settings.",
@@ -387,7 +388,7 @@
       },
       {
         "problem": "Facebook shows \"Invalid Scopes\" followed by a permission name when you sign in",
-        "fix": "That permission is not added to your developer app. Go back to steps 8 to 11, click Add next to the permission Facebook named, then sign in again. If Facebook then names another one, add that one too."
+        "fix": "Posta asked for a permission that is not added to your developer app. Go back to the permission steps, click Add next to the permission Facebook named, then sign in again. If Facebook names pages_manage_engagement or pages_read_user_content and you don't need thread replies, turn off \"Also post thread replies as comments\" in Posta instead."
       },
       {
         "problem": "You are not sure whether to publish the app",
@@ -395,7 +396,11 @@
       },
       {
         "problem": "Posta says a permission is missing",
-        "fix": "Go back to steps 8 to 11 and check that pages_show_list, pages_manage_posts, pages_read_engagement, pages_manage_engagement and pages_read_user_content are added, then sign in again and approve every permission."
+        "fix": "Go back to the permission steps and check that pages_show_list, pages_manage_posts and pages_read_engagement are added, plus pages_manage_engagement and pages_read_user_content if you turned on \"Also post thread replies as comments\". Then sign in again and approve every permission."
+      },
+      {
+        "problem": "Posta says thread replies need permission to comment",
+        "fix": "The channel was connected without \"Also post thread replies as comments\". Add pages_manage_engagement and pages_read_user_content to your app, then reconnect the channel in Posta with that choice turned on. Or post without replies."
       },
       {
         "problem": "Friends cannot see your posts",
@@ -410,7 +415,7 @@
   "instagram": {
     "limits": [
       "You can: Publish photos, videos and carousels (up to 20 items) to your Instagram professional account from Posta.",
-      "You can: Add text comments under your post, such as a first comment: each reply in a Posta thread becomes a comment.",
+      "You can: Add text comments under your post, such as a first comment, if you turn on \"Also post thread replies as comments\" when you connect: each reply in a Posta thread becomes a comment. It needs one more permission in your app.",
       "You can: Post up to 100 times in 24 hours. That is Instagram's limit for posts made through its API.",
       "You can't: Post images without a storage bucket (online file storage Instagram can fetch from). Instagram only takes images from a public web address, and only JPEG. Set up a bucket first: see storage-bucket.md.",
       "You can't: Count on the public seeing your posts. Your app stays in development mode (Meta's unreviewed test state). Meta does not say whether posts from an unreviewed app are public. Meta also says Instagram \"requires successful completion of the App Review process before your app can access live data.\"",
@@ -458,9 +463,15 @@
         "link": null
       },
       {
-        "title": "Open the Instagram use case and click Add next to instagram_business_basic, instagram_business_content_publish and instagram_business_manage_comments.",
-        "body": "Posta uses the last one to post comments under your post.",
+        "title": "Open the Instagram use case and click Add next to instagram_business_basic and instagram_business_content_publish.",
+        "body": "",
         "link": null
+      },
+      {
+        "title": "Only if you turn on \"Also post thread replies as comments\" in Posta: click Add next to instagram_business_manage_comments too.",
+        "body": "Posta uses it to post comments under your post. Leave this step out if you won't post comments: Posta then does not ask for it.",
+        "link": null,
+        "option": "comments"
       },
       {
         "title": "In the left menu, open Instagram, then API setup with Instagram login.",
@@ -530,7 +541,11 @@
       },
       {
         "problem": "Posta says a permission is missing",
-        "fix": "Go back to step 7 and check that all three permissions are added, then sign in again and approve every permission."
+        "fix": "Go back to step 7 and check that both permissions are added, plus instagram_business_manage_comments if you turned on \"Also post thread replies as comments\". Then sign in again and approve every permission."
+      },
+      {
+        "problem": "Posta says thread replies need permission to comment",
+        "fix": "The channel was connected without \"Also post thread replies as comments\". Add instagram_business_manage_comments to your app, then reconnect the channel in Posta with that choice turned on. Or post without comments."
       },
       {
         "problem": "Posta cannot post an image",
@@ -560,7 +575,7 @@
       "If you would rather skip this setup, \"Connect with Posta\" will connect Threads in one click, with no bucket needed. It is coming later and will be part of the paid service."
     ],
     "before": [
-      "You will create a developer app: a registration that lets Posta post for you. It lives in your own Meta developer account.",
+      "You will create a developer app: a registration that lets Posta post for you. It lives in your own Meta developer account. You don't need to publish it, but your Threads account must accept the app's tester invitation (step 11) before you can sign in.",
       "A Threads profile, and the Threads app or threads.com signed in to it.",
       "A Facebook account, to sign in to Meta for Developers.",
       "A storage bucket connected in Posta, if you will post photos or videos. See storage-bucket.md.",

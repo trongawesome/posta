@@ -43,6 +43,16 @@ export interface OAuthInfo {
   usesSignInPage?: boolean;
   /** Set (a sentence to show) when that page is turned off in Settings: connecting fails with `sign_in_page_missing`. */
   signInPageMissing?: string | null;
+  /** Choices on the setup screen that ask for more permissions at sign-in (off by default). */
+  optionalScopes?: ScopeOption[];
+}
+
+/** A setup-screen choice that adds permissions to the sign-in (`OAuthInfo.optionalScopes`). */
+export interface ScopeOption {
+  key: string;
+  label: string;
+  hint: string;
+  scopes: string[];
 }
 
 export interface ProviderInfo {

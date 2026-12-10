@@ -19,7 +19,7 @@ If you would rather skip this setup, "Connect with Posta" will connect Threads i
 
 ## Before you start
 
-You will create a developer app: a registration that lets Posta post for you. It lives in your own Meta developer account.
+You will create a developer app: a registration that lets Posta post for you. It lives in your own Meta developer account. You don't need to publish it, but your Threads account must accept the app's tester invitation (step 11) before you can sign in.
 
 - A Threads profile, and the Threads app or threads.com signed in to it.
 - A Facebook account, to sign in to Meta for Developers.

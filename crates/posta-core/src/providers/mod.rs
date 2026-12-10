@@ -177,6 +177,21 @@ impl ValidationContext {
     }
 }
 
+/// Channel data key: the permissions the platform reported as granted at
+/// sign-in (a list of names). Channels connected before Posta recorded it
+/// have none; checks then let the platform decide.
+pub const GRANTED_SCOPES: &str = "grantedScopes";
+
+/// Whether the channel is known to lack `permission`: it recorded what was
+/// granted at sign-in (`GRANTED_SCOPES`) and `permission` is not in it.
+/// Unknown (nothing recorded) counts as not lacking.
+pub fn lacks_permission(ctx: &ValidationContext, permission: &str) -> bool {
+    match ctx.channel_value(GRANTED_SCOPES).as_array() {
+        Some(granted) => !granted.iter().any(|g| g.as_str() == Some(permission)),
+        None => false,
+    }
+}
+
 /// The channel's stored data a check may see: everything except tokens,
 /// passwords, secrets and the app credentials.
 pub fn public_channel_data(secrets: &Secrets) -> Secrets {

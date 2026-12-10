@@ -24,7 +24,7 @@
 //! |---|---|
 //! | `GET  /oauth/access_token?client_id&redirect_uri&client_secret&code` | code -> short-lived user token |
 //! | `GET  /oauth/access_token?grant_type=fb_exchange_token&...` | -> long-lived user token |
-//! | `GET  /me/permissions` | check every permission was granted |
+//! | `GET  /me/permissions` | check every requested permission was granted; the list is kept |
 //! | `GET  /me?fields=id,name,picture` | the signed-in person |
 //! | `GET  /me/accounts?fields=id,username,name,access_token,picture.type(large)&limit=100` | the Pages to choose from |
 //! | `POST /{page-id}/photos` (multipart `source`, `published=false`) | photo upload, attached to a feed post |
@@ -41,13 +41,14 @@ use serde_json::{Value, json};
 
 use super::http::{Classified, Effect, HttpClient};
 use super::{
-    AccountDetails, Connected, MediaFile, OutgoingPost, Provider, ProviderContext, ProviderEnv,
-    ProviderError, PublishResult, Release, ReplyTo, Secrets,
+    AccountDetails, Connected, GRANTED_SCOPES, MediaFile, OutgoingPost, Provider,
+    ProviderContext, ProviderEnv, ProviderError, PublishResult, Release, ReplyTo, Secrets,
+    ValidationContext, lacks_permission,
 };
 use crate::oauth::{self, AppCredentials, OAuthSpec, Pkce, RedirectStyle, TokenSet};
 use crate::types::{
-    AccountOption, FieldKind, FieldSpec, PlatformScheduling, ProviderInfo, SettingField,
-    SettingKind,
+    AccountOption, FieldKind, FieldSpec, PlatformScheduling, ProviderInfo, ScopeOption,
+    SettingField, SettingKind,
 };
 
 pub const ID: &str = "facebook";
@@ -62,19 +63,27 @@ pub const MAX_LENGTH: usize = 63206;
 pub const TOKEN_DAYS: i64 = 59;
 /// page/photos reference: "Files can not exceed 10MB."
 pub const MAX_PHOTO_BYTES: u64 = 10 * 1024 * 1024;
-/// What publishing to a Page and commenting on it need, all checked after
+/// What publishing to a Page needs, always asked for and checked after
 /// sign-in. `pages_show_list` lists the Pages (`/me/accounts`; Pages API
 /// "Get Started" lists it with the others). `pages_manage_posts` and
-/// `pages_read_engagement` publish. `pages_manage_engagement` posts thread
-/// replies, which are comments on the Page post (Graph API
-/// `/{object-id}/comments` reference, "Publishing": "The
-/// `pages_manage_engagement` permission").
+/// `pages_read_engagement` publish.
 pub const SCOPES: &[&str] = &[
     "pages_show_list",
     "pages_manage_posts",
     "pages_read_engagement",
-    "pages_manage_engagement",
 ];
+/// The sign-in choice that adds [`COMMENT_SCOPES`].
+pub const COMMENTS_OPTION: &str = "comments";
+/// Asked for only with the `comments` choice. `pages_manage_engagement`
+/// posts thread replies, which are comments on the Page post (Graph API
+/// `/{object-id}/comments` reference, "Publishing": "The
+/// `pages_manage_engagement` permission"). Meta refuses the whole sign-in
+/// ("Invalid Scopes") when a requested permission is not added to the app,
+/// and refuses `pages_manage_engagement` unless `pages_read_user_content` is
+/// added too (live test, 2026-12-10), so both are optional.
+pub const COMMENT_SCOPES: &[&str] = &["pages_manage_engagement", "pages_read_user_content"];
+/// The permission a thread reply (a comment) needs.
+pub const COMMENT_PERMISSION: &str = "pages_manage_engagement";
 const PHOTO_TYPES: &[&str] = &[
     "image/jpeg",
     "image/png",
@@ -154,6 +163,12 @@ impl Facebook {
         spec.scope_separator = ",".into();
         spec.extra_auth_params
             .push(("auth_type".into(), "rerequest".into()));
+        spec.optional_scopes.push(ScopeOption {
+            key: COMMENTS_OPTION.into(),
+            label: "Also post thread replies as comments".into(),
+            hint: "Thread replies become comments from the Page. Add pages_manage_engagement and pages_read_user_content to your app first, or Facebook refuses the sign-in.".into(),
+            scopes: COMMENT_SCOPES.iter().map(|s| s.to_string()).collect(),
+        });
         spec
     }
 
@@ -649,6 +664,15 @@ impl Provider for Facebook {
         text.chars().count()
     }
 
+    /// Replies are comments: a channel known to lack the comment permission
+    /// can't take them (channels with nothing recorded let Facebook decide).
+    fn validate_with(&self, ctx: &ValidationContext, post: &OutgoingPost) -> Result<(), String> {
+        if ctx.is_reply && lacks_permission(ctx, COMMENT_PERMISSION) {
+            return Err("thread replies are posted as comments, and this channel was connected without permission to comment. Reconnect it in Channels with \"Also post thread replies as comments\" turned on, or remove the replies".into());
+        }
+        self.validate(post, ctx.is_reply)
+    }
+
     fn validate(&self, post: &OutgoingPost, is_reply: bool) -> Result<(), String> {
         if post.content.trim().is_empty() && post.media.is_empty() {
             return Err("the post is empty".into());
@@ -720,6 +744,9 @@ impl Provider for Facebook {
         let mut long = TokenSet::from_json(long)?;
         long.refresh_token = None;
         long.expires_in = Some(TOKEN_DAYS * 24 * 3600);
+        // What this sign-in asked for (base plus chosen options), checked
+        // against what was granted in `oauth_connect`.
+        long.scope = Some(spec.scopes.join(","));
         Ok(long)
     }
 
@@ -743,9 +770,17 @@ impl Provider for Facebook {
                     .collect()
             })
             .unwrap_or_default();
-        let missing: Vec<&str> = SCOPES
+        let requested: Vec<String> = match &tokens.scope {
+            Some(s) => s
+                .split(',')
+                .map(|p| p.trim().to_string())
+                .filter(|p| !p.is_empty())
+                .collect(),
+            None => SCOPES.iter().map(|s| s.to_string()).collect(),
+        };
+        let missing: Vec<&str> = requested
             .iter()
-            .copied()
+            .map(String::as_str)
             .filter(|s| !granted.contains(s))
             .collect();
         if !missing.is_empty() {
@@ -754,6 +789,7 @@ impl Provider for Facebook {
                 missing.join(", ")
             )));
         }
+        let granted_list: Vec<Value> = granted.iter().map(|g| json!(g)).collect();
         let me = self
             .get(
                 &self.graph("/me"),
@@ -762,6 +798,9 @@ impl Provider for Facebook {
             .await?;
         let mut secrets = tokens.into_secrets(ctx.now());
         secrets.insert("userAccessToken".into(), json!(token));
+        // Kept with the channel (select_account copies these secrets), so a
+        // thread can be refused before posting when comments weren't granted.
+        secrets.insert(GRANTED_SCOPES.into(), Value::Array(granted_list));
         Ok(Connected {
             account: AccountDetails {
                 external_id: me["id"].as_str().unwrap_or_default().into(),

@@ -48,11 +48,12 @@ use serde_json::{Map, Value, json};
 
 use super::http::{Classified, Effect, HttpClient, platform_message};
 use super::{
-    AccountDetails, Connected, Editor, MediaFile, OutgoingPost, PendingCheck, Provider,
-    ProviderContext, ProviderEnv, ProviderError, PublishResult, Release, ReplyTo, Secrets,
+    AccountDetails, Connected, Editor, GRANTED_SCOPES, MediaFile, OutgoingPost, PendingCheck,
+    Provider, ProviderContext, ProviderEnv, ProviderError, PublishResult, Release, ReplyTo,
+    Secrets, ValidationContext, lacks_permission,
 };
 use crate::oauth::{self, AppCredentials, OAuthSpec, Pkce, RedirectStyle, TokenSet};
-use crate::types::{FieldKind, FieldSpec, ProviderInfo, SettingField, SettingKind};
+use crate::types::{FieldKind, FieldSpec, ProviderInfo, ScopeOption, SettingField, SettingKind};
 
 pub const ID: &str = "instagram";
 /// Graph API version used in Meta's examples on 2026-12-10 (Postiz: v25.0).
@@ -63,15 +64,19 @@ pub const MAX_CAPTION: i64 = 2200;
 pub const MAX_ITEMS: usize = 20;
 /// Alt text limit (Postiz `checkValidity`).
 pub const MAX_ALT: usize = 1000;
-/// Permissions requested and checked after sign-in; the same as
-/// docs/guides/instagram.md step 7. `instagram_business_manage_comments`
-/// posts the first comment (`POST /{media-id}/comments`; the IG Media
-/// comments reference lists it for Instagram Login).
-pub const SCOPES: [&str; 3] = [
+/// Permissions always requested and checked after sign-in; the same as
+/// docs/guides/instagram.md step 7.
+pub const SCOPES: [&str; 2] = [
     "instagram_business_basic",
     "instagram_business_content_publish",
-    "instagram_business_manage_comments",
 ];
+/// The sign-in choice that adds [`COMMENT_PERMISSION`].
+pub const COMMENTS_OPTION: &str = "comments";
+/// Posts the first comment (`POST /{media-id}/comments`; the IG Media
+/// comments reference lists it for Instagram Login). Asked for only with the
+/// `comments` choice, like Facebook's comment permissions: a permission the
+/// app lacks can stop the whole sign-in, and plain posting does not need it.
+pub const COMMENT_PERMISSION: &str = "instagram_business_manage_comments";
 /// The stored `expiresAt` is this long before the real expiry, so the core's
 /// refresh-before-expiry (5 minutes) runs during the last week instead.
 pub const REFRESH_AHEAD_SECONDS: i64 = 7 * 24 * 3600;
@@ -146,6 +151,12 @@ impl Instagram {
         spec.scope_separator = ",".into();
         spec.extra_auth_params
             .push(("enable_fb_login".into(), "0".into()));
+        spec.optional_scopes.push(ScopeOption {
+            key: COMMENTS_OPTION.into(),
+            label: "Also post thread replies as comments".into(),
+            hint: "Thread replies become comments under your post, such as a first comment. Add instagram_business_manage_comments to your app first.".into(),
+            scopes: vec![COMMENT_PERMISSION.into()],
+        });
         spec
     }
 
@@ -363,6 +374,15 @@ impl Provider for Instagram {
         ]
     }
 
+    /// Replies are comments: a channel known to lack the comment permission
+    /// can't take them (channels with nothing recorded let Instagram decide).
+    fn validate_with(&self, ctx: &ValidationContext, post: &OutgoingPost) -> Result<(), String> {
+        if ctx.is_reply && lacks_permission(ctx, COMMENT_PERMISSION) {
+            return Err("thread replies are posted as comments, and this channel was connected without permission to comment. Reconnect it in Channels with \"Also post thread replies as comments\" turned on, or remove the replies".into());
+        }
+        self.validate(post, ctx.is_reply)
+    }
+
     fn validate(&self, post: &OutgoingPost, is_reply: bool) -> Result<(), String> {
         // Caption and comment length (MAX_CAPTION) is checked by the core.
         if is_reply {
@@ -403,7 +423,7 @@ impl Provider for Instagram {
     async fn exchange_code(
         &self,
         _ctx: &ProviderContext,
-        _spec: &OAuthSpec,
+        spec: &OAuthSpec,
         app: &AppCredentials,
         code: &str,
         _code_verifier: Option<&str>,
@@ -439,7 +459,7 @@ impl Provider for Instagram {
                 meta_message(&short.to_string())
             ))
         })?;
-        check_permissions(&short["permissions"])?;
+        check_permissions(&short["permissions"], &spec.scopes)?;
 
         // Long-lived token (instagram.standalone.provider.ts:184-192). Meta's
         // page lists grant_type, client_secret and access_token; Postiz also
@@ -484,6 +504,14 @@ impl Provider for Instagram {
         write_token(&mut secrets, &tokens, ctx.now());
         secrets.insert(USER_ID.into(), json!(id));
         secrets.insert(USERNAME.into(), json!(username));
+        // What Instagram granted, when it said (nothing recorded otherwise:
+        // a thread is then left to Instagram to accept or refuse).
+        if let Some(granted) = granted_permissions(&tokens.raw["permissions"]) {
+            secrets.insert(
+                GRANTED_SCOPES.into(),
+                Value::Array(granted.into_iter().map(Value::String).collect()),
+            );
+        }
         Ok(Connected {
             account: AccountDetails {
                 external_id: id,
@@ -800,18 +828,30 @@ fn write_token(s: &mut Secrets, t: &TokenSet, now: DateTime<Utc>) {
     );
 }
 
+/// The permissions a sign-in reported, if it reported them.
+fn granted_permissions(v: &Value) -> Option<Vec<String>> {
+    match v {
+        Value::Array(a) => Some(a.iter().filter_map(Value::as_str).map(String::from).collect()),
+        Value::String(s) => Some(
+            s.split(',')
+                .map(|p| p.trim().to_string())
+                .filter(|p| !p.is_empty())
+                .collect(),
+        ),
+        _ => None,
+    }
+}
+
 /// Postiz `checkScopes` (instagram.standalone.provider.ts:194-219): every
 /// requested permission must have been granted.
-fn check_permissions(v: &Value) -> Result<(), ProviderError> {
-    let granted: Vec<String> = match v {
-        Value::Array(a) => a.iter().filter_map(Value::as_str).map(String::from).collect(),
-        Value::String(s) => s.split(',').map(|p| p.trim().to_string()).collect(),
-        // Not reported: nothing to check.
-        _ => return Ok(()),
+fn check_permissions(v: &Value, requested: &[String]) -> Result<(), ProviderError> {
+    // Not reported: nothing to check.
+    let Some(granted) = granted_permissions(v) else {
+        return Ok(());
     };
-    let missing: Vec<&str> = SCOPES
+    let missing: Vec<&str> = requested
         .iter()
-        .copied()
+        .map(String::as_str)
         .filter(|s| !granted.iter().any(|g| g == s))
         .collect();
     if missing.is_empty() {

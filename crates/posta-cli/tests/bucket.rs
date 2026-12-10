@@ -148,7 +148,13 @@ async fn bucket_show_set_test_clear() {
 
         let tested = ok(run(d, &["bucket", "test"], &[], None));
         assert_eq!(tested["ok"], true);
-        assert!(tested["url"].as_str().unwrap().starts_with(&endpoint));
+        // Only the host, never the (signed) link.
+        let host = endpoint
+            .trim_start_matches("http://")
+            .trim_start_matches("https://");
+        assert_eq!(tested["host"].as_str().unwrap(), host.trim_end_matches('/'));
+        assert!(!tested.to_string().contains("X-Amz"), "{tested}");
+        assert!(tested.get("url").is_none());
 
         // Human output never shows the secret either.
         let out = Command::new(env!("CARGO_BIN_EXE_posta"))

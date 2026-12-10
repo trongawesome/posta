@@ -164,9 +164,18 @@ impl Fb {
     /// Plays the browser and the bounce page; returns the outcome and the
     /// sign-in address's query.
     async fn sign_in(&self) -> (Result<ConnectOutcome>, HashMap<String, String>) {
+        self.sign_in_with(&[]).await
+    }
+
+    /// `sign_in` with sign-in choices (`begin_connect_with`).
+    async fn sign_in_with(
+        &self,
+        options: &[&str],
+    ) -> (Result<ConnectOutcome>, HashMap<String, String>) {
+        let options: Vec<String> = options.iter().map(|o| o.to_string()).collect();
         let start = self
             .posta
-            .begin_connect("facebook", Self::app_fields())
+            .begin_connect_with("facebook", Self::app_fields(), &options)
             .await
             .unwrap();
         let p = self.posta.clone();
@@ -179,13 +188,18 @@ impl Fb {
     }
 
     async fn connect(&self) -> Channel {
-        self.mount_sign_in(&[
+        self.connect_granting(&[
             "pages_show_list",
             "pages_manage_posts",
             "pages_read_engagement",
             "pages_manage_engagement",
         ])
-        .await;
+        .await
+    }
+
+    /// Signs in (no sign-in choices) with `perms` granted and picks `p1`.
+    async fn connect_granting(&self, perms: &[&str]) -> Channel {
+        self.mount_sign_in(perms).await;
         match self.sign_in().await.0.unwrap() {
             ConnectOutcome::ChooseAccount {
                 session_id,
@@ -400,9 +414,12 @@ async fn sign_in_exchanges_for_a_long_lived_token_and_stores_the_page_token() {
     fb.posta.cancel_connect(&start.session_id).await.unwrap();
     assert_eq!(auth["client_id"], "app-1");
     assert_eq!(auth["redirect_uri"], BOUNCE);
+    // The comment permissions are asked for only with the `comments`
+    // choice: Meta refuses the whole sign-in ("Invalid Scopes") when the app
+    // lacks a requested permission.
     assert_eq!(
         auth["scope"],
-        "pages_show_list,pages_manage_posts,pages_read_engagement,pages_manage_engagement"
+        "pages_show_list,pages_manage_posts,pages_read_engagement"
     );
     assert_eq!(auth["auth_type"], "rerequest");
     assert_eq!(auth["response_type"], "code");
@@ -513,6 +530,135 @@ async fn missing_permission_stops_the_sign_in() {
     let err = fb.sign_in().await.0.unwrap_err().to_string();
     assert!(err.contains("did not grant pages_manage_posts"), "{err}");
     assert!(fb.requests("GET", "/v27.0/me/accounts").await.is_empty());
+}
+
+#[tokio::test]
+async fn comments_choice_asks_for_both_comment_permissions() {
+    let fb = Fb::new().await;
+    let info = fb.posta.providers().await.remove(0);
+    let opts = info.oauth.unwrap().optional_scopes;
+    assert_eq!(opts.len(), 1);
+    assert_eq!(opts[0].key, "comments");
+    assert_eq!(opts[0].label, "Also post thread replies as comments");
+    assert_eq!(
+        opts[0].scopes,
+        ["pages_manage_engagement", "pages_read_user_content"]
+    );
+
+    // pages_read_user_content was not granted: the sign-in stops.
+    fb.mount_sign_in(&[
+        "pages_show_list",
+        "pages_manage_posts",
+        "pages_read_engagement",
+        "pages_manage_engagement",
+    ])
+    .await;
+    let (out, auth) = fb.sign_in_with(&["comments"]).await;
+    assert_eq!(
+        auth["scope"],
+        "pages_show_list,pages_manage_posts,pages_read_engagement,pages_manage_engagement,pages_read_user_content"
+    );
+    let err = out.unwrap_err().to_string();
+    assert!(
+        err.contains("did not grant pages_read_user_content"),
+        "{err}"
+    );
+
+    // An unknown choice is refused before anything is opened.
+    let err = fb
+        .posta
+        .begin_connect_with("facebook", Fb::app_fields(), &["polls".into()])
+        .await
+        .unwrap_err();
+    assert_eq!(err.code(), "invalid");
+}
+
+#[tokio::test]
+async fn granted_permissions_are_kept_with_the_channel() {
+    let fb = Fb::new().await;
+    let ch = fb.connect().await;
+    assert_eq!(
+        fb.secrets(&ch.id)["grantedScopes"],
+        json!([
+            "pages_show_list",
+            "pages_manage_posts",
+            "pages_read_engagement",
+            "pages_manage_engagement"
+        ])
+    );
+}
+
+fn thread_post(ch: &str) -> NewPost {
+    let mut new = now_post(ch, "root", vec![], json!({}));
+    new.thread = vec![ThreadItem {
+        content: "a reply".into(),
+        ..Default::default()
+    }];
+    new
+}
+
+#[tokio::test]
+async fn thread_without_the_comment_permission_is_refused_before_posting() {
+    let fb = Fb::new().await;
+    let ch = fb
+        .connect_granting(&[
+            "pages_show_list",
+            "pages_manage_posts",
+            "pages_read_engagement",
+        ])
+        .await;
+    // A plain post is fine.
+    fb.posta
+        .validate_post(&now_post(&ch.id, "hello", vec![], json!({})))
+        .await
+        .unwrap();
+    // A thread is refused, with what to do.
+    let err = fb
+        .posta
+        .create_post(thread_post(&ch.id))
+        .await
+        .unwrap_err()
+        .to_string();
+    assert!(
+        err.contains(
+            "Reconnect it in Channels with \"Also post thread replies as comments\" turned on"
+        ),
+        "{err}"
+    );
+    let checks = fb
+        .posta
+        .validate_post_all(&thread_post(&ch.id))
+        .await
+        .unwrap();
+    assert_eq!(checks[0].problems.len(), 1);
+    assert_eq!(checks[0].problems[0].post_index, Some(1));
+    assert!(
+        fb.posta
+            .list_posts(None, None, None)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+}
+
+#[tokio::test]
+async fn channels_connected_before_permissions_were_kept_still_take_threads() {
+    let fb = Fb::new().await;
+    let ch = fb
+        .connect_granting(&[
+            "pages_show_list",
+            "pages_manage_posts",
+            "pages_read_engagement",
+        ])
+        .await;
+    // A channel from an earlier version: nothing recorded. Those sign-ins
+    // required pages_manage_engagement, and otherwise Facebook decides.
+    let file = fb.dir.path().join("secrets.json");
+    let mut all: HashMap<String, serde_json::Map<String, Value>> =
+        serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    all.get_mut(&ch.id).unwrap().remove("grantedScopes");
+    std::fs::write(&file, serde_json::to_vec(&all).unwrap()).unwrap();
+    fb.posta.validate_post(&thread_post(&ch.id)).await.unwrap();
 }
 
 #[tokio::test]
@@ -1232,10 +1378,10 @@ async fn description_declares_browser_sign_in_and_platform_scheduling() {
         json!([
             "pages_show_list",
             "pages_manage_posts",
-            "pages_read_engagement",
-            "pages_manage_engagement"
+            "pages_read_engagement"
         ])
     );
+    assert_eq!(v["oauth"]["optionalScopes"][0]["key"], json!("comments"));
     assert_eq!(v["fields"][0]["key"], json!("client_id"));
     assert_eq!(v["fields"][1]["key"], json!("client_secret"));
     assert_eq!(v["fields"][1]["required"], json!(true));

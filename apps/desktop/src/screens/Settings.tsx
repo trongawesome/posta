@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Check, Copy } from "lucide-react";
 import * as api from "../lib/api";
 import { routeHref, useStore, type SettingsTab as Tab } from "../lib/store";
@@ -147,30 +147,41 @@ function General() {
 /** The built-in address (oauth::DEFAULT_SIGN_IN_PAGE_URL in the core). */
 const BUILT_IN_SIGN_IN_PAGE = "https://posta.undivided.app/oauth/";
 
-/** Advanced: the https:// page LinkedIn, Facebook and Instagram send the browser back to. */
+/** Advanced: the https:// page LinkedIn, Facebook, Instagram and Threads send the browser back to. */
 function SignInPage() {
   const toast = useToast();
   // The connect screens read the address from ProviderInfo.oauth: refetch it after a change.
-  const { reloadChannels } = useStore();
+  // postsVersion moves on every change, including one made outside the app (the CLI).
+  const { reloadChannels, postsVersion } = useStore();
   const [current, setCurrent] = useState<string | null | undefined>(undefined);
   const [draft, setDraft] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<"save" | "reset" | "off" | null>(null);
   const [confirmOff, setConfirmOff] = useState(false);
+  const currentRef = useRef<string | null | undefined>(undefined);
   useEffect(() => {
+    let live = true;
     api
       .signInPageUrl()
       .then((u) => {
+        if (!live) return;
+        // Keep an address being typed; follow the saved one otherwise.
+        const prev = currentRef.current;
+        setDraft((d) => (prev === undefined || d.trim() === (prev ?? "") ? (u ?? "") : d));
+        currentRef.current = u;
         setCurrent(u);
-        setDraft(u ?? "");
       })
-      .catch((e: Error) => setError(e.message));
-  }, []);
+      .catch((e: Error) => live && setError(e.message));
+    return () => {
+      live = false;
+    };
+  }, [postsVersion]);
   const apply = async (kind: "save" | "reset" | "off", url: string | null) => {
     setBusy(kind);
     setError(null);
     try {
       const now = await api.setSignInPageUrl(url);
+      currentRef.current = now;
       setCurrent(now);
       setDraft(now ?? "");
       setConfirmOff(false);
@@ -186,7 +197,7 @@ function SignInPage() {
   return (
     <Section
       title="Advanced: sign-in page"
-      description="LinkedIn, Facebook and Instagram only send you back to an https:// address after you sign in. That address is a small page that passes the sign-in to Posta on this computer. It is the redirect address you register in those developer apps."
+      description="LinkedIn, Facebook, Instagram and Threads only send you back to an https:// address after you sign in. That address is a small page that passes the sign-in to Posta on this computer. It is the redirect address you register in those developer apps."
     >
       {current === undefined && !error ? (
         <Spinner />
@@ -200,7 +211,7 @@ function SignInPage() {
         >
           <p className="text-[12px]" role="status">
             {current === null ? (
-              <span className="text-st-review">Turned off. LinkedIn, Facebook and Instagram can’t be connected until you set an address.</span>
+              <span className="text-st-review">Turned off. LinkedIn, Facebook, Instagram and Threads can’t be connected until you set an address.</span>
             ) : current === BUILT_IN_SIGN_IN_PAGE ? (
               <span className="text-muted">Using the built-in page.</span>
             ) : (
@@ -247,25 +258,37 @@ const EMPTY_STORAGE: StorageSettings = { endpoint: "", region: "", bucket: "", a
 
 function MediaHosting() {
   const toast = useToast();
+  // Moves on every change, including a bucket saved or cleared with the CLI.
+  const { postsVersion } = useStore();
   const [saved, setSaved] = useState<StorageSettings | null | undefined>(undefined);
   const [form, setForm] = useState<StorageSettings>(EMPTY_STORAGE);
+  // The person edited the form: a change from outside doesn't overwrite it.
+  const [dirty, setDirty] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [test, setTest] = useState<{ ok: boolean; message: string } | null>(null);
   const [busy, setBusy] = useState<"test" | "save" | "forget" | null>(null);
   const [confirmForget, setConfirmForget] = useState(false);
 
   useEffect(() => {
+    let live = true;
     api
       .storageSettings()
       .then((s) => {
+        if (!live) return;
         setSaved(s);
-        if (s) setForm({ ...EMPTY_STORAGE, ...s, publicUrl: s.publicUrl ?? "" });
+        setLoadError(null);
+        if (!dirty) setForm(s ? { ...EMPTY_STORAGE, ...s, publicUrl: s.publicUrl ?? "" } : EMPTY_STORAGE);
       })
-      .catch((e: Error) => setLoadError(e.message));
-  }, []);
+      .catch((e: Error) => live && setLoadError(e.message));
+    return () => {
+      live = false;
+    };
+    // `dirty` is read, not watched: only outside changes reload.
+  }, [postsVersion]);
 
   const set = (k: keyof StorageSettings) => (v: string) => {
     setForm((f) => ({ ...f, [k]: v }));
+    setDirty(true);
     setTest(null);
   };
   const clean = (): StorageSettings => ({
@@ -299,6 +322,7 @@ function MediaHosting() {
       await api.saveStorageSettings(clean());
       setSaved(clean());
       setForm((f) => ({ ...f, secretKey: "" }));
+      setDirty(false);
       toast("Media hosting saved");
     } catch (e) {
       setTest({ ok: false, message: (e as Error).message });
@@ -314,6 +338,7 @@ function MediaHosting() {
       await api.clearStorageSettings();
       setSaved(null);
       setForm(EMPTY_STORAGE);
+      setDirty(false);
       setTest(null);
       setConfirmForget(false);
       toast("Bucket forgotten");
@@ -327,7 +352,7 @@ function MediaHosting() {
   return (
     <Section
       title="Media hosting"
-      description="Instagram and Threads don’t accept uploads: they fetch each photo from a public web address at the moment of posting. Posta puts the file in your own storage bucket for that moment and deletes it afterwards."
+      description="Instagram and Threads don’t accept uploads: they fetch each photo or video from a public web address at the moment of posting, and so do TikTok photo posts. Posta puts the file in your own storage bucket for that moment and deletes it afterwards. Text posts don’t need a bucket."
     >
       {loadError ? (
         <ErrorNote message={loadError} />
@@ -369,7 +394,7 @@ function MediaHosting() {
             (test.ok ? (
               <div role="status" className="flex items-start gap-3 rounded-[8px] border border-[#cfe9dc] bg-[#f3faf6] px-3 py-2.5">
                 <Check size={14} className="mt-0.5 shrink-0 text-st-published" aria-hidden />
-                <p className="flex-1 text-[#1d5c40]">It works. {test.message}</p>
+                <p className="min-w-0 flex-1 break-words text-[#1d5c40]">{test.message}</p>
               </div>
             ) : (
               <ErrorNote message={test.message} />

@@ -51,7 +51,7 @@ All additive: existing methods keep their signatures. New JSON fields have serde
 
 Type additions:
 
-- `ProviderInfo` gains `editor` (`"normal" | "markdown" | "html" | "none"`), `settingsFields: [SettingField]`, `tools: [{name, description}]`, `platformScheduling: {minLeadMinutes, maxLeadMinutes} | null`, `needsMediaHost`, `accountSelection`, `oauth: {redirectUri, anyPort, scopes, usesSignInPage, signInPageMissing?} | null`. `redirectUri` is the exact address to register (`http://127.0.0.1:*/callback/` for any-port loopback; the sign-in page address for `usesSignInPage` platforms). `signInPageMissing` is present, with a sentence to show, only when the sign-in page is turned off; connecting is then impossible. `authKind` is `"oauth"` for browser sign-in platforms.
+- `ProviderInfo` gains `editor` (`"normal" | "markdown" | "html" | "none"`), `settingsFields: [SettingField]`, `tools: [{name, description}]`, `platformScheduling: {minLeadMinutes, maxLeadMinutes} | null`, `needsMediaHost`, `accountSelection`, `oauth: {redirectUri, anyPort, scopes, usesSignInPage, signInPageMissing?, optionalScopes: [{key, label, hint, scopes}]} | null`. `optionalScopes` (addition, 0.4) lists setup-screen choices that add permissions to the sign-in; `scopes` is what is always asked for. Facebook and Instagram offer `comments` (thread replies as comments). `redirectUri` is the exact address to register (`http://127.0.0.1:*/callback/` for any-port loopback; the sign-in page address for `usesSignInPage` platforms). `signInPageMissing` is present, with a sentence to show, only when the sign-in page is turned off; connecting is then impossible. `authKind` is `"oauth"` for browser sign-in platforms.
 - `FieldSpec` gains `defaultValue: string | null` (Bluesky's `service` defaults to `https://bsky.social`) and `required` (default true). An empty field with a default gets the default in `add_channel`.
 - `SettingField { key, label, kind: "text" | "textarea" | "number" | "select" | "checkbox", required, hint, options: [{value, label}], optionsTool, defaultValue, maxLength }`.
 - `ConnectStart { sessionId, authUrl, redirectUri }`; `ConnectOutcome` is `{status: "connected", channel}` or `{status: "chooseAccount", sessionId, accounts: [{id, name, username, avatarUrl}]}`; `AppCredentialStatus { provider, configured, fields }` (secret fields left out).
@@ -60,6 +60,7 @@ Type additions:
 
 Browser sign-in (OAuth):
 
+- `begin_connect_with(provider, app_fields, options: [String]) -> ConnectStart` (addition, 0.4): `begin_connect` with the keys of the `optionalScopes` turned on; an unknown key is `invalid`. Facebook and Instagram keep the permissions granted at sign-in in the channel data as `grantedScopes`; a thread on a channel whose `grantedScopes` lacks the comment permission fails validation (`invalid`). Channels without `grantedScopes` are not checked. The desktop command `begin_connect` takes an optional `options` array.
 - `begin_connect(provider, app_fields) -> ConnectStart`: checks the app credentials (saved ones are reused, fields given here replace them), opens a 127.0.0.1 listener, returns the address to open in the browser.
 - `finish_connect(session_id) -> ConnectOutcome`: waits for the browser (10 min default, `set_connect_timeout(Duration)`), checks `state`, exchanges the code (PKCE), stores tokens, creates or updates the channel. `finish_connect_with_url(session_id, url)` does the same with an address the person pasted. `cancel_connect(session_id)` ends a waiting session.
 - `choose_accounts(session_id, account_ids) -> Vec<Channel>` after `chooseAccount`.
@@ -69,7 +70,7 @@ Browser sign-in (OAuth):
 
 Media hosting (platforms that fetch media by URL):
 
-- `media_bucket() -> Option<BucketConfig>` (secret blanked), `set_media_bucket(BucketConfig) -> BucketConfig` (an empty secret keeps the saved one), `test_media_bucket(Option<BucketConfig>) -> String` (uploads, fetches and deletes a small file; returns the URL it fetched), `clear_media_bucket()`. `set_media_host(Option<Arc<dyn MediaHost>>)` replaces the host in-process (tests).
+- `media_bucket() -> Option<BucketConfig>` (secret blanked), `set_media_bucket(BucketConfig) -> BucketConfig` (an empty secret keeps the saved one), `test_media_bucket(Option<BucketConfig>) -> String` (uploads, fetches and deletes a small file; returns the host name it fetched from, never the presigned link, which is a credential while valid; error messages name the host only), `clear_media_bucket()`. `set_media_host(Option<Arc<dyn MediaHost>>)` replaces the host in-process (tests).
 - Scheduling a post that needs a bucket (decided per post: Instagram media, TikTok photos) with no bucket fails with `media_host_required`.
 
 Posts:
@@ -82,7 +83,7 @@ Posts:
 
 Other:
 
-- `change_seq() -> u64` (sync): increases on every write, including writes by another process on the same database (the scheduler daemon). Poll it to know when to refetch.
+- `change_seq() -> u64` (sync): increases on every write, including writes by another process on the same database (the scheduler daemon). Poll it to know when to refetch. Saving or clearing the bucket in another process (`posta bucket set|clear`) also moves it, and the running app uses the new bucket without a restart (a revision row in the settings table tells it to read the bucket again).
 - Provider authors: see `docs/PROVIDER-GUIDE.md`.
 - CLI: `posta channels connect <provider> [--field k=v] [--account id] [--paste] [--no-browser]`.
 

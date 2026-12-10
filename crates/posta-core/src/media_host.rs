@@ -428,8 +428,24 @@ impl MediaHost for S3Host {
     }
 }
 
+/// The host (and port) of a URL, without its path or query. A presigned
+/// link carries a signature that works as a credential until it expires, so
+/// messages name only the host.
+pub fn url_host(url: &str) -> String {
+    reqwest::Url::parse(url)
+        .ok()
+        .and_then(|u| {
+            u.host_str().map(|h| match u.port() {
+                Some(p) => format!("{h}:{p}"),
+                None => h.to_string(),
+            })
+        })
+        .unwrap_or_else(|| "the bucket's address".into())
+}
+
 /// Uploads a small file, fetches it back through the URL a platform would
 /// get (no redirects followed, Content-Type checked), and deletes it.
+/// Returns the host the file was fetched from (never the link itself).
 pub async fn check_host(host: &dyn MediaHost) -> Result<String, String> {
     let key = format!("posta/check/{}.txt", uuid::Uuid::new_v4());
     let body = b"Posta storage check".to_vec();
@@ -437,6 +453,7 @@ pub async fn check_host(host: &dyn MediaHost) -> Result<String, String> {
         .upload(&key, body.clone(), "text/plain")
         .await
         .map_err(|e| crate::error::sentence(&strip(e)))?;
+    let at = url_host(&url);
     let client = reqwest::Client::builder()
         .redirect(reqwest::redirect::Policy::none())
         .timeout(Duration::from_secs(30))
@@ -445,7 +462,8 @@ pub async fn check_host(host: &dyn MediaHost) -> Result<String, String> {
     let fetched = client.get(&url).send().await;
     let verdict = match fetched {
         Err(e) => Err(format!(
-            "The file was uploaded but could not be fetched from {url}: {e}"
+            "The file was uploaded but could not be fetched from {at}: {}",
+            e.without_url()
         )),
         Ok(r) if r.status().is_redirection() => Err(format!(
             "The file's address redirects (HTTP {}); platforms need a direct link",
@@ -470,13 +488,13 @@ pub async fn check_host(host: &dyn MediaHost) -> Result<String, String> {
                     "The file's address served it as `{ct}` instead of text/plain"
                 ))
             } else {
-                Ok(url.clone())
+                Ok(at.clone())
             }
         }
     };
     let deleted = host.delete(&key).await;
     match (verdict, deleted) {
-        (Ok(u), Ok(())) => Ok(u),
+        (Ok(h), Ok(())) => Ok(h),
         (Ok(_), Err(e)) => Err(format!(
             "Upload and download work, but deleting failed: {}",
             strip(e)
@@ -566,6 +584,16 @@ mod tests {
         assert!(q.contains(
             "X-Amz-Credential=AKIAIOSFODNN7EXAMPLE%2F20130524%2Fus-east-1%2Fs3%2Faws4_request"
         ));
+    }
+
+    #[test]
+    fn url_host_drops_the_signed_query() {
+        assert_eq!(
+            url_host("https://acc.r2.cloudflarestorage.com/media/k.txt?X-Amz-Signature=abc"),
+            "acc.r2.cloudflarestorage.com"
+        );
+        assert_eq!(url_host("http://127.0.0.1:9000/b/k?x=1"), "127.0.0.1:9000");
+        assert_eq!(url_host("not a url"), "the bucket's address");
     }
 
     #[test]

@@ -537,6 +537,7 @@ async fn browser_sign_in_end_to_end_with_account_choice() {
         BeginConnectArgs {
             provider: "mock-oauth".into(),
             app_fields: Default::default(),
+            options: vec![],
         },
     )
     .await
@@ -632,6 +633,7 @@ async fn waiting_sign_in_can_be_cancelled_and_pasted_address_works() {
             BeginConnectArgs {
                 provider: "mock-oauth".into(),
                 app_fields: json!({"client_id": "cid"}).as_object().unwrap().clone(),
+                options: vec![],
             },
         )
     };

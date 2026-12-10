@@ -85,6 +85,9 @@ pub struct BeginConnectArgs {
     pub provider: String,
     #[serde(default)]
     pub app_fields: Fields,
+    /// Sign-in choices (keys of `ProviderInfo.oauth.optionalScopes`).
+    #[serde(default)]
+    pub options: Vec<String>,
 }
 
 /// A browser sign-in in progress.
@@ -300,7 +303,7 @@ pub mod ops {
     /// Starts a browser sign-in. The UI opens `authUrl` with the opener
     /// plugin, then calls `finish_connect`.
     pub async fn begin_connect(p: &Posta, a: BeginConnectArgs) -> CmdResult<ConnectStart> {
-        p.begin_connect(&a.provider, a.app_fields)
+        p.begin_connect_with(&a.provider, a.app_fields, &a.options)
             .await
             .map_err(message)
     }

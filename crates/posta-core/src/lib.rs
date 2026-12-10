@@ -91,8 +91,8 @@ pub(crate) struct Inner {
     pub(crate) oauth_sessions: Mutex<HashMap<String, connect::Session>>,
     pub(crate) connect_timeout: Mutex<Duration>,
     pub(crate) refresh_locks: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
-    /// `None`: not loaded from the secret store yet.
-    pub(crate) media_host: Mutex<Option<Option<Arc<dyn MediaHost>>>>,
+    /// The media host providers get (see [`Posta::media_host`]).
+    pub(crate) media_host: Mutex<HostSlot>,
     pub(crate) change_seq: AtomicU64,
     /// `POSTA_OAUTH_BOUNCE_URL`, read once at open.
     pub(crate) sign_in_page_env: Option<String>,
@@ -100,6 +100,25 @@ pub(crate) struct Inner {
 
 /// Secret-store key of the media bucket settings.
 pub const MEDIA_BUCKET_KEY: &str = "media-bucket";
+/// Setting key that changes whenever the bucket settings are saved or
+/// cleared, by any process. The bucket itself lives in the secret store,
+/// which other processes can't signal; this row moves SQLite's
+/// `data_version`, so `change_seq` moves too, and tells `media_host` to read
+/// the bucket again.
+pub const MEDIA_BUCKET_REV_KEY: &str = "media_bucket_rev";
+
+/// The media host in use: one set with `set_media_host`, else the saved
+/// bucket as last read, with the revision it was read at.
+#[derive(Default)]
+pub(crate) struct HostSlot {
+    forced: Option<Arc<dyn MediaHost>>,
+    /// `None` until read.
+    loaded: Option<LoadedHost>,
+}
+
+/// The saved bucket's host (none when no bucket is saved), with the
+/// revision it was read at.
+type LoadedHost = (Option<String>, Option<Arc<dyn MediaHost>>);
 
 /// The core facade. Cheap to clone; clones share state.
 #[derive(Clone)]
@@ -137,7 +156,7 @@ impl Posta {
                 oauth_sessions: Mutex::new(HashMap::new()),
                 connect_timeout: Mutex::new(connect::DEFAULT_CONNECT_TIMEOUT),
                 refresh_locks: Mutex::new(HashMap::new()),
-                media_host: Mutex::new(None),
+                media_host: Mutex::new(HostSlot::default()),
                 change_seq: AtomicU64::new(0),
                 sign_in_page_env: std::env::var(oauth::BOUNCE_URL_ENV).ok(),
             }),
@@ -893,28 +912,55 @@ impl Posta {
     // ------------------------------------------------------------- media host
 
     /// The media host providers get: the one set with `set_media_host`, else
-    /// the saved bucket.
+    /// the saved bucket. The saved bucket is read again whenever its
+    /// revision (a setting in the database) changed since the last read, so
+    /// a bucket saved or cleared by another process (`posta bucket set`)
+    /// applies without a restart.
     pub(crate) fn media_host(&self) -> Option<Arc<dyn MediaHost>> {
-        let mut slot = self.inner.media_host.lock().unwrap();
-        if slot.is_none() {
-            let loaded = self
-                .inner
-                .secrets
-                .get(MEDIA_BUCKET_KEY)
-                .ok()
-                .flatten()
-                .and_then(|m| serde_json::from_value::<BucketConfig>(Value::Object(m)).ok())
-                .and_then(|cfg| S3Host::new(cfg, self.inner.clock.clone()).ok())
-                .map(|h| Arc::new(h) as Arc<dyn MediaHost>);
-            *slot = Some(loaded);
+        if let Some(h) = self.inner.media_host.lock().unwrap().forced.clone() {
+            return Some(h);
         }
-        slot.clone().flatten()
+        let rev = self
+            .db(|c| db::get_setting(c, MEDIA_BUCKET_REV_KEY))
+            .ok()
+            .flatten();
+        let mut slot = self.inner.media_host.lock().unwrap();
+        if let Some(h) = slot.forced.clone() {
+            return Some(h);
+        }
+        match &slot.loaded {
+            Some((r, host)) if *r == rev => host.clone(),
+            _ => {
+                let host = self
+                    .inner
+                    .secrets
+                    .get(MEDIA_BUCKET_KEY)
+                    .ok()
+                    .flatten()
+                    .and_then(|m| serde_json::from_value::<BucketConfig>(Value::Object(m)).ok())
+                    .and_then(|cfg| S3Host::new(cfg, self.inner.clock.clone()).ok())
+                    .map(|h| Arc::new(h) as Arc<dyn MediaHost>);
+                slot.loaded = Some((rev, host.clone()));
+                host
+            }
+        }
     }
 
     /// Uses `host` for media instead of the saved bucket (tests, or a relay).
     /// `None` goes back to the saved bucket.
     pub fn set_media_host(&self, host: Option<Arc<dyn MediaHost>>) {
-        *self.inner.media_host.lock().unwrap() = host.map(Some);
+        let mut slot = self.inner.media_host.lock().unwrap();
+        slot.forced = host;
+        slot.loaded = None;
+    }
+
+    /// Records that the bucket settings changed, for this process and others.
+    fn bucket_changed(&self) -> Result<()> {
+        let rev = Uuid::new_v4().to_string();
+        self.db(|c| db::set_setting(c, MEDIA_BUCKET_REV_KEY, &rev))?;
+        self.inner.media_host.lock().unwrap().loaded = None;
+        self.changed();
+        Ok(())
     }
 
     /// The saved bucket settings, with the secret key blanked.
@@ -941,8 +987,7 @@ impl Posta {
             _ => unreachable!("struct serializes to an object"),
         };
         self.inner.secrets.set(MEDIA_BUCKET_KEY, &map)?;
-        *self.inner.media_host.lock().unwrap() = None;
-        self.changed();
+        self.bucket_changed()?;
         Ok(self.media_bucket().await?.unwrap_or_default())
     }
 
@@ -960,8 +1005,9 @@ impl Posta {
     }
 
     /// Uploads a small file, fetches it from the URL a platform would get,
-    /// and deletes it. `None` tests the saved bucket. Returns the URL that
-    /// worked; the error says what to fix.
+    /// and deletes it. `None` tests the saved bucket. Returns the host name
+    /// the file was fetched from (never the link: a presigned link is a
+    /// credential while it is valid); the error says what to fix.
     pub async fn test_media_bucket(&self, cfg: Option<BucketConfig>) -> Result<String> {
         let host: Arc<dyn MediaHost> = match cfg {
             Some(c) => Arc::new(
@@ -980,8 +1026,7 @@ impl Posta {
     /// Forgets the bucket settings.
     pub async fn clear_media_bucket(&self) -> Result<()> {
         self.inner.secrets.delete(MEDIA_BUCKET_KEY)?;
-        *self.inner.media_host.lock().unwrap() = None;
-        self.changed();
+        self.bucket_changed()?;
         Ok(())
     }
 

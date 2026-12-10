@@ -5,7 +5,7 @@ import * as api from "../lib/api";
 import { navigate, routeHref, useStore } from "../lib/store";
 import type { Channel, PickableAccount, ProviderInfo, SignInSession } from "../lib/types";
 import { PlatformMark, oauthSteps, platformMeta, setupSteps } from "../lib/platforms";
-import { guideFor, type Guide } from "../lib/guides";
+import { guideFor, visibleSteps, type Guide } from "../lib/guides";
 import { CopyBox, GuideBefore, GuideLimits, GuideSteps, GuideTroubleshooting, StepList, type GuideValues } from "../components/Guide";
 import { Avatar, Button, EmptyState, ErrorNote, PageHeader, Spinner, TextField, useToast } from "../components/ui";
 
@@ -397,6 +397,10 @@ function OwnKeys({ info, guide, reconnecting }: { info: ProviderInfo; guide?: Gu
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [errorCode, setErrorCode] = useState<string | null>(null);
+  // Sign-in choices that ask for more permissions (off by default: a
+  // permission the app lacks makes the platform refuse the whole sign-in).
+  const [options, setOptions] = useState<string[]>([]);
+  const scopeOptions = info.oauth?.optionalScopes ?? [];
   const sessionRef = useRef<string | null>(null);
 
   // Keys saved from an earlier sign-in: pre-fill the non-secret ones; empty secrets reuse the saved ones.
@@ -455,7 +459,7 @@ function OwnKeys({ info, guide, reconnecting }: { info: ProviderInfo; guide?: Gu
     setErrorCode(null);
     try {
       const fields = Object.fromEntries(info.fields.map((f) => [f.key, (values[f.key] ?? "").trim()]));
-      const session = await api.startSignIn(info.id, fields);
+      const session = await api.startSignIn(info.id, fields, options);
       sessionRef.current = session.id;
       setStage({ name: "waiting", session });
       // The wait runs in the backend; the window stays usable and Cancel ends it.
@@ -497,7 +501,7 @@ function OwnKeys({ info, guide, reconnecting }: { info: ProviderInfo; guide?: Gu
         {guide ? (
           <>
             <GuideBefore guide={guide} />
-            <GuideSteps guide={guide} values={values_} redirectNote={redirectNote} redirectMissing={redirectMissing} activeIndex={waiting ? guide.steps.length - 1 : null} />
+            <GuideSteps guide={guide} values={values_} options={options} redirectNote={redirectNote} redirectMissing={redirectMissing} activeIndex={waiting ? visibleSteps(guide, options).length - 1 : null} />
             <GuideTroubleshooting guide={guide} values={values_} />
           </>
         ) : (
@@ -551,6 +555,23 @@ function OwnKeys({ info, guide, reconnecting }: { info: ProviderInfo; guide?: Gu
                   autoFocus={i === 0}
                   invalid={!!error}
                 />
+              ))}
+              {scopeOptions.map((o) => (
+                <label key={o.key} className="flex items-start gap-2.5 rounded-[6px] border border-line px-3 py-2.5">
+                  <input
+                    type="checkbox"
+                    className="mt-0.5"
+                    checked={options.includes(o.key)}
+                    onChange={(e) => {
+                      setOptions((xs) => (e.target.checked ? [...xs, o.key] : xs.filter((x) => x !== o.key)));
+                      setError(null);
+                    }}
+                  />
+                  <span className="flex-1">
+                    <span className="block font-medium">{o.label}</span>
+                    <span className="mt-0.5 block text-[12px] text-muted">{o.hint}</span>
+                  </span>
+                </label>
               ))}
               {error && (errorCode === "sign_in_page_missing" ? <SignInPageOff info={info} /> : <ErrorNote message={error} />)}
               {pageMissing && !error && <SignInPageOff info={info} />}
@@ -628,7 +649,7 @@ function ConnectPaths({ info }: { info: ProviderInfo }) {
               <span className="rounded-full border border-line-strong px-1.5 py-px text-[11px] font-medium">Paid · coming soon</span>
             </span>
             <span id="paid-why" className="mt-0.5 block">
-              One click through Posta’s reviewed app. Not available yet.
+              One click through Posta’s own app. Not available yet.
             </span>
           </span>
         </label>
@@ -650,7 +671,7 @@ function ConnectWithPosta({ info }: { info: ProviderInfo }) {
           <span className="rounded-full border border-line-strong px-1.5 py-px text-[11px] font-medium text-muted">Paid · coming soon</span>
         </h2>
         <p className="mt-0.5 text-muted">
-          One click through Posta’s app, which {info.name === "Facebook Page" ? "Meta" : info.name} has reviewed, so your posts can be public. No developer app to make.
+          Not available yet. It will connect in one click through Posta’s own app, reviewed by {["facebook", "instagram", "threads"].includes(info.id) ? "Meta" : info.name}, so your posts can be public. No developer app to make.
         </p>
       </div>
       <Button variant="primary" disabled title="Not available yet">

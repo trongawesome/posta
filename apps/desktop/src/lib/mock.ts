@@ -68,7 +68,27 @@ let savedSignInPage: string | null = (() => {
 const signInPage = (): string | null => (savedSignInPage === null ? DEFAULT_SIGN_IN_PAGE : savedSignInPage || null);
 
 /** Platforms that refuse http:// redirects and go through Posta's sign-in page (the core's RedirectStyle::Bounce). */
-const SIGN_IN_PAGE_PLATFORMS = ["linkedin", "facebook", "instagram"];
+const SIGN_IN_PAGE_PLATFORMS = ["linkedin", "facebook", "instagram", "threads"];
+
+/** The core's `optionalScopes` (facebook.rs and instagram.rs `oauth()`). */
+const OPTIONAL_SCOPES: Record<string, NonNullable<ProviderInfo["oauth"]>["optionalScopes"]> = {
+  facebook: [
+    {
+      key: "comments",
+      label: "Also post thread replies as comments",
+      hint: "Thread replies become comments from the Page. Add pages_manage_engagement and pages_read_user_content to your app first, or Facebook refuses the sign-in.",
+      scopes: ["pages_manage_engagement", "pages_read_user_content"],
+    },
+  ],
+  instagram: [
+    {
+      key: "comments",
+      label: "Also post thread replies as comments",
+      hint: "Thread replies become comments under your post, such as a first comment. Add instagram_business_manage_comments to your app first.",
+      scopes: ["instagram_business_manage_comments"],
+    },
+  ],
+};
 
 /** What the core reports in ProviderInfo.oauth (RedirectStyle::public_info, then Posta::providers). */
 function oauthFor(provider: string): ProviderInfo["oauth"] {
@@ -76,9 +96,10 @@ function oauthFor(provider: string): ProviderInfo["oauth"] {
   if (provider === "tiktok") return { redirectUri: "http://127.0.0.1:*/callback/", anyPort: true, scopes: [], usesSignInPage: false };
   const page = signInPage();
   const name = infoOf(provider)?.name ?? provider;
+  const optionalScopes = OPTIONAL_SCOPES[provider] ?? [];
   return page
-    ? { redirectUri: page, anyPort: false, scopes: [], usesSignInPage: true }
-    : { redirectUri: "", anyPort: false, scopes: [], usesSignInPage: true, signInPageMissing: `Sign-in for ${name} needs Posta's sign-in page, which is not set up yet.` };
+    ? { redirectUri: page, anyPort: false, scopes: [], usesSignInPage: true, optionalScopes }
+    : { redirectUri: "", anyPort: false, scopes: [], usesSignInPage: true, optionalScopes, signInPageMissing: `Sign-in for ${name} needs Posta's sign-in page, which is not set up yet.` };
 }
 
 /** The 0.2 additions every provider has, with the core's defaults. */
@@ -166,7 +187,8 @@ const providers: ProviderInfo[] = [
     authKind: "oauth",
     countedAs: "Unicode characters (code points)",
     maxLength: 63206,
-    supportsThreads: false,
+    // Replies are comments on the Page post (core facebook.rs).
+    supportsThreads: true,
     supportsMedia: true,
     fields: app("App ID", "App secret"),
     accountSelection: true,
@@ -177,7 +199,8 @@ const providers: ProviderInfo[] = [
     name: "Instagram",
     authKind: "oauth",
     maxLength: 2200,
-    supportsThreads: false,
+    // Replies are text comments, such as a first comment (core instagram.rs).
+    supportsThreads: true,
     supportsMedia: true,
     fields: app("Instagram App ID", "Instagram app secret"),
     accountSelection: true,
@@ -186,6 +209,16 @@ const providers: ProviderInfo[] = [
       sf("postType", "Post as", "select", { defaultValue: "post", options: opts(["post", "Post"], ["reel", "Reel"], ["story", "Story"]) }),
       sf("collaborators", "Collaborators", "text", { hint: "Up to 3 usernames, separated by commas" }),
     ],
+  }),
+  base({
+    id: "threads",
+    name: "Threads",
+    authKind: "oauth",
+    countedAs: "characters, with an emoji counting as its size in bytes",
+    maxLength: 500,
+    supportsThreads: true,
+    supportsMedia: true,
+    fields: app("Client ID", "Client secret"),
   }),
   base({
     id: "tiktok",
@@ -364,6 +397,17 @@ seedThread(0, at(5, 14), [
   "1. Materials and kiln time, at cost. 2. Our hours at a fixed studio rate. 3. A small buffer for the pieces that crack.",
   "We send the breakdown with every quote. Nobody has ever asked us to hide it.",
 ]);
+
+// A Facebook thread caught halfway: the first post is live, the first reply
+// is going out, the last one waits for it (shows each reply's own status).
+(function seedPartThread() {
+  if (emptyStart) return;
+  const start = new Date(Date.now() - 40 * 60_000);
+  const root = seedPost(2, "Kiln opening tonight: the celadon batch.", start, "published", [], { publishedAt: iso(start), releaseUrl: "https://www.facebook.com/example" });
+  const r1: Post = { ...root, id: uuid(), parentId: root.id, content: "First look: the big bowl survived.", status: "publishing", publishedAt: null, releaseUrl: null, publishAt: iso(new Date(start.getTime() + 30 * 60_000)), delayMinutes: 30 };
+  const r2: Post = { ...r1, id: uuid(), parentId: r1.id, content: "Prices go up on the shop page tomorrow.", status: "scheduled", publishAt: iso(new Date(start.getTime() + 90 * 60_000)), delayMinutes: 60 };
+  posts = [...posts, root, r1, r2];
+})();
 
 // The core's attempt log, per post id.
 const attemptLog = new Map<string, Attempt[]>();
@@ -891,10 +935,13 @@ export const mock = {
 
   // -------------------------------------------------------------- posta-core 0.2
 
-  async begin_connect(args: { provider: string; appFields: Record<string, unknown> }): Promise<ConnectStart> {
+  async begin_connect(args: { provider: string; appFields: Record<string, unknown>; options?: string[] }): Promise<ConnectStart> {
     await delay(300);
     const p = infoOf(args.provider);
     if (!p) throw new PostaError("invalid", `Unknown platform \`${args.provider}\``);
+    for (const o of args.options ?? []) {
+      if (!(OPTIONAL_SCOPES[p.id] ?? []).some((x) => x.key === o)) throw new PostaError("invalid", `${p.name} has no sign-in choice \`${o}\``);
+    }
     if (p.authKind !== "oauth") throw new PostaError("invalid", `${p.name} connects with fields, not through the browser`);
     if (SIGN_IN_PAGE_PLATFORMS.includes(p.id) && !signInPage()) throw new PostaError("sign_in_page_missing", `Sign-in for ${p.name} needs Posta's sign-in page, which is not set up yet.`);
     // Empty values fall back to the ones saved from an earlier sign-in.
@@ -992,8 +1039,13 @@ export const mock = {
     if (all.includes("wrong") || all.includes("denied")) {
       throw new PostaError("invalid", `The bucket refused the test upload: access denied (403). Check that the access key can write to ${c.bucket}`);
     }
-    const root = c.publicBaseUrl?.trim() || `${(c.endpoint || "https://s3.amazonaws.com").replace(/\/$/, "")}/${c.bucket}`;
-    return `${root}/posta-check-${uuid().slice(0, 8)}.txt`;
+    // Like the core: only the host, never the (signed) link.
+    const root = c.publicBaseUrl?.trim() || c.endpoint || "https://s3.amazonaws.com";
+    try {
+      return new URL(root).host;
+    } catch {
+      return "the bucket's address";
+    }
   },
 
   async clear_media_bucket(): Promise<void> {

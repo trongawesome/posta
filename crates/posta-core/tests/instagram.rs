@@ -571,9 +571,10 @@ async fn sign_in_exchanges_for_a_long_lived_token_and_reads_the_account() {
     assert_eq!(q["redirect_uri"], BOUNCE);
     assert_eq!(start.redirect_uri, BOUNCE);
     assert_eq!(q["response_type"], "code");
+    // The comment permission is asked for only with the `comments` choice.
     assert_eq!(
         q["scope"],
-        "instagram_business_basic,instagram_business_content_publish,instagram_business_manage_comments"
+        "instagram_business_basic,instagram_business_content_publish"
     );
     assert_eq!(q["enable_fb_login"], "0");
     assert!(port.parse::<u16>().unwrap() > 0);
@@ -674,6 +675,49 @@ async fn sign_in_without_every_permission_is_refused() {
     assert!(e.posta.channels().await.unwrap().is_empty());
     // Stopped before the long-lived exchange.
     assert_eq!(e.fake.log().len(), 1);
+}
+
+#[tokio::test]
+async fn comments_choice_adds_the_comment_permission() {
+    let e = IEnv::new().await;
+    let start = e
+        .posta
+        .begin_connect_with("instagram", app(), &["comments".into()])
+        .await
+        .unwrap();
+    assert_eq!(
+        query_of(&start.auth_url)["scope"],
+        "instagram_business_basic,instagram_business_content_publish,instagram_business_manage_comments"
+    );
+    e.posta.cancel_connect(&start.session_id).await.unwrap();
+}
+
+#[tokio::test]
+async fn first_comment_needs_the_comment_permission() {
+    let e = IEnv::new().await;
+    e.fake.set(|s| {
+        s.permissions = "instagram_business_basic,instagram_business_content_publish".into()
+    });
+    let ch = e.connect().await;
+    assert_eq!(
+        e.secrets(&ch.id)["grantedScopes"],
+        json!([
+            "instagram_business_basic",
+            "instagram_business_content_publish"
+        ])
+    );
+    let a = e.media(e.image("a.jpg", image::ImageFormat::Jpeg)).await;
+    let mut new = e.new_post(&ch.id, "root", vec![a], json!({}));
+    e.posta.validate_post(&new).await.unwrap();
+    new.thread.push(ThreadItem {
+        content: "first comment".into(),
+        ..Default::default()
+    });
+    let err = e.posta.validate_post(&new).await.unwrap_err().to_string();
+    assert!(
+        err.contains("connected without permission to comment"),
+        "{err}"
+    );
 }
 
 #[tokio::test]

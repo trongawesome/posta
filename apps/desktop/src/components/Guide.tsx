@@ -3,7 +3,7 @@
 
 import { useState, type ReactNode } from "react";
 import { Check, ChevronDown, Copy, ExternalLink, Info, TriangleAlert } from "lucide-react";
-import { guideParts, mentions, splitLimit, type Guide, type GuidePart } from "../lib/guides";
+import { guideParts, mentions, splitLimit, visibleSteps, type Guide, type GuidePart } from "../lib/guides";
 import { IconButton } from "./ui";
 
 /** Values for the placeholders a guide may use. Leave a name out when Posta doesn't have it. */
@@ -86,9 +86,12 @@ export function GuideSteps({
   activeIndex,
   redirectNote,
   redirectMissing,
+  options,
 }: {
   guide: Guide;
   values: GuideValues;
+  /** Sign-in choices turned on: steps marked with another choice are left out. */
+  options?: string[];
   activeIndex?: number | null;
   redirectNote?: ReactNode;
   /** Shown instead of the copy box when there is no redirect address (the sign-in page is turned off). */
@@ -96,7 +99,7 @@ export function GuideSteps({
 }) {
   return (
     <StepList
-      items={guide.steps.map((s, i) => ({
+      items={visibleSteps(guide, options).map((s, i) => ({
         text: <GuideText text={s.title} values={values} />,
         extra: (
           <>

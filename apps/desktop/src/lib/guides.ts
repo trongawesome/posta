@@ -14,6 +14,8 @@ export interface GuideStep {
   title: string;
   body: string;
   link: string | null;
+  /** Shown only when this sign-in choice (`OAuthInfo.optionalScopes` key) is turned on. */
+  option?: string;
 }
 
 export interface Guide {
@@ -32,6 +34,11 @@ const GUIDES = raw as unknown as Record<string, Guide>;
 /** The guide for a provider id (or "storage-bucket"), if there is one. */
 export function guideFor(id: string): Guide | undefined {
   return GUIDES[id];
+}
+
+/** The steps to show, given the sign-in choices that are turned on. */
+export function visibleSteps(guide: Guide, options: string[] = []): GuideStep[] {
+  return guide.steps.filter((s) => !s.option || options.includes(s.option));
 }
 
 /** Placeholders and what they stand for, for the "not available yet" note. */

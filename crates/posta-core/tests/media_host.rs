@@ -193,8 +193,9 @@ async fn bucket_settings_save_test_and_clear() {
         "Enter the bucket name"
     );
 
-    let url = e.posta.test_media_bucket(Some(cfg(&server))).await.unwrap();
-    assert!(url.contains("/media/posta/check/"), "{url}");
+    // Only the host comes back: the presigned link is a credential.
+    let host = e.posta.test_media_bucket(Some(cfg(&server))).await.unwrap();
+    assert_eq!(host, server.uri().trim_start_matches("http://"));
     assert!(store.lock().unwrap().is_empty(), "test file deleted");
 
     let seq = e.posta.change_seq();
@@ -217,9 +218,15 @@ async fn bucket_settings_save_test_and_clear() {
         serde_json::from_slice(&std::fs::read(e.dir.path().join("secrets.json")).unwrap()).unwrap();
     assert_eq!(secrets["media-bucket"]["secretAccessKey"], json!("SK"));
 
-    // With a public URL that does not serve the file, the test says so.
+    // With a public URL that does not serve the file, the test says so,
+    // naming the host only.
     let err = e.posta.test_media_bucket(None).await.unwrap_err();
-    assert!(err.to_string().contains("could not be fetched"), "{err}");
+    assert!(
+        err.to_string()
+            .contains("could not be fetched from 127.0.0.1:9"),
+        "{err}"
+    );
+    assert!(!err.to_string().contains("posta/check"), "{err}");
 
     e.posta.clear_media_bucket().await.unwrap();
     assert_eq!(e.posta.media_bucket().await.unwrap(), None);
@@ -262,4 +269,34 @@ async fn publish_uses_the_saved_bucket_and_cleans_up() {
         "{url}"
     );
     assert!(store.lock().unwrap().is_empty(), "deleted after publishing");
+}
+
+/// A bucket saved or cleared by another process (the CLI) applies to a
+/// running app without a restart, and moves its change counter.
+#[tokio::test]
+async fn bucket_saved_by_another_process_is_used_at_once() {
+    let (server, _) = fake_s3().await;
+    let app = common::env();
+    // The "CLI": a second Posta on the same data folder and secret file.
+    let cli = common::open_at(
+        app.dir.path(),
+        app.clock.clone(),
+        app.mock.clone(),
+        SchedulerConfig::default(),
+    );
+    // The app looks first and remembers that there is no bucket.
+    let err = app.posta.test_media_bucket(None).await.unwrap_err();
+    assert_eq!(err.code(), "media_host_required");
+
+    let seq = app.posta.change_seq();
+    cli.set_media_bucket(cfg(&server)).await.unwrap();
+    assert!(app.posta.change_seq() > seq, "the app sees a change");
+    let host = app.posta.test_media_bucket(None).await.unwrap();
+    assert_eq!(host, server.uri().trim_start_matches("http://"));
+
+    let seq = app.posta.change_seq();
+    cli.clear_media_bucket().await.unwrap();
+    assert!(app.posta.change_seq() > seq);
+    let err = app.posta.test_media_bucket(None).await.unwrap_err();
+    assert_eq!(err.code(), "media_host_required");
 }

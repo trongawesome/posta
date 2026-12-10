@@ -122,8 +122,9 @@ export const oauthApp = (provider: string): Promise<AppCredentialStatus> => call
  * sign-in. Reconnecting needs nothing extra: signing in to the same account
  * updates its channel and clears "needs reconnecting".
  */
-export async function startSignIn(provider: string, fields: Record<string, string>): Promise<SignInSession> {
-  const start = await call("begin_connect", { provider, appFields: fields });
+/** `options`: keys of the provider's `oauth.optionalScopes` the person turned on. */
+export async function startSignIn(provider: string, fields: Record<string, string>, options: string[] = []): Promise<SignInSession> {
+  const start = await call("begin_connect", { provider, appFields: fields, options });
   const session: SignInSession = { id: start.sessionId, authorizeUrl: start.authUrl, redirectUri: start.redirectUri };
   await openSignInPage(session);
   return session;
@@ -188,8 +189,10 @@ export const saveStorageSettings = async (settings: StorageSettings): Promise<vo
 };
 /** Uploads, fetches and deletes a small test file. Resolves with a sentence to show, or rejects with the reason. */
 export const testStorage = async (settings: StorageSettings): Promise<{ message: string }> => {
-  const url = await call("test_media_bucket", { config: toBucket(settings) });
-  return { message: `Uploaded a test file, fetched it from ${url} and deleted it.` };
+  // The core returns only the host it fetched from: the link itself is
+  // signed and must not be shown.
+  await call("test_media_bucket", { config: toBucket(settings) });
+  return { message: "The bucket works. Posta uploaded a test file, fetched it through a link, and deleted it." };
 };
 export const clearStorageSettings = (): Promise<void> => call("clear_media_bucket");
 

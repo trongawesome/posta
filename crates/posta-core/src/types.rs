@@ -152,6 +152,27 @@ pub struct OAuthInfo {
     /// plain words; the UI shows it instead of a Connect button.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sign_in_page_missing: Option<String>,
+    /// Permissions the person may add at sign-in, each behind a choice on
+    /// the setup screen (`begin_connect_with(.., options)`), because the
+    /// platform refuses the whole sign-in when the developer app lacks one
+    /// of them. Addition (0.4).
+    #[serde(default)]
+    pub optional_scopes: Vec<ScopeOption>,
+}
+
+/// A choice on the setup screen that asks for more permissions at sign-in
+/// (`OAuthInfo.optionalScopes`).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct ScopeOption {
+    /// What `begin_connect_with` takes, for example `comments`.
+    pub key: String,
+    /// The choice, in words (`Also post thread replies as comments`).
+    pub label: String,
+    /// What it needs from the person, in words.
+    pub hint: String,
+    /// The permissions added to the sign-in when chosen.
+    pub scopes: Vec<String>,
 }
 
 /// Lead times a platform accepts for a post it holds (Facebook: 10 minutes to

@@ -157,6 +157,9 @@ pub struct OAuthSpec {
     pub token_auth: TokenAuth,
     /// Extra query parameters for the authorize URL.
     pub extra_auth_params: Vec<(String, String)>,
+    /// Permissions asked for only when the person chooses them
+    /// (`Posta::begin_connect_with`).
+    pub optional_scopes: Vec<crate::types::ScopeOption>,
 }
 
 impl OAuthSpec {
@@ -178,6 +181,7 @@ impl OAuthSpec {
             client_id_param: "client_id".into(),
             token_auth: TokenAuth::Body,
             extra_auth_params: Vec::new(),
+            optional_scopes: Vec::new(),
         }
     }
 
@@ -208,6 +212,7 @@ impl OAuthSpec {
             scopes: self.scopes.clone(),
             uses_sign_in_page: self.redirect.uses_sign_in_page(),
             sign_in_page_missing: None,
+            optional_scopes: self.optional_scopes.clone(),
         }
     }
 }

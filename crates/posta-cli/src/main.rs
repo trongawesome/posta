@@ -72,6 +72,11 @@ enum ChannelsCmd {
         /// Account to connect when the sign-in offers several, repeatable.
         #[arg(long = "account")]
         accounts: Vec<String>,
+        /// Sign-in choice that asks for more permissions, repeatable. For
+        /// Facebook and Instagram, `comments` lets thread replies be posted
+        /// as comments (add those permissions to your app first).
+        #[arg(long = "option")]
+        options: Vec<String>,
         /// Don't wait for the browser: paste the address the browser ended
         /// on (stdin) instead.
         #[arg(long)]
@@ -338,10 +343,14 @@ async fn run(cli: Cli) -> Result<()> {
                 provider,
                 fields,
                 accounts,
+                options,
                 paste,
                 no_browser,
             } => {
-                let chans = connect(&posta, &provider, fields, accounts, paste, no_browser).await?;
+                let chans = connect(
+                    &posta, &provider, fields, accounts, &options, paste, no_browser,
+                )
+                .await?;
                 out.print(&chans, || {
                     chans
                         .iter()
@@ -494,9 +503,11 @@ async fn run(cli: Cli) -> Result<()> {
                 )?;
             }
             BucketCmd::Test => {
-                let url = posta.test_media_bucket(None).await?;
-                out.print(&serde_json::json!({ "ok": true, "url": url }), || {
-                    format!("The bucket works: a test file was uploaded, fetched from {url} and deleted.")
+                // Only the host: the link itself is signed and works as a
+                // credential until it expires.
+                let host = posta.test_media_bucket(None).await?;
+                out.print(&serde_json::json!({ "ok": true, "host": host }), || {
+                    format!("The bucket works. Posta uploaded a test file, fetched it through a link from {host}, and deleted it.")
                 })?;
             }
             BucketCmd::Clear => {
@@ -537,6 +548,7 @@ async fn connect(
     provider: &str,
     fields: Vec<(String, String)>,
     accounts: Vec<String>,
+    options: &[String],
     paste: bool,
     no_browser: bool,
 ) -> Result<Vec<posta_core::Channel>> {
@@ -544,7 +556,7 @@ async fn connect(
     for (k, v) in fields {
         map.insert(k, serde_json::Value::String(v));
     }
-    let start = posta.begin_connect(provider, map).await?;
+    let start = posta.begin_connect_with(provider, map, options).await?;
     eprintln!(
         "Open this address in your browser to sign in:\n{}",
         start.auth_url

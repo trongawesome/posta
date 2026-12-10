@@ -81,6 +81,18 @@ impl Posta {
     /// (client id, client secret); empty values fall back to the ones saved
     /// from an earlier connection, so a second account does not ask again.
     pub async fn begin_connect(&self, provider: &str, app_fields: Fields) -> Result<ConnectStart> {
+        self.begin_connect_with(provider, app_fields, &[]).await
+    }
+
+    /// [`Posta::begin_connect`] with sign-in choices: each key in `options`
+    /// names one of the provider's `OAuthInfo.optionalScopes` and adds its
+    /// permissions to the sign-in. Unknown keys are refused.
+    pub async fn begin_connect_with(
+        &self,
+        provider: &str,
+        app_fields: Fields,
+        options: &[String],
+    ) -> Result<ConnectStart> {
         let p = self.provider(provider)?;
         let info = p.info();
         let mut spec = p.oauth().ok_or_else(|| {
@@ -89,6 +101,21 @@ impl Posta {
                 info.name
             ))
         })?;
+        for key in options {
+            let opt = spec
+                .optional_scopes
+                .iter()
+                .find(|o| &o.key == key)
+                .cloned()
+                .ok_or_else(|| {
+                    Error::Invalid(format!("{} has no sign-in choice `{key}`", info.name))
+                })?;
+            for scope in opt.scopes {
+                if !spec.scopes.contains(&scope) {
+                    spec.scopes.push(scope);
+                }
+            }
+        }
         if spec.redirect.uses_sign_in_page() {
             let page = self
                 .sign_in_page_url()

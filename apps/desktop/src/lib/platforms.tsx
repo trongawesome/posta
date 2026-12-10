@@ -47,7 +47,7 @@ const META: Record<string, PlatformMeta> = {
   facebook: {
     color: "#1877F2",
     portal: { label: "developers.facebook.com", url: "https://developers.facebook.com/apps" },
-    needs: "A Meta developer app, and admin access to the Facebook Page you want to post to.",
+    needs: "A Meta developer app, and a Facebook Page you can create content on. The app can stay unpublished.",
     appSettings: "Settings, then Apps and websites (or Business integrations)",
     effort: "Needs a developer app",
     picker: "Choose the Pages to post to",
@@ -91,7 +91,12 @@ const META: Record<string, PlatformMeta> = {
     effort: "Instant, for testing",
     intro: ["Pick any account name. Posts to this channel are marked published without leaving your computer."],
   },
-  threads: { color: "#111111", needs: "", effort: "Needs a developer app" },
+  threads: {
+    color: "#111111",
+    portal: { label: "developers.facebook.com", url: "https://developers.facebook.com/apps" },
+    needs: "A Threads profile and a Meta developer app. Your Threads account must accept the app’s tester invitation before you sign in.",
+    effort: "Needs a developer app",
+  },
 };
 
 const FALLBACK: PlatformMeta = { color: "#6b6b6b", intro: [], needs: "", effort: "" };

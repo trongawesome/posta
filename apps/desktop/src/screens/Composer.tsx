@@ -1,3 +1,4 @@
+import { ThreadStatusList } from "../components/ThreadStatus";
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { addHours, format, isToday, isTomorrow, startOfHour } from "date-fns";
 import { ArrowDown, ArrowUp, ChevronDown, Cloud, ExternalLink, Laptop, Plus, Server, Trash2, TriangleAlert, Upload, X } from "lucide-react";
@@ -48,7 +49,7 @@ function initialSettings(fields: SettingField[]): Settings {
 }
 
 export function Composer({ request, onClose }: { request: ComposerRequest; onClose: () => void }) {
-  const { channels, providers, provider, postsChanged } = useStore();
+  const { channels, providers, provider, postsChanged, postsVersion } = useStore();
   const toast = useToast();
   const editing = !!request.postId;
 
@@ -76,6 +77,8 @@ export function Composer({ request, onClose }: { request: ComposerRequest; onClo
   /** The last save failed because a storage bucket is needed. */
   const [hostingRefused, setHostingRefused] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  /** The saved thread as it is now, for each post's own status. Read again on every change. */
+  const [chain, setChain] = useState<Post[]>([]);
 
   // Load an existing post, with the rest of its thread.
   useEffect(() => {
@@ -106,6 +109,19 @@ export function Composer({ request, onClose }: { request: ComposerRequest; onClo
       })
       .catch((e: Error) => setLoadError(e.message));
   }, [request.postId]);
+
+  // Statuses move while the window is open (a reply goes out after the post before it).
+  useEffect(() => {
+    if (!request.postId) return;
+    let live = true;
+    api
+      .threadOf(request.postId)
+      .then((c) => live && setChain(c))
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [request.postId, postsVersion]);
 
   const selectedChannels = useMemo(
     () => selected.map((id) => channels?.find((c) => c.id === id)).filter((c): c is Channel => !!c),
@@ -433,6 +449,7 @@ export function Composer({ request, onClose }: { request: ComposerRequest; onClo
                   This thread has {replies.length + 1} posts. The preview shows all of them.
                 </p>
               )}
+              {chain.length > 1 && chain.some((p) => p.status !== "draft") && <ThreadStatusList chain={chain} />}
 
               {selectedChannels.map((c) =>
                 fields[c.provider]?.length ? (
@@ -591,14 +608,20 @@ function useDebounced<T>(key: string | null, load: (key: string) => Promise<T>, 
 }
 
 /** Whether a storage bucket is set up: true, false, or null while checking. */
+/** Whether a bucket is set up, read again on every change (a bucket saved with the CLI shows up without a restart). */
 function useStorageConfigured(): boolean | null {
+  const { postsVersion } = useStore();
   const [ok, setOk] = useState<boolean | null>(null);
   useEffect(() => {
+    let live = true;
     api
       .storageSettings()
-      .then((s) => setOk(!!s))
-      .catch(() => setOk(false));
-  }, []);
+      .then((s) => live && setOk(!!s))
+      .catch(() => live && setOk(false));
+    return () => {
+      live = false;
+    };
+  }, [postsVersion]);
   return ok;
 }
 
@@ -677,7 +700,6 @@ function ThreadSection({
     next.splice(i + by, 0, r);
     onChange(next);
   };
-  if (!hasChannels) return null;
   return (
     <section aria-labelledby="thread-h" className="flex flex-col gap-2">
       <h3 id="thread-h" className="text-[12px] font-medium text-muted">
@@ -695,7 +717,10 @@ function ThreadSection({
           onRemove={() => onChange(replies.filter((_, j) => j !== i))}
         />
       ))}
-      {canThread ? (
+      {!hasChannels ? (
+        // Shown before any channel is chosen, so people know threads exist.
+        <p className="text-[12px] text-muted">Choose a channel to add more posts</p>
+      ) : canThread ? (
         <button
           type="button"
           onClick={() => onChange([...replies, newReply("", replies.length ? replies[replies.length - 1].delayMinutes : 0)])}

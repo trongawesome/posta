@@ -1,3 +1,4 @@
+import { ReplyDots, ReplyRows, repliesByRoot, threadStatusLabel } from "../components/ThreadStatus";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   addDays,
@@ -71,6 +72,8 @@ export function Calendar({ channelFilter, onCompose }: { channelFilter: string |
         .sort((a, b) => (a.publishAt ?? a.createdAt).localeCompare(b.publishAt ?? b.createdAt)),
     [posts, channelFilter],
   );
+  // Each thread's replies, so a card can show them with their own status.
+  const replies = useMemo(() => repliesByRoot(posts ?? []), [posts]);
 
   const title =
     view === "week"
@@ -125,9 +128,9 @@ export function Calendar({ channelFilter, onCompose }: { channelFilter: string |
       )}
 
       {view === "week" ? (
-        <WeekGrid from={range.from} posts={visible} loading={posts === null} onCompose={onCompose} />
+        <WeekGrid from={range.from} posts={visible} replies={replies} loading={posts === null} onCompose={onCompose} />
       ) : (
-        <MonthGrid from={range.from} to={range.to} month={cursor} posts={visible} onCompose={onCompose} />
+        <MonthGrid from={range.from} to={range.to} month={cursor} posts={visible} replies={replies} onCompose={onCompose} />
       )}
     </div>
   );
@@ -247,7 +250,19 @@ function LateNotice() {
 
 // ---------------------------------------------------------------- week
 
-function WeekGrid({ from, posts, loading, onCompose }: { from: Date; posts: Post[]; loading: boolean; onCompose: (r: ComposerRequest) => void }) {
+function WeekGrid({
+  from,
+  posts,
+  replies,
+  loading,
+  onCompose,
+}: {
+  from: Date;
+  posts: Post[];
+  replies: Map<string, Post[]>;
+  loading: boolean;
+  onCompose: (r: ComposerRequest) => void;
+}) {
   const days = Array.from({ length: 7 }, (_, i) => addDays(from, i));
   const scrollRef = useRef<HTMLDivElement>(null);
   const nowHour = startOfHour(new Date());
@@ -301,7 +316,7 @@ function WeekGrid({ from, posts, loading, onCompose }: { from: Date; posts: Post
                   className={`group relative flex min-h-[52px] flex-col gap-1 border-l border-line p-1 ${past ? "bg-[#fcfcfb]" : ""}`}
                 >
                   {cell.map((p) => (
-                    <PostCard key={p.id} post={p} onOpen={() => onCompose({ postId: p.id })} />
+                    <PostCard key={p.id} post={p} replies={replies.get(p.id)} onOpen={() => onCompose({ postId: p.id })} />
                   ))}
                   {!past && (
                     <button
@@ -326,12 +341,13 @@ function WeekGrid({ from, posts, loading, onCompose }: { from: Date; posts: Post
   );
 }
 
-function PostCard({ post, onOpen, compact }: { post: Post; onOpen: () => void; compact?: boolean }) {
+function PostCard({ post, replies = [], onOpen, compact }: { post: Post; replies?: Post[]; onOpen: () => void; compact?: boolean }) {
   const { channel } = useStore();
   const ch = channel(post.channelId);
   const when = new Date(post.publishAt ?? post.createdAt);
   const thumb = post.media[0];
-  const label = `${STATUS_LABEL[post.status]} post${ch ? ` for ${ch.name}` : ""} at ${format(when, "HH:mm")}: ${previewText(post.content)}`;
+  const thread = replies.length ? `, with ${replies.length} ${replies.length === 1 ? "reply" : "replies"}: ${replies.map((r, i) => `reply ${i + 1} ${threadStatusLabel(r.status, true).toLowerCase()}`).join(", ")}` : "";
+  const label = `${STATUS_LABEL[post.status]} post${ch ? ` for ${ch.name}` : ""} at ${format(when, "HH:mm")}${thread}: ${previewText(post.content)}`;
 
   if (compact) {
     return (
@@ -348,6 +364,7 @@ function PostCard({ post, onOpen, compact }: { post: Post; onOpen: () => void; c
         {ch && <PlatformMark provider={ch.provider} size={12} />}
         <span className="shrink-0 text-muted tabular-nums">{format(when, "HH:mm")}</span>
         <span className="min-w-0 flex-1 truncate">{previewText(post.content)}</span>
+        <ReplyDots replies={replies} />
       </button>
     );
   }
@@ -367,6 +384,7 @@ function PostCard({ post, onOpen, compact }: { post: Post; onOpen: () => void; c
           <StatusDot status={post.status} />
         </div>
         <p className="mt-1 truncate text-[12px] leading-[1.35]">{previewText(post.content)}</p>
+        <ReplyRows replies={replies} />
       </div>
       {thumb && <MediaThumb media={thumb} className="h-[34px] w-[34px] shrink-0 rounded-[4px] object-cover" />}
     </button>
@@ -375,7 +393,21 @@ function PostCard({ post, onOpen, compact }: { post: Post; onOpen: () => void; c
 
 // ---------------------------------------------------------------- month
 
-function MonthGrid({ from, to, month, posts, onCompose }: { from: Date; to: Date; month: Date; posts: Post[]; onCompose: (r: ComposerRequest) => void }) {
+function MonthGrid({
+  from,
+  to,
+  month,
+  posts,
+  replies,
+  onCompose,
+}: {
+  from: Date;
+  to: Date;
+  month: Date;
+  posts: Post[];
+  replies: Map<string, Post[]>;
+  onCompose: (r: ComposerRequest) => void;
+}) {
   const days: Date[] = [];
   for (let d = from; d < to; d = addDays(d, 1)) days.push(d);
   const rows = days.length / 7;
@@ -414,7 +446,7 @@ function MonthGrid({ from, to, month, posts, onCompose }: { from: Date; to: Date
                 )}
               </div>
               {list.slice(0, MAX).map((p) => (
-                <PostCard key={p.id} post={p} compact onOpen={() => onCompose({ postId: p.id })} />
+                <PostCard key={p.id} post={p} replies={replies.get(p.id)} compact onOpen={() => onCompose({ postId: p.id })} />
               ))}
               {list.length > MAX && <span className="px-1.5 text-[12px] text-muted">{list.length - MAX} more</span>}
             </div>
