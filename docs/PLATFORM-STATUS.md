@@ -139,3 +139,20 @@ Added 2026-12-10, ported from Postiz (`reference/postiz-app`, commit `820a02f0`)
 | Bluesky | None (public data, read from `public.api.bsky.app` without signing in, as Postiz does for posts) | Followers, following and posts as of now: `app.bsky.actor.getProfile` (`followersCount`, `followsCount`, `postsCount` from the `profileViewDetailed` lexicon; Postiz has no Bluesky channel statistics) | `app.bsky.feed.getPosts?uris=` likes, reposts, replies, quotes, bookmarks (Postiz `bluesky.provider.ts` 853-930) | The public AppView's rate limits; accounts on other servers (Postiz says the AppView indexes them) |
 | Mastodon | None: the pasted token already has read access (the setup asks for read and write). A token without it answers "needs permission" | Followers, following and posts as of now: `GET /api/v1/accounts/verify_credentials` (`followers_count`, `following_count`, `statuses_count`; Postiz has no Mastodon channel statistics) | `GET /api/v1/statuses/{id}` favourites, boosts, replies, quotes (Postiz `mastodon.provider.ts` 622-683; Postiz sends no token, Posta sends its token so followers-only posts work) | `quotes_count` on servers that have it; the 403 text for a token without read access |
 | LinkedIn | Not available | Not available: Postiz has no statistics for personal profiles, and its Page statistics (`linkedin.page.provider.ts` 361-620) need the organization permissions of the Community Management API, which LinkedIn grants only after a review. The Analytics screen says so | Not available, same reason | Whether a self-serve app could read anything about a member's own posts |
+
+## Posts on the platform
+
+Added 2026-12-10 (CONTRACT.md "Additions 0.18"). **Not run against any real platform**: checked only against stand-in servers (`crates/posta-core/tests/platform_posts.rs`). Listing is a read; a live edit is sent once, like a publish.
+
+| Platform | Listing your latest posts | Changing a live post's text | Needs a real account |
+|---|---|---|---|
+| Mastodon | Yes, with the pasted token's read access | Yes, Mastodon 3.5 or later; replies too | That an older server answers 404 (shown as "needs Mastodon 3.5"); 403 for a token without write access |
+| Bluesky | Yes, from the public AppView, no sign-in needed | No: the protocol has no edit | |
+| X | Yes, only when the person asks: X bills every read | No: the API has no edit | That `max_results` below 5 is refused (Posta asks for at least 5) |
+| LinkedIn | No: reading posts needs `r_member_social`, which LinkedIn gives only to approved partners | Yes, the first post (`w_member_social`, already granted); not comments | The escaping of `commentary` in a partial update, and that the sign-in's permission covers it |
+| Facebook Pages | Yes (`pages_read_engagement`, already asked for) | Yes, feed posts; not stories, videos, reels or comments | That the Page token may edit a message posted through the app |
+| Instagram (both sign-ins) | Yes, with the posting permissions | No: the API can't change a caption | |
+| Threads | Yes, with the posting permissions; reposts left out | No | |
+| TikTok | Only with the sign-in choice "analytics" (`video.list`) | No | |
+
+TikTok posts sent to the inbox, or published before TikTok gives them a public id, keep a provisional id; Posta asks TikTok's publish status again at growing intervals (2 minutes up to a day, about 4 days in all) and stores the public address when it appears, or stops. Private posts (only me, friends) never get one. **Needs a real account**: what the status answers once the person posts an inbox draft.

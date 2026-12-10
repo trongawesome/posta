@@ -484,6 +484,52 @@ Local API: serves the workspace open in the app only (`docs/HTTP-API.md`).
 
 Tests: `crates/posta-core/tests/workspaces.rs` (registry; isolation of channels, posts, settings and secrets; an old data folder as Default with unchanged files and keychain names; one scheduler per workspace; deleting removes only that workspace's keychain entries), unit tests in `workspace.rs` (delete refuses while sending, names-only index, hand-edited ids), `crates/posta-cli/tests/workspaces.rs`, `crates/posta-mcp/tests/stdio.rs` (`one_workspace_per_server`), `apps/desktop/src-tauri/tests/workspace_commands.rs`.
 
+## Additions 0.18: posts on the platform
+
+All additive. Code in `crates/posta-core/src/remote.rs`, the providers, `confirm.rs`, `scheduler.rs`. Migration `release_resolution` (appended; `ALTER TABLE posts ADD COLUMN resolve_next_at TEXT`, `resolve_tries INTEGER NOT NULL DEFAULT 0`, `resolve_state TEXT`).
+
+Provider (all methods have defaults, so other providers are unchanged):
+
+- `platform_posts() -> PlatformPostsInfo {available, reason?, permissions, option?, costNote?}` and `recent_posts(ctx, secrets, limit) -> Vec<RemotePost>`. `RemotePost {id, url, text, createdAt?, mediaThumb?, meta}`: `id` and `url` are what `publish` would have stored (Bluesky: the at:// URI, meta `{uri, cid}`). Every listing request is `Effect::Safe`. A listing permission is never added to the sign-in silently: `permissions` names what it needs beyond posting and `option` the optional sign-in choice that adds it; a channel connected without it answers `needsPermission`. `costNote` (X): every listing is billed, so it runs only on an explicit go-ahead.
+- `live_edit() -> LiveEditInfo {available, reason?, replies}` and `edit_live(ctx, secrets, release, &OutgoingPost)`. Requests use the new `Effect::Edit`, which follows the publish rules: never sent again after a 5xx, a broken connection or an unclear answer (`ProviderError::Unknown`), and a rate limit is a refusal.
+- `resolve_release(ctx, secrets, release, settings) -> ReleaseCheck {Resolved(Release), NotYet, Never(reason)}`. Default `Never`. A release whose `meta.provisional` is `true` (`providers::is_provisional`) has no public address yet.
+- `ProviderInfo` gains `platformPosts` and `liveEdit` (serde default, so older JSON still reads).
+
+| Platform | Listing | Live edit |
+|---|---|---|
+| Mastodon | `verify_credentials`, then `/api/v1/accounts/{id}/statuses` (no reblogs, no replies) | `PUT /api/v1/statuses/{id}` `{status}` (Mastodon 3.5+), replies too |
+| Bluesky | AppView `getAuthorFeed` `filter=posts_no_replies`, own posts only | No (no edit in the protocol) |
+| X | `/2/users/{id}/tweets` with media; billed, go-ahead needed | No (the API has no edit) |
+| LinkedIn | No (`r_member_social` is restricted to approved partners) | `POST /rest/posts/{urn}` `X-RestLi-Method: PARTIAL_UPDATE` `$set.commentary`; shares and ugcPosts, first post only |
+| Facebook Pages | `/{page}/published_posts` | `POST /{page}_{post}` `{message}`; feed posts only (not stories, videos, reels, comments) |
+| Instagram (both sign-ins) | `{ig-user}/media` | No (captions can't be changed through the API) |
+| Threads | `{user}/threads`, reposts left out | No |
+| TikTok | `POST /v2/video/list/`, needs `video.list` (sign-in choice `analytics`) | No |
+
+Posta (`remote.rs`):
+
+- `platform_posts(post_id, FindOptions {limit?, goAhead, refresh}) -> PlatformPostList {postId, channelId, provider, platform, status, reason?, permissions, option?, costNote?, posts: [PlatformPost], suggestion?, canLink, fetchedAt?}`. `status`: `ok`, `notAvailable`, `needsPermission`, `needsGoAhead`. `PlatformPost` = `RemotePost` + `{matches, linkedPostId?}`. Limit 1-100 (default 20). A listing is kept 15 minutes per channel (`refresh` reads again; a kept listing needs no go-ahead). `matches`: the first 40 characters of the text agree (spaces, case and links ignored; at least 4) and, for a `needs_review` post, it was made no earlier than 2 minutes before the last attempt started. `suggestion` is set only when exactly one unlinked post matches and the post can be linked. Reading never changes the post. A signed-out channel is refreshed once, then marked for reconnecting.
+- `link_summary(post_id, remote_id)` and `link_platform_post(post_id, remote_id) -> Post`: records the post as the one already on the platform. Allowed for `draft`, `scheduled` (not handed to the platform's own scheduler), `failed`, `needs_review`, and `published` only while its id is provisional. The remote post must be in the listing (kept or read again up to 100); one already linked to another post is refused. The update is guarded (`claim_owner IS NULL`, `handed_off = 0`, status unchanged), so a post being sent is never linked. Sets `status = published`, `release_id`, `release_url`, `published_at` (the platform's time), clears the error, gives the next reply its `publish_at` (its wait from now), writes a jobs row `linked`, detaches it from a series and sends the `post.published` webhook. Nothing is sent to the platform.
+- `mark_not_published(post_id, Draft | Scheduled, publish_at?)`: "it did not go out", only for `needs_review`; the same path and checks as `update_post` (the thread follows), then a jobs row `not_sent`.
+- `edit_live_post(post_id, content) -> Post`: only `published`, a release that is not provisional, the platform's `liveEdit`, and replies only where `replies` is true. The text is converted and length-checked as for publishing. One request; on an unclear answer a jobs row `edit_unknown` and an error saying the change was not sent again. On success the stored content changes and a jobs row `edited` is written.
+- `release_status(post_id) -> ReleaseStatus {provisional, state?, tries, nextCheckAt?}`.
+
+TikTok provisional ids (Postiz `resolveReleaseId`): when the status check finds a post sent to the inbox (`SEND_TO_USER_INBOX`) or complete without a public id, the release keeps the publish id with `provisional: true` and the scheduler's `finish` starts checks (`resolve_state = pending`). `SchedulerConfig.release_checks` (default 2, 10, 30, 60, 180, 360, 720, 1440, 1440, 1440 minutes, about 4 days in all) are the waits; `check_releases` claims a due row (compare-and-set on `resolve_next_at`), asks `resolve_release` (a status read, `Effect::Safe`), and stores the public id and address (guarded on the old `release_id`, jobs row `resolved`), waits for the next try, or ends `gave_up` / `unavailable` (private posts: `SELF_ONLY`, friends only). Nothing is ever sent again.
+
+Confirmation (`confirm.rs`, one rule each): `for_link(post, platform, url, repliesFollow)`, `for_live_edit(platform, url)` and `for_paid_read(note)` always ask. "It did not go out" uses `for_post_edit`.
+
+Tauri commands (`{args}`): `platform_posts {id, goAhead, refresh}`, `link_platform_post {id, remoteId}`, `mark_not_published {id, status, publishAt?}`, `edit_live_post {id, content}`. The app asks in its own words before each change.
+
+MCP: `find_platform_posts {id, limit?, refresh?, confirmationToken?}` (read-only; a token only for a billed read), `link_platform_post {id, remoteId, confirmationToken}` (always), `mark_post_not_sent {id, status, publishAt?, confirmationToken?}` (post-edit rule), `edit_live_post {id, content, confirmationToken}` (always; destructive hint).
+
+CLI: `posta post find <id> [--limit N] [--refresh] [--go-ahead]`, `posta post link <id> --remote <remote id>`, `posta post not-sent <id> [--at TIME]`, `posta post edit-live <id> --text TEXT`.
+
+Local API: `GET /v1/posts/{id}/platform-posts`, `POST /v1/posts/{id}/link`, `/not-sent`, `/edit-live` (`docs/HTTP-API.md`). Provider errors (`provider_*`) now answer `502`.
+
+Desktop: `components/PlatformPosts.tsx`. In the composer, a post needing review lists the platform's latest posts at once (not on X) with "We found this post on <platform>. Is this it?" and "It didn't go out"; drafts, scheduled and failed posts offer "Find it on <platform>". A published post on Mastodon, LinkedIn or Facebook has "Edit live post" (a dialog, then a second "Yes, update" step). Attempt log outcomes `linked`, `not_sent`, `edited`, `edit_unknown`, `resolved`.
+
+Tests: `crates/posta-core/tests/platform_posts.rs` (stand-in servers for every platform: listing, refusals, live edits, TikTok ids resolved and given up; every server refuses publish requests with `expect(0)`), `tests/remote_posts.rs` (match suggestion, link, did not go out, edit refusals, a post being sent is never linked), `confirm.rs` unit tests, `tests/automation.rs` (`the_api_finds_links_and_edits_posts_on_the_platform_behind_confirmation`), `posta-mcp/tests/stdio.rs` (`posts_on_the_platform_over_stdio`), `posta-cli/tests/e2e.rs` (`posts_on_the_platform_from_the_cli`).
+
 ## Desktop: interface languages
 
 Desktop app only; no core, Tauri command, CLI or MCP change. Code in `apps/desktop/src/i18n/`; how to translate in `docs/TRANSLATING.md`.

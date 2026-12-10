@@ -74,6 +74,40 @@ pub struct ResolveLateArgs {
     pub action: LateAction,
 }
 
+/// `platform_posts` (core 0.18). `goAhead`: the person asked, on a
+/// platform that charges for reads.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlatformPostsArgs {
+    pub id: String,
+    #[serde(default)]
+    pub go_ahead: bool,
+    #[serde(default)]
+    pub refresh: bool,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LinkPlatformPostArgs {
+    pub id: String,
+    pub remote_id: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MarkNotPublishedArgs {
+    pub id: String,
+    pub status: PostStatus,
+    #[serde(default)]
+    pub publish_at: Option<DateTime<Utc>>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct EditLivePostArgs {
+    pub id: String,
+    pub content: String,
+}
+
 #[derive(Debug, Clone, Deserialize)]
 pub struct SetLateWindowArgs {
     pub minutes: i64,
@@ -365,6 +399,38 @@ pub mod ops {
 
     pub async fn resolve_late(p: &Posta, a: ResolveLateArgs) -> CmdResult<Post> {
         p.resolve_late(&a.id, a.action).await.map_err(message)
+    }
+
+    pub async fn platform_posts(
+        p: &Posta,
+        a: PlatformPostsArgs,
+    ) -> CmdResult<posta_core::PlatformPostList> {
+        p.platform_posts(
+            &a.id,
+            posta_core::FindOptions {
+                limit: None,
+                go_ahead: a.go_ahead,
+                refresh: a.refresh,
+            },
+        )
+        .await
+        .map_err(message)
+    }
+
+    pub async fn link_platform_post(p: &Posta, a: LinkPlatformPostArgs) -> CmdResult<Post> {
+        p.link_platform_post(&a.id, &a.remote_id)
+            .await
+            .map_err(message)
+    }
+
+    pub async fn mark_not_published(p: &Posta, a: MarkNotPublishedArgs) -> CmdResult<Post> {
+        p.mark_not_published(&a.id, a.status, a.publish_at)
+            .await
+            .map_err(message)
+    }
+
+    pub async fn edit_live_post(p: &Posta, a: EditLivePostArgs) -> CmdResult<Post> {
+        p.edit_live_post(&a.id, &a.content).await.map_err(message)
     }
 
     pub async fn late_window_minutes(p: &Posta) -> CmdResult<i64> {
@@ -712,6 +778,35 @@ pub async fn late_posts(posta: State<'_, Posta>, args: NoArgs) -> CmdResult<Vec<
 #[tauri::command]
 pub async fn resolve_late(posta: State<'_, Posta>, args: ResolveLateArgs) -> CmdResult<Post> {
     ops::resolve_late(&posta, args).await
+}
+
+#[tauri::command]
+pub async fn platform_posts(
+    posta: State<'_, Posta>,
+    args: PlatformPostsArgs,
+) -> CmdResult<posta_core::PlatformPostList> {
+    ops::platform_posts(&posta, args).await
+}
+
+#[tauri::command]
+pub async fn link_platform_post(
+    posta: State<'_, Posta>,
+    args: LinkPlatformPostArgs,
+) -> CmdResult<Post> {
+    ops::link_platform_post(&posta, args).await
+}
+
+#[tauri::command]
+pub async fn mark_not_published(
+    posta: State<'_, Posta>,
+    args: MarkNotPublishedArgs,
+) -> CmdResult<Post> {
+    ops::mark_not_published(&posta, args).await
+}
+
+#[tauri::command]
+pub async fn edit_live_post(posta: State<'_, Posta>, args: EditLivePostArgs) -> CmdResult<Post> {
+    ops::edit_live_post(&posta, args).await
 }
 
 #[tauri::command]

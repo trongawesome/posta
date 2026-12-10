@@ -64,7 +64,8 @@ Changes follow the same rules as the MCP tools:
   token only after they agree.
 - Posts that will publish are checked against every channel's rules first;
   every problem is returned (`400 invalid` with `problems`), nothing saved.
-- Published posts and posts being sent can't be changed (`409 cannot_change`).
+- Published posts and posts being sent can't be changed (`409 cannot_change`),
+  except a published post's text through `edit-live`, which is always confirmed.
 - Request bodies are at most 1 MB of JSON (100 MB for media). Unknown fields
   are refused, not ignored.
 - Media from a web address never fetches this computer or a private network
@@ -87,6 +88,7 @@ Every error is JSON:
 | 404 | `not_found` |
 | 409 | `confirm_required`, `cannot_change` |
 | 413 | `too_large` |
+| 502 | `provider_*`: the platform refused or could not be reached (listing, live edit) |
 | 500 | anything else (`keychain`, `file`, `database`, …) |
 | 503 | `busy`: more than 32 connections are open; try again in a moment |
 
@@ -212,6 +214,49 @@ only Posta's record; it stays on the platform.
 ```sh
 curl -X DELETE -H "Authorization: Bearer $POSTA_KEY" "$POSTA/v1/posts/$ID"   # 409, with a token
 curl -X DELETE -H "Authorization: Bearer $POSTA_KEY" "$POSTA/v1/posts/$ID?confirmationToken=$TOKEN"
+```
+
+### `GET /v1/posts/{id}/platform-posts`
+
+The latest posts of the post's account on its platform, newest first
+(reads only; nothing changes). Query: `limit` (1-100, default 20),
+`refresh=true` (read again; a listing is otherwise kept 15 minutes),
+`goAhead=true` (needed on X, which bills every read: without it the answer
+is `status: "needsGoAhead"` with the cost note and no read is made).
+Answers a `PlatformPostList` (`docs/CONTRACT.md`, Additions 0.18):
+`status` (`ok`, `notAvailable`, `needsPermission`, `needsGoAhead`),
+`posts` (`id`, `url`, `text`, `createdAt`, `mediaThumb`, `matches`,
+`linkedPostId`), `suggestion` (the one post that looks like this one) and
+`canLink`.
+
+### `POST /v1/posts/{id}/link`
+
+Records that the post is the one already on the platform with
+`{"remoteId": "…"}` (an `id` from the listing). The post becomes published
+with that address; nothing is sent, and replies in its thread go out after
+their wait. Always needs a confirmation token. Not for a post being sent or
+handed to the platform's own scheduler, nor for a remote post already linked
+to another post.
+
+### `POST /v1/posts/{id}/not-sent`
+
+"It did not go out", for a post needing review: `{"status": "draft"}` or
+`{"status": "scheduled", "publishAt": "…"}`. Confirmed under the same rules
+as `PATCH` (scheduling again needs a token).
+
+### `POST /v1/posts/{id}/edit-live`
+
+Changes the text of a published post on the platform:
+`{"content": "…"}`. Mastodon (3.5 or later, replies too), LinkedIn (the
+first post) and Facebook Page feed posts; other platforms answer
+`400 invalid` with the reason. Always needs a confirmation token. It is sent
+once: when the platform's answer is unclear the error says so and it is
+not sent again.
+
+```sh
+curl -H "Authorization: Bearer $POSTA_KEY" "$POSTA/v1/posts/$ID/platform-posts"
+curl -X POST -H "Authorization: Bearer $POSTA_KEY" -H "Content-Type: application/json" \
+  -d '{"remoteId":"110"}' $POSTA/v1/posts/$ID/link        # 409, with a token
 ```
 
 ### `POST /v1/media`

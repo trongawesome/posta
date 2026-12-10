@@ -38,6 +38,7 @@ import type {
   PostSet,
   PostSetInput,
   PostStatus,
+  PlatformPostList,
   ProviderInfo,
   Repeat,
   SchedulerStatus,
@@ -132,6 +133,15 @@ export const setLateWindowMinutes = (minutes: number): Promise<void> => call("se
 export const setChannelDisabled = (id: string, disabled: boolean): Promise<Channel> => call("set_channel_disabled", { id, disabled });
 /** The send attempts recorded for a post, oldest first. */
 export const attempts = (postId: string): Promise<Attempt[]> => call("attempts", { id: postId });
+/** The account's latest posts on the post's platform (reads only). goAhead: the person asked, on a platform that charges for reads. */
+export const platformPosts = (id: string, opts: { goAhead?: boolean; refresh?: boolean } = {}): Promise<PlatformPostList> =>
+  call("platform_posts", { id, goAhead: opts.goAhead ?? false, refresh: opts.refresh ?? false });
+/** Records the post as the one already on the platform (nothing is sent). Ask the person first. */
+export const linkPlatformPost = (id: string, remoteId: string): Promise<Post> => call("link_platform_post", { id, remoteId });
+/** "It did not go out": a needs_review post back to a draft. */
+export const markNotPublished = (id: string): Promise<Post> => call("mark_not_published", { id, status: "draft", publishAt: null });
+/** Changes the text of a published post on the platform (sent once). Ask the person first. */
+export const editLivePost = (id: string, content: string): Promise<Post> => call("edit_live_post", { id, content });
 
 // ---------------------------------------------------------------- browser sign-in (posta-core 0.2)
 

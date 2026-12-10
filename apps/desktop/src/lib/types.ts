@@ -92,6 +92,64 @@ export interface ProviderInfo {
   mentionHint?: string;
   /** How a mention is written in the text sent: handle (@id), linkedin (@[Name](urn:li:organization:id)), discord; absent: @Name. */
   mentionFormat?: "handle" | "linkedin" | "discord";
+  /** Whether Posta can list the account's posts on the platform (core 0.18). */
+  platformPosts?: PlatformPostsInfo;
+  /** Whether the text of a published post can be changed there (core 0.18). */
+  liveEdit?: LiveEditInfo;
+}
+
+export interface PlatformPostsInfo {
+  available: boolean;
+  /** Why not, as a sentence (English, from the core). */
+  reason?: string | null;
+  /** Permissions the listing needs besides posting's. */
+  permissions: string[];
+  /** The sign-in choice that adds them. */
+  option?: string | null;
+  /** Set when every listing costs money (X): list only when the person asks. */
+  costNote?: string | null;
+}
+
+export interface LiveEditInfo {
+  available: boolean;
+  reason?: string | null;
+  /** Thread replies can be changed too. */
+  replies: boolean;
+}
+
+/** One post on the platform (platform_posts). */
+export interface PlatformPost {
+  id: string;
+  url: string;
+  /** Plain text. */
+  text: string;
+  createdAt?: string | null;
+  mediaThumb?: string | null;
+  /** Starts like this post and was made after the last attempt. */
+  matches: boolean;
+  /** The Posta post it is already linked to. */
+  linkedPostId?: string | null;
+}
+
+export type PlatformPostsStatus = "ok" | "notAvailable" | "needsPermission" | "needsGoAhead";
+
+/** The account's latest posts on the platform of a post's channel. */
+export interface PlatformPostList {
+  postId: string;
+  channelId: string;
+  provider: string;
+  platform: string;
+  status: PlatformPostsStatus;
+  reason?: string | null;
+  permissions: string[];
+  option?: string | null;
+  costNote?: string | null;
+  posts: PlatformPost[];
+  /** The id of the one post that looks like this one. Never linked without a yes. */
+  suggestion?: string | null;
+  /** This post's status lets it be linked. */
+  canLink: boolean;
+  fetchedAt?: string | null;
 }
 
 /** An account that can be mentioned. `id` goes into data-mention-id. */

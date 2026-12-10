@@ -12,7 +12,7 @@
 
 import { addDays, setHours, setMinutes, startOfWeek, subDays, subHours } from "date-fns";
 import { PostaError } from "./errors";
-import { countStored } from "./text";
+import { countStored, previewText } from "./text";
 import type {
   AccountOption,
   AnalyticsMetric,
@@ -35,6 +35,7 @@ import type {
   MentionSearch,
   NewPost,
   Page,
+  PlatformPostList,
   Post,
   PostAnalytics,
   PostFamily,
@@ -521,6 +522,21 @@ let channels: Channel[] = emptyStart
       // A second X account, so other accounts can repost (plugs, 0.16).
       newChannel({ id: uuid(), provider: "x", name: "Lindqvist Studio", username: "lindqvist_studio", avatarUrl: null, disabled: false, needsReconnect: false, createdAt: iso(subDays(now, 8)), customerId: studioGroup }),
     ];
+
+// Posts on the platform (core 0.18): what each platform allows, as in the core.
+for (const p of providers) {
+  p.platformPosts =
+    p.id === "linkedin"
+      ? { available: false, reason: "LinkedIn lets only apps it has approved read your posts, so Posta can't list them. Open the post on LinkedIn and copy its address instead", permissions: ["r_member_social"] }
+      : p.id === "tiktok"
+        ? { available: true, permissions: ["video.list"], option: "analytics" }
+        : p.id === "x"
+          ? { available: true, permissions: [], costNote: "X charges your developer app for every read. Listing your latest posts is one read" }
+          : { available: true, permissions: [] };
+  p.liveEdit = ["mastodon", "linkedin", "facebook", "mock"].includes(p.id)
+    ? { available: true, replies: p.id === "mastodon" || p.id === "mock" }
+    : { available: false, reason: `${p.name} doesn't let apps change a post after it is published`, replies: false };
+}
 
 const infoOf = (provider: string) => providers.find((p) => p.id === provider);
 
@@ -1533,6 +1549,70 @@ export const mock = {
     ch.disabled = args.disabled;
     if (!args.disabled) setTimeout(schedulerTick, 1_500);
     return structuredClone(ch);
+  },
+
+  async platform_posts(args: { id: string; goAhead?: boolean; refresh?: boolean }): Promise<PlatformPostList> {
+    await delay(500);
+    const post = requirePost(args.id);
+    const ch = requireChannel(post.channelId);
+    const info = infoOf(ch.provider)!;
+    const pp = info.platformPosts ?? { available: false, permissions: [] };
+    const canLink = post.status !== "publishing" && !(post.status === "published" && post.releaseUrl);
+    const base: PlatformPostList = { postId: post.id, channelId: ch.id, provider: ch.provider, platform: info.name, status: "ok", permissions: pp.permissions, option: pp.option, costNote: pp.costNote, posts: [], canLink };
+    if (!pp.available) return { ...base, status: "notAvailable", reason: pp.reason };
+    if (pp.costNote && !args.goAhead) return { ...base, status: "needsGoAhead", reason: `${info.name} charges for reading your posts, so Posta looks only when you ask` };
+    const at = (p: Post) => p.publishedAt ?? p.publishAt ?? p.createdAt;
+    const remote = posts
+      .filter((p) => p.channelId === ch.id && !p.parentId && (p.status === "published" || p.id === post.id))
+      .sort((a, b) => at(b).localeCompare(at(a)))
+      .slice(0, 20)
+      .map((p) => {
+        const rid = `${ch.provider}-${p.id.slice(0, 8)}`;
+        return {
+          id: rid,
+          url: p.status === "published" && p.releaseUrl ? p.releaseUrl : `https://example.com/${rid}`,
+          text: previewText(p.content),
+          createdAt: p.status === "published" ? at(p) : iso(new Date(new Date(at(p)).getTime() + 60_000)),
+          mediaThumb: null,
+          matches: p.id === post.id,
+          linkedPostId: p.status === "published" ? p.id : null,
+        };
+      });
+    const own = remote.find((r) => r.matches);
+    return { ...base, posts: remote, suggestion: canLink && own ? own.id : null, fetchedAt: iso(new Date()) };
+  },
+
+  async link_platform_post(args: { id: string; remoteId: string }): Promise<Post> {
+    await delay(300);
+    const p = requirePost(args.id);
+    if (p.status === "publishing") throw new PostaError("invalid", "Posta is sending this post right now. Wait until it is done");
+    const stamp = iso(new Date());
+    Object.assign(p, { status: "published", publishedAt: stamp, releaseUrl: `https://example.com/${args.remoteId}`, error: null, updatedAt: stamp });
+    attemptLog.set(p.id, [...(attemptLog.get(p.id) ?? []), { attempt: (attemptLog.get(p.id)?.length ?? 0) + 1, outcome: "linked", message: `Connected by hand to https://example.com/${args.remoteId}. Posta did not send anything` }]);
+    changed();
+    return structuredClone(p);
+  },
+
+  async mark_not_published(args: { id: string; status: "draft" | "scheduled"; publishAt?: string | null }): Promise<Post> {
+    await delay(200);
+    const p = requirePost(args.id);
+    if (p.status !== "needs_review") throw new PostaError("invalid", `Only a post waiting for review can be marked as not published (this one is ${p.status})`);
+    for (const id of [p.id, ...descendants(p.id)]) Object.assign(requirePost(id), { status: args.status, error: null, publishAt: args.publishAt ?? requirePost(id).publishAt, updatedAt: iso(new Date()) });
+    attemptLog.set(p.id, [...(attemptLog.get(p.id) ?? []), { attempt: attemptLog.get(p.id)?.length ?? 0, outcome: "not_sent", message: `Marked by hand as not published; now ${args.status}` }]);
+    changed();
+    return structuredClone(p);
+  },
+
+  async edit_live_post(args: { id: string; content: string }): Promise<Post> {
+    await delay(600);
+    const p = requirePost(args.id);
+    const info = infoOf(requireChannel(p.channelId).provider)!;
+    if (!info.liveEdit?.available) throw new PostaError("invalid", info.liveEdit?.reason ?? `${info.name} doesn't let apps change a post after it is published`);
+    if (p.status !== "published") throw new PostaError("invalid", `Only a published post can be changed on ${info.name} (this one is ${p.status})`);
+    Object.assign(p, { content: args.content, updatedAt: iso(new Date()) });
+    attemptLog.set(p.id, [...(attemptLog.get(p.id) ?? []), { attempt: attemptLog.get(p.id)?.length ?? 1, outcome: "edited", message: `Changed the text of the live post on ${info.name}` }]);
+    changed();
+    return structuredClone(p);
   },
 
   async attempts(args: { id: string }): Promise<Attempt[]> {

@@ -18,8 +18,8 @@ Version 1 scope, decided 2026-12-10: everything that works locally or with a key
 | Tags with colours | Done | Small | |
 | Alt text and video thumbnail per media item | Done | Small | Alt text to Bluesky, Mastodon, Threads, Instagram and LinkedIn pictures; covers to Instagram (picture or frame) and TikTok (frame). Not X or Facebook: Postiz sends neither, so the API shape is unconfirmed |
 | Merge a thread into one post | Done | Small | Preview first, Undo in the toast. Postiz's merge dialog is unused there, so the design is Posta's |
-| Update a published post's details | Queued | Small | Posta refuses to edit published posts. Postiz does this through its "missing content" flow, which needs each platform to list its recent posts: not small |
-| Connect a post published outside Posta | Queued | Small | Same Postiz flow (`missing()` per provider, then `updateReleaseId`); left for a pass that adds that listing per platform |
+| Update a published post's details | Partly | Small | Done (0.18) where the platform's API allows it: the text on Mastodon (3.5+, replies too), LinkedIn (the first post) and Facebook Page feed posts. Refused, with the reason, on X, Bluesky, Instagram, Threads and TikTok, whose APIs have no edit. Text only (not media or settings); always confirmed; sent once. Not run live |
+| Connect a post published outside Posta | Done | Small | 0.18. The latest posts on the platform, with the matching one suggested for a post needing review; the person says yes, then Posta marks it published with that address (nothing sent). "It didn't go out" turns it back into a draft or schedules it again. Not LinkedIn (reading posts needs a partner-only permission); X only when asked (billed reads); TikTok with the "analytics" sign-in choice. Not run live |
 | AI writing assistant | Done | Medium | Your own Anthropic key, or any OpenAI-compatible service (OpenAI, Ollama). Settings → AI; guide in docs/guides/ai-key.md |
 | AI post generator | Done | Medium | One draft per platform, sized to its limit |
 | AI "split into a thread" | Done | Small | Keeps the exact wording; Posta re-splits locally when the AI changes words or overshoots |
@@ -39,7 +39,7 @@ Version 1 scope, decided 2026-12-10: everything that works locally or with a key
 | Facebook | Stories, background presets, AI label | Done (0.15). Photo and video stories (video needs a storage bucket), the 74 Postiz backgrounds for short text-only posts (dropped if Facebook refuses one), "Made with AI". Stories and labelled posts are sent from this computer, not handed to Facebook's scheduler. Not run live | Small |
 | Instagram | Collaborators, trial reels, AI label | Done (0.15), for both sign-in methods. Not run live | Small |
 | Instagram | Audio selection | Queued. Postiz finds music with an `ig_audio` search that works only through Facebook Login, and neither codebase shows which permission it needs; it also needs a search picker the settings don't have | Medium |
-| TikTok | Finding a post TikTok published without telling us | Queued. Postiz rewrites a published post's stored id afterwards (`resolveReleaseId`, called from its posts service); that needs a step in the core scheduler, not only in the TikTok provider | Small |
+| TikTok | Finding a post TikTok published without telling us | Done (0.18). A scheduler step asks TikTok's publish status again at growing intervals (10 tries, about 4 days) and stores the public address when it appears; gives up after that, and at once for private posts. Not run live | Small |
 | Mastodon | Sign-in per instance in place of a pasted token | Queued. It registers an app on the person's server before the sign-in page opens (Postiz `externalUrl`); Posta's connect flow and Channels setup screen have no step for that yet, so it needs core and UI work beyond the provider | Small |
 | TikTok for Business | Whole provider | Later | Medium |
 
