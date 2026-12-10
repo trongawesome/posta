@@ -1,0 +1,741 @@
+//! X (Twitter), ported from Postiz's `x.provider.ts`.
+//!
+//! Postiz signs in with OAuth 1.0a (twitter-api-v2 and an app secret). Posta
+//! is a desktop app with no secret to keep, so it uses OAuth 2.0 with PKCE as
+//! a public client ("Native App" on X), with the redirect on a fixed,
+//! pre-registered loopback port (`docs/PLATFORM-RULES.md`). Everything else
+//! follows Postiz: the same requests to `POST /2/tweets`, the same chunked
+//! video upload, the same media processing wait and the same error texts
+//! (`handleErrors`).
+//!
+//! Endpoints, checked against docs.x.com on 2026-12-10 (see the report of
+//! the change for what could not be checked):
+//!
+//! | Request | Use |
+//! |---|---|
+//! | `GET https://x.com/i/oauth2/authorize` | browser sign-in (PKCE S256) |
+//! | `POST /2/oauth2/token` (form, `client_id` in the body) | code exchange and refresh |
+//! | `GET /2/users/me?user.fields=...` | the signed-in account |
+//! | `POST /2/media/upload` (multipart `media`, `media_category`) | pictures and GIFs in one request |
+//! | `POST /2/media/upload/initialize` (JSON) | start a video upload |
+//! | `POST /2/media/upload/{id}/append` (multipart `segment_index`, `media`) | one video chunk |
+//! | `POST /2/media/upload/{id}/finalize` | end a video upload |
+//! | `GET /2/media/upload?command=STATUS&media_id=` | video processing state |
+//! | `POST /2/tweets` (JSON) | publish a post or a reply |
+//!
+//! Videos that X still processes after the upload make the post `Pending`:
+//! the scheduler polls `check_status` until every video is ready, then
+//! `finalize` creates the post (Postiz `postPending` / `checkPostStatus` /
+//! `finalizePost`).
+
+use std::sync::Arc;
+
+use async_trait::async_trait;
+use reqwest::multipart::{Form, Part};
+use serde_json::{Map, Value, json};
+
+use super::http::{Classified, Effect, HttpClient};
+use super::{
+    AccountDetails, Connected, Editor, MediaFile, MentionFormat, OutgoingPost, PendingCheck,
+    Provider, ProviderContext, ProviderEnv, ProviderError, PublishResult, Release, ReplyTo,
+    Secrets,
+};
+use crate::oauth::{self, AppCredentials, OAuthSpec, Pkce, RedirectStyle, TokenSet};
+use crate::types::{FieldKind, FieldSpec, ProviderInfo, SettingField, SettingKind};
+
+pub const ID: &str = "x";
+/// The port registered as the callback in the X developer app
+/// (`http://127.0.0.1:8723/callback`).
+pub const REDIRECT_PORT: u16 = 8723;
+/// Weighted characters of a post (Postiz `maxLength`, x.provider.ts:94-106).
+pub const MAX_WEIGHTED: i64 = 280;
+/// Weighted characters with the "Verified" (X Premium) setting on. Postiz
+/// uses 4000 (x.provider.ts:105).
+pub const MAX_WEIGHTED_PREMIUM: i64 = 4000;
+/// Video upload chunk size, as Postiz (x.provider.ts:587).
+pub const CHUNK_SIZE: usize = 1024 * 1024;
+/// Scopes asked at sign-in: post (`tweet.write`, which the create endpoint
+/// lists with `tweet.read` and `users.read`), upload media (`media`, the
+/// current name of `media.write`), and keep the sign-in (`offline.access`).
+pub const SCOPES: &[&str] = &[
+    "tweet.read",
+    "tweet.write",
+    "users.read",
+    "media",
+    "offline.access",
+];
+
+/// The "who can reply" choices (Postiz `XDto.who_can_reply_post`).
+const REPLY_CHOICES: &[(&str, &str)] = &[
+    ("everyone", "Everyone"),
+    ("following", "Accounts you follow"),
+    ("mentionedUsers", "Only accounts you mention"),
+    ("subscribers", "Your subscribers"),
+    ("verified", "Verified accounts"),
+];
+
+const IMAGE_TYPES: &[&str] = &["image/jpeg", "image/png", "image/gif", "image/webp"];
+const VIDEO_TYPES: &[&str] = &["video/mp4", "video/quicktime"];
+const COMMUNITY_PREFIX: &str = "https://x.com/i/communities/";
+
+pub struct X {
+    http: HttpClient,
+    /// `https://api.x.com`
+    api: String,
+    /// `https://x.com`
+    auth: String,
+    redirect: RedirectStyle,
+}
+
+pub fn register(env: &ProviderEnv) -> Option<Arc<dyn Provider>> {
+    Some(Arc::new(X::new(
+        env.http.clone(),
+        "https://api.x.com",
+        "https://x.com",
+    )))
+}
+
+impl X {
+    /// `api` serves `/2/...`, `auth` serves `/i/oauth2/authorize`.
+    pub fn new(http: HttpClient, api: &str, auth: &str) -> Self {
+        Self {
+            http,
+            api: api.trim_end_matches('/').into(),
+            auth: auth.trim_end_matches('/').into(),
+            redirect: RedirectStyle::LoopbackFixed {
+                host: "127.0.0.1".into(),
+                port: REDIRECT_PORT,
+                path: "/callback".into(),
+            },
+        }
+    }
+
+    /// Another redirect (tests use a free port instead of 8723).
+    pub fn with_redirect(mut self, r: RedirectStyle) -> Self {
+        self.redirect = r;
+        self
+    }
+
+    fn spec(&self) -> OAuthSpec {
+        OAuthSpec::new(
+            &format!("{}/i/oauth2/authorize", self.auth),
+            &format!("{}/2/oauth2/token", self.api),
+            SCOPES,
+            Pkce::S256,
+            self.redirect.clone(),
+        )
+    }
+
+    /// The signed-in account (Postiz `authenticate`, x.provider.ts:493-503,
+    /// same `user.fields`).
+    async fn me(&self, token: &str) -> Result<Value, ProviderError> {
+        let url = format!("{}/2/users/me", self.api);
+        let v: Value = self
+            .http
+            .send_json(Effect::Safe, classify, |c| {
+                c.get(&url).bearer_auth(token).query(&[(
+                    "user.fields",
+                    "username,verified,verified_type,profile_image_url,name",
+                )])
+            })
+            .await?;
+        Ok(v["data"].clone())
+    }
+
+    /// Uploads one file. Pictures go in one request, videos in chunks.
+    async fn upload(
+        &self,
+        ctx: &ProviderContext,
+        token: &str,
+        m: &MediaFile,
+    ) -> Result<Uploaded, ProviderError> {
+        let bytes = ctx.media_bytes(m).await?;
+        if is_video(m) {
+            return self.upload_video(token, &m.mime, bytes).await;
+        }
+        // Postiz re-encodes every picture as a GIF of width 1000 with sharp
+        // (x.provider.ts:763-775); Posta sends the file as it is.
+        let category = if m.mime == "image/gif" {
+            "tweet_gif"
+        } else {
+            "tweet_image"
+        };
+        let url = format!("{}/2/media/upload", self.api);
+        let mime = m.mime.clone();
+        let v: Value = self
+            .http
+            .send_json(Effect::Safe, classify, |c| {
+                let form = Form::new()
+                    .text("media_category", category)
+                    .part("media", media_part(bytes.clone(), &mime));
+                c.post(&url).bearer_auth(token).multipart(form)
+            })
+            .await?;
+        uploaded(&v)
+    }
+
+    /// INIT, APPEND per 1 MB, FINALIZE (Postiz `uploadVideoInChunks`,
+    /// x.provider.ts:589-656).
+    async fn upload_video(
+        &self,
+        token: &str,
+        mime: &str,
+        bytes: Vec<u8>,
+    ) -> Result<Uploaded, ProviderError> {
+        let url = format!("{}/2/media/upload/initialize", self.api);
+        let init = json!({
+            "media_type": mime,
+            "total_bytes": bytes.len(),
+            "media_category": "tweet_video",
+        });
+        let v: Value = self
+            .http
+            .send_json(Effect::Safe, classify, |c| {
+                c.post(&url).bearer_auth(token).json(&init)
+            })
+            .await?;
+        let id = v["data"]["id"]
+            .as_str()
+            .ok_or_else(|| {
+                ProviderError::BadBody("X did not start the video upload (no media id)".into())
+            })?
+            .to_string();
+
+        let url = format!("{}/2/media/upload/{id}/append", self.api);
+        for (i, chunk) in bytes.chunks(CHUNK_SIZE).enumerate() {
+            self.http
+                .send(Effect::Safe, classify, |c| {
+                    let form = Form::new()
+                        .text("segment_index", i.to_string())
+                        .part("media", media_part(chunk.to_vec(), "application/octet-stream"));
+                    c.post(&url).bearer_auth(token).multipart(form)
+                })
+                .await?;
+        }
+
+        let url = format!("{}/2/media/upload/{id}/finalize", self.api);
+        let v: Value = self
+            .http
+            .send_json(Effect::Safe, classify, |c| c.post(&url).bearer_auth(token))
+            .await?;
+        let mut up = uploaded(&v)?;
+        up.id = id;
+        Ok(up)
+    }
+
+    /// One STATUS read (Postiz `mediaProcessingStatus`, x.provider.ts:661-674).
+    async fn media_status(&self, token: &str, id: &str) -> Result<Value, ProviderError> {
+        let url = format!("{}/2/media/upload", self.api);
+        let v: Value = self
+            .http
+            .send_json(Effect::Safe, classify, |c| {
+                c.get(&url)
+                    .bearer_auth(token)
+                    .query(&[("command", "STATUS"), ("media_id", id)])
+            })
+            .await?;
+        Ok(v["data"]["processing_info"].clone())
+    }
+
+    /// `POST /2/tweets` (Postiz `finalizePost`, x.provider.ts:1323-1366).
+    async fn tweet(
+        &self,
+        token: &str,
+        body: &Value,
+        username: &str,
+    ) -> Result<Release, ProviderError> {
+        let url = format!("{}/2/tweets", self.api);
+        let v: Value = self
+            .http
+            .send_json(Effect::Publish, classify, |c| {
+                c.post(&url).bearer_auth(token).json(body)
+            })
+            .await?;
+        let Some(id) = v["data"]["id"].as_str() else {
+            if let Some(e) = v["errors"].as_array().and_then(|a| a.first()) {
+                let msg = e["detail"]
+                    .as_str()
+                    .or(e["message"].as_str())
+                    .unwrap_or("X refused the post");
+                return Err(ProviderError::BadBody(msg.into()));
+            }
+            return Err(ProviderError::Unknown(
+                "X accepted the post but returned no id".into(),
+            ));
+        };
+        Ok(Release {
+            id: id.into(),
+            url: format!("https://x.com/{username}/status/{id}"),
+            meta: Value::Null,
+        })
+    }
+
+    async fn create(
+        &self,
+        ctx: &ProviderContext,
+        secrets: &Secrets,
+        post: &OutgoingPost,
+        reply_to: Option<&ReplyTo>,
+    ) -> Result<PublishResult, ProviderError> {
+        let token = oauth::access_token(secrets)?.to_string();
+        let username = username(secrets);
+        // Sequential on purpose, as Postiz (x.provider.ts:731-732).
+        let mut media_ids = Vec::new();
+        let mut processing = Vec::new();
+        for m in &post.media {
+            let up = self.upload(ctx, &token, m).await?;
+            if up.processing {
+                processing.push(up.id.clone());
+            }
+            media_ids.push(up.id);
+        }
+        let body = tweet_body(
+            &post.content,
+            &post.settings,
+            &media_ids,
+            reply_to.map(|r| r.parent.id.as_str()),
+        );
+        if processing.is_empty() {
+            return Ok(PublishResult::Done(
+                self.tweet(&token, &body, &username).await?,
+            ));
+        }
+        Ok(PublishResult::Pending(json!({
+            "tweet": body,
+            "username": username,
+            "processingIds": processing,
+        })))
+    }
+}
+
+/// What an upload returned.
+struct Uploaded {
+    id: String,
+    /// X is still transcoding it: wait for `succeeded` before posting.
+    processing: bool,
+}
+
+fn uploaded(v: &Value) -> Result<Uploaded, ProviderError> {
+    let id = v["data"]["id"]
+        .as_str()
+        .ok_or_else(|| ProviderError::BadBody("X did not return a media id for the upload".into()))?;
+    let info = &v["data"]["processing_info"];
+    let processing = processing_state(info)?;
+    Ok(Uploaded {
+        id: id.into(),
+        processing,
+    })
+}
+
+/// `true` while X is still processing. A missing `processing_info` means the
+/// media is ready (x.provider.ts:649-655); `failed` fails the post.
+fn processing_state(info: &Value) -> Result<bool, ProviderError> {
+    match info["state"].as_str() {
+        None | Some("succeeded") => Ok(false),
+        Some("failed") => Err(ProviderError::BadBody(match info["error"]["message"].as_str() {
+            Some(m) => format!("X failed to process the uploaded video: {m}"),
+            None => "X failed to process the uploaded video".into(),
+        })),
+        Some(_) => Ok(true),
+    }
+}
+
+fn media_part(bytes: Vec<u8>, mime: &str) -> Part {
+    let part = Part::bytes(bytes.clone()).file_name("media");
+    part.mime_str(mime)
+        .unwrap_or_else(|_| Part::bytes(bytes).file_name("media"))
+}
+
+fn is_video(m: &MediaFile) -> bool {
+    m.mime.starts_with("video/")
+}
+
+fn username(s: &Secrets) -> String {
+    s.get("username")
+        .and_then(Value::as_str)
+        .unwrap_or("i/web")
+        .to_string()
+}
+
+/// Postiz `assetBoolean` (social.abstract.ts:318-323).
+fn flag(v: &Value) -> bool {
+    match v {
+        Value::Bool(b) => *b,
+        Value::String(s) => s.eq_ignore_ascii_case("true"),
+        _ => false,
+    }
+}
+
+/// The JSON for `POST /2/tweets`. Root posts carry the reply settings and the
+/// community (x.provider.ts:1324-1343); replies carry `reply`
+/// (x.provider.ts:1477-1485). Both carry the two disclosure flags.
+fn tweet_body(text: &str, settings: &Value, media_ids: &[String], reply_to: Option<&str>) -> Value {
+    let mut b = Map::new();
+    if reply_to.is_none() {
+        if let Some(w) = settings["who_can_reply_post"].as_str()
+            && !w.is_empty()
+            && w != "everyone"
+        {
+            b.insert("reply_settings".into(), json!(w));
+        }
+        if let Some(c) = settings["community"].as_str()
+            && !c.trim().is_empty()
+        {
+            b.insert("share_with_followers".into(), json!(true));
+            b.insert(
+                "community_id".into(),
+                json!(c.trim().rsplit('/').next().unwrap_or_default()),
+            );
+        }
+    }
+    // X needs text unless there is media; an empty text is left out.
+    if !text.is_empty() {
+        b.insert("text".into(), json!(text));
+    }
+    if !media_ids.is_empty() {
+        b.insert("media".into(), json!({ "media_ids": media_ids }));
+    }
+    if let Some(id) = reply_to {
+        b.insert("reply".into(), json!({ "in_reply_to_tweet_id": id }));
+    }
+    b.insert("made_with_ai".into(), json!(flag(&settings["made_with_ai"])));
+    b.insert(
+        "paid_partnership".into(),
+        json!(flag(&settings["paid_partnership"])),
+    );
+    Value::Object(b)
+}
+
+/// Postiz `handleErrors` (x.provider.ts:160-308), in the same order. One
+/// change: a suspended account disconnects the channel (Postiz fails the
+/// post with "please reconnect with another account").
+pub fn classify(body: &str, _status: u16) -> Option<Classified> {
+    let bad = |m: &str| Some(Classified::BadBody(m.into()));
+    let has = |s: &str| body.contains(s);
+    if has("You are not permitted to perform this action") {
+        return bad(
+            "There is a problem posting, please edit your post and check character count and media attachments",
+        );
+    }
+    if has("Service Unavailable") {
+        return Some(Classified::Retry(
+            "X is currently unavailable, please try again later".into(),
+        ));
+    }
+    if has("Too Many Requests") {
+        return Some(Classified::Retry(
+            "X rate limit reached, please try again later".into(),
+        ));
+    }
+    if has("maximum of one cashtag") {
+        return bad("There can be maximum of one cashtag ($SYMBOL) per post");
+    }
+    if has("maximum of 4 items") {
+        return bad("There must be a maximum of 4 items per post");
+    }
+    if has("Unsupported Authentication") {
+        return Some(Classified::RefreshToken(
+            "X authentication has expired, please reconnect your account".into(),
+        ));
+    }
+    if has("You are not allowed to create a Tweet") {
+        return bad("You are not allowed to create a post with duplicate content");
+    }
+    if has("usage-capped") {
+        return bad("Posting failed - capped reached. Please try again later");
+    }
+    if has("user-suspended") {
+        return Some(Classified::Disconnect(
+            "Your X account has been suspended, please reconnect with another account".into(),
+        ));
+    }
+    if has("duplicate-rules") {
+        return bad("You have already posted this post, please wait before posting again");
+    }
+    if has("Your account is not permitted to access this feature") {
+        return bad("X blocked your request");
+    }
+    if has("The Tweet contains an invalid URL.") {
+        return bad("The Tweet contains a URL that is not allowed on X");
+    }
+    if has("This user is not allowed to post a video longer than 2 minutes") {
+        return bad(
+            "The video you are trying to post is longer than 2 minutes, which is not allowed for this account",
+        );
+    }
+    if has("This user is not allowed to post a video longer than 10 minutes") {
+        return bad(
+            "The video you are trying to post is longer than 10 minutes, which is not allowed for this account",
+        );
+    }
+    if has("Your account is temporarily locked") {
+        return bad(
+            "Your X account is temporarily locked, log in to x.com to unlock it and then try again",
+        );
+    }
+    if has("Crypto addresses are prohibited") {
+        return bad(
+            "X does not allow crypto addresses in posts for the first 7 days after connecting the account",
+        );
+    }
+    if has("Your media IDs are invalid") {
+        return bad("X rejected the attached media, please re-upload the media and try again");
+    }
+    if has("Please include either text or media in your Tweet") {
+        return bad(
+            "One of the posts in this thread has no text or media, please add some text or remove it",
+        );
+    }
+    if has("\"title\":\"Unauthorized\"") {
+        return Some(Classified::RefreshToken(
+            "X rejected the connected account, please reconnect your account".into(),
+        ));
+    }
+    None
+}
+
+#[async_trait]
+impl Provider for X {
+    fn info(&self) -> ProviderInfo {
+        ProviderInfo {
+            id: ID.into(),
+            name: "X".into(),
+            // A Native App on X has no client secret (docs/guides/x.md).
+            fields: vec![FieldSpec::new(
+                "client_id",
+                "Client ID",
+                FieldKind::Text,
+                None,
+            )],
+            max_length: MAX_WEIGHTED as usize,
+            supports_threads: true,
+            supports_media: true,
+            ..Default::default()
+        }
+    }
+
+    fn oauth(&self) -> Option<OAuthSpec> {
+        Some(self.spec())
+    }
+
+    /// Postiz hands the provider HTML and flattens tweets with the `normal`
+    /// conversion (`toTweetText`, x.provider.ts:125-133); without articles
+    /// that is the `normal` editor.
+    fn editor(&self) -> Editor {
+        Editor::Normal
+    }
+
+    fn mention_format(&self) -> Option<MentionFormat> {
+        Some(MentionFormat::Handle)
+    }
+
+    fn settings_fields(&self) -> Vec<SettingField> {
+        let mut who = SettingField::new("who_can_reply_post", "Who can reply", SettingKind::Select)
+            .default_value(json!("everyone"));
+        for (v, l) in REPLY_CHOICES {
+            who = who.option(v, l);
+        }
+        vec![
+            who,
+            SettingField::new("community", "Community", SettingKind::Text)
+                .hint("Post to an X community: https://x.com/i/communities/1493446837214187523"),
+            SettingField::new("made_with_ai", "Made with AI", SettingKind::Checkbox)
+                .default_value(json!(false)),
+            SettingField::new("paid_partnership", "Paid partnership", SettingKind::Checkbox)
+                .default_value(json!(false)),
+            SettingField::new("verified", "Verified account (X Premium)", SettingKind::Checkbox)
+                .hint("Allows posts up to 4,000 characters")
+                .default_value(json!(false)),
+        ]
+    }
+
+    fn validate(&self, post: &OutgoingPost, _is_reply: bool) -> Result<(), String> {
+        let premium = flag(&post.settings["verified"]);
+        let limit = if premium {
+            MAX_WEIGHTED_PREMIUM
+        } else {
+            MAX_WEIGHTED
+        };
+        let n = crate::text::weighted_length(&post.content);
+        if n > limit {
+            let mut msg = format!(
+                "X posts can be at most {limit} characters, counted the way X counts them (this one has {n})"
+            );
+            if !premium && n <= MAX_WEIGHTED_PREMIUM {
+                msg.push_str(
+                    ". If your account has X Premium, turn on \"Verified account\" to allow up to 4,000",
+                );
+            }
+            return Err(msg);
+        }
+        if post.content.trim().is_empty() && post.media.is_empty() {
+            return Err("add some text or media: X does not accept an empty post".into());
+        }
+        for m in &post.media {
+            if !IMAGE_TYPES.contains(&m.mime.as_str()) && !VIDEO_TYPES.contains(&m.mime.as_str()) {
+                return Err(format!(
+                    "X does not accept {} files; use JPEG, PNG, GIF, WebP, MP4 or MOV",
+                    m.mime
+                ));
+            }
+        }
+        let videos = post.media.iter().filter(|m| is_video(m)).count();
+        let pictures = post.media.len() - videos;
+        if videos > 1 || (videos == 1 && pictures > 0) {
+            return Err("X posts can have up to 4 pictures or one video, not both".into());
+        }
+        if pictures > 4 {
+            return Err("X posts can have at most 4 pictures".into());
+        }
+        if let Some(c) = post.settings["community"].as_str() {
+            let c = c.trim();
+            let ok = c.is_empty()
+                || c.strip_prefix(COMMUNITY_PREFIX)
+                    .is_some_and(|id| !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit()));
+            if !ok {
+                // XDto.community (x.dto.ts:17-20).
+                return Err(
+                    "Invalid X community URL. It should be in the format: https://x.com/i/communities/1493446837214187523"
+                        .into(),
+                );
+            }
+        }
+        Ok(())
+    }
+
+    async fn oauth_connect(
+        &self,
+        ctx: &ProviderContext,
+        _app: &AppCredentials,
+        tokens: TokenSet,
+    ) -> Result<Connected, ProviderError> {
+        let me = self.me(&tokens.access_token).await?;
+        let id = me["id"]
+            .as_str()
+            .ok_or_else(|| ProviderError::BadBody("X did not say which account signed in".into()))?
+            .to_string();
+        let username = me["username"].as_str().map(String::from);
+        let mut secrets = tokens.into_secrets(ctx.now());
+        secrets.insert("userId".into(), json!(id));
+        if let Some(u) = &username {
+            secrets.insert("username".into(), json!(u));
+        }
+        secrets.insert("verified".into(), json!(flag(&me["verified"])));
+        Ok(Connected {
+            account: AccountDetails {
+                external_id: id,
+                name: me["name"].as_str().unwrap_or_default().into(),
+                username,
+                avatar_url: me["profile_image_url"].as_str().map(String::from),
+            },
+            secrets,
+        })
+    }
+
+    /// X rotates refresh tokens; the core saves the new one.
+    async fn refresh_with(
+        &self,
+        ctx: &ProviderContext,
+        secrets: &Secrets,
+    ) -> Result<Secrets, ProviderError> {
+        oauth::refresh_secrets(ctx.http(), &self.spec(), secrets, ctx.now()).await
+    }
+
+    async fn publish_with(
+        &self,
+        ctx: &ProviderContext,
+        secrets: &Secrets,
+        post: &OutgoingPost,
+    ) -> Result<PublishResult, ProviderError> {
+        self.create(ctx, secrets, post, None).await
+    }
+
+    async fn comment_with(
+        &self,
+        ctx: &ProviderContext,
+        secrets: &Secrets,
+        post: &OutgoingPost,
+        reply_to: &ReplyTo,
+    ) -> Result<PublishResult, ProviderError> {
+        self.create(ctx, secrets, post, Some(reply_to)).await
+    }
+
+    /// Postiz `checkPostStatus` (x.provider.ts:918-1009).
+    ///
+    /// `attempting` is set when the post was handed to `finalize` (the core
+    /// stores it before calling `finalize`). Seeing it again means a create
+    /// was interrupted with an unknown result: X has no idempotency key, so
+    /// the post is never created again.
+    async fn check_status(
+        &self,
+        _ctx: &ProviderContext,
+        secrets: &Secrets,
+        pending: &Value,
+    ) -> Result<PendingCheck, ProviderError> {
+        if flag(&pending["attempting"]) {
+            return Err(ProviderError::Unknown(
+                "X may have already published this post. Check your X account before posting it again, to avoid a duplicate".into(),
+            ));
+        }
+        let token = oauth::access_token(secrets)?.to_string();
+        let mut data = pending.clone();
+        // `finalize` was refused with an expired sign-in: check the sign-in
+        // so the core can renew it before the post is created.
+        if flag(&data["authCheck"]) {
+            self.me(&token).await?;
+            if let Some(o) = data.as_object_mut() {
+                o.remove("authCheck");
+            }
+        }
+        let ids: Vec<String> = data["processingIds"]
+            .as_array()
+            .map(|a| a.iter().filter_map(|v| v.as_str().map(String::from)).collect())
+            .unwrap_or_default();
+        let mut still = Vec::new();
+        for id in ids {
+            match self.media_status(&token, &id).await {
+                Ok(info) => {
+                    if processing_state(&info)? {
+                        still.push(id);
+                    }
+                }
+                Err(e @ ProviderError::RefreshToken)
+                | Err(e @ ProviderError::BadBody(_))
+                | Err(e @ ProviderError::Disconnected(_)) => return Err(e),
+                // A transient status error: the media may still finish.
+                Err(_) => return Ok(PendingCheck::Pending(data)),
+            }
+        }
+        if !still.is_empty() {
+            data["processingIds"] = json!(still);
+            return Ok(PendingCheck::Pending(data));
+        }
+        data["processingIds"] = json!([]);
+        data["attempting"] = json!(true);
+        Ok(PendingCheck::Ready(data))
+    }
+
+    /// Postiz `finalizePost` (x.provider.ts:1298-1367): creates the post.
+    async fn finalize(
+        &self,
+        _ctx: &ProviderContext,
+        secrets: &Secrets,
+        pending: &Value,
+    ) -> Result<PendingCheck, ProviderError> {
+        let token = oauth::access_token(secrets)?.to_string();
+        let username = pending["username"].as_str().unwrap_or("i/web");
+        let mut back = pending.clone();
+        back["attempting"] = json!(false);
+        match self.tweet(&token, &pending["tweet"], username).await {
+            Ok(r) => Ok(PendingCheck::Completed(r)),
+            // The connection was never made: nothing was created.
+            Err(ProviderError::Retryable(_)) => Ok(PendingCheck::Pending(back)),
+            // Refused before creating: renew the sign-in at the next check.
+            Err(ProviderError::RefreshToken) => {
+                back["authCheck"] = json!(true);
+                Ok(PendingCheck::Pending(back))
+            }
+            Err(e) => Err(e),
+        }
+    }
+}

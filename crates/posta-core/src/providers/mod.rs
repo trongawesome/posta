@@ -46,6 +46,7 @@ providers! {
     facebook,
     mock,
     mock_oauth,
+    x,
 }
 
 /// What a provider's `register` function gets.
