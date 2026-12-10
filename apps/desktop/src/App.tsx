@@ -10,6 +10,8 @@ import { Composer } from "./screens/Composer";
 import { FirstRun } from "./screens/FirstRun";
 import { Media } from "./screens/Media";
 import { Settings } from "./screens/Settings";
+import { WorkspaceSwitchHost } from "./components/WorkspaceSwitcher";
+import { requestSwitch } from "./lib/workspaceApi";
 
 function Shell() {
   const route = useRoute();
@@ -39,6 +41,7 @@ function Shell() {
     () =>
       onOpenRequest((t) => {
         if (t.kind === "post") setComposer({ postId: t.id });
+        else if (t.kind === "workspace") requestSwitch({ id: t.id, ask: true });
         else navigate({ name: t.kind });
       }),
     [],
@@ -94,6 +97,7 @@ function Shell() {
       <Sidebar route={route} channelFilter={channelFilter} onChannelFilter={setChannelFilter} />
       <main className="flex min-w-0 flex-1 flex-col">{main}</main>
       {composer && <Composer key={composer.postId ?? composer.setId ?? "new"} request={composer} onClose={() => setComposer(null)} onOpen={setComposer} />}
+      <WorkspaceSwitchHost editorOpen={!!composer} />
     </div>
   );
 }

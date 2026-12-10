@@ -230,6 +230,8 @@ args = []
 
 If you set `POSTA_DATA_DIR` before running `--print-config`, the printed setup passes the same folder to the server.
 
+Each MCP server works in one workspace: the current one, or the one named with `--workspace`. To let an assistant reach several workspaces, register one server per workspace: `posta-mcp --print-config claude --workspace "Client A"` prints the setup for a server named `posta-client-a`.
+
 ## Where your data is stored
 
 Everything is kept in one folder on your computer:
@@ -242,7 +244,9 @@ Everything is kept in one folder on your computer:
 
 It holds `posta.db` (an SQLite database with your channels, posts and schedule) and `media/` (copies of the images you attach). To use another folder, set the environment variable `POSTA_DATA_DIR` or pass `--data-dir` to `posta`.
 
-Passwords and tokens for your accounts are not in that folder. They are stored in the operating system's credential store under the service name `posta`: the Keychain on macOS, Credential Manager on Windows, and the Secret Service on Linux (GNOME Keyring, KWallet or similar; untested, see above). For testing or headless machines, `POSTA_SECRETS=file` stores them in `secrets.json` in the data folder instead (readable only by your user on macOS and Linux), and `POSTA_SECRETS=memory` keeps them only until the program exits.
+That folder is the **Default workspace**. Other workspaces (Settings → Workspaces, or `posta workspaces create`) each get their own folder under `workspaces/` in it, with their own database and media, and `workspaces.json` lists them. `posta --workspace "Client A" …` works in one of them for a single command; `posta workspaces use "Client A"` makes it the current one.
+
+Passwords and tokens for your accounts are not in that folder. They are stored in the operating system's credential store under the service name `posta` (`posta.workspace.<id>` for workspaces other than Default): the Keychain on macOS, Credential Manager on Windows, and the Secret Service on Linux (GNOME Keyring, KWallet or similar; untested, see above). For testing or headless machines, `POSTA_SECRETS=file` stores them in `secrets.json` in the data folder instead (readable only by your user on macOS and Linux), and `POSTA_SECRETS=memory` keeps them only until the program exits.
 
 ## Contributing
 

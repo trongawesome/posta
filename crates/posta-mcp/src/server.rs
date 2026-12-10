@@ -46,7 +46,9 @@ confirm: true.
 - This server never publishes by itself: the Posta desktop app or `posta daemon` sends \
 scheduled posts. Results say when neither is running; tell the user.
 - Connecting accounts, platform sign-in and storage bucket setup happen only in the Posta \
-app. If something needs them, tell the user to do it there.";
+app. If something needs them, tell the user to do it there.
+- This server works in one Posta workspace (list_workspaces shows which). Channels and \
+posts of other workspaces are not visible here.";
 
 /// Publishing at or before this long from now counts as "now".
 const IMMEDIATE_SECS: i64 = 60;
@@ -100,6 +102,7 @@ macro_rules! check {
 }
 
 mod automation;
+mod workspaces;
 
 fn opt_time(field: &str, s: Option<&str>) -> Result<Option<DateTime<Utc>>, String> {
     s.map(|s| time::parse(field, s)).transpose()
@@ -591,7 +594,7 @@ impl PostaServer {
     pub fn new(posta: Posta) -> Self {
         Self {
             posta: Arc::new(posta),
-            tool_router: Self::tool_router() + automation::router(),
+            tool_router: Self::tool_router() + automation::router() + workspaces::router(),
         }
     }
 

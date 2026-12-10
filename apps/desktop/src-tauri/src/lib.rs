@@ -9,6 +9,7 @@ pub mod channel_commands;
 pub mod commands;
 pub mod composer_commands;
 pub mod notifier;
+pub mod workspace_commands;
 
 use std::sync::Mutex;
 use std::time::Duration;
@@ -20,8 +21,10 @@ use tauri::tray::TrayIconBuilder;
 use tauri::{AppHandle, Emitter, Manager, RunEvent, WindowEvent};
 use tokio::sync::watch;
 
-/// Background work started at launch: the scheduler loop and the change
-/// watcher. Both stop when `stop` is set to true.
+/// Background work started at launch for the shown workspace: the change
+/// watcher and the local API. Both stop when `stop` is set to true. The
+/// schedulers and notifications of every workspace are in
+/// [`workspace_commands::Runners`].
 struct Background {
     stop: watch::Sender<bool>,
     tasks: Mutex<Vec<JoinHandle<()>>>,
@@ -46,7 +49,11 @@ pub fn run() {
             }
         })
         .setup(|app| {
-            let dir = posta_core::default_data_dir();
+            // The workspace the window shows (Additions 0.17); every
+            // workspace's scheduler runs below.
+            let workspaces = posta_core::Workspaces::from_env();
+            let shown = workspace_commands::shown_workspace(&workspaces);
+            let dir = shown.path.clone();
             let posta = Posta::open(&dir)
                 .map_err(|e| format!("Could not open Posta's data in {}: {e}", dir.display()))?;
 
@@ -57,19 +64,6 @@ pub fn run() {
             app.asset_protocol_scope().allow_directory(&media, true)?;
 
             let (stop, stop_rx) = watch::channel(false);
-
-            let scheduler = {
-                let posta = posta.clone();
-                let mut rx = stop_rx.clone();
-                tauri::async_runtime::spawn(async move {
-                    let shutdown = async move {
-                        let _ = rx.wait_for(|v| *v).await;
-                    };
-                    if let Err(e) = posta.run_scheduler(shutdown).await {
-                        eprintln!("posta: scheduler stopped with an error: {e}");
-                    }
-                })
-            };
 
             let local_api = tauri::async_runtime::spawn(automation_commands::run_local_api(
                 posta.clone(),
@@ -89,20 +83,16 @@ pub fn run() {
                 ))
             };
 
-            // Desktop and email notifications; a click opens what it is about.
-            let alerts = {
+            // Every workspace's scheduler, desktop and email notifications;
+            // a click opens what it is about.
+            let runners = {
                 let targets = std::sync::Arc::new(notifier::Targets::default());
                 notifier::on_click(app.handle(), targets.clone());
                 let sink = std::sync::Arc::new(notifier::SystemSink {
                     app: app.handle().clone(),
                     targets,
                 });
-                tauri::async_runtime::spawn(notifier::run(
-                    posta.clone(),
-                    stop.subscribe(),
-                    notifier::CHECK_EVERY,
-                    sink,
-                ))
+                workspace_commands::start_all(workspaces, &shown, &posta, sink)
             };
 
             // The window in the saved theme's colours before the page paints.
@@ -111,9 +101,10 @@ pub fn run() {
             create_tray(app.handle())?;
 
             app.manage(posta);
+            app.manage(runners);
             app.manage(Background {
                 stop,
-                tasks: Mutex::new(vec![scheduler, watcher, alerts, local_api]),
+                tasks: Mutex::new(vec![watcher, local_api]),
             });
             Ok(())
         })
@@ -234,6 +225,11 @@ pub fn run() {
             composer_commands::test_link_shortener,
             composer_commands::link_clicks,
             composer_commands::link_preview,
+            workspace_commands::workspaces,
+            workspace_commands::create_workspace,
+            workspace_commands::update_workspace,
+            workspace_commands::switch_workspace,
+            workspace_commands::delete_workspace,
         ])
         .build(tauri::generate_context!())
         .expect("error while building Posta");
@@ -276,18 +272,21 @@ fn show_main_window(app: &AppHandle) {
     }
 }
 
-/// Stops the scheduler and the watcher, letting sends in progress finish
-/// (the scheduler waits up to 30 seconds for them).
+/// Stops every workspace's scheduler and the watcher, letting sends in
+/// progress finish (a scheduler waits up to 30 seconds for them).
 fn shutdown(handle: &tauri::AppHandle) {
     let Some(bg) = handle.try_state::<Background>() else {
         return;
     };
     let _ = bg.stop.send(true);
-    let tasks: Vec<_> = bg
+    let mut tasks: Vec<_> = bg
         .tasks
         .lock()
         .map(|mut t| t.drain(..).collect())
         .unwrap_or_default();
+    if let Some(runners) = handle.try_state::<workspace_commands::Runners>() {
+        tasks.extend(runners.stop_all());
+    }
     tauri::async_runtime::block_on(async move {
         let _ = tokio::time::timeout(Duration::from_secs(35), async move {
             for t in tasks {

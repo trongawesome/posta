@@ -564,7 +564,7 @@ export interface EmailSettings {
 }
 
 /** What a click on a desktop notification opens. */
-export type OpenTarget = { kind: "post"; id: string } | { kind: "channels" } | { kind: "calendar" };
+export type OpenTarget = { kind: "post"; id: string } | { kind: "channels" } | { kind: "calendar" } | { kind: "workspace"; id: string };
 
 // ---------------------------------------------------------------- automation (0.11)
 

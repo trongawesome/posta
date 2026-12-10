@@ -146,6 +146,7 @@ pub async fn set_theme<R: Runtime>(
 ) -> CmdResult<Theme> {
     let t = ops::set_theme(&posta, args)?;
     apply_theme(&app, t);
+    crate::workspace_commands::share_theme(&app, t);
     Ok(t)
 }
 

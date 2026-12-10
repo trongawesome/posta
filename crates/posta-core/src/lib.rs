@@ -28,6 +28,7 @@ pub mod secrets;
 pub mod series;
 pub mod text;
 pub mod types;
+pub mod workspace;
 pub mod zone;
 
 use std::collections::{HashMap, HashSet};
@@ -75,6 +76,9 @@ pub use providers::{
 pub use scheduler::SchedulerConfig;
 pub use secrets::{FileSecretStore, KeyringSecretStore, MemorySecretStore, SecretStore};
 pub use types::*;
+pub use workspace::{
+    DEFAULT_WORKSPACE_ID, SchedulerLock, Workspace, WorkspaceInfo, WorkspaceInput, Workspaces,
+};
 pub use zone::{TimeZoneSetting, Zone};
 
 use db::{CHANNEL_COLS, MEDIA_COLS, POST_COLS, ts};

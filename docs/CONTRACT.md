@@ -436,6 +436,41 @@ All additive; existing calls and JSON keep their shape. No database migration an
 
 Desktop: the settings render through the existing generic settings form; the browser mock lists the same fields.
 
+## Additions 0.17: workspaces
+
+All additive; existing calls and JSON keep their shape. No database migration: the registry is a file. Code in `crates/posta-core/src/workspace.rs`.
+
+Layout under the data root (`default_data_dir()`: the platform folder, or `POSTA_DATA_DIR`):
+
+- The root itself is the **Default** workspace (id `default`), exactly as before: `posta.db`, `media/`, keychain service `posta`. Nothing is moved or migrated.
+- Every other workspace is `<root>/workspaces/<id>/` (id: 12 lower-case hex characters) with its own `posta.db` and `media/`, a marker `workspace.json` (`{"id"}`), and `secret-names.json` (the names, never the values, of its keychain entries). Its database is made when the workspace is created, so two programs never set it up at once.
+- `<root>/workspaces.json`: `{version: 1, current, workspaces: [{id, name, color?, emoji?, createdAt?}]}`, written through a temporary file and a rename. It is written only once a second workspace is made (or `use` is called); without it the root is the only, current workspace. Entries whose ids are not Posta's own (lower-case letters, digits, `-`) are ignored, so no id names a folder outside `workspaces/`.
+- Every workspace folder (the root included) gets `scheduler.lock` when a scheduler first runs there.
+
+Types (camelCase JSON): `Workspace {id, name, color?, emoji?, createdAt?}`; `WorkspaceInfo` = `Workspace` + `{current, isDefault, path}`; `WorkspaceInput {name, color?, emoji?}`. Names are trimmed with inner spaces collapsed, 1 to 60 characters, unique ignoring case. Colours: `gray`, `blue`, `green`, `amber`, `orange`, `red` (the app paints them with the status colour tokens). Emoji: one grapheme, no letters or digits.
+
+Core:
+
+- `Workspaces::at(root)`, `Workspaces::from_env()`; `list()`, `current()`, `get(id)`, `find(name_or_id)` (name ignoring case, then id; unknown: `invalid`, naming the workspaces), `create(input)` (does not become current), `update(id, input)`, `rename(id, name)` (keeps colour and emoji; Default can be renamed), `set_current(id)`, `open(id) -> Posta`, `delete(id)` and `delete_with(id, secrets_for_dir)` (tests pass a fake keychain).
+- `delete` refuses the Default workspace, a workspace whose scheduler lock is held (the app or `posta daemon`), and one with posts in `publishing`; then deletes its keychain entries (every name in `secret-names.json`, its channel ids, `webhook-secret-<id>` of its webhooks, `oauth-app:<platform>` for every platform, `ai-keys`, `email-smtp`, `link-shortener`, `media-bucket`, `local-api-token`), removes it from the registry (current falls back to Default) and removes its folder. A keychain error stops it before anything is removed.
+- Secrets: `secrets::from_env(dir)` uses `workspace::keychain_service(dir)`: `posta` for any folder without a marker (the Default workspace, and every folder used before 0.17), `posta.workspace.<id>` for the others, wrapped in `IndexedSecretStore` (records a name in `secret-names.json` before saving it). `POSTA_SECRETS=file` keeps `secrets.json` in each workspace's folder; `memory` is per process.
+- `SchedulerLock::try_acquire(dir) -> Option<SchedulerLock>`: an OS file lock (`File::try_lock`) on `<dir>/scheduler.lock`, held until dropped or the process ends. `Posta::scheduler_lock()`, `Posta::run_scheduler_exclusive(shutdown, retry_every)` (waits for the lock, retrying, then runs `run_scheduler`), `Posta::data_dir()`, `Posta::sending_count()`. `run_scheduler` itself is unchanged (tests call it directly). Before 0.17 nothing stopped the app and `posta daemon` from both running on one folder; now both take the lock. `workspace::SCHEDULER_BUSY` is the daemon's refusal.
+
+Desktop app (`workspace_commands.rs`, each `{args}`): `workspaces {}` (`current` = the workspace this window shows), `create_workspace {workspace}`, `update_workspace {id, workspace}`, `switch_workspace {id}` (saves it as current, then restarts the app into it), `delete_workspace {id, confirmName}` (not Default, not the one shown, `confirmName` must equal the name, nothing being sent; stops that workspace's loops first; the core checks again under the lock).
+
+- The window shows the registry's current workspace at start. All Tauri commands use that workspace's `Posta`; switching restarts the process, so no page state, cache, asset scope (only the shown workspace's `media/` is allowed) or local API carries over.
+- **Every workspace's scheduler runs while the app is open** (`Runners`), each under its folder's lock: a post scheduled in a workspace you are not looking at still goes out, which matters more than the cost of one SQLite connection and one idle loop per workspace. A workspace whose lock a `posta daemon` holds is retried every 30 seconds. Each workspace has its own notification loop (its own settings and mail server); once there are two workspaces, titles read `"<workspace> · <title>"`, and a click on another workspace's notification emits `posta://open {kind: "workspace", id}`, which asks before switching. The change watcher and the local API run for the shown workspace only.
+- Theme stays global: `set_theme` also saves it in every running workspace, and a new workspace starts with the current theme. Time zone, notifications, email, AI keys, link shortener, storage bucket, feeds, webhooks and the local API are per workspace.
+- UI: `WorkspaceSwitcher` at the top of the sidebar (only with two or more workspaces), Settings → Workspaces (list, New workspace…, Edit, Switch, Delete… with the name typed, the MCP command for the open workspace), a line under the Settings title naming the workspace the settings belong to. With a post open in the composer, a switch request asks first ("Discard and switch").
+
+CLI: global `--workspace <name or id>`; `--data-dir` still wins (and for `posta workspaces` it is the root holding the workspaces). `posta workspaces list | create <name> [--color C] [--emoji E] | rename <name> <new name> | delete <name> [--yes] | use <name>`; delete asks for the name on a terminal and otherwise needs `--yes`. Without flags, commands use the current workspace. `posta daemon` refuses when the workspace's scheduler lock is held.
+
+MCP: `posta-mcp [--workspace <name>]` serves one workspace for its whole life (the named one, else the current one at start). New read-only tool `list_workspaces` (`{workspaces: [{id, name, emoji, served, currentInApp, isDefault}], note}`; no folders shown). `--print-config <client> --workspace <name>` prints a server named `posta-<slug>` started with `--workspace <name>`; register one per workspace. The instructions say the server works in one workspace.
+
+Local API: serves the workspace open in the app only (`docs/HTTP-API.md`).
+
+Tests: `crates/posta-core/tests/workspaces.rs` (registry; isolation of channels, posts, settings and secrets; an old data folder as Default with unchanged files and keychain names; one scheduler per workspace; deleting removes only that workspace's keychain entries), unit tests in `workspace.rs` (delete refuses while sending, names-only index, hand-edited ids), `crates/posta-cli/tests/workspaces.rs`, `crates/posta-mcp/tests/stdio.rs` (`one_workspace_per_server`), `apps/desktop/src-tauri/tests/workspace_commands.rs`.
+
 ## Security notes
 
 Rules the core and the app keep (tests in brackets).

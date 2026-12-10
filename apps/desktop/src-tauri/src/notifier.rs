@@ -35,6 +35,9 @@ pub enum OpenTarget {
     Channels,
     /// The calendar (several posts).
     Calendar,
+    /// Another workspace than the one shown (Additions 0.17): the page
+    /// offers to switch to it.
+    Workspace { id: String },
 }
 
 impl OpenTarget {
