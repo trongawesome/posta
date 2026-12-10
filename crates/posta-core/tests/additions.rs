@@ -186,10 +186,21 @@ fn registry_lists_builtins_and_mocks_on_request() {
         .map(|p| p.info().id)
         .collect::<Vec<_>>()
     };
-    assert_eq!(ids(false), ["bluesky", "facebook", "mastodon"]);
+    assert_eq!(
+        ids(false),
+        ["bluesky", "facebook", "mastodon", "tiktok", "x"]
+    );
     assert_eq!(
         ids(true),
-        ["bluesky", "facebook", "mastodon", "mock", "mock-oauth"]
+        [
+            "bluesky",
+            "facebook",
+            "mastodon",
+            "mock",
+            "mock-oauth",
+            "tiktok",
+            "x"
+        ]
     );
 }
 
