@@ -9,7 +9,7 @@ import { ImagePlus, ListOrdered, PenLine, Sparkles, Wand2, X } from "lucide-reac
 import * as api from "../lib/api";
 import type { AiDraft, AiSettings, AiThread, AiTone, RewriteAction } from "../lib/aiTypes";
 import type { Media } from "../lib/types";
-import { isBlank, toPlainText } from "../lib/text";
+import { isBlank, plainToHtml, toPlainText } from "../lib/text";
 import { aiProviderName } from "../screens/AiSettings";
 import { Button, ErrorNote, IconButton, Segmented } from "./ui";
 
@@ -34,7 +34,9 @@ export interface AiToolsProps {
   hasReplies: boolean;
   /** Some channels have their own text (it is dropped by "Use for all channels" and "Use this thread"). */
   hasOwnTexts: boolean;
+  /** `text` is editor HTML (the AI's plain text, escaped). */
   onUseDraft: (text: string, channelIds: string[] | null) => void;
+  /** Each post is editor HTML (the AI's plain text, escaped). */
   onThread: (posts: string[]) => void;
   onPicture: (m: Media) => void;
   /** Leaves the composer for Settings → AI. */
@@ -357,7 +359,8 @@ function Write({ channelIds, text, hasOwnTexts, onUseDraft }: AiToolsProps) {
     );
   const several = (drafts?.length ?? 0) > 1;
   const use = (d: AiDraft, ids: string[] | null, key: string) => {
-    onUseDraft(d.text, ids);
+    // The AI writes plain text: stored as escaped paragraphs, never as markup.
+    onUseDraft(plainToHtml(d.text), ids);
     setUsed((u) => [...u, key]);
   };
 
@@ -500,7 +503,7 @@ function Thread({ text, shared, canThread, threadNote, hasReplies, hasOwnTexts, 
               size="sm"
               variant="primary"
               onClick={() => {
-                onThread(thread.posts);
+                onThread(thread.posts.map(plainToHtml));
                 setThread(null);
               }}
             >

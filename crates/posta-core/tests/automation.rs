@@ -680,6 +680,67 @@ async fn bodies_over_the_cap_are_refused() {
     assert!(err.to_string().contains("larger than"), "{err}");
 }
 
+/// Review finding: a feed (or a file) the person added could redirect Posta
+/// to another service on this computer or the local network, and the
+/// answer was read and posted. `Reach::Any` now covers the address given
+/// only.
+#[tokio::test]
+async fn redirects_do_not_lead_into_this_computer() {
+    let e = env();
+    let ch = e.channel("A").await;
+    let inner = MockServer::start().await;
+    Mock::given(method("GET"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_raw(rss(&[("1", "Q3 plan")]), "application/rss+xml"),
+        )
+        .mount(&inner)
+        .await;
+    let outer = MockServer::start().await;
+    Mock::given(path("/feed"))
+        .respond_with(
+            ResponseTemplate::new(302)
+                .insert_header("Location", format!("{}/internal.xml", inner.uri()).as_str()),
+        )
+        .mount(&outer)
+        .await;
+    let err = e
+        .posta
+        .save_feed(FeedInput {
+            url: format!("{}/feed", outer.uri()),
+            channel_ids: vec![ch.id.clone()],
+            ..Default::default()
+        })
+        .await
+        .unwrap_err();
+    assert!(err.to_string().contains("private network"), "{err}");
+    let err = e
+        .posta
+        .upload_media_from_url(&format!("{}/feed", outer.uri()), Reach::Any)
+        .await
+        .unwrap_err();
+    assert!(err.to_string().contains("private network"), "{err}");
+    assert!(inner.received_requests().await.unwrap().is_empty());
+
+    // Honest use: a feed on this computer that redirects on the same
+    // server (`/feed` -> `/feed.xml`) still works.
+    Mock::given(path("/old"))
+        .respond_with(ResponseTemplate::new(301).insert_header("Location", "/feed.xml"))
+        .with_priority(1)
+        .mount(&inner)
+        .await;
+    let feed = e
+        .posta
+        .save_feed(FeedInput {
+            url: format!("{}/old", inner.uri()),
+            channel_ids: vec![ch.id.clone()],
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    assert_eq!(feed.title, "Blog");
+}
+
 // ---------------------------------------------------------- local HTTP API
 
 /// One raw HTTP/1.1 request; returns the status and the JSON body.
@@ -989,6 +1050,59 @@ async fn the_api_takes_media() {
             .contains("private network")
     );
     assert!(server.received_requests().await.unwrap().is_empty());
+}
+
+/// Review finding: 32 connections that send nothing, or that stay open
+/// after one request (keep-alive), took every slot; more connections were
+/// dropped without an answer, and kept-alive ones were never closed.
+#[tokio::test]
+async fn the_api_answers_busy_and_frees_idle_connections() {
+    let api = Api::new().await;
+    let port = api.addr.port();
+    let good = format!(
+        "GET /v1 HTTP/1.1\nHost: 127.0.0.1:{port}\nAuthorization: Bearer {}\n",
+        api.token
+    );
+    let wait = automation::local_api::HEADER_TIMEOUT.max(automation::local_api::IDLE_TIMEOUT)
+        + Duration::from_secs(2);
+
+    // Silent connections.
+    let mut held = Vec::new();
+    for _ in 0..32 {
+        held.push(tokio::net::TcpStream::connect(api.addr).await.unwrap());
+    }
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    let (s, b) = raw(api.addr, &good, b"").await;
+    assert_eq!(s, 503, "an answer, not a dropped connection");
+    assert_eq!(b["error"]["code"], "busy");
+    tokio::time::sleep(wait).await;
+    assert_eq!(
+        raw(api.addr, &good, b"").await.0,
+        200,
+        "silent ones were closed"
+    );
+    drop(held);
+
+    // Connections kept alive after a request.
+    let mut held = Vec::new();
+    for _ in 0..32 {
+        let mut s = tokio::net::TcpStream::connect(api.addr).await.unwrap();
+        s.write_all(format!("GET /v1 HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n\r\n").as_bytes())
+            .await
+            .unwrap();
+        let mut b = vec![0u8; 512];
+        let _ = s.read(&mut b).await.unwrap();
+        held.push(s);
+    }
+    assert_eq!(raw(api.addr, &good, b"").await.0, 503);
+    tokio::time::sleep(wait).await;
+    assert_eq!(
+        raw(api.addr, &good, b"").await.0,
+        200,
+        "idle ones were closed"
+    );
+    drop(held);
+    api.e.posta.stop_local_api().await;
 }
 
 #[tokio::test]

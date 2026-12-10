@@ -286,7 +286,8 @@ enum MediaCmd {
         path: PathBuf,
     },
     /// Download an image or video into the library. Addresses on this
-    /// computer or a private network need --allow-local.
+    /// computer or a private network need --allow-local (which covers the
+    /// address given: a redirect elsewhere must still be public).
     AddUrl {
         url: String,
         #[arg(long)]

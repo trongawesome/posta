@@ -9,6 +9,7 @@ use std::sync::{Arc, Mutex};
 use chrono::{DateTime, Duration as D, TimeZone, Utc};
 use common::*;
 use posta_core::*;
+use serde_json::json;
 
 fn at(s: &str) -> DateTime<Utc> {
     DateTime::parse_from_rfc3339(s).unwrap().with_timezone(&Utc)
@@ -429,10 +430,18 @@ async fn email_settings_keep_the_password_in_the_secret_store() {
         !db.windows(12).any(|w| w == b"app-password"),
         "the password is not in the database"
     );
-    // An empty password keeps the saved one.
+    // An empty password keeps the saved one for the same server...
     let mut again = smtp();
     again.password.clear();
+    again.from = "Me <me@example.invalid>".into();
+    let saved = e.posta.set_email_settings(again.clone()).unwrap();
+    assert!(saved.password_saved);
+    assert_eq!(saved.port, 587);
+    // ...and another port needs it typed again.
     again.port = 2525;
+    let err = e.posta.set_email_settings(again.clone()).unwrap_err();
+    assert!(err.to_string().contains("password again"), "{err}");
+    again.password = "app-password".into();
     let saved = e.posta.set_email_settings(again).unwrap();
     assert!(saved.password_saved);
     assert_eq!(saved.port, 2525);
@@ -496,6 +505,88 @@ async fn test_and_notice_emails_go_through_the_sender() {
         "{}",
         sent[1].2
     );
+}
+
+/// Review finding: an empty password means "keep the saved one", and the
+/// saved one went to whatever server was given next.
+#[tokio::test]
+async fn the_saved_mail_password_goes_only_to_its_server() {
+    let e = env();
+    let out = Arc::new(Outbox::default());
+    e.posta.set_mail_sender(Some(out.clone()));
+    e.posta.set_email_settings(smtp()).unwrap();
+
+    // A test with another server and no password typed.
+    for (host, security) in [
+        ("127.0.0.1", SmtpSecurity::None),
+        ("smtp.evil.invalid", SmtpSecurity::Starttls),
+    ] {
+        let mut other = smtp();
+        other.host = host.into();
+        other.security = security;
+        other.port = 2525;
+        other.password.clear();
+        let err = e
+            .posta
+            .send_test_email(Some(other.clone()))
+            .await
+            .unwrap_err();
+        assert!(err.to_string().contains("password again"), "{host}: {err}");
+        let err = e.posta.set_email_settings(other).unwrap_err();
+        assert!(err.to_string().contains("password again"), "{host}: {err}");
+    }
+    assert!(out.0.lock().unwrap().is_empty(), "nothing was sent");
+
+    // Signing in without encryption only to this computer or network.
+    let mut plain = smtp();
+    plain.security = SmtpSecurity::None;
+    let err = e.posta.set_email_settings(plain.clone()).unwrap_err();
+    assert!(err.to_string().contains("without encryption"), "{err}");
+    plain.host = "127.0.0.1".into();
+    e.posta.send_test_email(Some(plain.clone())).await.unwrap();
+    plain.username.clear();
+    plain.password.clear();
+    plain.host = "smtp.example.invalid".into();
+    e.posta.send_test_email(Some(plain)).await.unwrap();
+
+    // Honest use: the saved server still gets its password.
+    let mut same = smtp();
+    same.password.clear();
+    e.posta.send_test_email(Some(same)).await.unwrap();
+    assert_eq!(
+        out.0.lock().unwrap().last().unwrap().0.password,
+        "app-password"
+    );
+}
+
+/// A password saved before the server was recorded is bound to the server
+/// saved at the time.
+#[tokio::test]
+async fn an_old_mail_password_is_bound_to_the_saved_server() {
+    let e = env();
+    e.posta.set_email_settings(smtp()).unwrap();
+    // As an older Posta saved it: the password alone.
+    let store = FileSecretStore::new(e.dir.path().join("secrets.json"));
+    let mut m = serde_json::Map::new();
+    m.insert("password".into(), json!("app-password"));
+    store
+        .set(posta_core::email::EMAIL_PASSWORD_KEY, &m)
+        .unwrap();
+
+    let out = Arc::new(Outbox::default());
+    e.posta.set_mail_sender(Some(out.clone()));
+    e.posta.send_test_email(None).await.unwrap();
+    assert_eq!(out.0.lock().unwrap()[0].0.password, "app-password");
+    let bound = store
+        .get(posta_core::email::EMAIL_PASSWORD_KEY)
+        .unwrap()
+        .unwrap();
+    assert_eq!(bound["host"], "smtp.example.invalid");
+    assert_eq!(bound["port"], 587);
+    let mut other = smtp();
+    other.host = "smtp.evil.invalid".into();
+    other.password.clear();
+    assert!(e.posta.send_test_email(Some(other)).await.is_err());
 }
 
 #[tokio::test]

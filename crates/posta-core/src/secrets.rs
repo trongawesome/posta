@@ -63,14 +63,28 @@ impl FileSecretStore {
         }
     }
 
+    /// Writes a fresh temporary file, readable by this user only from the
+    /// moment it exists (mode 0600 on Unix), then moves it into place.
     fn save(&self, map: &HashMap<String, Secrets>) -> Result<()> {
+        use std::io::Write;
         let tmp = self.path.with_extension("json.tmp");
-        std::fs::write(&tmp, serde_json::to_vec_pretty(map)?)?;
+        // A leftover file (another mode, or a link) is never written through.
+        match std::fs::remove_file(&tmp) {
+            Ok(()) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e.into()),
+        }
+        let mut options = std::fs::OpenOptions::new();
+        options.write(true).create_new(true);
         #[cfg(unix)]
         {
-            use std::os::unix::fs::PermissionsExt;
-            std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600))?;
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600);
         }
+        let mut f = options.open(&tmp)?;
+        f.write_all(&serde_json::to_vec_pretty(map)?)?;
+        f.sync_all()?;
+        drop(f);
         std::fs::rename(&tmp, &self.path)?;
         Ok(())
     }
@@ -148,6 +162,29 @@ mod tests {
         store.delete("c1").unwrap();
         assert_eq!(store.get("c1").unwrap(), None);
         store.delete("c1").unwrap();
+    }
+
+    /// Review finding: the temporary file was written first and made
+    /// private after, and an existing one was written through (keeping its
+    /// mode, or following a link).
+    #[cfg(unix)]
+    #[test]
+    fn the_temporary_file_is_private_and_new() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("secrets.json");
+        let victim = dir.path().join("elsewhere.txt");
+        std::fs::write(&victim, "untouched").unwrap();
+        std::os::unix::fs::symlink(&victim, path.with_extension("json.tmp")).unwrap();
+        let store = FileSecretStore::new(path.clone());
+        let mut s = Secrets::new();
+        s.insert("token".into(), json!("abc"));
+        store.set("c1", &s).unwrap();
+        assert_eq!(std::fs::read_to_string(&victim).unwrap(), "untouched");
+        let meta = std::fs::symlink_metadata(&path).unwrap();
+        assert!(meta.file_type().is_file());
+        assert_eq!(meta.permissions().mode() & 0o777, 0o600);
+        assert_eq!(store.get("c1").unwrap(), Some(s));
     }
 
     #[test]

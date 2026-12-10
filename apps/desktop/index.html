@@ -6,19 +6,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="color-scheme" content="light dark" />
     <title>Posta</title>
-    <script>
-      // The colour theme before anything paints (src/lib/theme.ts keeps it up to date).
-      (function () {
-        var pref = null;
-        try {
-          pref = localStorage.getItem("posta.theme");
-        } catch (e) {}
-        var dark = pref === "dark" || (pref !== "light" && window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches);
-        if (dark) document.documentElement.classList.add("dark");
-        document.documentElement.style.colorScheme = dark ? "dark" : "light";
-        document.documentElement.style.backgroundColor = dark ? "#191918" : "#ffffff";
-      })();
-    </script>
+    <!-- The colour theme before anything paints: a file, not inline, for the CSP. -->
+    <script src="/theme-init.js"></script>
   </head>
   <body>
     <div id="root"></div>

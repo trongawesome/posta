@@ -325,15 +325,21 @@ fn truncate(s: &str, max: usize) -> String {
     format!("{}…", cut.trim_end())
 }
 
+/// Longest entity name looked at, `;` excluded (`#x10FFFF` is 8).
+const MAX_ENTITY: usize = 10;
+
 /// Decodes the entities left in HTML text (descriptions are often HTML
-/// escaped once more inside the XML).
+/// escaped once more inside the XML). Linear: the `;` ending an entity is
+/// looked for in the next [`MAX_ENTITY`] + 1 bytes only.
 fn decode_entities(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     let mut rest = s;
     while let Some(i) = rest.find('&') {
         out.push_str(&rest[..i]);
         let after = &rest[i + 1..];
-        let end = after.find(';').filter(|e| *e <= 10);
+        let window = &after.as_bytes()[..after.len().min(MAX_ENTITY + 1)];
+        // `;` is ASCII, so its position is a character boundary.
+        let end = window.iter().position(|b| *b == b';');
         let decoded = end.and_then(|e| {
             let name = &after[..e];
             let c = if let Some(num) = name.strip_prefix("#x").or_else(|| name.strip_prefix("#X")) {
@@ -462,6 +468,33 @@ mod tests {
 <rss><channel><title>&xxe;</title><item><title>t</title><link>https://x.example</link></item></channel></rss>"#;
         let f = parse(doc.as_bytes()).unwrap();
         assert_eq!(f.title, "&xxe;");
+    }
+
+    /// Review finding: each `&` searched the rest of the text for `;`, so a
+    /// title of a million `&` took minutes.
+    #[test]
+    fn entity_decoding_is_linear() {
+        let doc = format!(
+            "<rss><channel><title>t</title><item><title><![CDATA[{}]]></title>\
+             <description><![CDATA[{}]]></description></item></channel></rss>",
+            "&".repeat(1_000_000),
+            "&".repeat(1_000_000)
+        );
+        let t = std::time::Instant::now();
+        let f = parse(doc.as_bytes()).unwrap();
+        assert!(f.items[0].title.starts_with("&&&"));
+        assert!(
+            t.elapsed() < std::time::Duration::from_secs(5),
+            "took {:?}",
+            t.elapsed()
+        );
+        // Entities are still decoded, and only near their `&`.
+        assert_eq!(decode_entities("a &amp; b &#x41;&#66; &lt;"), "a & b AB <");
+        assert_eq!(
+            decode_entities("&verylongname; &amp"),
+            "&verylongname; &amp"
+        );
+        assert_eq!(decode_entities("é&amp;é"), "é&é");
     }
 
     #[test]

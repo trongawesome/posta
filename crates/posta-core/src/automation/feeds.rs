@@ -50,6 +50,8 @@ const MAX_FEED_INTERVAL: u32 = 24 * 60;
 pub const MAX_FEED_POSTS_PER_RUN: usize = 5;
 /// Largest feed document read.
 pub const FEED_BODY_LIMIT: u64 = 5 * 1024 * 1024;
+/// Longest a feed document may take to read.
+const FEED_PARSE_LIMIT: std::time::Duration = std::time::Duration::from_secs(10);
 /// Remembered items no longer in the feed are forgotten after this long.
 const FORGET_AFTER_DAYS: i64 = 180;
 
@@ -84,18 +86,74 @@ fn feed_row(r: &Row) -> rusqlite::Result<Feed> {
     })
 }
 
-/// Fills `{title}`, `{link}` and `{summary}` in `template`.
-pub fn render_template(template: &str, item: &FeedItem) -> String {
-    let out = template
-        .replace("{title}", &item.title)
-        .replace("{link}", &item.link)
-        .replace("{summary}", &item.summary);
-    let out = out.trim();
-    if out.is_empty() {
-        item.link.clone()
-    } else {
-        out.to_string()
+/// The item's link when it is an `http(s)` address, else empty.
+fn web_link(item: &FeedItem) -> &str {
+    let link = item.link.trim();
+    match fetch::check_url(link) {
+        Ok(_) => link,
+        Err(_) => "",
     }
+}
+
+/// Fills `{title}`, `{link}` and `{summary}` in `template`, in one pass:
+/// text put in is never read again for placeholders. Feed fields are plain
+/// text; `{link}` is filled only with an `http(s)` address.
+///
+/// The result is the post's stored content. When it reads as plain text
+/// (no tag), it is stored as is, as a typed post would be; otherwise (a
+/// title such as `<img src=x>`, or a template with tags) every line is
+/// HTML-escaped into a paragraph, so the feed's text is shown and sent as
+/// text and never taken for markup.
+pub fn render_template(template: &str, item: &FeedItem) -> String {
+    let fields = [
+        ("{title}", item.title.as_str()),
+        ("{link}", web_link(item)),
+        ("{summary}", item.summary.as_str()),
+    ];
+    let mut out = String::with_capacity(template.len() + item.title.len() + item.summary.len());
+    let mut rest = template;
+    'scan: while let Some(i) = rest.find('{') {
+        out.push_str(&rest[..i]);
+        rest = &rest[i..];
+        for (name, value) in fields {
+            if let Some(after) = rest.strip_prefix(name) {
+                out.push_str(value);
+                rest = after;
+                continue 'scan;
+            }
+        }
+        out.push('{');
+        rest = &rest[1..];
+    }
+    out.push_str(rest);
+    let out = out.trim();
+    let out = if out.is_empty() { web_link(item) } else { out };
+    if posta_text::is_plain_text(out) {
+        out.to_string()
+    } else {
+        plain_to_html(out)
+    }
+}
+
+/// Plain text as editor HTML: one escaped paragraph per line (the app's
+/// `plainToHtml`).
+pub(crate) fn plain_to_html(s: &str) -> String {
+    let mut html = String::with_capacity(s.len() + 16);
+    for line in s.split('\n') {
+        let line = line.strip_suffix('\r').unwrap_or(line);
+        html.push_str("<p>");
+        for c in line.chars() {
+            match c {
+                '&' => html.push_str("&amp;"),
+                '<' => html.push_str("&lt;"),
+                '>' => html.push_str("&gt;"),
+                '"' => html.push_str("&quot;"),
+                c => html.push(c),
+            }
+        }
+        html.push_str("</p>");
+    }
+    html
 }
 
 /// The wait before the next check after `failures` failures in a row.
@@ -112,6 +170,22 @@ enum Fetched {
         etag: Option<String>,
         last_modified: Option<String>,
     },
+}
+
+/// Reads a feed document on a blocking thread, giving up after `limit`, so
+/// a slow document never holds up the async runtime or, for long, the feed
+/// lock. A feed that takes too long fails like a failed fetch (and waits
+/// longer before the next check).
+async fn parse_with_limit(body: Vec<u8>, limit: std::time::Duration) -> Result<ParsedFeed> {
+    let job = tokio::task::spawn_blocking(move || feed_parse::parse(&body));
+    match tokio::time::timeout(limit, job).await {
+        Ok(Ok(parsed)) => parsed.map_err(Error::Invalid),
+        Ok(Err(_)) => Err(Error::Invalid("the feed could not be read".into())),
+        Err(_) => Err(Error::Invalid(format!(
+            "the feed took longer than {} seconds to read",
+            limit.as_secs()
+        ))),
+    }
 }
 
 async fn fetch_feed(url: &str, etag: Option<&str>, last_modified: Option<&str>) -> Result<Fetched> {
@@ -154,7 +228,7 @@ async fn fetch_feed(url: &str, etag: Option<&str>, last_modified: Option<&str>) 
             .and_then(|v| v.to_str().ok())
             .map(str::to_string)
     };
-    let parsed = feed_parse::parse(&resp.body).map_err(Error::Invalid)?;
+    let parsed = parse_with_limit(resp.body, FEED_PARSE_LIMIT).await?;
     Ok(Fetched::Feed {
         etag: header("etag"),
         last_modified: header("last-modified"),
@@ -661,6 +735,74 @@ mod tests {
             "Short https://x.example/1"
         );
         assert_eq!(render_template("   ", &item), "https://x.example/1");
+    }
+
+    /// Review finding: feed text with tags became markup in the stored
+    /// post, and text put in for one placeholder was scanned again for the
+    /// next (a title holding `{summary}` pulled the summary in).
+    #[test]
+    fn feed_text_is_never_markup_and_filled_once() {
+        let item = FeedItem {
+            title: r#"<img src=x onerror=alert(1)> <span data-mention-id="42" data-mention-platform="x">@victim</span> {link} {summary}"#.into(),
+            link: "javascript:alert(3)".into(),
+            summary: "Short & sweet".into(),
+            ..Default::default()
+        };
+        let out = render_template("{title}\n\n{link}", &item);
+        assert_eq!(
+            out,
+            "<p>&lt;img src=x onerror=alert(1)&gt; &lt;span data-mention-id=&quot;42&quot; \
+             data-mention-platform=&quot;x&quot;&gt;@victim&lt;/span&gt; {link} {summary}</p>"
+        );
+        // Shown and sent as the text it is.
+        assert!(posta_text::to_plain(&out, None).contains("<img src=x onerror=alert(1)>"));
+        // A link that is not a web address is left out.
+        assert_eq!(render_template("{link}", &item), "");
+        let item = FeedItem {
+            title: "{summary}".into(),
+            summary: "S".into(),
+            link: "https://x.example/1".into(),
+            ..Default::default()
+        };
+        assert_eq!(
+            render_template("{title} {link}", &item),
+            "{summary} https://x.example/1"
+        );
+    }
+
+    /// Honest use: an ordinary item renders exactly as before.
+    #[test]
+    fn ordinary_items_render_as_plain_text() {
+        let item = FeedItem {
+            title: "Rust & you: 5 > 4".into(),
+            link: "https://x.example/1".into(),
+            summary: "A short note".into(),
+            ..Default::default()
+        };
+        assert_eq!(
+            render_template("{title}\n\n{link}\n{summary}", &item),
+            "Rust & you: 5 > 4\n\nhttps://x.example/1\nA short note"
+        );
+        assert_eq!(
+            render_template("{nope} {title}", &item),
+            "{nope} Rust & you: 5 > 4"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_slow_feed_document_is_given_up() {
+        let doc = format!(
+            "<rss><channel><title>t</title>{}</channel></rss>",
+            "<item><title>x</title></item>".repeat(50_000)
+        );
+        let err = parse_with_limit(doc.clone().into_bytes(), std::time::Duration::ZERO)
+            .await
+            .unwrap_err();
+        assert!(err.to_string().contains("took longer"), "{err}");
+        let ok = parse_with_limit(doc.into_bytes(), FEED_PARSE_LIMIT)
+            .await
+            .unwrap();
+        assert_eq!(ok.items.len(), feed_parse::MAX_ITEMS);
     }
 
     #[test]

@@ -22,6 +22,14 @@
 //! The key lives in the secret store (OS keychain) under [`AI_SECRET_KEY`];
 //! the rest (provider, model, addresses) in the settings table under
 //! [`AI_SETTINGS_KEY`]. No key or text is ever logged or put in an error.
+//!
+//! Each key is saved with the origin (scheme, host, port) of the address it
+//! was saved for, and is sent only there: an empty key field keeps the saved
+//! key for the same address, while another address needs the key typed
+//! again (a service on this computer or network may go without). A key is
+//! sent over `http://` only to this computer or the local network. Keys
+//! saved before origins were recorded are bound to the saved address the
+//! first time they are read.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -32,6 +40,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
+use crate::automation::fetch::{self, Reach, is_local_host};
 use crate::providers::http::{HttpClient, HttpResponse, json_message};
 use crate::types::Media;
 use crate::{Error, Posta, Result, db};
@@ -655,6 +664,22 @@ pub struct ImageModel {
     base_url: String,
     key: String,
     model: String,
+    max_download: u64,
+}
+
+/// Largest picture downloaded from an image service's `url` answer.
+pub const MAX_AI_IMAGE_BYTES: u64 = 50 * 1024 * 1024;
+
+/// Where a picture named in an image service's answer may be downloaded
+/// from: anywhere when the service itself is on this computer or network
+/// (the person chose it), else public internet addresses only (the answer
+/// is the service's to write, not the person's).
+pub fn image_download_reach(base_url: &str) -> Reach {
+    let local = reqwest::Url::parse(base_url)
+        .ok()
+        .and_then(|u| u.host_str().map(is_local_host))
+        .unwrap_or(false);
+    if local { Reach::Any } else { Reach::PublicOnly }
 }
 
 impl ImageModel {
@@ -664,7 +689,14 @@ impl ImageModel {
             base_url: base_url.trim().trim_end_matches('/').to_string(),
             key: key.trim().to_string(),
             model: model.trim().to_string(),
+            max_download: MAX_AI_IMAGE_BYTES,
         }
+    }
+
+    /// Sets the largest picture downloaded from a `url` answer (tests).
+    pub fn with_download_limit(mut self, bytes: u64) -> Self {
+        self.max_download = bytes;
+        self
     }
 
     /// The image file's bytes.
@@ -706,11 +738,27 @@ impl ImageModel {
             .and_then(Value::as_str)
             .ok_or_else(|| bad_answer(&who))?
             .to_string();
-        let got = self
-            .http
-            .send_once(|c| c.get(&link))
-            .await
-            .map_err(|_| offline(&who))?;
+        // Through the automation fetcher: http(s) only, checked addresses on
+        // every hop, and at most `max_download` bytes read.
+        let got = fetch::request(
+            reqwest::Method::GET,
+            &link,
+            &[("Accept", "image/*".into())],
+            None,
+            &fetch::Limits {
+                max_bytes: self.max_download,
+                timeout: std::time::Duration::from_secs(120),
+                reach: image_download_reach(&self.base_url),
+                follow_redirects: true,
+            },
+        )
+        .await
+        .map_err(|e| {
+            ai_err(
+                "ai_failed",
+                format!("{who} made the image but Posta couldn’t download it: {e}"),
+            )
+        })?;
         if !(200..300).contains(&got.status) || got.body.is_empty() {
             return Err(ai_err(
                 "ai_failed",
@@ -1058,9 +1106,176 @@ fn pack(text: &str, level: usize, fits: &dyn Fn(usize, &str) -> bool, out: &mut 
     }
 }
 
+// ------------------------------------------------------------------ keys
+
+/// Where a saved key may go: `scheme://host:port` of the address it was
+/// saved for, kept next to the key as `<name>.origin`.
+fn origin(url: &str) -> Option<String> {
+    let u = reqwest::Url::parse(url.trim()).ok()?;
+    Some(format!(
+        "{}://{}:{}",
+        u.scheme(),
+        u.host_str()?.to_ascii_lowercase(),
+        u.port_or_known_default()?
+    ))
+}
+
+fn origin_name(key_name: &str) -> String {
+    format!("{key_name}.origin")
+}
+
+/// Whether `url`'s host is this computer or the local network.
+fn is_local_url(url: &str) -> bool {
+    reqwest::Url::parse(url.trim())
+        .ok()
+        .and_then(|u| u.host_str().map(is_local_host))
+        .unwrap_or(false)
+}
+
+/// A saved key, as it relates to an address.
+enum SavedKey {
+    /// None is saved.
+    None,
+    /// Saved for this address's origin.
+    Here(String),
+    /// Saved for another address.
+    Elsewhere,
+}
+
+fn saved_key(keys: &BTreeMap<String, String>, name: &str, url: &str) -> SavedKey {
+    let Some(k) = keys.get(name) else {
+        return SavedKey::None;
+    };
+    match (keys.get(&origin_name(name)), origin(url)) {
+        (Some(saved), Some(here)) if *saved == here => SavedKey::Here(k.clone()),
+        _ => SavedKey::Elsewhere,
+    }
+}
+
+fn key_again() -> Error {
+    Error::Invalid(
+        "Enter the key again: the address changed. Posta sends a saved key only to the address it was saved for."
+            .into(),
+    )
+}
+
+/// The key to send to `url`: the one typed, else the one saved for this
+/// address. A key saved for another address is never sent: it must be
+/// typed again, unless the address is on this computer or network (a local
+/// model, which may need no key).
+fn pick_key(
+    keys: &BTreeMap<String, String>,
+    name: &str,
+    url: &str,
+    typed: Option<&str>,
+) -> Result<Option<String>> {
+    if let Some(k) = typed.map(str::trim).filter(|k| !k.is_empty()) {
+        return Ok(Some(k.to_string()));
+    }
+    match saved_key(keys, name, url) {
+        SavedKey::Here(k) => Ok(Some(k)),
+        SavedKey::None => Ok(None),
+        SavedKey::Elsewhere if is_local_url(url) => Ok(None),
+        SavedKey::Elsewhere => Err(key_again()),
+    }
+}
+
+/// The saved key for the image service at `base`: its own key when saved
+/// for this address, else the text (OpenAI-compatible) key when that was
+/// saved for this address. An image key saved for another address must be
+/// typed again (unless `base` is local, as in [`pick_key`]).
+fn image_key(keys: &BTreeMap<String, String>, base: &str) -> Result<Option<String>> {
+    match saved_key(keys, "image", base) {
+        SavedKey::Here(k) => return Ok(Some(k)),
+        SavedKey::None => {}
+        SavedKey::Elsewhere => {
+            if let SavedKey::Here(k) = saved_key(keys, AiProvider::Openai.key_name(), base) {
+                return Ok(Some(k));
+            }
+            return pick_key(keys, "image", base, None);
+        }
+    }
+    match saved_key(keys, AiProvider::Openai.key_name(), base) {
+        SavedKey::Here(k) => Ok(Some(k)),
+        _ => Ok(None),
+    }
+}
+
+/// A key goes over `https://`, or over `http://` only to this computer or
+/// the local network.
+fn check_key_transport(url: &str, key: Option<&str>) -> Result<()> {
+    if key.is_some_and(|k| !k.is_empty())
+        && reqwest::Url::parse(url.trim()).is_ok_and(|u| u.scheme() == "http")
+        && !is_local_url(url)
+    {
+        return Err(Error::Invalid(
+            "Posta sends a key only over https://. Use the service’s https:// address (http:// is for a service on this computer or network)."
+                .into(),
+        ));
+    }
+    Ok(())
+}
+
+impl AiProvider {
+    /// The address requests go to, from the saved or typed base address.
+    fn address(self, base: Option<&str>) -> Option<String> {
+        match self {
+            AiProvider::Anthropic => Some(base.unwrap_or(DEFAULT_ANTHROPIC_URL).to_string()),
+            AiProvider::Openai => base.map(String::from),
+        }
+    }
+}
+
 // ------------------------------------------------------------------ Posta
 
 impl Posta {
+    /// The saved keys and their origins. A key saved before origins were
+    /// recorded is bound, on this first read, to the address saved now.
+    fn bound_ai_keys(&self) -> Result<BTreeMap<String, String>> {
+        let mut keys = self.ai_keys()?;
+        let s = self.stored_ai()?;
+        let addresses = [
+            (
+                AiProvider::Anthropic.key_name(),
+                AiProvider::Anthropic.address(s.base_url.as_deref()),
+            ),
+            (
+                AiProvider::Openai.key_name(),
+                AiProvider::Openai.address(s.openai_base_url.as_deref()),
+            ),
+            ("image", s.image_base_url.clone()),
+        ];
+        let mut changed = false;
+        for (name, address) in addresses {
+            if keys.contains_key(name)
+                && !keys.contains_key(&origin_name(name))
+                && let Some(o) = address.as_deref().and_then(origin)
+            {
+                keys.insert(origin_name(name), o);
+                changed = true;
+            }
+        }
+        if changed {
+            self.save_ai_keys(&keys)?;
+        }
+        Ok(keys)
+    }
+
+    /// Saves `key` as `name`, bound to `url`'s origin.
+    fn save_bound_key(
+        &self,
+        keys: &mut BTreeMap<String, String>,
+        name: &str,
+        url: &str,
+        key: &str,
+    ) -> Result<()> {
+        let o =
+            origin(url).ok_or_else(|| Error::Invalid(format!("“{url}” isn’t a web address")))?;
+        keys.insert(name.into(), key.to_string());
+        keys.insert(origin_name(name), o);
+        self.save_ai_keys(keys)
+    }
+
     fn stored_ai(&self) -> Result<StoredAi> {
         Ok(self
             .db(|c| db::get_setting(c, AI_SETTINGS_KEY))?
@@ -1102,11 +1317,14 @@ impl Posta {
 
     /// The AI settings, without keys.
     pub async fn ai_settings(&self) -> Result<AiSettings> {
+        let keys = self.bound_ai_keys()?;
         let s = self.stored_ai()?;
-        let keys = self.ai_keys()?;
         let p = s.provider;
-        let has_key = keys.contains_key(p.key_name());
         let base_url = s.base_for(p);
+        // A key counts only for the address it was saved for.
+        let has_key = p
+            .address(base_url.as_deref())
+            .is_some_and(|a| matches!(saved_key(&keys, p.key_name(), &a), SavedKey::Here(_)));
         let model = s.model_for(p).unwrap_or_else(|| match p {
             AiProvider::Anthropic => DEFAULT_MODEL.into(),
             AiProvider::Openai => String::new(),
@@ -1115,10 +1333,10 @@ impl Posta {
             AiProvider::Anthropic => has_key,
             AiProvider::Openai => base_url.is_some() && !model.is_empty(),
         };
-        let image_has_key = keys.contains_key("image")
-            || (s.image_base_url.is_some()
-                && s.image_base_url == s.openai_base_url
-                && keys.contains_key("openai"));
+        let image_has_key = s
+            .image_base_url
+            .as_deref()
+            .is_some_and(|b| image_key(&keys, b).is_ok_and(|k| k.is_some()));
         Ok(AiSettings {
             provider: p,
             model,
@@ -1143,8 +1361,28 @@ impl Posta {
 
     /// Checks and saves the text settings; a key goes in the secret store.
     /// Does not contact the service (see [`Posta::test_ai`]).
+    ///
+    /// A key is saved for its address (scheme, host and port). Saving
+    /// another address with no key typed is refused while a key is saved
+    /// for the old one ("Enter the key again"), except for a service on
+    /// this computer or network, which may need none; the old key is then
+    /// kept for the old address and never sent to the new one.
     pub async fn set_ai_settings(&self, input: AiSettingsInput) -> Result<AiSettings> {
         let (model, base) = check_input(&input)?;
+        let mut keys = self.bound_ai_keys()?;
+        let name = input.provider.key_name();
+        if let Some(address) = input.provider.address(base.as_deref()) {
+            let key = pick_key(&keys, name, &address, input.api_key.as_deref())?;
+            check_key_transport(&address, key.as_deref())?;
+            if let Some(k) = input
+                .api_key
+                .as_deref()
+                .map(str::trim)
+                .filter(|k| !k.is_empty())
+            {
+                self.save_bound_key(&mut keys, name, &address, k)?;
+            }
+        }
         let mut s = self.stored_ai()?;
         s.provider = input.provider;
         match input.provider {
@@ -1156,16 +1394,6 @@ impl Posta {
                 s.openai_model = Some(model);
                 s.openai_base_url = base;
             }
-        }
-        if let Some(k) = input
-            .api_key
-            .as_deref()
-            .map(str::trim)
-            .filter(|k| !k.is_empty())
-        {
-            let mut keys = self.ai_keys()?;
-            keys.insert(input.provider.key_name().into(), k.to_string());
-            self.save_ai_keys(&keys)?;
         }
         self.save_stored_ai(&s)?;
         self.ai_settings().await
@@ -1186,19 +1414,23 @@ impl Posta {
         if model.is_empty() {
             return Err(Error::Invalid("fill in the image model name".into()));
         }
-        let mut s = self.stored_ai()?;
-        s.image_base_url = Some(base);
-        s.image_model = Some(model.into());
-        if let Some(k) = input
+        let mut keys = self.bound_ai_keys()?;
+        let typed = input
             .api_key
             .as_deref()
             .map(str::trim)
-            .filter(|k| !k.is_empty())
-        {
-            let mut keys = self.ai_keys()?;
-            keys.insert("image".into(), k.to_string());
-            self.save_ai_keys(&keys)?;
+            .filter(|k| !k.is_empty());
+        let key = match typed {
+            Some(k) => Some(k.to_string()),
+            None => image_key(&keys, &base)?,
+        };
+        check_key_transport(&base, key.as_deref())?;
+        if let Some(k) = typed {
+            self.save_bound_key(&mut keys, "image", &base, k)?;
         }
+        let mut s = self.stored_ai()?;
+        s.image_base_url = Some(base);
+        s.image_model = Some(model.into());
         self.save_stored_ai(&s)?;
         self.ai_settings().await
     }
@@ -1210,6 +1442,7 @@ impl Posta {
         s.image_model = None;
         let mut keys = self.ai_keys()?;
         keys.remove("image");
+        keys.remove(&origin_name("image"));
         self.save_ai_keys(&keys)?;
         self.save_stored_ai(&s)?;
         self.ai_settings().await
@@ -1217,20 +1450,14 @@ impl Posta {
 
     /// The text model to use: from `input` (a test before saving; an empty
     /// key uses the saved one) or the saved settings.
+    /// A saved key is used only for the address it was saved for.
     fn text_model(&self, input: Option<&AiSettingsInput>) -> Result<Arc<dyn TextModel>> {
+        let keys = self.bound_ai_keys()?;
         let s = self.stored_ai()?;
-        let keys = self.ai_keys()?;
-        let (provider, model, base, key) = match input {
+        let (provider, model, base, typed) = match input {
             Some(i) => {
                 let (model, base) = check_input(i)?;
-                let key = i
-                    .api_key
-                    .as_deref()
-                    .map(str::trim)
-                    .filter(|k| !k.is_empty())
-                    .map(String::from)
-                    .or_else(|| keys.get(i.provider.key_name()).cloned());
-                (i.provider, model, base, key)
+                (i.provider, model, base, i.api_key.as_deref())
             }
             None => {
                 let p = s.provider;
@@ -1238,8 +1465,16 @@ impl Posta {
                     AiProvider::Anthropic => DEFAULT_MODEL.into(),
                     AiProvider::Openai => String::new(),
                 });
-                (p, model, s.base_for(p), keys.get(p.key_name()).cloned())
+                (p, model, s.base_for(p), None)
             }
+        };
+        let key = match provider.address(base.as_deref()) {
+            Some(address) => {
+                let key = pick_key(&keys, provider.key_name(), &address, typed)?;
+                check_key_transport(&address, key.as_deref())?;
+                key
+            }
+            None => None,
         };
         let http = self.inner.http.clone();
         match provider {
@@ -1474,17 +1709,25 @@ impl Posta {
         let model = match input {
             Some(i) => {
                 let base = check_url(&i.base_url)?;
-                let key = i
+                if i.model.trim().is_empty() {
+                    return Err(Error::Invalid("fill in the image model name".into()));
+                }
+                let key = match i
                     .api_key
                     .as_deref()
                     .map(str::trim)
                     .filter(|k| !k.is_empty())
-                    .map(String::from)
-                    .unwrap_or_else(|| self.image_key(&base).unwrap_or_default());
-                if i.model.trim().is_empty() {
-                    return Err(Error::Invalid("fill in the image model name".into()));
-                }
-                ImageModel::new(self.inner.http.clone(), &base, &key, &i.model)
+                {
+                    Some(k) => Some(k.to_string()),
+                    None => image_key(&self.bound_ai_keys()?, &base)?,
+                };
+                check_key_transport(&base, key.as_deref())?;
+                ImageModel::new(
+                    self.inner.http.clone(),
+                    &base,
+                    key.as_deref().unwrap_or(""),
+                    &i.model,
+                )
             }
             None => self.image_model()?,
         };
@@ -1499,17 +1742,8 @@ impl Posta {
         })
     }
 
-    fn image_key(&self, base: &str) -> Option<String> {
-        let keys = self.ai_keys().ok()?;
-        let s = self.stored_ai().ok()?;
-        keys.get("image").cloned().or_else(|| {
-            (s.openai_base_url.as_deref() == Some(base))
-                .then(|| keys.get("openai").cloned())
-                .flatten()
-        })
-    }
-
     fn image_model(&self) -> Result<ImageModel> {
+        let keys = self.bound_ai_keys()?;
         let s = self.stored_ai()?;
         let (Some(base), Some(model)) = (s.image_base_url.clone(), s.image_model.clone()) else {
             return Err(ai_err(
@@ -1517,11 +1751,12 @@ impl Posta {
                 "Set up image generation in Settings → AI to make pictures.",
             ));
         };
-        let key = self.image_key(&base).unwrap_or_default();
+        let key = image_key(&keys, &base)?;
+        check_key_transport(&base, key.as_deref())?;
         Ok(ImageModel::new(
             self.inner.http.clone(),
             &base,
-            &key,
+            key.as_deref().unwrap_or(""),
             &model,
         ))
     }

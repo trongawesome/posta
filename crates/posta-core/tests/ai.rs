@@ -647,6 +647,297 @@ async fn split_respects_limits_even_when_the_ai_does_not() {
     assert!(server.received_requests().await.unwrap().is_empty());
 }
 
+/// Whether any request `server` got carries `key` in a header.
+async fn got_key(server: &MockServer, key: &str) -> bool {
+    server.received_requests().await.unwrap().iter().any(|r| {
+        r.headers
+            .values()
+            .any(|v| v.to_str().unwrap_or("").contains(key))
+    })
+}
+
+/// Review finding: an empty key means "keep the saved one", and the saved
+/// key went to whatever address was given next.
+#[tokio::test]
+async fn a_saved_key_goes_only_to_its_address() {
+    let good = MockServer::start().await;
+    let other = MockServer::start().await;
+    for s in [&good, &other] {
+        Mock::given(method("POST"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(chat("OK")))
+            .mount(s)
+            .await;
+    }
+    let e = openai_env(&good, Some(OKEY)).await;
+    let other_input = |base: String| AiSettingsInput {
+        provider: AiProvider::Openai,
+        model: Some("gpt-test".into()),
+        base_url: Some(base),
+        api_key: None,
+    };
+    // A test of another address on this computer, no key typed: no key sent.
+    let _ = e
+        .posta
+        .test_ai(Some(other_input(format!("{}/v1", other.uri()))))
+        .await;
+    assert!(!other.received_requests().await.unwrap().is_empty());
+    assert!(!got_key(&other, OKEY).await, "the saved key went elsewhere");
+    // Saving that address alone: the old key stays with the old address.
+    let s = e
+        .posta
+        .set_ai_settings(other_input(format!("{}/v1", other.uri())))
+        .await
+        .unwrap();
+    assert!(!s.has_key);
+    e.posta.test_ai(None).await.unwrap();
+    assert!(!got_key(&other, OKEY).await, "the saved key went elsewhere");
+    // An address on the internet needs the key typed again; nothing is sent.
+    for base in [
+        "https://ai.evil.example/v1",
+        "https://api.openai.com:8443/v1",
+    ] {
+        let err = e
+            .posta
+            .test_ai(Some(other_input(base.into())))
+            .await
+            .unwrap_err();
+        assert!(err.to_string().contains("key again"), "{base}: {err}");
+        let err = e
+            .posta
+            .set_ai_settings(other_input(base.into()))
+            .await
+            .unwrap_err();
+        assert!(err.to_string().contains("key again"), "{base}: {err}");
+    }
+    // Switching back to the address the key was saved for uses it again.
+    let s = e
+        .posta
+        .set_ai_settings(other_input(format!("{}/v1", good.uri())))
+        .await
+        .unwrap();
+    assert!(s.has_key);
+
+    // Anthropic: a key saved for the standard address is not sent to a
+    // custom one.
+    let e = common::env();
+    e.posta
+        .set_ai_settings(AiSettingsInput {
+            provider: AiProvider::Anthropic,
+            api_key: Some(KEY.into()),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    let _ = e
+        .posta
+        .test_ai(Some(AiSettingsInput {
+            provider: AiProvider::Anthropic,
+            base_url: Some(other.uri()),
+            ..Default::default()
+        }))
+        .await;
+    assert!(!got_key(&other, KEY).await, "the saved key went elsewhere");
+
+    // Images: the image key goes to its own address only.
+    let e = common::env();
+    e.posta
+        .set_image_ai_settings(ImageAiInput {
+            base_url: format!("{}/v1", good.uri()),
+            model: "img-1".into(),
+            api_key: Some(OKEY.into()),
+        })
+        .await
+        .unwrap();
+    let _ = e
+        .posta
+        .test_image_ai(Some(ImageAiInput {
+            base_url: format!("{}/v1", other.uri()),
+            model: "img-1".into(),
+            api_key: None,
+        }))
+        .await;
+    assert!(!got_key(&other, OKEY).await, "the image key went elsewhere");
+    let err = e
+        .posta
+        .test_image_ai(Some(ImageAiInput {
+            base_url: "https://img.evil.example/v1".into(),
+            model: "img-1".into(),
+            api_key: None,
+        }))
+        .await
+        .unwrap_err();
+    assert!(err.to_string().contains("key again"), "{err}");
+}
+
+#[tokio::test]
+async fn keys_go_over_https_except_to_this_computer() {
+    let e = common::env();
+    let err = e
+        .posta
+        .set_ai_settings(AiSettingsInput {
+            provider: AiProvider::Openai,
+            model: Some("m".into()),
+            base_url: Some("http://ai.example.com/v1".into()),
+            api_key: Some(OKEY.into()),
+        })
+        .await
+        .unwrap_err();
+    assert!(err.to_string().contains("https://"), "{err}");
+    no_key_in(&err);
+    let err = e
+        .posta
+        .set_image_ai_settings(ImageAiInput {
+            base_url: "http://img.example.com/v1".into(),
+            model: "m".into(),
+            api_key: Some(OKEY.into()),
+        })
+        .await
+        .unwrap_err();
+    assert!(err.to_string().contains("https://"), "{err}");
+    // A local model over http, with or without a key, is fine.
+    for (base, key) in [
+        ("http://localhost:11434/v1", None),
+        ("http://192.168.1.20:1234/v1", Some("lm-studio")),
+        ("http://ollama:11434/v1", Some("x")),
+    ] {
+        e.posta
+            .set_ai_settings(AiSettingsInput {
+                provider: AiProvider::Openai,
+                model: Some("llama3.2".into()),
+                base_url: Some(base.into()),
+                api_key: key.map(String::from),
+            })
+            .await
+            .unwrap();
+    }
+}
+
+/// Honest use: Ollama on this computer without a key, and saving the same
+/// address again with an empty key, keep working.
+#[tokio::test]
+async fn local_models_and_unchanged_addresses_keep_working() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/v1/chat/completions"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(chat("Fixed")))
+        .mount(&server)
+        .await;
+    // Ollama-style: a local address, no key.
+    let e = common::env();
+    let local = server.uri().replace("127.0.0.1", "localhost");
+    let s = e
+        .posta
+        .set_ai_settings(AiSettingsInput {
+            provider: AiProvider::Openai,
+            model: Some("llama3.2".into()),
+            base_url: Some(format!("{local}/v1")),
+            api_key: None,
+        })
+        .await
+        .unwrap();
+    assert!(s.ready && !s.has_key);
+    let out = e
+        .posta
+        .ai_rewrite(rewrite("fix me", RewriteAction::Fix))
+        .await
+        .unwrap();
+    assert_eq!(out, "Fixed");
+    let req = &server.received_requests().await.unwrap()[0];
+    assert!(req.headers.get("authorization").is_none());
+
+    // A key, then the same address saved again with an empty key.
+    let e = openai_env(&server, Some(OKEY)).await;
+    for empty in [None, Some(String::new())] {
+        let s = e
+            .posta
+            .set_ai_settings(AiSettingsInput {
+                provider: AiProvider::Openai,
+                model: Some("gpt-test".into()),
+                base_url: Some(format!("{}/v1/", server.uri())),
+                api_key: empty,
+            })
+            .await
+            .unwrap();
+        assert!(s.has_key);
+    }
+    e.posta
+        .ai_rewrite(rewrite("fix me", RewriteAction::Fix))
+        .await
+        .unwrap();
+    assert!(got_key(&server, OKEY).await);
+}
+
+/// A key saved before origins were recorded is bound to the saved address.
+#[tokio::test]
+async fn an_old_key_is_bound_to_the_saved_address() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(chat("OK")))
+        .mount(&server)
+        .await;
+    let e = openai_env(&server, None).await;
+    // As an older Posta saved it: the key alone.
+    let store = FileSecretStore::new(e.dir.path().join("secrets.json"));
+    let mut m = serde_json::Map::new();
+    m.insert("openai".into(), json!(OKEY));
+    store.set(posta_core::ai::AI_SECRET_KEY, &m).unwrap();
+
+    assert!(e.posta.ai_settings().await.unwrap().has_key);
+    e.posta.test_ai(None).await.unwrap();
+    assert!(got_key(&server, OKEY).await);
+    let saved = store.get(posta_core::ai::AI_SECRET_KEY).unwrap().unwrap();
+    assert_eq!(
+        saved["openai.origin"],
+        json!(format!("http://127.0.0.1:{}", server.address().port()))
+    );
+    let err = e
+        .posta
+        .set_ai_settings(AiSettingsInput {
+            provider: AiProvider::Openai,
+            model: Some("gpt-test".into()),
+            base_url: Some("https://ai.evil.example/v1".into()),
+            api_key: None,
+        })
+        .await
+        .unwrap_err();
+    assert!(err.to_string().contains("key again"), "{err}");
+}
+
+/// Review finding: a picture named by `url` in the image service's answer
+/// was downloaded from anywhere, of any size.
+#[tokio::test]
+async fn image_downloads_are_checked_and_capped() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/v1/images/generations"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [{"url": format!("{}/files/big.png", server.uri())}]
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/files/big.png"))
+        .respond_with(ResponseTemplate::new(200).set_body_raw(vec![0u8; 4096], "image/png"))
+        .mount(&server)
+        .await;
+    let m = posta_core::ai::ImageModel::new(
+        HttpClient::default(),
+        &format!("{}/v1", server.uri()),
+        "",
+        "img-1",
+    )
+    .with_download_limit(1024);
+    let err = m.generate("a cat", "1024x1024").await.unwrap_err();
+    assert!(err.to_string().contains("larger than"), "{err}");
+    // A service on the internet may only point at the internet.
+    use posta_core::ai::image_download_reach;
+    assert_eq!(
+        image_download_reach("https://api.openai.com/v1"),
+        Reach::PublicOnly
+    );
+    assert_eq!(image_download_reach("http://localhost:7860/v1"), Reach::Any);
+}
+
 #[tokio::test]
 async fn images_land_in_the_media_library() {
     use base64::Engine;

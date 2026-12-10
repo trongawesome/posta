@@ -63,7 +63,14 @@ Every error is JSON:
 | 404 | `not_found` |
 | 409 | `confirm_required`, `cannot_change` |
 | 413 | `too_large` |
-| 500 | anything else (`keychain`, `io`, …) |
+| 500 | anything else (`keychain`, `file`, `database`, …) |
+| 503 | `busy`: more than 32 connections are open; try again in a moment |
+
+For `database`, `file`, `keychain` and `data` errors the message is a
+general sentence; the details are written to Posta's log only.
+
+Connections: the request headers must arrive within 5 seconds, and a
+connection with no request in progress is closed after 5 idle seconds.
 
 ## Endpoints
 

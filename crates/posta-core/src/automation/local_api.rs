@@ -11,9 +11,9 @@
 //! 3. Any request with an `Origin` header is refused, CORS preflights
 //!    included: browsers add it to requests from web pages, and no page is
 //!    allowed. Scripts and `curl` don't send it.
-//! 4. `Authorization: Bearer <access key>`. The key is made by Posta (256
-//!    random bits), kept in the keychain, shown once; it is compared in
-//!    constant time.
+//! 4. `Authorization: Bearer <access key>`. The key is made by Posta (244
+//!    random bits: two random UUIDs hashed), kept in the keychain, shown
+//!    once; it is compared in constant time.
 //! 5. The same rules as the MCP server: scheduled posts are checked first
 //!    (every problem returned); publishing now, a time less than a minute
 //!    away, and deleting a scheduled, published or needs-review post need
@@ -21,8 +21,11 @@
 //!    computer or a private network.
 //!
 //! Bodies are capped (1 MB of JSON, [`super::MAX_URL_MEDIA_BYTES`] for a
-//! file), headers must arrive within 10 seconds, and at most 32
-//! connections are served at once.
+//! file), headers must arrive within [`HEADER_TIMEOUT`], a connection idle
+//! between requests is closed after [`IDLE_TIMEOUT`], and at most 32
+//! connections are served at once: one more gets `503` and is closed. An
+//! internal failure (database, files, keychain) answers with a general
+//! sentence; the details go to Posta's log only.
 //!
 //! Differences from Postiz's public API: Postiz authenticates with the
 //! organisation's API key over the internet and can connect channels; here
@@ -63,6 +66,14 @@ const ENABLED_KEY: &str = "local_api_enabled";
 const PORT_KEY: &str = "local_api_port";
 const MAX_JSON: usize = 1024 * 1024;
 const MAX_CONNECTIONS: usize = 32;
+/// Connections over the limit being answered `503` at once; past this they
+/// are closed without an answer.
+const MAX_BUSY_ANSWERS: usize = 64;
+/// Time for a request's headers to arrive, from the connection or from the
+/// first byte of a request.
+pub const HEADER_TIMEOUT: Duration = Duration::from_secs(5);
+/// A kept-alive connection with no request in progress is closed after this.
+pub const IDLE_TIMEOUT: Duration = Duration::from_secs(5);
 /// Publishing at or before this long from now counts as "now" (as MCP).
 const IMMEDIATE_SECS: i64 = 60;
 
@@ -214,28 +225,44 @@ impl Posta {
         });
         let task = tokio::spawn(async move {
             let slots = Arc::new(Semaphore::new(MAX_CONNECTIONS));
+            let busy_slots = Arc::new(Semaphore::new(MAX_BUSY_ANSWERS));
             loop {
                 tokio::select! {
                     _ = stop_rx.changed() => break,
                     accepted = listener.accept() => {
                         let Ok((stream, _)) = accepted else { continue };
                         let Ok(permit) = slots.clone().try_acquire_owned() else {
-                            continue; // too many connections: drop this one
+                            // Too many connections: say so, then close.
+                            if let Ok(p) = busy_slots.clone().try_acquire_owned() {
+                                tokio::spawn(async move {
+                                    answer_busy(stream).await;
+                                    drop(p);
+                                });
+                            }
+                            continue;
                         };
                         let ctx = ctx.clone();
                         let mut stop_rx = stop_rx.clone();
                         tokio::spawn(async move {
+                            let activity = Arc::new(Activity::default());
+                            let seen = activity.clone();
                             let service = hyper::service::service_fn(move |req| {
                                 let ctx = ctx.clone();
-                                async move { Ok::<_, Infallible>(ctx.handle(req).await) }
+                                let working = Working::start(seen.clone());
+                                async move {
+                                    let r = ctx.handle(req).await;
+                                    drop(working);
+                                    Ok::<_, Infallible>(r)
+                                }
                             });
                             let conn = hyper::server::conn::http1::Builder::new()
                                 .timer(TokioTimer::new())
-                                .header_read_timeout(Duration::from_secs(10))
+                                .header_read_timeout(HEADER_TIMEOUT)
                                 .serve_connection(TokioIo::new(stream), service);
                             tokio::select! {
                                 _ = conn => {}
                                 _ = stop_rx.changed() => {}
+                                _ = activity.idle_for(IDLE_TIMEOUT) => {}
                             }
                             drop(permit);
                         });
@@ -258,6 +285,91 @@ impl Posta {
             let _ = r.task.await;
         }
     }
+}
+
+/// Requests in progress on one connection, and when the last one ended.
+struct Activity {
+    working: std::sync::atomic::AtomicUsize,
+    last: Mutex<std::time::Instant>,
+}
+
+impl Default for Activity {
+    fn default() -> Self {
+        Self {
+            working: Default::default(),
+            last: Mutex::new(std::time::Instant::now()),
+        }
+    }
+}
+
+impl Activity {
+    /// Resolves once no request has been in progress for `limit`.
+    async fn idle_for(&self, limit: Duration) {
+        use std::sync::atomic::Ordering;
+        loop {
+            tokio::time::sleep(Duration::from_millis(250)).await;
+            let idle = self.last.lock().unwrap().elapsed();
+            if self.working.load(Ordering::SeqCst) == 0 && idle >= limit {
+                return;
+            }
+        }
+    }
+}
+
+/// One request in progress, until dropped.
+struct Working(Arc<Activity>);
+
+impl Working {
+    fn start(a: Arc<Activity>) -> Self {
+        a.working.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        Working(a)
+    }
+}
+
+impl Drop for Working {
+    fn drop(&mut self) {
+        *self.0.last.lock().unwrap() = std::time::Instant::now();
+        self.0
+            .working
+            .fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+    }
+}
+
+/// Answers `503` on a connection over the limit, then closes it (reading
+/// what the client sent for a moment, so the answer isn't lost to a reset).
+async fn answer_busy(mut stream: tokio::net::TcpStream) {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let body = json!({ "error": {
+        "code": "busy",
+        "message": "Posta's local API is serving too many connections. Try again in a moment.",
+    }})
+    .to_string();
+    let head = format!(
+        "HTTP/1.1 503 Service Unavailable\r\nContent-Type: application/json\r\nContent-Length: {}\r\nRetry-After: 1\r\nConnection: close\r\n\r\n",
+        body.len()
+    );
+    let write = async {
+        stream.write_all(head.as_bytes()).await?;
+        stream.write_all(body.as_bytes()).await?;
+        stream.shutdown().await
+    };
+    if tokio::time::timeout(Duration::from_secs(1), write)
+        .await
+        .is_err()
+    {
+        return;
+    }
+    let mut sink = [0u8; 4096];
+    let drain = async {
+        let mut total = 0usize;
+        while let Ok(n) = stream.read(&mut sink).await {
+            total += n;
+            if n == 0 || total > 64 * 1024 {
+                break;
+            }
+        }
+    };
+    let _ = tokio::time::timeout(Duration::from_secs(1), drain).await;
 }
 
 struct Ctx {
@@ -290,6 +402,16 @@ fn core_fail(e: &Error) -> Resp {
         "invalid" | "media_host_required" | "data" => StatusCode::BAD_REQUEST,
         _ => StatusCode::INTERNAL_SERVER_ERROR,
     };
+    // Database, file and keychain errors can name paths and internals:
+    // the caller gets a general sentence, the log gets the details.
+    if matches!(e.code(), "database" | "file" | "keychain" | "data") {
+        tracing::error!("local API: {e}");
+        return fail(
+            status,
+            e.code(),
+            "something went wrong inside Posta; the details are in Posta's log",
+        );
+    }
     fail(status, e.code(), e.to_string())
 }
 
@@ -761,6 +883,24 @@ mod tests {
         ] {
             assert!(check_bind(bad).is_err(), "{bad}");
         }
+    }
+
+    /// Review finding: internal errors were returned word for word.
+    #[tokio::test]
+    async fn internal_errors_stay_in_the_log() {
+        let e = Error::Io(std::io::Error::other(
+            "/Users/someone/Library/Application Support/posta/posta.db is locked",
+        ));
+        let r = core_fail(&e);
+        assert_eq!(r.status(), StatusCode::INTERNAL_SERVER_ERROR);
+        let body = r.into_body().collect().await.unwrap().to_bytes();
+        let body = String::from_utf8_lossy(&body);
+        assert!(!body.contains("/Users/someone"), "{body}");
+        assert!(body.contains("Posta's log"), "{body}");
+        // Errors meant for the caller keep their words.
+        let r = core_fail(&Error::Invalid("pick at least one channel".into()));
+        let body = r.into_body().collect().await.unwrap().to_bytes();
+        assert!(String::from_utf8_lossy(&body).contains("Pick at least one channel"));
     }
 
     #[test]

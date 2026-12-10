@@ -5,7 +5,10 @@
 //! the secret store (the OS keychain by default), like channel tokens. Mail
 //! goes out with `lettre` over SMTP: TLS from the start (usually port 465),
 //! STARTTLS (usually 587), or, only when asked for, no encryption (a server
-//! on this computer or network). Tests replace the sender with
+//! on this computer or network; signing in that way is refused for any
+//! other server). The saved password is kept with the host and port it was
+//! saved for and is sent only there: for another server it must be typed
+//! again. Tests replace the sender with
 //! [`Posta::set_mail_sender`], so they never reach a mail server.
 
 use std::sync::Arc;
@@ -177,11 +180,46 @@ impl Posta {
     }
 
     fn saved_password(&self) -> Result<Option<String>> {
-        Ok(self
-            .inner
-            .secrets
-            .get(EMAIL_PASSWORD_KEY)?
-            .and_then(|m| m.get("password").and_then(Value::as_str).map(String::from)))
+        Ok(self.saved_mail_secret()?.map(|(p, _)| p))
+    }
+
+    /// The saved password and the server (host, port) it was saved for. A
+    /// password saved before the server was recorded is bound, on this
+    /// first read, to the server saved now.
+    fn saved_mail_secret(&self) -> Result<Option<(String, Option<(String, u16)>)>> {
+        let Some(m) = self.inner.secrets.get(EMAIL_PASSWORD_KEY)? else {
+            return Ok(None);
+        };
+        let Some(password) = m.get("password").and_then(Value::as_str).map(String::from) else {
+            return Ok(None);
+        };
+        let host = m.get("host").and_then(Value::as_str).map(String::from);
+        let port = m
+            .get("port")
+            .and_then(Value::as_u64)
+            .and_then(|p| u16::try_from(p).ok());
+        if let (Some(h), Some(p)) = (host, port) {
+            return Ok(Some((password, Some((h, p)))));
+        }
+        let saved: Option<EmailSettings> = self
+            .db(|c| db::get_setting(c, EMAIL_SETTINGS_KEY))?
+            .and_then(|j| serde_json::from_str(&j).ok());
+        let server = saved
+            .filter(|s| !s.host.trim().is_empty() && s.port != 0)
+            .map(|s| (s.host.trim().to_ascii_lowercase(), s.port));
+        if let Some((h, p)) = &server {
+            self.save_mail_secret(&password, h, *p)?;
+        }
+        Ok(Some((password, server)))
+    }
+
+    fn save_mail_secret(&self, password: &str, host: &str, port: u16) -> Result<()> {
+        let map = match json!({ "password": password, "host": host.to_ascii_lowercase(), "port": port })
+        {
+            Value::Object(m) => m,
+            _ => unreachable!("an object"),
+        };
+        self.inner.secrets.set(EMAIL_PASSWORD_KEY, &map)
     }
 
     /// The saved mail settings, password left out; `None` when not set up.
@@ -196,7 +234,10 @@ impl Posta {
     }
 
     /// Checks the settings and fills in what is left out: the port from the
-    /// security, the saved password when none is given.
+    /// security, the saved password when none is given. The saved password
+    /// is used only for the server (host and port) it was saved for; for
+    /// another server it must be typed again. Signing in without encryption
+    /// is allowed only to a server on this computer or network.
     fn complete_email(&self, mut s: EmailSettings) -> Result<EmailSettings> {
         s.host = s.host.trim().to_string();
         s.username = s.username.trim().to_string();
@@ -220,8 +261,30 @@ impl Posta {
         }
         mailbox("sender", &s.from)?;
         mailbox("recipient", &s.to)?;
-        if s.password.is_empty() {
-            s.password = self.saved_password()?.unwrap_or_default();
+        if s.security == SmtpSecurity::None
+            && !s.username.is_empty()
+            && !crate::automation::fetch::is_local_host(&s.host)
+        {
+            return Err(Error::Invalid(
+                "Signing in without encryption is only allowed for a mail server on this computer or network. Choose TLS or STARTTLS."
+                    .into(),
+            ));
+        }
+        if s.password.is_empty() && !s.username.is_empty() {
+            match self.saved_mail_secret()? {
+                Some((password, Some((host, port))))
+                    if host.eq_ignore_ascii_case(&s.host) && port == s.port =>
+                {
+                    s.password = password;
+                }
+                Some(_) => {
+                    return Err(Error::Invalid(
+                        "Enter the password again: the mail server changed. Posta sends a saved password only to the server it was saved for."
+                            .into(),
+                    ));
+                }
+                None => {}
+            }
         }
         Ok(s)
     }
@@ -233,11 +296,7 @@ impl Posta {
         if s.password.is_empty() {
             self.inner.secrets.delete(EMAIL_PASSWORD_KEY)?;
         } else {
-            let map = match json!({ "password": s.password }) {
-                Value::Object(m) => m,
-                _ => unreachable!("an object"),
-            };
-            self.inner.secrets.set(EMAIL_PASSWORD_KEY, &map)?;
+            self.save_mail_secret(&s.password, &s.host, s.port)?;
         }
         let stored = EmailSettings {
             password: String::new(),
