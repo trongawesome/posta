@@ -68,6 +68,43 @@ async fn concurrent_refusals_refresh_once() {
     assert!(!e.posta.get_channel(&ch.id).await.unwrap().needs_reconnect);
 }
 
+/// A post's claim and job log, read straight from the database, for
+/// assertion messages.
+fn claim_and_jobs(dir: &std::path::Path, id: &str) -> String {
+    let c = rusqlite::Connection::open(dir.join("posta.db")).unwrap();
+    let claim: (String, Option<String>, Option<String>, i64) = c
+        .query_row(
+            "SELECT status, claim_owner, claimed_at, attempts FROM posts WHERE id = ?1",
+            [id],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+        )
+        .unwrap();
+    let mut st = c
+        .prepare(
+            "SELECT attempt, started_at, finished_at, outcome, message FROM jobs \
+             WHERE post_id = ?1 ORDER BY id",
+        )
+        .unwrap();
+    let jobs: Vec<String> = st
+        .query_map([id], |r| {
+            Ok(format!(
+                "attempt {} started {} finished {:?} outcome {:?} message {:?}",
+                r.get::<_, i64>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, Option<String>>(2)?,
+                r.get::<_, Option<String>>(3)?,
+                r.get::<_, Option<String>>(4)?
+            ))
+        })
+        .unwrap()
+        .collect::<rusqlite::Result<_>>()
+        .unwrap();
+    format!(
+        "status {}, claim owner {:?} at {:?}, attempts {}; jobs: {jobs:?}",
+        claim.0, claim.1, claim.2, claim.3
+    )
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn two_processes_refresh_a_rotating_token_once() {
     // The app and `posta post create --now` (two `Posta`s on one folder,
@@ -91,7 +128,13 @@ async fn two_processes_refresh_a_rotating_token_once() {
     r2.unwrap();
     for id in [&a.id, &b.id] {
         let p = e.post(id).await;
-        assert_eq!(p.status, PostStatus::Published, "{:?}", p.error);
+        assert_eq!(
+            p.status,
+            PostStatus::Published,
+            "error {:?}; {}",
+            p.error,
+            claim_and_jobs(e.dir.path(), id)
+        );
     }
     assert_eq!(e.platform.refreshes(), 1);
     assert!(!e.posta.get_channel(&ch.id).await.unwrap().needs_reconnect);

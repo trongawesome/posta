@@ -139,6 +139,8 @@ fn workspaces_list_create_use_rename_delete() {
     assert_eq!(posta(root, &["channels", "list"])[0]["name"], "Mine");
 }
 
+// Unix only, like `scheduler_stops_when_its_lock_file_is_removed`.
+#[cfg(unix)]
 #[test]
 fn a_daemon_whose_lock_file_is_deleted_stops_and_says_why() {
     let dir = tempfile::tempdir().unwrap();

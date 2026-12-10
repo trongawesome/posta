@@ -16,6 +16,29 @@ fn app(id: &str) -> Fields {
     f
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_cancelled_sign_in_always_says_cancelled() {
+    // Cancelling drops the session, which stops its listener and closes the
+    // answer channel; the wait used to report whichever it saw first ("the
+    // sign-in listener stopped" on Linux CI).
+    let e = OEnv::new().await;
+    for _ in 0..20 {
+        let start = e
+            .posta
+            .begin_connect("mock-oauth", app("cid"))
+            .await
+            .unwrap();
+        let p = e.posta.clone();
+        let sid = start.session_id.clone();
+        let waiting = tokio::spawn(async move { p.finish_connect(&sid).await });
+        // The wait has taken the session (a cancel before it is "not found").
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        e.posta.cancel_connect(&start.session_id).await.unwrap();
+        let err = waiting.await.unwrap().unwrap_err().to_string();
+        assert!(err.contains("cancelled"), "{err}");
+    }
+}
+
 #[tokio::test]
 async fn sign_in_with_pkce_state_check_and_account_choice() {
     let e = OEnv::new().await;
