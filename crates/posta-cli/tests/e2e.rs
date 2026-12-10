@@ -157,6 +157,41 @@ fn now_media_draft_delete_and_errors() {
 }
 
 #[test]
+fn posts_on_the_platform_from_the_cli() {
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path();
+    let ch = posta(d, &["channels", "add", "mock", "--field", "name=Tester"]);
+    let ch_id = ch["id"].as_str().unwrap();
+    let now = posta(
+        d,
+        &["post", "create", "--channel", ch_id, "--text", "live", "--now"],
+    );
+    let id = now[0]["id"].as_str().unwrap();
+    assert_eq!(now[0]["status"], "published");
+
+    let found = posta(d, &["post", "find", id]);
+    assert_eq!(found["status"], "ok", "{found}");
+    assert_eq!(found["canLink"], false);
+    let edited = posta(d, &["post", "edit-live", id, "--text", "live, changed"]);
+    assert_eq!(edited["content"], "live, changed");
+
+    // Only a post waiting for review can be marked as not sent.
+    let out = Command::new(env!("CARGO_BIN_EXE_posta"))
+        .args(["--json", "post", "not-sent", id])
+        .env("POSTA_DATA_DIR", d)
+        .env("POSTA_ENABLE_MOCK", "1")
+        .env("POSTA_SECRETS", "file")
+        .output()
+        .unwrap();
+    assert!(!out.status.success());
+    let v: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert!(
+        v["error"].as_str().unwrap().contains("waiting for review"),
+        "{v}"
+    );
+}
+
+#[test]
 fn analytics_is_not_available_for_the_mock() {
     let dir = tempfile::tempdir().unwrap();
     let d = dir.path();

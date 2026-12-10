@@ -7,7 +7,8 @@ use anyhow::{Context, Result, anyhow, bail};
 use chrono::{DateTime, Utc};
 use clap::{Args, Parser, Subcommand};
 use posta_core::{
-    AnalyticsMetric, ConnectOutcome, CopyKind, CopyPost, Fields, LateAction, NewPost, PostMode,
+    AnalyticsMetric, ConnectOutcome, CopyKind, CopyPost, Fields, FindOptions, LateAction, NewPost,
+    PlatformPostList, PlatformPostsStatus, PostMode,
     PostQuery, PostStatus, Posta, Repeat, SeriesPatch, SignatureInput, TemplateInput,
     default_data_dir,
 };
@@ -197,6 +198,41 @@ enum PostCmd {
         #[arg(value_parser = ["send", "skip"])]
         action: String,
     },
+    /// The account's latest posts on the post's platform, with the one that
+    /// looks like this post marked. Reads only.
+    Find {
+        id: String,
+        /// Most posts to list (1-100, default 20).
+        #[arg(long)]
+        limit: Option<usize>,
+        /// Read again even if a listing from the last 15 minutes is kept.
+        #[arg(long)]
+        refresh: bool,
+        /// On a platform that charges for every read (X): list anyway.
+        #[arg(long)]
+        go_ahead: bool,
+    },
+    /// Record that the post is the one already on the platform with this
+    /// id (from `post find`): it becomes published; nothing is sent.
+    Link {
+        id: String,
+        #[arg(long)]
+        remote: String,
+    },
+    /// A post waiting for review did not go out: back to a draft, or
+    /// scheduled again with --at.
+    NotSent {
+        id: String,
+        #[arg(long, value_parser = parse_time)]
+        at: Option<DateTime<Utc>>,
+    },
+    /// Change the text of a published post on the platform (Mastodon,
+    /// LinkedIn, Facebook Page posts). Sent once.
+    EditLive {
+        id: String,
+        #[arg(long)]
+        text: String,
+    },
 }
 
 #[derive(Args)]
@@ -226,6 +262,56 @@ struct CreateArgs {
     /// Tag, repeatable.
     #[arg(long = "tag")]
     tags: Vec<String>,
+}
+
+/// `post find` as text: one line per platform post, the suggestion marked.
+fn platform_posts_text(list: &PlatformPostList) -> String {
+    match list.status {
+        PlatformPostsStatus::Ok => {}
+        PlatformPostsStatus::NeedsGoAhead => {
+            return format!(
+                "{} {} Run it again with --go-ahead to list anyway.",
+                list.reason.clone().unwrap_or_default(),
+                list.cost_note.clone().unwrap_or_default()
+            );
+        }
+        _ => return list.reason.clone().unwrap_or_default(),
+    }
+    if list.posts.is_empty() {
+        return format!("No posts found on {}.", list.platform);
+    }
+    let mut lines: Vec<String> = list
+        .posts
+        .iter()
+        .map(|p| {
+            let mark = if list.suggestion.as_deref() == Some(p.post.id.as_str()) {
+                "*"
+            } else if p.matches {
+                "~"
+            } else {
+                " "
+            };
+            let when = p
+                .post
+                .created_at
+                .map(|t| t.to_rfc3339())
+                .unwrap_or_else(|| "-".into());
+            let text: String = p.post.text.chars().take(60).collect();
+            let linked = p
+                .linked_post_id
+                .as_deref()
+                .map(|l| format!("  (linked to {l})"))
+                .unwrap_or_default();
+            format!("{mark} {}  {when}  {}  {text}{linked}", p.post.id, p.post.url)
+        })
+        .collect();
+    if let Some(s) = &list.suggestion {
+        lines.push(format!(
+            "* looks like this post. If it is, run: posta post link {} --remote {s}",
+            list.post_id
+        ));
+    }
+    lines.join("\n")
 }
 
 #[derive(Subcommand)]
@@ -810,6 +896,41 @@ async fn run(cli: Cli) -> Result<()> {
                     other => return Err(anyhow!("unknown action {other}")),
                 };
                 let p = posta.resolve_late(&id, action).await?;
+                out.print(&p, || post_line(&p))?;
+            }
+            PostCmd::Find {
+                id,
+                limit,
+                refresh,
+                go_ahead,
+            } => {
+                let list = posta
+                    .platform_posts(
+                        &id,
+                        FindOptions {
+                            limit,
+                            go_ahead,
+                            refresh,
+                        },
+                    )
+                    .await?;
+                out.print(&list, || platform_posts_text(&list))?;
+            }
+            PostCmd::Link { id, remote } => {
+                let p = posta.link_platform_post(&id, &remote).await?;
+                out.print(&p, || post_line(&p))?;
+            }
+            PostCmd::NotSent { id, at } => {
+                let status = if at.is_some() {
+                    PostStatus::Scheduled
+                } else {
+                    PostStatus::Draft
+                };
+                let p = posta.mark_not_published(&id, status, at).await?;
+                out.print(&p, || post_line(&p))?;
+            }
+            PostCmd::EditLive { id, text } => {
+                let p = posta.edit_live_post(&id, &text).await?;
                 out.print(&p, || post_line(&p))?;
             }
         },
