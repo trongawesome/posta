@@ -270,6 +270,39 @@ Desktop: the calendar has Day, Week, Month and List views (kept in `localStorage
 
 Differences from Postiz: Postiz searches post text only; Posta also searches replies, channel names and tags. Postiz's list view has no failed tab and lists only upcoming posts for the non-published tabs; Posta lists every post and adds Failed or late. Postiz's `changeDate` moves a published post (to post it again); Posta refuses and points to "Publish again", and moves a thread's replies with it. Drag uses the HTML drag events of the browser, so Undo and "Move to…" are the keyboard and touch paths.
 
+## Additions 0.10: AI writing
+
+All additive; no database migration. The person's own AI key does the work: Posta calls the AI service directly from this computer, and only when a button or command asks for it. `crates/posta-core/src/ai.rs` has the code and the prompts.
+
+Storage: the settings (provider, model per provider, addresses, image service) are one JSON value in the `settings` table under `ai_settings`. The keys are one secret-store entry `ai-keys` (`{anthropic, openai, image}`), so in the system keychain. Keys never come back from any call, CLI output or error message: error text from the AI service is passed through `ai::scrub`, which removes the key and anything shaped like a key.
+
+Services:
+
+- Anthropic (default). `POST {base}/v1/messages` with `x-api-key`, `anthropic-version: 2026-10-21` and `content-type: application/json`; body `{model, max_tokens: 16000, system, messages: [{role: "user", content}]}`, plus `output_config: {effort: "low"}` for the four models Posta lists. No sampling parameters. Only `text` blocks of the answer are used (thinking blocks are skipped); `stop_reason: "refusal"` is `ai_refused`. Models offered: `claude-sonnet-5-5` (default), `claude-opus-5-5`, `claude-haiku-5-5`, `claude-fable-5-2`; any other id can be typed in the CLI.
+- OpenAI-compatible (OpenAI, Ollama, LM Studio...). `POST {base}/chat/completions` with `Authorization: Bearer <key>` (left out when there is no key, for a model on this computer); `choices[0].message.content`.
+- Pictures: `POST {base}/images/generations {model, prompt, n: 1, size}`, reading `data[0].b64_json` or `data[0].url`. The image test is `GET {base}/models` (no picture made). Anthropic has no image endpoint.
+
+Error codes (`Error::Ai {code, message}`; `message` is a plain sentence that names the service and says what to do): `ai_no_key` (not set up; points to Settings → AI), `ai_wrong_key` (401), `ai_not_allowed` (403), `ai_no_credit` (402, `billing_error`, `insufficient_quota`, credit-balance messages), `ai_rate_limited` (429, with the wait when `retry-after` is given), `ai_model_not_found` (404, `not_found_error`, `model_not_found`), `ai_busy` (503, 529), `ai_offline` (no connection), `ai_refused` (the model declined), `ai_bad_answer` (an answer Posta can't read), `ai_failed` (anything else). Input problems are `invalid`.
+
+Types (camelCase JSON): `AiProvider` (`"anthropic" | "openai"`), `AiSettings {provider, model, baseUrl?, hasKey, ready, models: [{id, label}], image: {baseUrl?, model?, hasKey, ready}}`, `AiSettingsInput {provider, model?, baseUrl?, apiKey?}` (an empty key keeps the saved one), `ImageAiInput {baseUrl, model, apiKey?}`, `AiTestResult {message, model}`, `RewriteAction` (`improve | shorten | lengthen | fix | tone | translate`), `AiRewrite {text, action, tone?, language?, maxLength?, platforms, partial}`, `AiGenerate {topic, tone?, audience?, channelIds}`, `AiDraft {provider?, platform, channelIds, maxLength?, text, count}`, `AiSplit {text, channelIds, maxLength?}`, `AiThread {posts, maxLength, adjusted}`, `AiImageRequest {prompt, size?}`.
+
+Core (`Posta`):
+
+- `ai_settings()`, `set_ai_settings(AiSettingsInput)` (checks addresses; Anthropic needs no address, OpenAI-compatible needs address and model), `clear_ai_settings()` (settings and every key), `set_image_ai_settings(ImageAiInput)`, `clear_image_ai_settings()`. The image service uses the OpenAI-compatible key when it has none of its own and the address is the same.
+- `test_ai(Option<AiSettingsInput>) -> AiTestResult`: one tiny request with what is typed (or the saved settings).
+- `ai_rewrite(AiRewrite) -> String`: the rewritten text only. For the whole post, the prompt gives the limit ("at most N characters, the limit on X and Y"); for a selection (`partial`) and for spelling fixes it asks to keep the length instead. Tones: `friendly`, `professional`, `playful`. Text over 20,000 characters is refused.
+- `ai_generate(AiGenerate) -> Vec<AiDraft>`: one draft per platform among the channels (channels on the same platform share a draft), each asked for within that platform's limit as the core counts it; a draft over the limit is sent back once to be shortened. Requests run in parallel. No channels: one draft for "Any platform".
+- `ai_split(AiSplit) -> AiThread`: the limit is the smallest of the channels' limits (first post and replies) and `maxLength`. The AI is asked to break the text without changing words; its answer is used only if the words are exactly the original's, else (or for any post over the limit) Posta splits locally at paragraphs, lines, sentences, then words (`ai::split_to_fit`) and sets `adjusted`. Text that already fits, or no limit: `invalid`.
+- `ai_image(AiImageRequest) -> Media`: the picture is imported into the media library like any file. `test_image_ai(Option<ImageAiInput>)`.
+
+Tauri commands added (in `ai_commands.rs`): `ai_settings {}`, `set_ai_settings {settings}`, `clear_ai_settings {}`, `test_ai {settings?}`, `set_image_ai_settings {settings}`, `clear_image_ai_settings {}`, `test_image_ai {settings?}`, `ai_rewrite {request}`, `ai_generate {request}`, `ai_split {request}`, `ai_image {request}`.
+
+CLI: `posta ai show | set [--provider anthropic|openai] [--model] [--base-url] [--key-from-stdin] | test | clear`, `posta ai write <improve|shorten|lengthen|fix|tone|translate> [text] [--tone] [--language] [--max N] [--channel <id> ...]`, `posta ai generate <topic> [--tone] [--audience] [--channel <id> ...]`, `posta ai split [text] (--channel <id> ... | --max N)`, `posta ai image-set --base-url --model [--key-from-stdin]`, `posta ai image <prompt> [--size]`. Text is read from stdin when left out. The key comes from stdin or `POSTA_AI_API_KEY`, never from a flag.
+
+MCP: no AI tools. An assistant connected over MCP writes its own text.
+
+Desktop: Settings → AI (service, key, model, Test, Save, Forget; an optional picture service). In the composer, an AI row: Rewrite (whole post or the selected text; the suggestion is shown beside the original with Replace, Insert below and Discard), Write a post (a draft per platform: use it for all channels or as that platform's own text), Make a thread (from the "All channels" text; replaces the thread posts after "Use this thread"), Make a picture. Without a key the row stays and leads to Settings → AI. The browser mock answers with canned text; a key containing `wrong`, `credit` or `busy`, or a model containing `nope`, shows the matching error.
+
 ## Additions 0.11: automation
 
 All additive; existing calls and JSON keep their shape. Code: `crates/posta-core/src/automation/` (`feeds.rs`, `feed_parse.rs`, `webhooks.rs`, `local_api.rs`, `fetch.rs`). Database migration: one self-contained step (`AUTOMATION_MIGRATION`), last in the list, only new tables: `feeds`, `feed_items` (primary key `(feed_id, item_key)`), `webhooks`, `webhook_deliveries`.

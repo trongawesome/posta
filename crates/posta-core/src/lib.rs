@@ -2,6 +2,7 @@
 //! facade, [`Posta`]. The CLI, MCP server and desktop app are thin fronts
 //! over it (see `docs/CONTRACT.md`).
 
+pub mod ai;
 pub mod analytics;
 pub mod automation;
 pub mod calendar;
@@ -35,6 +36,10 @@ use serde_json::Value;
 use tokio::sync::{Notify, Semaphore};
 use uuid::Uuid;
 
+pub use ai::{
+    AiDraft, AiGenerate, AiImageRequest, AiProvider, AiRewrite, AiSettings, AiSettingsInput,
+    AiSplit, AiTestResult, AiThread, ImageAiInput, ImageAiSettings, RewriteAction,
+};
 pub use analytics::{
     Aggregation, AnalyticsBreakdown, AnalyticsError, AnalyticsMetric, AnalyticsPoint,
     AnalyticsStatus, AnalyticsSupport, BreakdownPart, ChannelAnalytics, PermissionHint,

@@ -398,7 +398,7 @@ impl Posta {
 }
 
 /// The count and limit `check_length` would use for this text.
-fn count_with(
+pub(crate) fn count_with(
     p: &dyn Provider,
     base: &providers::ValidationContext,
     content: &str,

@@ -53,6 +53,8 @@ export interface PostEditorProps {
   mentions?: MentionSetup | null;
   "aria-label"?: string;
   "aria-describedby"?: string;
+  /** Gets the editor once it exists (the AI tools read the selection). */
+  onEditor?: (editor: Editor | null) => void;
 }
 
 // ---------------------------------------------------------------- serialising
@@ -458,7 +460,7 @@ function mentionPopup(setup: MentionRef) {
 
 // ---------------------------------------------------------------- editor
 
-export function PostEditor({ id, value, onChange, placeholder, limit, minHeight = 160, autoFocus, readOnly, toolbar = false, mentions, ...aria }: PostEditorProps) {
+export function PostEditor({ id, value, onChange, placeholder, limit, minHeight = 160, autoFocus, readOnly, toolbar = false, mentions, onEditor, ...aria }: PostEditorProps) {
   const lastEmitted = useRef(value);
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;
@@ -516,6 +518,12 @@ export function PostEditor({ id, value, onChange, placeholder, limit, minHeight 
   useEffect(() => {
     editor?.setEditable(!readOnly);
   }, [editor, readOnly]);
+
+  useEffect(() => {
+    if (!onEditor) return;
+    onEditor(editor);
+    return () => onEditor(null);
+  }, [editor, onEditor]);
 
   const target = mentions?.target;
   useEffect(() => {

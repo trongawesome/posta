@@ -1,5 +1,6 @@
 //! Posta desktop app: a thin Tauri shell over `posta-core`.
 
+pub mod ai_commands;
 pub mod automation_commands;
 pub mod calendar_commands;
 pub mod changes;
@@ -163,6 +164,17 @@ pub fn run() {
             channel_commands::rename_customer,
             channel_commands::delete_customer,
             channel_commands::set_channel_customer,
+            ai_commands::ai_settings,
+            ai_commands::set_ai_settings,
+            ai_commands::clear_ai_settings,
+            ai_commands::test_ai,
+            ai_commands::set_image_ai_settings,
+            ai_commands::clear_image_ai_settings,
+            ai_commands::test_image_ai,
+            ai_commands::ai_rewrite,
+            ai_commands::ai_generate,
+            ai_commands::ai_split,
+            ai_commands::ai_image,
             automation_commands::feeds,
             automation_commands::save_feed,
             automation_commands::remove_feed,

@@ -15,6 +15,8 @@ import { Avatar, Button, ErrorNote, IconButton, MediaThumb, Modal, ModalHeader, 
 import type { ComposerRequest } from "./Calendar";
 import { NextFreeSlotButton } from "../components/ChannelOrg";
 import { PostStatistics } from "../components/PostStatistics";
+import { AiTools } from "../components/AiTools";
+import type { Editor } from "@tiptap/react";
 
 const SHARED = "__shared__";
 
@@ -85,6 +87,7 @@ export function Composer({ request, onClose, onOpen }: { request: ComposerReques
   /** The saved thread as it is now, for each post's own status. Read again on every change. */
   const [chain, setChain] = useState<Post[]>([]);
   const [tags, setTags] = useState<string[]>([]);
+  const [editor, setEditor] = useState<Editor | null>(null);
   const loadedTags = useRef("[]");
   /** How a new scheduled post repeats; null: it doesn't. */
   const [repeat, setRepeat] = useState<Repeat | null>(null);
@@ -525,6 +528,38 @@ export function Composer({ request, onClose, onOpen }: { request: ComposerReques
                     }}
                   />
                 )}
+                {!readOnly && (
+                  <AiTools
+                    editor={editor}
+                    text={activeText}
+                    textKey={tab}
+                    limit={activeLimit}
+                    platforms={[...new Set(activeTargets.map((c) => infoFor(c)?.name ?? c.provider))]}
+                    channelIds={selected}
+                    shared={tab === SHARED}
+                    canThread={canThread}
+                    threadNote={selectedChannels.length ? `${[...new Set(threadless.map((c) => infoFor(c)?.name ?? c.provider))].join(", ")} can’t take a thread.` : "Pick channels first."}
+                    hasReplies={replies.some((r) => !isBlank(r.content))}
+                    hasOwnTexts={selected.some((id) => overrides[id] !== undefined)}
+                    onUseDraft={(text, ids) => {
+                      if (!ids) {
+                        setContent(text);
+                        setOverrides({});
+                        setTab(SHARED);
+                      } else setOverrides((o) => ({ ...o, ...Object.fromEntries(ids.map((id) => [id, text])) }));
+                    }}
+                    onThread={(posts) => {
+                      setContent(posts[0] ?? "");
+                      setOverrides({});
+                      setReplies(posts.slice(1).map((p) => newReply(p)));
+                    }}
+                    onPicture={(m) => setMedia((ms) => [...ms, toRef(m)])}
+                    onOpenSettings={() => {
+                      onClose();
+                      navigate({ name: "settings", tab: "ai" });
+                    }}
+                  />
+                )}
 
                 <div className="rounded-[8px] border border-line focus-within:border-line-strong">
                   {selectedChannels.length > 1 && (
@@ -544,6 +579,7 @@ export function Composer({ request, onClose, onOpen }: { request: ComposerReques
                   <PostEditor
                     value={activeText}
                     onChange={setActiveText}
+                    onEditor={setEditor}
                     limit={activeLimit}
                     autoFocus={!editing}
                     readOnly={readOnly}
