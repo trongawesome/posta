@@ -417,6 +417,14 @@ impl IgGraph<'_> {
         let story = post.settings["post_type"].as_str() == Some("story");
         let single = post.media.len() == 1;
         let carousel = !single && !story;
+        // Postiz postPending (instagram.provider.ts:812-826, 869-889): the
+        // collaborators (no leading @, never on stories) go on a single item
+        // or on the carousel container; the AI label on anything but a
+        // carousel item (the container gets it then); trial parameters on
+        // every item.
+        let collaborators = if story { Vec::new() } else { collaborators(post) };
+        let made_with_ai = flag(&post.settings, "made_with_ai");
+        let trial = flag(&post.settings, "is_trial_reel");
         // Containers (Postiz postPending, instagram.provider.ts:821-911).
         let mut containers = Vec::new();
         for m in &post.media {
@@ -460,6 +468,25 @@ impl IgGraph<'_> {
             {
                 body.insert("alt_text".into(), json!(alt));
             }
+            if single && !collaborators.is_empty() {
+                body.insert(
+                    "collaborators".into(),
+                    json!(serde_json::to_string(&collaborators).unwrap_or_default()),
+                );
+            }
+            if made_with_ai && !carousel {
+                body.insert("is_ai_generated".into(), json!(true));
+            }
+            if trial {
+                let strategy = match post.settings["graduation_strategy"].as_str() {
+                    Some("SS_PERFORMANCE") => "SS_PERFORMANCE",
+                    _ => "MANUAL",
+                };
+                body.insert(
+                    "trial_params".into(),
+                    json!(json!({ "graduation_strategy": strategy }).to_string()),
+                );
+            }
             if single {
                 body.insert("caption".into(), json!(post.content));
             }
@@ -484,11 +511,18 @@ impl IgGraph<'_> {
         } else {
             "carousel"
         };
-        Ok(PublishResult::Pending(json!({
+        let mut pending = json!({
             "postType": post_type,
             "containers": containers,
             "caption": post.content,
-        })))
+        });
+        if !collaborators.is_empty() {
+            pending["collaborators"] = json!(collaborators);
+        }
+        if made_with_ai {
+            pending["madeWithAi"] = json!(true);
+        }
+        Ok(PublishResult::Pending(pending))
     }
 
     /// A text comment on the thread's first post (Postiz `comment`,
@@ -566,17 +600,20 @@ impl IgGraph<'_> {
             }
             Some("carousel") if pending["carouselId"].is_null() => {
                 // The parent container, then wait for it.
+                let mut body = json!({
+                    "media_type": "CAROUSEL",
+                    "children": list.join(","),
+                    "caption": pending["caption"].as_str().unwrap_or_default(),
+                });
+                // Postiz finalizePost (instagram.provider.ts:1073-1084).
+                if pending["collaborators"].as_array().is_some_and(|c| !c.is_empty()) {
+                    body["collaborators"] = json!(pending["collaborators"].to_string());
+                }
+                if pending["madeWithAi"] == true {
+                    body["is_ai_generated"] = json!(true);
+                }
                 let v = self
-                    .post(
-                        Effect::Safe,
-                        &self.publish_token,
-                        &format!("{ig}/media"),
-                        &json!({
-                            "media_type": "CAROUSEL",
-                            "children": list.join(","),
-                            "caption": pending["caption"].as_str().unwrap_or_default(),
-                        }),
-                    )
+                    .post(Effect::Safe, &self.publish_token, &format!("{ig}/media"), &body)
                     .await?;
                 let id = v["id"].as_str().ok_or_else(|| {
                     ProviderError::BadBody("Instagram did not return a carousel container".into())
@@ -629,15 +666,61 @@ async fn media_url(ctx: &ProviderContext, m: &MediaFile) -> Result<String, Provi
     url
 }
 
-/// Postiz `InstagramDto.post_type`, for both sign-in routes. Collaborators,
-/// trial reels, audio and the AI label are not ported.
+/// Postiz `InstagramDto` (dtos/posts/providers-settings/instagram.dto.ts),
+/// for both sign-in routes: `post_type`, `collaborators`, `is_trial_reel`,
+/// `graduation_strategy`, `made_with_ai`. Not ported: `audio` (a search
+/// picker, and its permission is not known).
 pub(crate) fn settings() -> Vec<SettingField> {
     vec![
         SettingField::new("post_type", "Post as", SettingKind::Select)
             .option("post", "Post (photo, Reel or carousel)")
             .option("story", "Story")
             .default_value(json!("post")),
+        SettingField::new("collaborators", "Collaborators", SettingKind::Text).hint(
+            "Up to 3 usernames, separated by commas. Each account must be public and is invited to share the post. Not used on stories.",
+        ),
+        SettingField::new("is_trial_reel", "Trial Reel", SettingKind::Checkbox)
+            .default_value(json!(false))
+            .hint("Shown first to people who don't follow you. Needs exactly one video."),
+        SettingField::new("graduation_strategy", "Share with followers", SettingKind::Select)
+            .option("MANUAL", "When I choose")
+            .option("SS_PERFORMANCE", "Automatically, if it does well")
+            .default_value(json!("MANUAL"))
+            .hint("Trial Reels only"),
+        SettingField::new("made_with_ai", "Made with AI", SettingKind::Checkbox)
+            .default_value(json!(false))
+            .hint("Instagram shows an AI info label on the post."),
     ]
+}
+
+/// Postiz caps collaborators at 3 (the composer's "Collaborators (max 3)").
+pub const MAX_COLLABORATORS: usize = 3;
+
+/// The collaborator handles without a leading @ (Postiz `stripHandle`,
+/// instagram.provider.ts:693-697): a comma-separated text, or a list of
+/// strings or of Postiz's `{label}` objects.
+pub(crate) fn collaborators(post: &OutgoingPost) -> Vec<String> {
+    let raw: Vec<String> = match &post.settings["collaborators"] {
+        Value::String(s) => s.split([',', ' ', '\n']).map(String::from).collect(),
+        Value::Array(a) => a
+            .iter()
+            .filter_map(|v| v.as_str().or_else(|| v["label"].as_str()).map(String::from))
+            .collect(),
+        _ => Vec::new(),
+    };
+    raw.iter()
+        .map(|h| h.trim().trim_start_matches('@').to_string())
+        .filter(|h| !h.is_empty())
+        .collect()
+}
+
+/// A checkbox setting (Postiz `assetBoolean`: `true` or `"true"`).
+fn flag(settings: &Value, key: &str) -> bool {
+    match settings.get(key) {
+        Some(Value::Bool(b)) => *b,
+        Some(Value::String(s)) => s == "true",
+        _ => false,
+    }
 }
 
 /// The post rules of both sign-in routes (Postiz `checkValidity`).
@@ -663,6 +746,20 @@ pub(crate) fn validate_post(post: &OutgoingPost, is_reply: bool) -> Result<(), S
             "Instagram takes at most {MAX_ITEMS} photos or videos in one post (this one has {})",
             post.media.len()
         ));
+    }
+    if collaborators(post).len() > MAX_COLLABORATORS {
+        return Err(format!(
+            "Instagram takes at most {MAX_COLLABORATORS} collaborators"
+        ));
+    }
+    // Postiz checkValidity (instagram.provider.ts:83-93).
+    if flag(&post.settings, "is_trial_reel") {
+        if post.media.len() > 1 {
+            return Err("a Trial Reel can only have one video".into());
+        }
+        if post.media.iter().all(|m| m.mime != "video/mp4") {
+            return Err("a Trial Reel must be a video".into());
+        }
     }
     for m in &post.media {
         if !is_image(m) && m.mime != "video/mp4" {

@@ -7,6 +7,7 @@ Tested live on 2026-12-10 with an unpublished app: sign-in, choosing the Instagr
 ## What you'll be able to do
 
 - Publish photos, videos (as Reels), carousels (up to 20 items) and Stories to your Instagram professional account from Posta.
+- Invite up to 3 collaborators, post a Reel as a Trial Reel, or mark a post as made with AI, from the post's Instagram settings. No extra permissions are needed.
 - Add text comments under your post, such as a first comment, if you turn on "Also post thread replies as comments" when you connect: each reply in a Posta thread becomes a comment. It needs one more permission in your app.
 - Post up to 100 times in 24 hours. That is Instagram's limit for posts made through its API.
 
@@ -16,7 +17,7 @@ Tested live on 2026-12-10 with an unpublished app: sign-in, choosing the Instagr
 - Count on the public seeing your posts. Your app stays unpublished (Meta's development mode). Our test post appeared on the account, but we have not yet checked whether people without a role on the app see it.
 - Post when your computer is off. Instagram has no way to hold a post until later, so Posta sends it at the scheduled time from your computer.
 - Stay signed in for more than about 60 days. Facebook sign-ins can't be renewed automatically. Posta asks you to reconnect when it ends.
-- Add shopping tags, collaborators or music.
+- Add shopping tags or music.
 
 If you would rather skip this setup, "Connect with Posta" will connect Instagram in one click, with no bucket needed. It is coming later and will be part of the paid service.
 

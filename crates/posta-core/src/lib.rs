@@ -638,8 +638,14 @@ impl Posta {
             let ch = self.get_channel(cid).await?;
             let p = self.provider(&ch.provider)?;
             let scheduled = new.mode != PostMode::Now && new.publish_at.is_some();
+            let settings = new
+                .per_channel
+                .get(cid)
+                .and_then(|o| o.settings.clone())
+                .unwrap_or_else(|| Value::Object(Default::default()));
             let (from, _) = plan_send_from(
                 p.as_ref(),
+                &settings,
                 if scheduled { new.publish_at } else { None },
                 !new.thread.is_empty(),
                 now,
@@ -722,7 +728,13 @@ impl Posta {
             }
             let (send_from, handoff_at) =
                 if status == PostStatus::Scheduled && new.mode != PostMode::Now {
-                    plan_send_from(p.as_ref(), publish_at, !new.thread.is_empty(), now)
+                    plan_send_from(
+                        p.as_ref(),
+                        &settings,
+                        publish_at,
+                        !new.thread.is_empty(),
+                        now,
+                    )
                 } else {
                     (SendFrom::ThisComputer, None)
                 };
@@ -804,7 +816,13 @@ impl Posta {
         let has_thread = self.db(|c| Ok(!scheduler::descendants(c, id)?.is_empty()))?;
         let (send_from, handoff_at) =
             if new_status == PostStatus::Scheduled && post.parent_id.is_none() {
-                plan_send_from(p.as_ref(), publish_at, has_thread, self.now())
+                plan_send_from(
+                    p.as_ref(),
+                    patch.settings.as_ref().unwrap_or(&post.settings),
+                    publish_at,
+                    has_thread,
+                    self.now(),
+                )
             } else {
                 (SendFrom::ThisComputer, None)
             };
@@ -1174,11 +1192,13 @@ pub(crate) struct Plan {
 /// is handed over once it is inside it.
 pub(crate) fn plan_send_from(
     p: &dyn Provider,
+    settings: &Value,
     publish_at: Option<DateTime<Utc>>,
     has_thread: bool,
     now: DateTime<Utc>,
 ) -> (SendFrom, Option<DateTime<Utc>>) {
-    let (Some(at), Some(ps), false) = (publish_at, p.platform_scheduling(), has_thread) else {
+    let (Some(at), Some(ps), false) = (publish_at, p.platform_scheduling_for(settings), has_thread)
+    else {
         return (SendFrom::ThisComputer, None);
     };
     let min = chrono::Duration::minutes(ps.min_lead_minutes);

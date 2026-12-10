@@ -1178,3 +1178,212 @@ fn classifier_matches_postiz_handle_errors() {
     ));
     assert_eq!(linkedin::classify("{\"message\":\"nope\"}", 400), None);
 }
+
+// --------------------------------------- additions 0.15: per-platform extras
+//
+// PDF carousel: Postiz linkedin.provider.ts checkValidity (88-112),
+// uploadPicture with a .pdf (304-475), convertImagesToPdfCarousel
+// (538-591), buildPostContent (697-711), postPending (853-887); LinkedinDto.
+
+impl Env {
+    async fn carousel_post(&self, ch: &str, media: Vec<String>, settings: Value) -> NewPost {
+        NewPost {
+            channel_ids: vec![ch.into()],
+            content: "slides".into(),
+            media,
+            per_channel: [(
+                ch.to_string(),
+                ChannelOverride {
+                    content: None,
+                    settings: Some(settings),
+                },
+            )]
+            .into(),
+            mode: PostMode::Now,
+            ..Default::default()
+        }
+    }
+
+    async fn mount_documents(&self, init: ResponseTemplate) {
+        Mock::given(method("POST"))
+            .and(path("/rest/documents"))
+            .and(query_param("action", "initializeUpload"))
+            .respond_with(init)
+            .mount(&self.li.server)
+            .await;
+        Mock::given(method("PUT"))
+            .and(path("/dms-uploads/document-1"))
+            .respond_with(ResponseTemplate::new(201))
+            .mount(&self.li.server)
+            .await;
+    }
+}
+
+fn document_ok(server: &str) -> ResponseTemplate {
+    ResponseTemplate::new(200).set_body_json(json!({"value": {
+        "uploadUrlExpiresAt": 1_650_567_510_704_i64,
+        "uploadUrl": format!("{server}/dms-uploads/document-1"),
+        "document": "urn:li:document:D1",
+    }}))
+}
+
+#[tokio::test]
+async fn images_become_one_pdf_document_post() {
+    let e = Env::new().await;
+    let ch = e.connect().await;
+    e.mount_documents(document_ok(&e.li.server.uri())).await;
+    let a = e.image("a").await;
+    let b = e.image("b").await;
+    let new = e
+        .carousel_post(
+            &ch.id,
+            vec![a, b],
+            json!({"post_as_images_carousel": true, "carousel_name": "Q3 results"}),
+        )
+        .await;
+    let p = e.posta.create_post(new).await.unwrap().remove(0);
+    e.posta.tick().await.unwrap();
+    // A member token can't read documents back: one grace check.
+    e.checks(2).await;
+    let got = e.post(&p.id).await;
+    assert_eq!(got.status, PostStatus::Published, "{:?}", got.error);
+
+    let reqs = e.li.api_requests().await;
+    assert_eq!(reqs.len(), 3, "{reqs:?}");
+    // Initialize on /rest/documents with the owner only (no video fields).
+    let init = &reqs[0];
+    assert_eq!(init.url.path(), "/rest/documents");
+    assert_eq!(init.url.query(), Some("action=initializeUpload"));
+    assert_rest_headers(init, "tok-1");
+    assert_eq!(
+        body(init),
+        json!({"initializeUploadRequest": {"owner": format!("urn:li:person:{PERSON}")}})
+    );
+    // One PUT of the whole PDF, Content-Type application/pdf (Postiz
+    // 407-424).
+    let put = &reqs[1];
+    assert_eq!(put.method.as_str(), "PUT");
+    assert_eq!(put.url.path(), "/dms-uploads/document-1");
+    assert_rest_headers(put, "tok-1");
+    assert_eq!(hdr(put, "content-type"), "application/pdf");
+    assert!(put.body.starts_with(b"%PDF-1.4"));
+    let text = String::from_utf8_lossy(&put.body);
+    assert!(text.contains("/Count 2"), "one page per image");
+    assert!(text.trim_end().ends_with("%%EOF"));
+    // content.media {title, id} (Postiz 697-711).
+    assert_create_post(
+        &reqs[2],
+        "tok-1",
+        &expected_post(
+            "slides",
+            Some(json!({"media": {"title": "Q3 results", "id": "urn:li:document:D1"}})),
+        ),
+    );
+}
+
+#[tokio::test]
+async fn carousel_without_a_title_is_called_slides() {
+    let e = Env::new().await;
+    let ch = e.connect().await;
+    e.mount_documents(document_ok(&e.li.server.uri())).await;
+    let a = e.image("a").await;
+    let b = e.image("b").await;
+    let new = e
+        .carousel_post(
+            &ch.id,
+            vec![a, b],
+            json!({"post_as_images_carousel": true, "carousel_name": "  "}),
+        )
+        .await;
+    e.posta.create_post(new).await.unwrap();
+    e.posta.tick().await.unwrap();
+    e.checks(2).await;
+    let posts = e.li.requests_to("POST", "/rest/posts").await;
+    assert_eq!(
+        body(&posts[0])["content"],
+        json!({"media": {"title": "slides", "id": "urn:li:document:D1"}})
+    );
+}
+
+#[tokio::test]
+async fn refused_document_fails_with_linkedins_message() {
+    let e = Env::new().await;
+    let ch = e.connect().await;
+    e.mount_documents(ResponseTemplate::new(422).set_body_json(json!({
+        "status": 422, "message": "Document is too large"
+    })))
+    .await;
+    let a = e.image("a").await;
+    let b = e.image("b").await;
+    let new = e
+        .carousel_post(&ch.id, vec![a, b], json!({"post_as_images_carousel": true}))
+        .await;
+    let p = e.posta.create_post(new).await.unwrap().remove(0);
+    e.posta.tick().await.unwrap();
+    let got = e.post(&p.id).await;
+    assert_eq!(got.status, PostStatus::Failed);
+    assert!(got.error.unwrap().contains("Document is too large"));
+    assert!(e.li.requests_to("POST", "/rest/posts").await.is_empty());
+}
+
+#[tokio::test]
+async fn document_upload_without_permission_fails_with_linkedins_message() {
+    let e = Env::new().await;
+    let ch = e.connect().await;
+    e.mount_documents(ResponseTemplate::new(403).set_body_json(json!({
+        "status": 403, "serviceErrorCode": 100,
+        "message": "Not enough permissions to access: documents.initializeUpload"
+    })))
+    .await;
+    let a = e.image("a").await;
+    let b = e.image("b").await;
+    let new = e
+        .carousel_post(&ch.id, vec![a, b], json!({"post_as_images_carousel": true}))
+        .await;
+    let p = e.posta.create_post(new).await.unwrap().remove(0);
+    e.posta.tick().await.unwrap();
+    let got = e.post(&p.id).await;
+    assert_eq!(got.status, PostStatus::Failed);
+    assert!(got.error.unwrap().contains("Not enough permissions"));
+}
+
+#[tokio::test]
+async fn carousel_needs_two_images_and_no_video() {
+    let e = Env::new().await;
+    let ch = e.connect().await;
+    let a = e.image("a").await;
+    let v = e.posta.import_media(mp4(e.dir.path())).await.unwrap().id;
+    for media in [vec![a.clone()], vec![a.clone(), v]] {
+        let new = e
+            .carousel_post(&ch.id, media, json!({"post_as_images_carousel": true}))
+            .await;
+        let err = e.posta.create_post(new).await.unwrap_err().to_string();
+        assert!(
+            err.contains("Carousel can only be created with 2 or more images and no videos."),
+            "{err}"
+        );
+    }
+}
+
+#[test]
+fn pdf_pages_take_the_largest_image_and_center_the_rest() {
+    let png = |w: u32, h: u32| {
+        let mut c = std::io::Cursor::new(Vec::new());
+        image::DynamicImage::ImageRgb8(image::RgbImage::from_pixel(w, h, image::Rgb([1, 2, 3])))
+            .write_to(&mut c, image::ImageFormat::Png)
+            .unwrap();
+        c.into_inner()
+    };
+    let pdf = linkedin::images_to_pdf(&[png(100, 50), png(40, 40)]).unwrap();
+    let text = String::from_utf8_lossy(&pdf);
+    assert_eq!(text.matches("/MediaBox [0 0 100 50]").count(), 2);
+    // 100x50 fills its page; 40x40 is scaled to 50x50 and centered.
+    assert!(text.contains("q 100.00 0 0 50.00 0.00 0.00 cm /Im0 Do Q"));
+    assert!(text.contains("q 50.00 0 0 50.00 25.00 0.00 cm /Im0 Do Q"));
+    assert_eq!(text.matches("/Filter /DCTDecode").count(), 2);
+    // The cross-reference offsets point at the objects.
+    let xref = text.find("\nxref\n").unwrap() + 1;
+    let first = text[xref..].lines().nth(3).unwrap();
+    let off: usize = first[..10].parse().unwrap();
+    assert!(pdf[off..].starts_with(b"1 0 obj"));
+}

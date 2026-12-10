@@ -522,6 +522,14 @@ pub trait Provider: Send + Sync {
         None
     }
 
+    /// [`Provider::platform_scheduling`] for one post, by its settings:
+    /// `None` keeps that post on this computer, sent at its time (Facebook
+    /// stories and posts labelled as made with AI, which the platform can't
+    /// hold). Addition 0.15. Default: `platform_scheduling()`.
+    fn platform_scheduling_for(&self, _settings: &Value) -> Option<PlatformScheduling> {
+        self.platform_scheduling()
+    }
+
     /// Media must be at a public URL (`ctx.public_url`). Used to tell the
     /// user to connect a bucket before scheduling.
     fn needs_media_host(&self) -> bool {

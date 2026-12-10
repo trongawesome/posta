@@ -77,6 +77,24 @@ function sf(key: string, label: string, kind: SettingField["kind"], extra: Parti
 }
 const opts = (...pairs: [string, string][]) => pairs.map(([value, label]) => ({ value, label }));
 
+/** Postiz's Facebook text backgrounds, as in the core (facebook.rs PRESETS). */
+const FACEBOOK_PRESETS: [string, string][] = [["106018623298955", "Solid purple"], ["365653833956649", "Pink tropical plants"], ["618093735238824", "Brown illustration"], ["191761991491375", "3D hearts"], ["2193627793985415", "3D heart-eyes emojis"], ["200521337465306", "3D flame emojis"], ["1821844087883360", "Walking yellow illustration"], ["177465482945164", "Light purple 3D cube pattern"], ["160419724814650", "Orange with pink illustration"], ["248623902401250", "3D smiling emoji"], ["240401816771706", "3D rose emojis"], ["1868855943417360", "3D crying-laughter emoji"], ["255989551804163", "Eye pink illustration"], ["1792915444087912", "Illustration"], ["1654916007940525", "Light grey illustration"], ["1679248482160767", "Light blue illustration"], ["518948401838663", "Pink heart pattern on pink"], ["423339708139719", "Illustration"], ["204187940028597", "Solid red"], ["621731364695726", "Solid red"], ["518596398537417", "Red illustration"], ["134273813910336", "Tree red illustration"], ["217321755510854", "Pink and purple hearts on pink"], ["323371698179784", "Sunset red illustration"], ["901751159967576", "Gradient, dark orange-red"], ["552118025129095", "Brown illustration"], ["263789377694911", "Apple red illustration"], ["606643333067842", "Tulip light-orange illustration"], ["458988134561491", "Cat dark-orange illustration"], ["548109108916650", "Unicorn red illustration"], ["175493843120364", "Pink and yellow gradient"], ["338976169966519", "Stairs beige illustration"], ["206513879997925", "Spiral beige illustration"], ["168373304017982", "Cube beige illustration"], ["1271157196337260", "Solid red"], ["174496469882866", "Lemon yellow illustration"], ["862667370603267", "Egg light-yellow illustration"], ["127541261450947", "Ball green illustration"], ["218067308976029", "Light grey illustration"], ["688479024672716", "Gradient, teal light-green"], ["238863426886624", "Cat light-blue illustration"], ["301029513638534", "Solid teal"], ["154977255088164", "Solid teal"], ["1941912679424590", "Gradient, grey dark-grey"], ["396343990807392", "Flower teal illustration"], ["143093446467972", "Blue clouds on dark blue"], ["161409924510923", "Rocket ship makes heart in sky"], ["145893972683590", "Solid dark purple"], ["217761075370932", "Solid blue"], ["931584293685988", "Wave blue illustration"], ["148862695775447", "Pink and purple hearts on purple"], ["100114277230063", "Deep sea blue illustration"], ["558836317844129", "Spiral purple illustration"], ["172497526576609", "Watermelon light-purple illustration"], ["433967226963128", "Solid purple"], ["197865920864520", "Donut light-purple illustration"], ["643122496026756", "Pink illustration"], ["762009070855346", "Balloon light-grey illustration"], ["228164237768720", "Grey heart pattern on black"], ["146487026137131", "Rain black illustration"], ["221828835275596", "Glasses light-grey illustration"], ["1903718606535395", "Solid red"], ["1881421442117417", "Solid black"], ["249307305544279", "Gradient, red-blue"], ["1777259169190672", "Gradient, purple-magenta"], ["303063890126415", "Yellow/orange/pink gradient"], ["122708641613922", "Gradient, dark-grey-black"], ["319468561816672", "Dark blue illustration"], ["121945541697934", "Pink illustration"], ["288211338285858", "Blue illustration"], ["446330032368780", "Gradient, red"], ["219266485227663", "Solid magenta"], ["1289741387813798", "Solid dark red"], ["1365883126823705", "Solid blue"]];
+
+/** Core instagram.rs settings(). */
+const INSTAGRAM_SETTINGS: SettingField[] = [
+      sf("post_type", "Post as", "select", { defaultValue: "post", options: opts(["post", "Post (photo, Reel or carousel)"], ["story", "Story"]) }),
+      sf("collaborators", "Collaborators", "text", {
+        hint: "Up to 3 usernames, separated by commas. Each account must be public and is invited to share the post. Not used on stories.",
+      }),
+      sf("is_trial_reel", "Trial Reel", "checkbox", { defaultValue: false, hint: "Shown first to people who don't follow you. Needs exactly one video." }),
+      sf("graduation_strategy", "Share with followers", "select", {
+        defaultValue: "MANUAL",
+        options: opts(["MANUAL", "When I choose"], ["SS_PERFORMANCE", "Automatically, if it does well"]),
+        hint: "Trial Reels only",
+      }),
+      sf("made_with_ai", "Made with AI", "checkbox", { defaultValue: false, hint: "Instagram shows an AI info label on the post." }),
+    ];
+
 /** The core's built-in sign-in page (oauth::DEFAULT_SIGN_IN_PAGE_URL). */
 export const DEFAULT_SIGN_IN_PAGE = "https://posta.undivided.app/oauth/";
 const SIGN_IN_PAGE_KEY = "posta.mock.signInPage";
@@ -272,7 +290,14 @@ const providers: ProviderInfo[] = [
     supportsThreads: false,
     supportsMedia: true,
     fields: app("Client ID", "Client secret"),
-    settingsFields: [sf("visibility", "Who can see this post", "select", { defaultValue: "PUBLIC", options: opts(["PUBLIC", "Anyone"], ["CONNECTIONS", "Connections only"]) })],
+    // Core linkedin.rs settings_fields().
+    settingsFields: [
+      sf("post_as_images_carousel", "Post images as a carousel", "checkbox", {
+        defaultValue: false,
+        hint: "Two or more images, no videos. Posta turns them into one document people swipe through, one image per page.",
+      }),
+      sf("carousel_name", "Carousel title", "text", { hint: 'Shown on the carousel. Leave empty for "slides".' }),
+    ],
   }),
   base({
     id: "facebook",
@@ -286,6 +311,24 @@ const providers: ProviderInfo[] = [
     fields: app("App ID", "App secret"),
     accountSelection: true,
     platformScheduling: { minLeadMinutes: 10, maxLeadMinutes: 30 * 24 * 60 },
+    // Core facebook.rs settings_fields().
+    settingsFields: [
+      sf("post_type", "Post as", "select", {
+        defaultValue: "post",
+        options: opts(["post", "Post"], ["story", "Story"]),
+        hint: "A story needs at least one photo or video, and each one becomes its own story. Stories are sent from this computer at their time. A video story needs a storage bucket.",
+      }),
+      sf("url", "Link", "text", { hint: "Posts only. Shown as a preview card; Facebook ignores it on posts with photos" }),
+      sf("title", "Video title", "text", { hint: "Used only for video posts" }),
+      sf("text_format_preset_id", "Background", "select", {
+        options: opts(...FACEBOOK_PRESETS),
+        hint: "Text-only posts of up to 130 characters. Facebook keeps no official list, so the names are approximate. If Facebook refuses a background, the post goes out as plain text.",
+      }),
+      sf("made_with_ai", "Made with AI", "checkbox", {
+        defaultValue: false,
+        hint: "Facebook shows an AI info label on the post or story. Labelled posts are sent from this computer at their time.",
+      }),
+    ],
   }),
   base({
     id: "instagram",
@@ -298,10 +341,8 @@ const providers: ProviderInfo[] = [
     fields: app("Instagram App ID", "Instagram app secret"),
     accountSelection: true,
     needsMediaHost: true,
-    settingsFields: [
-      sf("postType", "Post as", "select", { defaultValue: "post", options: opts(["post", "Post"], ["reel", "Reel"], ["story", "Story"]) }),
-      sf("collaborators", "Collaborators", "text", { hint: "Up to 3 usernames, separated by commas" }),
-    ],
+    // Core instagram.rs settings(), shared by both sign-in methods.
+    settingsFields: INSTAGRAM_SETTINGS,
     connectionMethod: {
       group: "instagram",
       label: "Through Instagram",
@@ -320,7 +361,7 @@ const providers: ProviderInfo[] = [
     fields: app("App ID", "App secret"),
     accountSelection: true,
     needsMediaHost: true,
-    settingsFields: [sf("post_type", "Post as", "select", { defaultValue: "post", options: opts(["post", "Post"], ["story", "Story"]) })],
+    settingsFields: INSTAGRAM_SETTINGS,
     connectionMethod: {
       group: "instagram",
       label: "Through Facebook",
@@ -481,9 +522,13 @@ let channels: Channel[] = emptyStart
 
 const infoOf = (provider: string) => providers.find((p) => p.id === provider);
 
-/** Where a scheduled root post is sent from (the core's plan_send_from). */
-function planSendFrom(provider: string, publishAt: string | null | undefined, hasThread: boolean): SendFrom {
-  const ps = infoOf(provider)?.platformScheduling;
+/** Where a scheduled root post is sent from (the core's plan_send_from, with
+ *  facebook.rs platform_scheduling_for: stories and AI-labelled posts stay here). */
+function planSendFrom(provider: string, publishAt: string | null | undefined, hasThread: boolean, settings: unknown = {}): SendFrom {
+  const s = (settings ?? {}) as Record<string, unknown>;
+  const flagged = (v: unknown) => v === true || v === "true";
+  const keptHere = provider === "facebook" && (s.post_type === "story" || flagged(s.made_with_ai));
+  const ps = keptHere ? null : infoOf(provider)?.platformScheduling;
   if (!publishAt || !ps || hasThread) return "this_computer";
   return new Date(publishAt).getTime() - Date.now() >= ps.minLeadMinutes * 60_000 ? "platform" : "this_computer";
 }
@@ -777,7 +822,7 @@ function createPosts(args: NewPost, status: PostStatus, publishAt: string | null
       publishedAt: null,
       releaseUrl: null,
       error: null,
-      sendFrom: status === "scheduled" && args.mode !== "now" ? planSendFrom(ch.provider, publishAt, thread.length > 0) : "this_computer",
+      sendFrom: status === "scheduled" && args.mode !== "now" ? planSendFrom(ch.provider, publishAt, thread.length > 0, override?.settings ?? {}) : "this_computer",
       createdAt: stamp,
       updatedAt: stamp,
       delayMinutes: 0,
@@ -1296,7 +1341,7 @@ export const mock = {
         publishedAt: null,
         releaseUrl: null,
         error: null,
-        sendFrom: status === "scheduled" && args.mode !== "now" ? planSendFrom(ch.provider, publishAt, thread.length > 0) : "this_computer",
+        sendFrom: status === "scheduled" && args.mode !== "now" ? planSendFrom(ch.provider, publishAt, thread.length > 0, settings) : "this_computer",
         createdAt: stamp,
         updatedAt: stamp,
         delayMinutes: 0,
@@ -1356,7 +1401,7 @@ export const mock = {
         },
         true,
       );
-      next.sendFrom = planSendFrom(requireChannel(p.channelId).provider, publishAt, descendants(p.id).length > 0);
+      next.sendFrom = planSendFrom(requireChannel(p.channelId).provider, publishAt, descendants(p.id).length > 0, next.settings);
     }
     if (patch.publishAt) lateOk.delete(p.id);
     // Editing one occurrence of a recurring post keeps it out of series edits.
@@ -1625,7 +1670,7 @@ export const mock = {
       const ch = channels.find((c) => c.id === id);
       if (!ch) throw new PostaError("not_found", `Could not find channel ${id}. It may have been deleted.`);
       const scheduled = args.mode !== "now" && !!args.publishAt;
-      out[id] = planSendFrom(ch.provider, scheduled ? args.publishAt : null, (args.thread ?? []).length > 0);
+      out[id] = planSendFrom(ch.provider, scheduled ? args.publishAt : null, (args.thread ?? []).length > 0, args.perChannel?.[id]?.settings ?? {});
     }
     return out;
   },
@@ -1708,7 +1753,7 @@ export const mock = {
         prev = created;
       }
     });
-    if (root.status === "scheduled") root.sendFrom = planSendFrom(requireChannel(root.channelId).provider, root.publishAt, args.items.length > 0);
+    if (root.status === "scheduled") root.sendFrom = planSendFrom(requireChannel(root.channelId).provider, root.publishAt, args.items.length > 0, root.settings);
     setTimeout(schedulerTick, 1_500);
     return structuredClone([root, ...descendants(root.id).map(requirePost)]);
   },

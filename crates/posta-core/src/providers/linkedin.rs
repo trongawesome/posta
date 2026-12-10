@@ -15,6 +15,7 @@
 //! | video | `POST /rest/videos?action=initializeUpload`, one `PUT` per `uploadInstructions` byte range (ETag kept), `POST /rest/videos?action=finalizeUpload`, then `GET /rest/videos/{urn}` until `AVAILABLE` |
 //! | post | `POST /rest/posts` -> `201`, post URN in `x-restli-id` |
 //! | thread reply | `POST /rest/socialActions/{post urn}/comments` |
+//! | PDF carousel (0.15) | the images drawn on PDF pages; `POST /rest/documents?action=initializeUpload`, one `PUT` with `Content-Type: application/pdf`; `content.media {title, id}` (Postiz linkedin.provider.ts:88-112, 304-475, 538-591, 697-711, 853-887; not run live) |
 //! | link card (0.13) | the page's Open Graph tags read through `links::preview`; the picture uploaded as an image; `content.article {source, title, description?, thumbnail?}` (Posts API, "Article Post Creation", checked 2026-12-10). Postiz has no cards |
 //!
 //! Text-only posts are created at once. Posts with media go through the
@@ -41,7 +42,7 @@ use super::{
 };
 use crate::automation::Reach;
 use crate::oauth::{self, AppCredentials, OAuthSpec, Pkce, RedirectStyle, TokenSet};
-use crate::types::{FieldKind, FieldSpec, ProviderInfo};
+use crate::types::{FieldKind, FieldSpec, ProviderInfo, SettingField, SettingKind};
 
 pub const ID: &str = "linkedin";
 /// The `LinkedIn-Version` header of the `/rest` endpoints. Verified as the
@@ -191,6 +192,42 @@ impl Linkedin {
         self.http
             .send(Effect::Safe, classify, |c| {
                 self.rest(c.put(&upload_url), token).body(bytes.clone())
+            })
+            .await?;
+        Ok(urn)
+    }
+
+    /// Document upload for a PDF carousel (Postiz `uploadPicture` with a
+    /// `.pdf`, linkedin.provider.ts:304-475): initialize on `/rest/documents`
+    /// with the owner only, then one PUT of the whole file with
+    /// `Content-Type: application/pdf`.
+    async fn upload_document(
+        &self,
+        token: &str,
+        person: &str,
+        pdf: Vec<u8>,
+    ) -> Result<String, ProviderError> {
+        let v = self
+            .rest_json(
+                Effect::Safe,
+                token,
+                "/rest/documents?action=initializeUpload",
+                &json!({ "initializeUploadRequest": { "owner": person_urn(person) } }),
+            )
+            .await?;
+        let upload_url = v["value"]["uploadUrl"]
+            .as_str()
+            .ok_or_else(|| missing("a document upload address"))?
+            .to_string();
+        let urn = v["value"]["document"]
+            .as_str()
+            .ok_or_else(|| missing("a document id"))?
+            .to_string();
+        self.http
+            .send(Effect::Safe, classify, |c| {
+                self.rest(c.put(&upload_url), token)
+                    .header("Content-Type", "application/pdf")
+                    .body(pdf.clone())
             })
             .await?;
         Ok(urn)
@@ -412,6 +449,94 @@ fn is_video(m: &MediaFile) -> bool {
     m.mime.starts_with("video/")
 }
 
+/// Postiz `assetBoolean`: `true` or `"true"`.
+fn carousel(post: &OutgoingPost) -> bool {
+    match post.settings.get("post_as_images_carousel") {
+        Some(Value::Bool(b)) => *b,
+        Some(Value::String(s)) => s == "true",
+        _ => false,
+    }
+}
+
+/// Postiz `convertImagesToPdfCarousel` (linkedin.provider.ts:538-591, with
+/// the `image-to-pdf` package): one page per image, every page the size of
+/// the largest image (by area, one point per pixel); each image is fitted
+/// inside the page, keeping its shape, and centered. Images go in as JPEG.
+pub fn images_to_pdf(images: &[Vec<u8>]) -> Result<Vec<u8>, ProviderError> {
+    let mut pages = Vec::new();
+    for bytes in images {
+        let img = image::load_from_memory(bytes)
+            .map_err(|e| ProviderError::BadBody(format!("could not read an image for the carousel: {e}")))?;
+        let rgb = image::DynamicImage::ImageRgb8(img.to_rgb8());
+        let mut jpeg = std::io::Cursor::new(Vec::new());
+        rgb.write_to(&mut jpeg, image::ImageFormat::Jpeg)
+            .map_err(|e| ProviderError::BadBody(format!("could not convert an image for the carousel: {e}")))?;
+        pages.push((rgb.width(), rgb.height(), jpeg.into_inner()));
+    }
+    let (pw, ph) = pages
+        .iter()
+        .map(|(w, h, _)| (*w, *h))
+        .max_by_key(|(w, h)| u64::from(*w) * u64::from(*h))
+        .ok_or_else(|| ProviderError::BadBody("the carousel has no images".into()))?;
+    let mut out: Vec<u8> = b"%PDF-1.4\n%\xE2\xE3\xCF\xD3\n".to_vec();
+    let mut offsets: Vec<usize> = Vec::new();
+    let n = pages.len();
+    // Objects: 1 catalog, 2 page tree, then per page: page, content, image.
+    let page_obj = |i: usize| 3 + i * 3;
+    let mut object = |out: &mut Vec<u8>, body: &[u8]| {
+        offsets.push(out.len());
+        out.extend_from_slice(format!("{} 0 obj\n", offsets.len()).as_bytes());
+        out.extend_from_slice(body);
+        out.extend_from_slice(b"\nendobj\n");
+    };
+    object(&mut out, b"<< /Type /Catalog /Pages 2 0 R >>");
+    let kids: Vec<String> = (0..n).map(|i| format!("{} 0 R", page_obj(i))).collect();
+    object(
+        &mut out,
+        format!("<< /Type /Pages /Kids [{}] /Count {n} >>", kids.join(" ")).as_bytes(),
+    );
+    for (i, (w, h, jpeg)) in pages.iter().enumerate() {
+        let scale = (f64::from(pw) / f64::from(*w)).min(f64::from(ph) / f64::from(*h));
+        let (dw, dh) = (f64::from(*w) * scale, f64::from(*h) * scale);
+        let (x, y) = ((f64::from(pw) - dw) / 2.0, (f64::from(ph) - dh) / 2.0);
+        object(
+            &mut out,
+            format!(
+                "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {pw} {ph}] /Resources << /XObject << /Im0 {} 0 R >> >> /Contents {} 0 R >>",
+                page_obj(i) + 2,
+                page_obj(i) + 1
+            )
+            .as_bytes(),
+        );
+        let draw = format!("q {dw:.2} 0 0 {dh:.2} {x:.2} {y:.2} cm /Im0 Do Q");
+        object(
+            &mut out,
+            format!("<< /Length {} >>\nstream\n{draw}\nendstream", draw.len()).as_bytes(),
+        );
+        let mut img = format!(
+            "<< /Type /XObject /Subtype /Image /Width {w} /Height {h} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length {} >>\nstream\n",
+            jpeg.len()
+        )
+        .into_bytes();
+        img.extend_from_slice(jpeg);
+        img.extend_from_slice(b"\nendstream");
+        object(&mut out, &img);
+    }
+    let xref = out.len();
+    out.extend_from_slice(format!("xref\n0 {}\n0000000000 65535 f \n", offsets.len() + 1).as_bytes());
+    for o in &offsets {
+        out.extend_from_slice(format!("{o:010} 00000 n \n").as_bytes());
+    }
+    out.extend_from_slice(
+        format!(
+            "trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n",
+            offsets.len() + 1
+        )
+        .as_bytes(),
+    );
+    Ok(out)
+}
+
 /// Postiz `fixText` (linkedin.provider.ts:503-536): escapes the characters
 /// LinkedIn's "little" text format reserves, except inside organization
 /// mentions (`@[Name](urn:li:organization:id)`), which are kept as written.
@@ -557,11 +682,30 @@ impl Provider for Linkedin {
         Some("LinkedIn shares statistics only with apps it has approved for its Community Management API, after a review. Posta connects your personal profile with LinkedIn's self-serve products (Share on LinkedIn and Sign in with LinkedIn), which can publish posts but can't read follower counts or post statistics. Open your post on LinkedIn to see its numbers.".into())
     }
 
-    /// Postiz `checkValidity` (linkedin.provider.ts:88-112), without the
-    /// carousel rule, plus the length and the documented image count.
+    /// Postiz `LinkedinDto` (dtos/posts/providers-settings/linkedin.dto.ts):
+    /// `post_as_images_carousel`, `carousel_name`.
+    fn settings_fields(&self) -> Vec<SettingField> {
+        vec![
+            SettingField::new(
+                "post_as_images_carousel",
+                "Post images as a carousel",
+                SettingKind::Checkbox,
+            )
+            .default_value(json!(false))
+            .hint("Two or more images, no videos. Posta turns them into one document people swipe through, one image per page."),
+            SettingField::new("carousel_name", "Carousel title", SettingKind::Text)
+                .hint("Shown on the carousel. Leave empty for \"slides\"."),
+        ]
+    }
+
+    /// Postiz `checkValidity` (linkedin.provider.ts:88-112), plus the length
+    /// and the documented image count.
     fn validate(&self, post: &OutgoingPost, is_reply: bool) -> Result<(), String> {
         if is_reply && !post.media.is_empty() {
             return Err("Comments can only contain text.".into());
+        }
+        if !is_reply && carousel(post) && (post.media.len() < 2 || post.media.iter().any(is_video)) {
+            return Err("Carousel can only be created with 2 or more images and no videos.".into());
         }
         let videos = post.media.iter().filter(|m| is_video(m)).count();
         if videos > 0 && post.media.len() > 1 {
@@ -686,6 +830,33 @@ impl Provider for Linkedin {
                 "message": post.content,
                 "media": [],
                 "article": article,
+                "poll": [],
+                "graceChecks": 1,
+                "statusStalls": 0,
+                "attempting": false,
+            })));
+        }
+        if carousel(post) {
+            // Postiz postPending (linkedin.provider.ts:853-887): the images
+            // become one PDF; a member token can't read documents back, so
+            // wait one check like an image post.
+            let mut images = Vec::new();
+            for m in &post.media {
+                images.push(ctx.media_bytes(m).await?);
+            }
+            let pdf = tokio::task::spawn_blocking(move || images_to_pdf(&images))
+                .await
+                .map_err(|e| ProviderError::BadBody(format!("could not make the carousel: {e}")))??;
+            let urn = self.upload_document(&token, &person, pdf).await?;
+            let title = post.settings["carousel_name"]
+                .as_str()
+                .map(str::trim)
+                .filter(|t| !t.is_empty())
+                .unwrap_or("slides");
+            return Ok(PublishResult::Pending(json!({
+                "personId": person,
+                "message": post.content,
+                "media": [{ "title": title, "id": urn }],
                 "poll": [],
                 "graceChecks": 1,
                 "statusStalls": 0,

@@ -7,13 +7,14 @@
 - Publish photos, videos and carousels (up to 20 items) to your Instagram professional account from Posta.
 - Add text comments under your post, such as a first comment, if you turn on "Also post thread replies as comments" when you connect: each reply in a Posta thread becomes a comment. It needs one more permission in your app.
 - Post up to 100 times in 24 hours. That is Instagram's limit for posts made through its API.
+- Invite up to 3 collaborators, post a Reel as a Trial Reel, or mark a post as made with AI, from the post's Instagram settings. No extra permissions are needed.
 
 ## What you won't
 
 - Post images without a storage bucket (online file storage Instagram can fetch from). Instagram only takes images from a public web address, and only JPEG. Set up a bucket first: see [storage-bucket.md](storage-bucket.md).
 - Count on the public seeing your posts. Your app stays in development mode (Meta's unreviewed test state). Meta does not say whether posts from an unreviewed app are public. Meta also says Instagram "requires successful completion of the App Review process before your app can access live data."
 - Post when your computer is off. Instagram has no way to hold a post until later, so Posta sends it at the scheduled time from your computer.
-- Add shopping tags or filters.
+- Add shopping tags, filters or music.
 
 If you would rather skip this setup, "Connect with Posta" will connect Instagram in one click, with no bucket needed. It is coming later and will be part of the paid service.
 

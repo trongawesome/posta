@@ -32,6 +32,15 @@
 //! | `POST /{app-id}/uploads`, `POST /upload:{session}` | resumable video upload |
 //! | `POST graph-video /{page-id}/videos` (multipart) | publish the video |
 //! | `POST /{object-id}/comments` | thread replies |
+//! | `POST /{page-id}/feed` with `text_format_preset_id` | background (0.15) |
+//! | `POST /{post-id}` `{is_ai_generated: true}` | AI label on a live post (0.15) |
+//! | `GET /{video-id}?fields=status`, `?fields=post_id` | AI label on a video's Page post (0.15) |
+//! | `POST /{page-id}/photo_stories?photo_id` | photo story (0.15) |
+//! | `POST /{page-id}/video_stories?upload_phase=start`, `POST {upload_url}` (`file_url` header), `?upload_phase=finish&video_id` | video story (0.15) |
+//!
+//! Additions 0.15 follow Postiz line by line (facebook.provider.ts 620-840
+//! stories, 911-1018 AI label, 1094-1181 background); not run against a
+//! live Page.
 
 use std::sync::Arc;
 
@@ -45,7 +54,7 @@ use crate::analytics::{
     Aggregation, AnalyticsError, AnalyticsMetric, AnalyticsPoint, AnalyticsSupport,
 };
 use super::{
-    AccountDetails, Connected, GRANTED_SCOPES, MediaFile, OutgoingPost, Provider,
+    AccountDetails, Connected, GRANTED_SCOPES, MediaFile, OutgoingPost, PendingCheck, Provider,
     ProviderContext, ProviderEnv, ProviderError, PublishResult, Release, ReplyTo, Secrets,
     ValidationContext, lacks_permission,
 };
@@ -104,6 +113,99 @@ const PHOTO_TYPES: &[&str] = &[
     "image/gif",
     "image/bmp",
     "image/tiff",
+];
+
+/// Postiz `FACEBOOK_PRESET_MAX_CHARS` (dtos/posts/providers-settings/
+/// facebook.dto.ts:12): a background only applies to text-only posts of up
+/// to this many characters.
+pub const PRESET_MAX_CHARS: usize = 130;
+/// How long the AI label edit may take before it is given up (Postiz
+/// `AI_DISCLOSURE_TIMEOUT`, facebook.provider.ts:59).
+const AI_LABEL_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
+/// How long an AI-labelled video may take to be ready before it is
+/// completed without the label (Postiz `AI_VIDEO_WAIT`,
+/// facebook.provider.ts:61), in milliseconds.
+const AI_VIDEO_WAIT_MS: i64 = 7 * 60 * 1000;
+
+/// Postiz `FACEBOOK_PRESETS` (dtos/posts/providers-settings/facebook.dto.ts:
+/// 26-100), in the same order and with the same names. Facebook publishes
+/// no list of `text_format_preset_id` values; Postiz took these from
+/// Publer's documented list.
+pub const PRESETS: &[(&str, &str)] = &[
+    ("106018623298955", "Solid purple"),
+    ("365653833956649", "Pink tropical plants"),
+    ("618093735238824", "Brown illustration"),
+    ("191761991491375", "3D hearts"),
+    ("2193627793985415", "3D heart-eyes emojis"),
+    ("200521337465306", "3D flame emojis"),
+    ("1821844087883360", "Walking yellow illustration"),
+    ("177465482945164", "Light purple 3D cube pattern"),
+    ("160419724814650", "Orange with pink illustration"),
+    ("248623902401250", "3D smiling emoji"),
+    ("240401816771706", "3D rose emojis"),
+    ("1868855943417360", "3D crying-laughter emoji"),
+    ("255989551804163", "Eye pink illustration"),
+    ("1792915444087912", "Illustration"),
+    ("1654916007940525", "Light grey illustration"),
+    ("1679248482160767", "Light blue illustration"),
+    ("518948401838663", "Pink heart pattern on pink"),
+    ("423339708139719", "Illustration"),
+    ("204187940028597", "Solid red"),
+    ("621731364695726", "Solid red"),
+    ("518596398537417", "Red illustration"),
+    ("134273813910336", "Tree red illustration"),
+    ("217321755510854", "Pink and purple hearts on pink"),
+    ("323371698179784", "Sunset red illustration"),
+    ("901751159967576", "Gradient, dark orange-red"),
+    ("552118025129095", "Brown illustration"),
+    ("263789377694911", "Apple red illustration"),
+    ("606643333067842", "Tulip light-orange illustration"),
+    ("458988134561491", "Cat dark-orange illustration"),
+    ("548109108916650", "Unicorn red illustration"),
+    ("175493843120364", "Pink and yellow gradient"),
+    ("338976169966519", "Stairs beige illustration"),
+    ("206513879997925", "Spiral beige illustration"),
+    ("168373304017982", "Cube beige illustration"),
+    ("1271157196337260", "Solid red"),
+    ("174496469882866", "Lemon yellow illustration"),
+    ("862667370603267", "Egg light-yellow illustration"),
+    ("127541261450947", "Ball green illustration"),
+    ("218067308976029", "Light grey illustration"),
+    ("688479024672716", "Gradient, teal light-green"),
+    ("238863426886624", "Cat light-blue illustration"),
+    ("301029513638534", "Solid teal"),
+    ("154977255088164", "Solid teal"),
+    ("1941912679424590", "Gradient, grey dark-grey"),
+    ("396343990807392", "Flower teal illustration"),
+    ("143093446467972", "Blue clouds on dark blue"),
+    ("161409924510923", "Rocket ship makes heart in sky"),
+    ("145893972683590", "Solid dark purple"),
+    ("217761075370932", "Solid blue"),
+    ("931584293685988", "Wave blue illustration"),
+    ("148862695775447", "Pink and purple hearts on purple"),
+    ("100114277230063", "Deep sea blue illustration"),
+    ("558836317844129", "Spiral purple illustration"),
+    ("172497526576609", "Watermelon light-purple illustration"),
+    ("433967226963128", "Solid purple"),
+    ("197865920864520", "Donut light-purple illustration"),
+    ("643122496026756", "Pink illustration"),
+    ("762009070855346", "Balloon light-grey illustration"),
+    ("228164237768720", "Grey heart pattern on black"),
+    ("146487026137131", "Rain black illustration"),
+    ("221828835275596", "Glasses light-grey illustration"),
+    ("1903718606535395", "Solid red"),
+    ("1881421442117417", "Solid black"),
+    ("249307305544279", "Gradient, red-blue"),
+    ("1777259169190672", "Gradient, purple-magenta"),
+    ("303063890126415", "Yellow/orange/pink gradient"),
+    ("122708641613922", "Gradient, dark-grey-black"),
+    ("319468561816672", "Dark blue illustration"),
+    ("121945541697934", "Pink illustration"),
+    ("288211338285858", "Blue illustration"),
+    ("446330032368780", "Gradient, red"),
+    ("219266485227663", "Solid magenta"),
+    ("1289741387813798", "Solid dark red"),
+    ("1365883126823705", "Solid blue"),
 ];
 
 /// Postiz `reactionNames` (facebook.provider.ts:40-47).
@@ -385,22 +487,180 @@ impl Facebook {
         // published.
         let mut body = json!({ "message": post.content });
         if !photos.is_empty() {
-            body["attached_media"] = Value::Array(photos);
+            body["attached_media"] = Value::Array(photos.clone());
         }
         if let Some(link) = setting(post, "url") {
             body["link"] = json!(link);
         }
         schedule_fields(&mut body, scheduled);
+        // Postiz postNonStory (facebook.provider.ts:1094-1103): a background
+        // only on a text-only post of at most 130 characters; otherwise it is
+        // left out without a word.
+        let preset = setting(post, "text_format_preset_id").filter(|_| {
+            photos.is_empty() && post.content.chars().count() <= PRESET_MAX_CHARS
+        });
         let url = self.graph(&format!("/{page}/feed"));
-        let v: Value = self
-            .http
-            .send_json(Effect::Publish, classify, |c| {
-                c.post(&url)
-                    .query(&[("access_token", token), ("fields", "id,permalink_url")])
-                    .json(&body)
-            })
-            .await?;
+        let send = |body: Value| {
+            let url = url.clone();
+            async move {
+                self.http
+                    .send_json::<Value, _>(Effect::Publish, classify, |c| {
+                        c.post(&url)
+                            .query(&[("access_token", token), ("fields", "id,permalink_url")])
+                            .json(&body)
+                    })
+                    .await
+            }
+        };
+        let v = match preset {
+            None => send(body).await?,
+            Some(preset) => {
+                let mut with = body.clone();
+                with["text_format_preset_id"] = json!(preset);
+                match send(with).await {
+                    Ok(v) => v,
+                    // Postiz (facebook.provider.ts:1128-1181): Facebook keeps
+                    // no list of backgrounds and retires them, so a refusal
+                    // that names the background, or Facebook's unknown error
+                    // (what a retired id gets), is tried once more without
+                    // it. Never on a sign-in problem.
+                    Err(ProviderError::BadBody(m)) if is_preset_rejection(&m) => {
+                        tracing::warn!(
+                            "Facebook refused background {preset}; publishing as plain text: {m}"
+                        );
+                        send(body).await?
+                    }
+                    Err(e) => return Err(e),
+                }
+            }
+        };
         release(&v, |id| format!("https://www.facebook.com/{id}"))
+    }
+
+    /// Postiz `markAsAiGenerated` (facebook.provider.ts:911-936): the feed
+    /// publish has no AI parameter, so the label is an edit of the live post
+    /// (`POST /v27.0/{post-id}` `{is_ai_generated: true}`). The post is live,
+    /// so a refusal or a stall only loses the label.
+    async fn mark_ai(&self, post_id: &str, token: &str) {
+        let url = self.graph(&format!("/{post_id}"));
+        let call = self.http.send_json::<Value, _>(Effect::Safe, classify, |c| {
+            c.post(&url)
+                .query(&[("access_token", token)])
+                .json(&json!({ "is_ai_generated": true }))
+        });
+        match tokio::time::timeout(AI_LABEL_TIMEOUT, call).await {
+            Ok(Ok(_)) => {}
+            Ok(Err(e)) => tracing::warn!("Facebook did not add the AI label to {post_id}: {e}"),
+            Err(_) => tracing::warn!("Facebook did not add the AI label to {post_id} in time"),
+        }
+    }
+
+    /// Postiz `markVideoAsAiGenerated` (facebook.provider.ts:994-1018): the
+    /// label only shows when the edit goes to the video's Page post
+    /// (`{page}_{post_id}`), read from the video. Never fails.
+    async fn mark_video_ai(&self, page: &str, video_id: &str, token: &str) {
+        let url = self.graph(&format!("/{video_id}"));
+        let query = [("fields", "post_id"), ("access_token", token)];
+        let read = self.get(&url, &query);
+        match tokio::time::timeout(AI_LABEL_TIMEOUT, read).await {
+            Ok(Ok(v)) => match v["post_id"].as_str().filter(|s| !s.is_empty()) {
+                Some(post) => self.mark_ai(&format!("{page}_{post}"), token).await,
+                None => tracing::warn!("Facebook returned no post id for video {video_id}"),
+            },
+            Ok(Err(e)) => tracing::warn!("Facebook did not add the AI label to {video_id}: {e}"),
+            Err(_) => tracing::warn!("Facebook did not add the AI label to {video_id} in time"),
+        }
+    }
+
+    /// Postiz `postPending` for stories (facebook.provider.ts:620-693): only
+    /// the uploads happen here; each story is published on its own in
+    /// `finalize`. Photos are uploaded unpublished as for a feed post (as
+    /// bytes, see [`Self::upload_photo`]). Videos start a video story and
+    /// hand Facebook the file's address in a `file_url` header, as Postiz
+    /// does, so they need a storage bucket.
+    async fn upload_story(
+        &self,
+        ctx: &ProviderContext,
+        page: &str,
+        token: &str,
+        post: &OutgoingPost,
+    ) -> Result<PublishResult, ProviderError> {
+        let mut items = Vec::new();
+        for m in &post.media {
+            if is_video(m) {
+                let file_url = ctx.public_url(m).await?;
+                let start = self.graph(&format!("/{page}/video_stories"));
+                let v: Value = self
+                    .http
+                    .send_json(Effect::Safe, classify, |c| {
+                        c.post(&start)
+                            .query(&[("upload_phase", "start"), ("access_token", token)])
+                    })
+                    .await?;
+                let (Some(video_id), Some(upload_url)) =
+                    (v["video_id"].as_str(), v["upload_url"].as_str())
+                else {
+                    return Err(ProviderError::BadBody(
+                        "Facebook did not start the video story".into(),
+                    ));
+                };
+                self.http
+                    .send(Effect::Safe, classify, |c| {
+                        c.post(upload_url)
+                            .header("Authorization", format!("OAuth {token}"))
+                            .header("file_url", file_url.as_str())
+                    })
+                    .await?;
+                items.push(json!({ "kind": "video", "mediaId": video_id }));
+            } else {
+                let id = self.upload_photo(ctx, page, token, m, false).await?;
+                items.push(json!({ "kind": "photo", "mediaId": id }));
+            }
+        }
+        Ok(PublishResult::Pending(json!({
+            "postType": "story",
+            "items": items,
+            "publishedCount": 0,
+            "lastPostId": "",
+            "madeWithAi": flag(post, "made_with_ai"),
+            "attempting": null,
+            "confirmed": false,
+        })))
+    }
+
+    /// The status read of Postiz `checkAiVideoStatus`: `Some(true)` ready,
+    /// `Some(false)` still processing, `None` failed (the label is dropped).
+    async fn video_ready_status(
+        &self,
+        video_id: &str,
+        token: &str,
+    ) -> Result<Option<bool>, ProviderError> {
+        let v = self
+            .get(
+                &self.graph(&format!("/{video_id}")),
+                &[("fields", "status"), ("access_token", token)],
+            )
+            .await?;
+        Ok(match v["status"]["video_status"].as_str() {
+            Some("ready") => Some(true),
+            Some("error") => None,
+            _ => Some(false),
+        })
+    }
+
+    /// Postiz `fbVideoStatus` (facebook.provider.ts:592-617): one read of a
+    /// video's processing; `true` once it is uploaded or ready.
+    async fn video_ready(&self, video_id: &str, token: &str) -> Result<bool, ProviderError> {
+        let v = self
+            .get(
+                &self.graph(&format!("/{video_id}")),
+                &[("fields", "status"), ("access_token", token)],
+            )
+            .await?;
+        match v["status"]["video_status"].as_str().unwrap_or("in_progress") {
+            "error" => Err(ProviderError::BadBody("Facebook could not process the video".into())),
+            s => Ok(s == "upload_complete" || s == "ready"),
+        }
     }
 
     /// Resumable Upload API (Video API publishing guide): start a session on
@@ -866,6 +1126,45 @@ fn setting(post: &OutgoingPost, key: &str) -> Option<String> {
         .map(String::from)
 }
 
+/// A checkbox setting (Postiz `assetBoolean`: `true` or `"true"`).
+fn flag_of(settings: &Value, key: &str) -> bool {
+    match settings.get(key) {
+        Some(Value::Bool(b)) => *b,
+        Some(Value::String(s)) => s == "true",
+        _ => false,
+    }
+}
+
+fn flag(post: &OutgoingPost, key: &str) -> bool {
+    flag_of(&post.settings, key)
+}
+
+/// Postiz: `https://www.facebook.com/reel/{id}` for a video.
+fn reel(video: &str) -> Release {
+    Release {
+        id: video.into(),
+        url: format!("https://www.facebook.com/reel/{video}"),
+        meta: Value::Null,
+    }
+}
+
+fn is_story(settings: &Value) -> bool {
+    settings.get("post_type").and_then(Value::as_str) == Some("story")
+}
+
+/// Postiz `isPresetRejection` (facebook.provider.ts:1139-1150), on the
+/// message Posta keeps: Facebook named the background, or answered its
+/// generic unknown error (code 1, which a retired id gets). Sign-in problems
+/// are excluded: most are a reconnect, not `BadBody`, and a 401 keeps
+/// [`classify`]'s own "refused the request" text.
+fn is_preset_rejection(message: &str) -> bool {
+    let m = message.to_lowercase();
+    if m.contains("access token") || m.contains("refused the request") || m.contains("revoked") {
+        return false;
+    }
+    m.contains("text_format_preset_id") || m.contains("unknown error")
+}
+
 fn file_name(m: &MediaFile) -> String {
     m.path
         .file_name()
@@ -948,15 +1247,46 @@ impl Provider for Facebook {
         })
     }
 
-    /// Postiz `FacebookDto`: `url` and `title`. Not ported: `post_type`
-    /// (stories), `text_format_preset_id`, `made_with_ai`.
+    /// Stories can't be scheduled on Facebook, and the AI label is an edit
+    /// of the live post, so both are sent from this computer at their time.
+    fn platform_scheduling_for(&self, settings: &Value) -> Option<PlatformScheduling> {
+        if is_story(settings) || flag_of(settings, "made_with_ai") {
+            return None;
+        }
+        self.platform_scheduling()
+    }
+
+    /// A video story hands Facebook the file's address (Postiz
+    /// `postPending`), so it needs a storage bucket. Everything else is
+    /// uploaded as bytes.
+    fn needs_media_host_for(&self, _ctx: &ValidationContext, post: &OutgoingPost) -> bool {
+        is_story(&post.settings) && post.media.iter().any(is_video)
+    }
+
+    /// Postiz `FacebookDto` (dtos/posts/providers-settings/facebook.dto.ts):
+    /// `post_type`, `url`, `title`, `text_format_preset_id`, `made_with_ai`.
     fn settings_fields(&self) -> Vec<SettingField> {
+        let mut background =
+            SettingField::new("text_format_preset_id", "Background", SettingKind::Select)
+                .hint("Text-only posts of up to 130 characters. Facebook keeps no official list, so the names are approximate. If Facebook refuses a background, the post goes out as plain text.");
+        for (id, name) in PRESETS {
+            background = background.option(id, name);
+        }
         vec![
+            SettingField::new("post_type", "Post as", SettingKind::Select)
+                .option("post", "Post")
+                .option("story", "Story")
+                .default_value(json!("post"))
+                .hint("A story needs at least one photo or video, and each one becomes its own story. Stories are sent from this computer at their time. A video story needs a storage bucket."),
             SettingField::new("url", "Link", SettingKind::Text).hint(
-                "Shown as a preview card; Facebook ignores it on posts with photos",
+                "Posts only. Shown as a preview card; Facebook ignores it on posts with photos",
             ),
             SettingField::new("title", "Video title", SettingKind::Text)
                 .hint("Used only for video posts"),
+            background,
+            SettingField::new("made_with_ai", "Made with AI", SettingKind::Checkbox)
+                .default_value(json!(false))
+                .hint("Facebook shows an AI info label on the post or story. Labelled posts are sent from this computer at their time."),
         ]
     }
 
@@ -972,6 +1302,9 @@ impl Provider for Facebook {
     /// Replies are comments: a channel known to lack the comment permission
     /// can't take them (channels with nothing recorded let Facebook decide).
     fn validate_with(&self, ctx: &ValidationContext, post: &OutgoingPost) -> Result<(), String> {
+        if ctx.is_reply && is_story(&ctx.root_settings) {
+            return Err("a Facebook story can't have thread replies; remove them, or post it as a Post".into());
+        }
         if ctx.is_reply && lacks_permission(ctx, COMMENT_PERMISSION) {
             return Err("thread replies are posted as comments, and this channel was connected without permission to comment. Reconnect it in Channels with \"Also post thread replies as comments\" turned on, or remove the replies".into());
         }
@@ -983,6 +1316,19 @@ impl Provider for Facebook {
             return Err("the post is empty".into());
         }
         let videos: Vec<&MediaFile> = post.media.iter().filter(|m| is_video(m)).collect();
+        // Postiz checkValidity (facebook.provider.ts:94-106).
+        if !is_reply && is_story(&post.settings) {
+            if post.media.is_empty() {
+                return Err("a Facebook story needs at least one photo or video".into());
+            }
+            if videos.iter().any(|v| v.mime != "video/mp4") {
+                return Err("Facebook videos must be MP4 files".into());
+            }
+            for m in post.media.iter().filter(|m| !is_video(m)) {
+                check_photo(m)?;
+            }
+            return Ok(());
+        }
         if is_reply {
             if !videos.is_empty() {
                 return Err("Facebook comments can't contain a video".into());
@@ -1258,12 +1604,142 @@ impl Provider for Facebook {
     ) -> Result<PublishResult, ProviderError> {
         let token = oauth::access_token(secrets)?.to_string();
         let page = page_of(secrets)?;
-        let release = if post.media.first().is_some_and(is_video) {
-            self.publish_video(ctx, secrets, &page, &token, post).await?
-        } else {
-            self.publish_feed(ctx, &page, &token, post).await?
-        };
+        if is_story(&post.settings) {
+            return self.upload_story(ctx, &page, &token, post).await;
+        }
+        // A post the platform holds can't be edited yet: no label then.
+        let ai = flag(post, "made_with_ai") && ctx.scheduled_for().is_none();
+        if post.media.first().is_some_and(is_video) {
+            let release = self.publish_video(ctx, secrets, &page, &token, post).await?;
+            if ai {
+                // Postiz postNonStory (facebook.provider.ts:1055-1068): wait
+                // for the video, then label its Page post.
+                return Ok(PublishResult::Pending(json!({
+                    "postType": "video",
+                    "videoId": release.id,
+                    "started": ctx.now().timestamp_millis(),
+                })));
+            }
+            return Ok(PublishResult::Done(release));
+        }
+        let release = self.publish_feed(ctx, &page, &token, post).await?;
+        if ai {
+            self.mark_ai(&release.id, &token).await;
+        }
         Ok(PublishResult::Done(release))
+    }
+
+    /// Postiz `checkPostStatus` (facebook.provider.ts:695-747).
+    async fn check_status(
+        &self,
+        ctx: &ProviderContext,
+        secrets: &Secrets,
+        pending: &Value,
+    ) -> Result<PendingCheck, ProviderError> {
+        let token = oauth::access_token(secrets)?.to_string();
+        if pending["postType"] == "video" {
+            // Postiz checkAiVideoStatus (facebook.provider.ts:942-990): the
+            // video is live, so this never fails the post.
+            let video = pending["videoId"].as_str().unwrap_or_default();
+            let read = self.video_ready_status(video, &token);
+            match tokio::time::timeout(AI_LABEL_TIMEOUT, read).await {
+                Ok(Ok(Some(true))) => return Ok(PendingCheck::Ready(pending.clone())),
+                Ok(Ok(None)) => return Ok(PendingCheck::Completed(reel(video))),
+                _ => {}
+            }
+            let started = pending["started"].as_i64().unwrap_or(0);
+            if ctx.now().timestamp_millis() - started > AI_VIDEO_WAIT_MS {
+                tracing::warn!("Facebook video {video} was not ready in time for the AI label");
+                return Ok(PendingCheck::Completed(reel(video)));
+            }
+            return Ok(PendingCheck::Pending(pending.clone()));
+        }
+        // A confirmed publish that never reported back: Facebook can't be
+        // asked whether that story went out, so it is never published again.
+        let armed = !pending["attempting"].is_null();
+        if armed && pending["confirmed"] == true {
+            return Err(ProviderError::Unknown(
+                "Facebook may have already published part of the story. Check your Page before posting it again".into(),
+            ));
+        }
+        let done = pending["publishedCount"].as_u64().unwrap_or(0) as usize;
+        let items = pending["items"].as_array().cloned().unwrap_or_default();
+        for item in items.iter().skip(done) {
+            if item["kind"] == "video"
+                && !self
+                    .video_ready(item["mediaId"].as_str().unwrap_or_default(), &token)
+                    .await?
+            {
+                return Ok(PendingCheck::Pending(pending.clone()));
+            }
+        }
+        let mut data = pending.clone();
+        if armed {
+            // Witness the armed publish before `finalize` runs it.
+            data["confirmed"] = json!(true);
+        }
+        Ok(PendingCheck::Ready(data))
+    }
+
+    /// Postiz `finalizePost` (facebook.provider.ts:749-840): one story per
+    /// call, after an arm -> confirm -> publish handshake, so a run that dies
+    /// mid-publish never publishes a story twice.
+    async fn finalize(
+        &self,
+        _ctx: &ProviderContext,
+        secrets: &Secrets,
+        pending: &Value,
+    ) -> Result<PendingCheck, ProviderError> {
+        let token = oauth::access_token(secrets)?.to_string();
+        let page = page_of(secrets)?;
+        if pending["postType"] == "video" {
+            let video = pending["videoId"].as_str().unwrap_or_default();
+            self.mark_video_ai(&page, video, &token).await;
+            return Ok(PendingCheck::Completed(reel(video)));
+        }
+        let mut data = pending.clone();
+        let done = pending["publishedCount"].as_u64().unwrap_or(0) as usize;
+        if pending["attempting"].is_null() || pending["confirmed"] != true {
+            data["attempting"] = json!(done);
+            data["confirmed"] = json!(false);
+            return Ok(PendingCheck::Pending(data));
+        }
+        let items = pending["items"].as_array().cloned().unwrap_or_default();
+        let item = items
+            .get(done)
+            .ok_or_else(|| ProviderError::BadBody("the story has nothing left to publish".into()))?;
+        let media = item["mediaId"].as_str().unwrap_or_default();
+        let video = item["kind"] == "video";
+        let mut query: Vec<(&str, &str)> = if video {
+            vec![("upload_phase", "finish"), ("video_id", media)]
+        } else {
+            vec![("photo_id", media)]
+        };
+        if pending["madeWithAi"] == true {
+            query.push(("is_ai_generated", "true"));
+        }
+        query.push(("access_token", &token));
+        let url = self.graph(&format!(
+            "/{page}/{}",
+            if video { "video_stories" } else { "photo_stories" }
+        ));
+        let v: Value = self
+            .http
+            .send_json(Effect::Publish, classify, |c| c.post(&url).query(&query))
+            .await?;
+        let story = v["post_id"].as_str().unwrap_or_default().to_string();
+        if done + 1 < items.len() {
+            data["publishedCount"] = json!(done + 1);
+            data["lastPostId"] = json!(story);
+            data["attempting"] = Value::Null;
+            data["confirmed"] = json!(false);
+            return Ok(PendingCheck::Pending(data));
+        }
+        Ok(PendingCheck::Completed(Release {
+            url: format!("https://www.facebook.com/stories/{story}"),
+            id: story,
+            meta: Value::Null,
+        }))
     }
 
     /// Postiz `comment`: a comment on the previous post of the thread, with
