@@ -454,6 +454,14 @@ pub struct MediaRef {
     pub path: String,
     pub mime: String,
     pub alt: Option<String>,
+    /// Video cover chosen from the library (an image's media id). Addition
+    /// (0.13).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thumbnail_id: Option<String>,
+    /// Video cover as a frame, in milliseconds from the start. Addition
+    /// (0.13).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thumbnail_ms: Option<u64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -507,6 +515,14 @@ pub struct Media {
     /// before 0.9. Addition (0.9).
     #[serde(default)]
     pub name: Option<String>,
+    /// For a video: an image from the library to use as its cover.
+    /// Addition (0.13).
+    #[serde(default)]
+    pub thumbnail_id: Option<String>,
+    /// For a video: the frame to use as its cover, in milliseconds.
+    /// Addition (0.13).
+    #[serde(default)]
+    pub thumbnail_ms: Option<u64>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]

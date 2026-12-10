@@ -23,6 +23,7 @@ import type { Channel, MediaRef, ProviderInfo } from "../lib/types";
 import { toPlainText, type MentionTarget } from "../lib/text";
 import { PlatformMark } from "../lib/platforms";
 import { Avatar, MediaThumb } from "./ui";
+import { LinkedInCard } from "./LinkOptions";
 
 export interface PreviewProps {
   channel: Channel;
@@ -216,6 +217,7 @@ function LinkedInPreview({ channel, text, media, thread }: PreviewProps) {
       </div>
       <Body stored={text} className="px-3 pt-2 pb-2 text-[14px] leading-[1.45]" tint="#0a66c2" limit={210} />
       {media.length > 0 && <MediaGrid media={media} rounded="" border={false} single="aspect-[1.2/1]" />}
+      {media.length === 0 && <LinkedInCard text={text} />}
       <div className="mx-3 flex items-center justify-between border-b border-line py-1.5 text-[12px] text-muted" aria-hidden>
         <span className="flex items-center gap-1">
           <span className="flex h-4 w-4 items-center justify-center rounded-full bg-[#378fe9] text-white">

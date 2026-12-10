@@ -164,6 +164,10 @@ export interface MediaRef {
   path: string;
   mime: string;
   alt?: string | null;
+  /** For a video: an image from the library chosen as its cover (0.13). */
+  thumbnailId?: string | null;
+  /** For a video: the frame chosen as its cover, in milliseconds (0.13). */
+  thumbnailMs?: number | null;
 }
 
 export interface Post {
@@ -233,6 +237,10 @@ export interface Media {
   createdAt: string;
   /** The file's name when it was imported (0.9); null for older files. */
   name?: string | null;
+  /** For a video: an image from the library chosen as its cover (0.13). */
+  thumbnailId?: string | null;
+  /** For a video: the frame chosen as its cover, in milliseconds (0.13). */
+  thumbnailMs?: number | null;
 }
 
 export interface ChannelOverride {

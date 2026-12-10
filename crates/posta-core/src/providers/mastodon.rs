@@ -2,6 +2,16 @@
 //! with processing poll), threads as replies. Every status POST carries an
 //! `Idempotency-Key` (the Posta post id), so Mastodon itself drops a
 //! duplicate if the same post is ever sent twice.
+//!
+//! Statistics (additions 0.14): a post's favourites, boosts, replies and
+//! quotes from `GET /api/v1/statuses/{id}` (Postiz `dynamicPostAnalytics`,
+//! mastodon.provider.ts:622-683), and the account's follower, following
+//! and post counts from `GET /api/v1/accounts/verify_credentials` (the
+//! request `connect` already makes; `followers_count`, `following_count`,
+//! `statuses_count` of Mastodon's Account entity; Postiz has no Mastodon
+//! channel statistics). Postiz reads the status without a token because
+//! its token has write scopes only; Posta's pasted token has read access
+//! (the setup asks for it), so it is sent, and followers-only posts work.
 
 use std::time::Duration;
 
@@ -13,12 +23,16 @@ use super::{
     AccountDetails, Connected, MediaFile, OutgoingPost, Provider, ProviderError, Release, ReplyTo,
     Secrets, field,
 };
+use super::{ProviderContext, insights};
+use crate::analytics::{Aggregation, AnalyticsError, AnalyticsMetric, AnalyticsSupport};
 use crate::types::{AuthKind, FieldKind, FieldSpec, Fields, ProviderInfo};
 
 pub const MAX_LENGTH: usize = 500;
 pub const MAX_MEDIA: usize = 4;
 const MEDIA_POLLS: usize = 30;
 const MEDIA_POLL_WAIT: Duration = Duration::from_secs(2);
+/// Ranges offered: TikTok's, since every value is a count as of now.
+pub const ANALYTICS_DAYS: &[u32] = &[7, 30];
 
 pub struct Mastodon {
     http: HttpClient,
@@ -89,6 +103,17 @@ impl Mastodon {
             }
         }
         Ok(id)
+    }
+
+    /// One statistics read with the channel's token (no retries).
+    async fn stats_get(&self, secrets: &Secrets, path: &str) -> Result<Value, AnalyticsError> {
+        let base = secret(secrets, "instanceUrl")?;
+        let token = secret(secrets, "accessToken")?;
+        let url = format!("{base}{path}");
+        insights::read(&self.http, "Mastodon", stats_pre, classify, |c| {
+            c.get(&url).bearer_auth(&token)
+        })
+        .await
     }
 
     async fn post(
@@ -186,6 +211,16 @@ fn classify(body: &str, status: u16) -> Option<Classified> {
         ));
     }
     None
+}
+
+/// Statistics classes: HTTP 429 is a rate limit; 403 is a token without
+/// read access ("This action is outside the authorized scopes").
+fn stats_pre(_body: &str, status: u16) -> Option<insights::Kind> {
+    match status {
+        429 => Some(insights::Kind::RateLimit),
+        403 => Some(insights::Kind::Permission),
+        _ => None,
+    }
 }
 
 fn classify_connect(body: &str, status: u16) -> Option<Classified> {
@@ -312,5 +347,73 @@ impl Provider for Mastodon {
         reply_to: &ReplyTo,
     ) -> Result<Release, ProviderError> {
         self.post(secrets, post, Some(&reply_to.parent.id)).await
+    }
+
+    // ------------------------------------------------------- analytics
+
+    /// No sign-in choice: the pasted token already reads. Counts are as of
+    /// now, so the range changes nothing (presented as TikTok's).
+    fn analytics(&self) -> Option<AnalyticsSupport> {
+        Some(AnalyticsSupport {
+            days: ANALYTICS_DAYS.to_vec(),
+            previous_period: false,
+            posts: true,
+            permissions: Vec::new(),
+            option: None,
+        })
+    }
+
+    /// The account's follower, following and post counts as of now.
+    async fn channel_analytics(
+        &self,
+        ctx: &ProviderContext,
+        secrets: &Secrets,
+        _days: u32,
+        _offset: u32,
+    ) -> Result<Vec<AnalyticsMetric>, AnalyticsError> {
+        let v = self
+            .stats_get(secrets, "/api/v1/accounts/verify_credentials")
+            .await?;
+        let today = insights::ymd(ctx.now());
+        Ok([
+            ("followers_count", "Followers"),
+            ("following_count", "Following"),
+            ("statuses_count", "Posts"),
+        ]
+        .into_iter()
+        .filter(|(k, _)| !v[*k].is_null())
+        .map(|(k, label)| {
+            AnalyticsMetric::single(label, Aggregation::Latest, &today, insights::number(&v[k]))
+        })
+        .collect())
+    }
+
+    /// Postiz `dynamicPostAnalytics` (mastodon.provider.ts:622-683), same
+    /// labels.
+    async fn post_analytics(
+        &self,
+        ctx: &ProviderContext,
+        secrets: &Secrets,
+        release: &Release,
+    ) -> Result<Vec<AnalyticsMetric>, AnalyticsError> {
+        let v = self
+            .stats_get(secrets, &format!("/api/v1/statuses/{}", release.id))
+            .await?;
+        if v["id"].is_null() {
+            return Ok(Vec::new());
+        }
+        let today = insights::ymd(ctx.now());
+        Ok([
+            ("favourites_count", "Favorites"),
+            ("reblogs_count", "Boosts"),
+            ("replies_count", "Replies"),
+            ("quotes_count", "Quotes"),
+        ]
+        .into_iter()
+        .filter(|(k, _)| !v[*k].is_null())
+        .map(|(k, label)| {
+            AnalyticsMetric::single(label, Aggregation::Sum, &today, insights::number(&v[k]))
+        })
+        .collect())
     }
 }

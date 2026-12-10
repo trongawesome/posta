@@ -23,6 +23,8 @@
 //! | `GET /2/media/upload?command=STATUS&media_id=` | video processing state |
 //! | `POST /2/tweets` (JSON) | publish a post or a reply |
 //! | `GET /2/users/by/username/{username}?user.fields=...` | mention search: the account with exactly this username (`tweet.read`, `users.read`) |
+//! | `GET /2/users/{id}/tweets?tweet.fields=public_metrics&exclude=replies,retweets&start_time=` | channel statistics (Postiz `loadAllTweets`, x.provider.ts:1515-1553) |
+//! | `GET /2/tweets/{id}?tweet.fields=public_metrics,created_at` | post statistics (Postiz `postAnalytics`, x.provider.ts:1650-1740) |
 //!
 //! Videos that X still processes after the upload make the post `Pending`:
 //! the scheduler polls `check_status` until every video is ready, then
@@ -38,12 +40,14 @@ use reqwest::multipart::{Form, Part};
 use serde_json::{Map, Value, json};
 
 use super::http::{Classified, Effect, HttpClient};
+use super::insights;
 use super::{
     AccountDetails, Connected, Editor, MediaFile, MentionCandidate, MentionFormat, OutgoingPost,
     PendingCheck,
     Provider, ProviderContext, ProviderEnv, ProviderError, PublishResult, Release, ReplyTo,
     Secrets, ValidationContext,
 };
+use crate::analytics::{Aggregation, AnalyticsError, AnalyticsMetric, AnalyticsSupport};
 use crate::oauth::{self, AppCredentials, OAuthSpec, Pkce, RedirectStyle, TokenSet};
 use crate::types::{FieldKind, FieldSpec, ProviderInfo, SettingField, SettingKind};
 
@@ -839,4 +843,186 @@ impl Provider for X {
             Err(e) => Err(e),
         }
     }
+
+    // ------------------------------------------------------- analytics
+
+    /// Postiz `analyticsDays` (x.provider.ts:1555-1557) and `postAnalytics`.
+    /// The reads use the scopes every X channel already has (`tweet.read`,
+    /// `users.read`), so there is no sign-in choice. `previous_period` stays
+    /// off as in Postiz: X bills every read (x.provider.ts:1570-1572).
+    fn analytics(&self) -> Option<AnalyticsSupport> {
+        Some(AnalyticsSupport {
+            days: ANALYTICS_DAYS.to_vec(),
+            previous_period: false,
+            posts: true,
+            permissions: Vec::new(),
+            option: None,
+        })
+    }
+
+    /// Postiz `analytics` and `loadAllTweets` (x.provider.ts:1515-1648): the
+    /// account's own posts of the period (no replies, no reposts), 100 per
+    /// page, at most 32 more pages, with their `public_metrics` added up.
+    /// Each metric is the period's total over the posts published in it.
+    ///
+    /// Difference: Postiz sends `end_time` at the end of today, which is in
+    /// the future; Posta leaves it out for the current period (X then reads
+    /// up to now) and sends it only for an earlier window.
+    async fn channel_analytics(
+        &self,
+        ctx: &ProviderContext,
+        secrets: &Secrets,
+        days: u32,
+        offset: u32,
+    ) -> Result<Vec<AnalyticsMetric>, AnalyticsError> {
+        let token = oauth::access_token(secrets)?.to_string();
+        let user = secrets
+            .get("userId")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+            .ok_or_else(|| {
+                ProviderError::Disconnected(
+                    "the stored X sign-in has no account id; reconnect the channel".into(),
+                )
+            })?
+            .to_string();
+        let end = ctx.now() - chrono::Duration::days(offset as i64);
+        let since = end - chrono::Duration::days(days.min(100) as i64);
+        let url = format!("{}/2/users/{user}/tweets", self.api);
+        let mut totals = [0f64; 6];
+        let mut seen = std::collections::HashSet::new();
+        let mut next: Option<String> = None;
+        for _page in 0..=32 {
+            let mut q: Vec<(&str, String)> = vec![
+                ("tweet.fields", "public_metrics".into()),
+                ("exclude", "replies,retweets".into()),
+                ("start_time", rfc3339(since)),
+                ("max_results", "100".into()),
+            ];
+            if offset > 0 {
+                q.push(("end_time", rfc3339(end)));
+            }
+            if let Some(t) = &next {
+                q.push(("pagination_token", t.clone()));
+            }
+            let v = stats_read(&self.http, &token, &url, &q).await?;
+            for t in v["data"].as_array().into_iter().flatten() {
+                let id = t["id"].as_str().unwrap_or_default().to_string();
+                if !seen.insert(id) {
+                    continue;
+                }
+                for (i, (key, _)) in METRICS.iter().enumerate() {
+                    totals[i] += insights::number(&t["public_metrics"][*key]);
+                }
+            }
+            next = v["meta"]["next_token"]
+                .as_str()
+                .filter(|s| !s.is_empty())
+                .map(String::from);
+            if next.is_none() {
+                break;
+            }
+        }
+        if seen.is_empty() {
+            return Ok(Vec::new());
+        }
+        let today = insights::ymd(end);
+        Ok(METRICS
+            .iter()
+            .zip(totals)
+            .map(|((_, label), v)| AnalyticsMetric::single(label, Aggregation::Sum, &today, v))
+            .collect())
+    }
+
+    /// Postiz `postAnalytics` (x.provider.ts:1650-1740): `GET /2/tweets/{id}`
+    /// with `public_metrics`; each count present becomes a metric.
+    async fn post_analytics(
+        &self,
+        ctx: &ProviderContext,
+        secrets: &Secrets,
+        release: &Release,
+    ) -> Result<Vec<AnalyticsMetric>, AnalyticsError> {
+        let token = oauth::access_token(secrets)?.to_string();
+        let url = format!("{}/2/tweets/{}", self.api, release.id);
+        let v = stats_read(
+            &self.http,
+            &token,
+            &url,
+            &[("tweet.fields", "public_metrics,created_at".into())],
+        )
+        .await?;
+        let m = &v["data"]["public_metrics"];
+        let today = insights::ymd(ctx.now());
+        Ok(METRICS
+            .iter()
+            .filter(|(key, _)| !m[*key].is_null())
+            .map(|(key, label)| {
+                AnalyticsMetric::single(label, Aggregation::Sum, &today, insights::number(&m[*key]))
+            })
+            .collect())
+    }
+}
+
+// ----------------------------------------------------------- analytics
+
+/// Postiz `analyticsDays` (x.provider.ts:1555-1557).
+pub const ANALYTICS_DAYS: &[u32] = &[7, 30, 90];
+
+/// `public_metrics` keys and their labels, in Postiz `postAnalytics` order
+/// (x.provider.ts:1684-1730). Postiz says "Retweets"; X now calls them
+/// reposts.
+const METRICS: [(&str, &str); 6] = [
+    ("impression_count", "Impressions"),
+    ("like_count", "Likes"),
+    ("retweet_count", "Reposts"),
+    ("reply_count", "Replies"),
+    ("quote_count", "Quotes"),
+    ("bookmark_count", "Bookmarks"),
+];
+
+fn rfc3339(d: chrono::DateTime<chrono::Utc>) -> String {
+    d.format("%Y-%m-%dT%H:%M:%SZ").to_string()
+}
+
+/// What an X error answer means for statistics: Postiz's `usage-capped`
+/// text and rate limits are "try later"; a 403 that is not a suspension is
+/// the developer app's access level (X sells read access separately from
+/// posting); the rest as publishing does.
+fn stats_error(body: &str, status: u16) -> AnalyticsError {
+    if body.contains("usage-capped") {
+        return AnalyticsError::TryLater(
+            "X says this developer app has used up its reads for now. Try again later, or check your app's usage in the X developer console".into(),
+        );
+    }
+    if status == 403 && !matches!(classify(body, status), Some(Classified::Disconnect(_))) {
+        return AnalyticsError::NotAvailable(format!(
+            "X refused to give statistics to your developer app. Reading posts needs X API access that includes reads, which X bills separately from posting. X said: {}",
+            super::http::platform_message(body)
+        ));
+    }
+    insights::error_of("X", x_pre, classify, body, status)
+}
+
+/// Rate limits: HTTP 429 or X's "Too Many Requests" title.
+fn x_pre(body: &str, status: u16) -> Option<insights::Kind> {
+    (status == 429 || body.contains("Too Many Requests")).then_some(insights::Kind::RateLimit)
+}
+
+/// One statistics read (no retries).
+async fn stats_read(
+    http: &HttpClient,
+    token: &str,
+    url: &str,
+    query: &[(&str, String)],
+) -> Result<Value, AnalyticsError> {
+    let resp = http
+        .send_once(|c| c.get(url).bearer_auth(token).query(query))
+        .await?;
+    let text = resp.text();
+    if !(200..300).contains(&resp.status) {
+        return Err(stats_error(&text, resp.status));
+    }
+    serde_json::from_str(&text).map_err(|e| {
+        ProviderError::BadBody(format!("unexpected statistics answer from X: {e}")).into()
+    })
 }

@@ -174,6 +174,9 @@ impl Provider for Seeded {
     fn analytics_missing(&self, channel: &Secrets, needed: &[String]) -> Vec<String> {
         self.inner.analytics_missing(channel, needed)
     }
+    fn analytics_unavailable(&self) -> Option<String> {
+        self.inner.analytics_unavailable()
+    }
     async fn channel_analytics(
         &self,
         ctx: &ProviderContext,
@@ -346,16 +349,46 @@ async fn the_registry_describes_what_each_platform_offers() {
             .unwrap_or_else(|| panic!("{id}"));
         assert_eq!(opt.scopes, perms, "{id}");
     }
-    for id in ["x", "linkedin", "bluesky", "mastodon", "threads"] {
-        if let Some(p) = reg.get(id) {
-            assert!(
-                posta_core::providers::describe(p.as_ref())
-                    .analytics
-                    .is_none(),
-                "{id}"
-            );
-        }
+    // Additions 0.14.
+    let th = get("threads").analytics.unwrap();
+    assert_eq!(th.days, [7, 30]);
+    assert!(th.previous_period && th.posts);
+    assert_eq!(th.permissions, ["threads_manage_insights"]);
+    let opt = get("threads")
+        .oauth
+        .unwrap()
+        .optional_scopes
+        .into_iter()
+        .find(|o| o.key == "analytics")
+        .unwrap();
+    assert_eq!(opt.scopes, ["threads_manage_insights"]);
+    // The default sign-in does not ask for it.
+    assert!(
+        !reg.get("threads")
+            .unwrap()
+            .oauth()
+            .unwrap()
+            .scopes
+            .contains(&"threads_manage_insights".to_string())
+    );
+    let x = get("x").analytics.unwrap();
+    assert_eq!(x.days, [7, 30, 90]);
+    assert!(!x.previous_period && x.posts);
+    assert!(x.permissions.is_empty() && x.option.is_none());
+    for id in ["bluesky", "mastodon"] {
+        let a = get(id).analytics.unwrap_or_else(|| panic!("{id}"));
+        assert_eq!(a.days, [7, 30], "{id}");
+        assert!(!a.previous_period && a.posts, "{id}");
+        assert!(a.permissions.is_empty() && a.option.is_none(), "{id}");
     }
+    assert!(get("linkedin").analytics.is_none());
+    assert!(
+        reg.get("linkedin")
+            .unwrap()
+            .analytics_unavailable()
+            .unwrap()
+            .contains("Community Management API")
+    );
 }
 
 // ------------------------------------------------------------- Facebook
@@ -1246,4 +1279,634 @@ async fn tiktok_empty_rate_limited_and_expired() {
     assert_eq!(a.status, AnalyticsStatus::Ok, "{a:?} {:?}", fake.requests());
     assert_eq!(metric(&a.metrics, "Followers").total, Some(5.0));
     assert_eq!(fake.count("/v2/oauth/token/"), 1);
+}
+
+// ------------------------------------------------------------------- X
+//
+// Additions 0.14. Requests and labels from Postiz `x.provider.ts`
+// (`loadAllTweets`, `analytics`, `postAnalytics`, 1515-1740).
+
+fn x(fake: &Fake) -> Arc<dyn Provider> {
+    Arc::new(posta_core::providers::x::X::new(
+        http(),
+        &fake.uri(),
+        &fake.uri(),
+    ))
+}
+
+fn x_secrets() -> Value {
+    json!({
+        "accessToken": "x-tok", "refreshToken": "x-refresh",
+        "app": {"client_id": "xc"}, "userId": "42", "username": "maya",
+    })
+}
+
+fn tweet(id: &str, imp: u64, likes: u64) -> Value {
+    json!({"id": id, "text": "hi", "public_metrics": {
+        "impression_count": imp, "like_count": likes, "retweet_count": 1,
+        "reply_count": 2, "quote_count": 0, "bookmark_count": 1}})
+}
+
+#[tokio::test]
+async fn x_period_totals_over_every_page() {
+    let fake = Fake::start().await;
+    // The second page is asked for with the first page's token.
+    fake.on(
+        "pagination_token=p2",
+        200,
+        json!({"data": [tweet("3", 50, 5), tweet("2", 999, 999)], "meta": {"result_count": 2}}),
+    );
+    fake.on(
+        "GET /2/users/42/tweets?",
+        200,
+        json!({"data": [tweet("1", 100, 10), tweet("2", 200, 20)], "meta": {"result_count": 2, "next_token": "p2"}}),
+    );
+    let e = env(x(&fake), x_secrets()).await;
+    let a = e.channel(30).await;
+    assert_eq!(a.status, AnalyticsStatus::Ok, "{a:?}");
+    assert!(!a.compares_previous);
+    assert_eq!(
+        labels(&a.metrics),
+        [
+            "Impressions",
+            "Likes",
+            "Reposts",
+            "Replies",
+            "Quotes",
+            "Bookmarks"
+        ]
+    );
+    // Post 2 is counted once.
+    assert_eq!(metric(&a.metrics, "Impressions").total, Some(350.0));
+    assert_eq!(metric(&a.metrics, "Likes").total, Some(35.0));
+    assert_eq!(metric(&a.metrics, "Replies").total, Some(6.0));
+    assert!(
+        a.metrics
+            .iter()
+            .all(|m| m.aggregation == Aggregation::Sum && m.data.len() == 1)
+    );
+    let first = &fake.requests()[0];
+    assert!(first.contains("tweet.fields=public_metrics"), "{first}");
+    assert!(first.contains("exclude=replies,retweets"), "{first}");
+    assert!(first.contains("max_results=100"), "{first}");
+    assert!(first.contains("start_time=2026-05-02T12:00:00Z"), "{first}");
+    assert!(!first.contains("end_time"), "{first}");
+    assert_eq!(fake.count("/2/users/42/tweets"), 2);
+    // 90 days is offered (Postiz analyticsDays); 14 is not.
+    assert_eq!(e.channel(90).await.status, AnalyticsStatus::Ok);
+    assert!(
+        e.posta
+            .channel_analytics(&e.channel.id, 14, false)
+            .await
+            .is_err()
+    );
+}
+
+#[tokio::test]
+async fn x_post_statistics() {
+    let fake = Fake::start().await;
+    fake.on(
+        "GET /2/tweets/1900?tweet.fields=public_metrics,created_at",
+        200,
+        json!({"data": tweet("1900", 1234, 56)}),
+    );
+    let e = env(x(&fake), x_secrets()).await;
+    let post = e.published("1900").await;
+    let a = e.post(&post.id).await;
+    assert_eq!(a.status, AnalyticsStatus::Ok, "{a:?}");
+    assert_eq!(
+        labels(&a.metrics),
+        [
+            "Impressions",
+            "Likes",
+            "Reposts",
+            "Replies",
+            "Quotes",
+            "Bookmarks"
+        ]
+    );
+    assert_eq!(metric(&a.metrics, "Impressions").total, Some(1234.0));
+    assert!(fake.requests().iter().all(|r| !r.contains("access_token")));
+}
+
+#[tokio::test]
+async fn x_without_read_access_or_reads_used_up() {
+    // X has no statistics permission to ask for: the refusal is the
+    // developer app's access level.
+    let fake = Fake::start().await;
+    fake.on(
+        "/2/users/42/tweets",
+        403,
+        json!({"title": "Client Forbidden", "detail": "This request must be made using an approved developer account that is enrolled in the requested endpoint.", "reason": "client-not-enrolled", "type": "https://api.twitter.com/2/problems/client-forbidden"}),
+    );
+    let e = env(x(&fake), x_secrets()).await;
+    let a = e.channel(7).await;
+    assert_eq!(a.status, AnalyticsStatus::NotAvailable, "{a:?}");
+    let reason = a.reason.unwrap();
+    assert!(
+        reason.contains("X API access that includes reads"),
+        "{reason}"
+    );
+    assert!(a.permission.is_none());
+    assert!(!e.needs_reconnect().await);
+
+    let fake = Fake::start().await;
+    fake.on(
+        "/2/tweets/",
+        429,
+        json!({"title": "UsageCapExceeded", "detail": "Usage cap exceeded: Monthly product cap", "type": "https://api.twitter.com/2/problems/usage-capped"}),
+    );
+    let e = env(x(&fake), x_secrets()).await;
+    let post = e.published("1900").await;
+    let p = e.post(&post.id).await;
+    assert_eq!(p.status, AnalyticsStatus::TryLater, "{p:?}");
+    assert!(p.reason.unwrap().contains("used up its reads"));
+}
+
+#[tokio::test]
+async fn x_empty_rate_limited_and_expired() {
+    let fake = Fake::start().await;
+    fake.on(
+        "/2/users/42/tweets",
+        200,
+        json!({"meta": {"result_count": 0}}),
+    );
+    let e = env(x(&fake), x_secrets()).await;
+    let a = e.channel(7).await;
+    assert_eq!(a.status, AnalyticsStatus::Ok);
+    assert!(a.metrics.is_empty());
+
+    let fake = Fake::start().await;
+    fake.on(
+        "/2/users/42/tweets",
+        429,
+        json!({"title": "Too Many Requests", "detail": "Too Many Requests", "type": "about:blank", "status": 429}),
+    );
+    let e = env(x(&fake), x_secrets()).await;
+    assert_eq!(e.channel(7).await.status, AnalyticsStatus::TryLater);
+    assert_eq!(fake.requests().len(), 1);
+
+    // An expired token is renewed once with the refresh token, then read.
+    let fake = Fake::start().await;
+    fake.on_seq(
+        "/2/users/42/tweets",
+        vec![
+            (
+                401,
+                json!({"title": "Unauthorized", "type": "about:blank", "status": 401, "detail": "Unauthorized"}),
+            ),
+            (
+                200,
+                json!({"data": [tweet("1", 7, 1)], "meta": {"result_count": 1}}),
+            ),
+        ],
+    );
+    fake.on(
+        "/2/oauth2/token",
+        200,
+        json!({"access_token": "x-tok-2", "refresh_token": "x-refresh-2", "expires_in": 7200, "token_type": "bearer"}),
+    );
+    let e = env(x(&fake), x_secrets()).await;
+    let a = e.channel(7).await;
+    assert_eq!(a.status, AnalyticsStatus::Ok, "{a:?} {:?}", fake.requests());
+    assert_eq!(metric(&a.metrics, "Impressions").total, Some(7.0));
+    assert_eq!(fake.count("/2/oauth2/token"), 1);
+
+    // Refused again after the renewal: reconnect.
+    let fake = Fake::start().await;
+    fake.on(
+        "/2/users/42/tweets",
+        401,
+        json!({"title": "Unauthorized", "status": 401}),
+    );
+    fake.on(
+        "/2/oauth2/token",
+        400,
+        json!({"error": "invalid_grant", "error_description": "Value passed for the token was invalid."}),
+    );
+    let e = env(x(&fake), x_secrets()).await;
+    let a = e.channel(7).await;
+    assert_eq!(a.status, AnalyticsStatus::NeedsReconnect, "{a:?}");
+    assert!(e.needs_reconnect().await);
+}
+
+// -------------------------------------------------------------- LinkedIn
+
+#[tokio::test]
+async fn linkedin_says_why_there_are_no_statistics() {
+    let fake = Fake::start().await;
+    let li =
+        posta_core::providers::linkedin::Linkedin::new(http()).with_urls(&fake.uri(), &fake.uri());
+    let e = env(
+        Arc::new(li),
+        json!({"accessToken": "li-tok", "personId": "p1", "app": {"client_id": "a", "client_secret": "b"}}),
+    )
+    .await;
+    let a = e.channel(7).await;
+    assert_eq!(a.status, AnalyticsStatus::NotAvailable);
+    let reason = a.reason.unwrap();
+    assert!(reason.contains("Community Management API"), "{reason}");
+    assert!(!reason.contains("planned"), "{reason}");
+    let post = e.published("urn:li:share:1").await;
+    let p = e.post(&post.id).await;
+    assert_eq!(p.status, AnalyticsStatus::NotAvailable);
+    assert!(p.reason.unwrap().contains("Community Management API"));
+    assert!(fake.requests().is_empty());
+}
+
+// --------------------------------------------------------------- Threads
+//
+// Postiz `threads.provider.ts` `analytics` (779-810) and `postAnalytics`
+// (882-945).
+
+fn th(fake: &Fake) -> Arc<dyn Provider> {
+    Arc::new(posta_core::providers::threads::Threads::new(http()).with_base(&fake.uri()))
+}
+
+fn th_secrets() -> Value {
+    json!({"accessToken": "th-tok", "userId": "777", "username": "maya",
+           "app": {"client_id": "a", "client_secret": "b"}})
+}
+
+fn th_insights(scale: f64) -> Value {
+    json!({"data": [
+        {"name": "views", "period": "day", "values": [
+            {"value": (10.0 * scale) as u64, "end_time": "2026-05-30T07:00:00+0000"},
+            {"value": (20.0 * scale) as u64, "end_time": "2026-05-31T07:00:00+0000"},
+        ]},
+        {"name": "likes", "period": "day", "total_value": {"value": (5.0 * scale) as u64}},
+        {"name": "replies", "period": "day", "total_value": {"value": 2}},
+        {"name": "reposts", "period": "day", "total_value": {"value": 1}},
+        {"name": "quotes", "period": "day", "total_value": {"value": 0}},
+    ]})
+}
+
+#[tokio::test]
+async fn threads_profile_insights_with_the_previous_period() {
+    let fake = Fake::start().await;
+    // The earlier window (offset 7) ends 8 days back, as in Postiz.
+    let prev_until = ts(2026, 5, 24, 23, 59, 59);
+    fake.on(&format!("until={prev_until}"), 200, th_insights(0.5));
+    fake.on("GET /v1.0/777/threads_insights?", 200, th_insights(1.0));
+    let e = env(th(&fake), th_secrets()).await;
+    let a = e.channel(7).await;
+    assert_eq!(a.status, AnalyticsStatus::Ok, "{a:?}");
+    assert!(a.compares_previous);
+    assert_eq!(
+        labels(&a.metrics),
+        ["Views", "Likes", "Replies", "Reposts", "Quotes"]
+    );
+    let views = metric(&a.metrics, "Views");
+    assert_eq!(views.data.len(), 2);
+    assert_eq!(views.data[0].date, "2026-05-30");
+    assert_eq!(views.total, Some(30.0));
+    assert_eq!(views.previous.as_ref().unwrap().total, 15.0);
+    let likes = metric(&a.metrics, "Likes");
+    assert_eq!(likes.data[0].date, "2026-06-01");
+    assert_eq!(likes.total, Some(5.0));
+    assert_eq!(likes.previous.as_ref().unwrap().total, 2.0);
+    let first = &fake.requests()[0];
+    assert!(
+        first.contains("metric=views,likes,replies,reposts,quotes"),
+        "{first}"
+    );
+    assert!(first.contains("period=day"), "{first}");
+    assert!(
+        first.contains(&format!("since={}", ts(2026, 5, 25, 12, 0, 0))),
+        "{first}"
+    );
+    assert!(
+        first.contains(&format!("until={}", ts(2026, 6, 1, 23, 59, 59))),
+        "{first}"
+    );
+    assert!(first.contains("access_token=th-tok"), "{first}");
+}
+
+#[tokio::test]
+async fn threads_post_insights() {
+    let fake = Fake::start().await;
+    fake.on(
+        "GET /v1.0/18000/insights?metric=views,likes,replies,reposts,quotes",
+        200,
+        json!({"data": [
+            {"name": "views", "period": "lifetime", "values": [{"value": 321}]},
+            {"name": "likes", "period": "lifetime", "values": [{"value": 12}]},
+            {"name": "replies", "period": "lifetime", "total_value": {"value": 3}},
+            {"name": "reposts", "period": "lifetime", "values": [{"value": 1}]},
+            {"name": "quotes", "period": "lifetime", "values": [{"value": 0}]},
+        ]}),
+    );
+    let e = env(th(&fake), th_secrets()).await;
+    let post = e.published("18000").await;
+    let a = e.post(&post.id).await;
+    assert_eq!(a.status, AnalyticsStatus::Ok, "{a:?}");
+    assert_eq!(
+        labels(&a.metrics),
+        ["Views", "Likes", "Replies", "Reposts", "Quotes"]
+    );
+    assert_eq!(metric(&a.metrics, "Views").total, Some(321.0));
+    assert_eq!(metric(&a.metrics, "Replies").total, Some(3.0));
+}
+
+#[tokio::test]
+async fn threads_without_threads_manage_insights() {
+    let fake = Fake::start().await;
+    fake.on(
+        "/threads_insights",
+        403,
+        meta_error(
+            10,
+            "(#10) Application does not have permission for this action",
+        ),
+    );
+    let e = env(th(&fake), th_secrets()).await;
+    let a = e.channel(7).await;
+    assert_eq!(a.status, AnalyticsStatus::NeedsPermission, "{a:?}");
+    let reason = a.reason.unwrap();
+    assert!(reason.contains("threads_manage_insights"), "{reason}");
+    assert!(
+        reason.contains("Also read statistics (Analytics)"),
+        "{reason}"
+    );
+    let hint = a.permission.unwrap();
+    assert_eq!(hint.option, "analytics");
+    assert_eq!(hint.permissions, ["threads_manage_insights"]);
+    assert!(!e.needs_reconnect().await);
+}
+
+#[tokio::test]
+async fn threads_empty_rate_limited_and_expired() {
+    let fake = Fake::start().await;
+    fake.on("/threads_insights", 200, json!({"data": []}));
+    let e = env(th(&fake), th_secrets()).await;
+    let a = e.channel(30).await;
+    assert_eq!(a.status, AnalyticsStatus::Ok);
+    assert!(a.metrics.is_empty());
+    // Nothing to compare: the earlier window is not asked for.
+    assert_eq!(fake.requests().len(), 1);
+
+    let fake = Fake::start().await;
+    fake.on(
+        "/threads_insights",
+        400,
+        meta_error(4, "Application request limit reached"),
+    );
+    let e = env(th(&fake), th_secrets()).await;
+    assert_eq!(e.channel(7).await.status, AnalyticsStatus::TryLater);
+    assert_eq!(fake.requests().len(), 1);
+
+    // An expired token is renewed once (th_refresh_token), then read.
+    let fake = Fake::start().await;
+    fake.on_seq(
+        "/threads_insights",
+        vec![
+            (
+                400,
+                meta_error(190, "Error validating access token: Session has expired"),
+            ),
+            (200, th_insights(1.0)),
+        ],
+    );
+    fake.on(
+        "/refresh_access_token",
+        200,
+        json!({"access_token": "th-tok-2", "token_type": "bearer", "expires_in": 5_184_000}),
+    );
+    let e = env(th(&fake), th_secrets()).await;
+    let a = e.channel(7).await;
+    assert_eq!(a.status, AnalyticsStatus::Ok, "{a:?} {:?}", fake.requests());
+    assert_eq!(fake.count("/refresh_access_token"), 1);
+    assert!(
+        fake.requests()
+            .iter()
+            .any(|r| r.contains("threads_insights") && r.contains("access_token=th-tok-2"))
+    );
+
+    // Renewal refused: reconnect.
+    let fake = Fake::start().await;
+    fake.on(
+        "/threads_insights",
+        400,
+        meta_error(190, "Error validating access token: Session has expired"),
+    );
+    fake.on(
+        "/refresh_access_token",
+        400,
+        meta_error(190, "Error validating access token"),
+    );
+    let e = env(th(&fake), th_secrets()).await;
+    assert_eq!(e.channel(7).await.status, AnalyticsStatus::NeedsReconnect);
+    assert!(e.needs_reconnect().await);
+}
+
+// --------------------------------------------------------------- Bluesky
+//
+// Postiz `bluesky.provider.ts` `postAnalytics` (853-930), from the public
+// AppView; the profile counts from `app.bsky.actor.getProfile`.
+
+const DID: &str = "did:plc:abc123";
+
+fn bsky(fake: &Fake) -> Arc<dyn Provider> {
+    Arc::new(posta_core::providers::bluesky::Bluesky::new(http()).with_appview(&fake.uri()))
+}
+
+fn bsky_secrets(fake: &Fake) -> Value {
+    json!({"service": fake.uri(), "identifier": "maya.bsky.social", "password": "app-pass", "did": DID})
+}
+
+#[tokio::test]
+async fn bluesky_profile_counts_without_signing_in() {
+    let fake = Fake::start().await;
+    fake.on(
+        "GET /xrpc/app.bsky.actor.getProfile?actor=did:plc:abc123",
+        200,
+        json!({"did": DID, "handle": "maya.bsky.social", "followersCount": 1520, "followsCount": 310, "postsCount": 842}),
+    );
+    let e = env(bsky(&fake), bsky_secrets(&fake)).await;
+    let a = e.channel(7).await;
+    assert_eq!(a.status, AnalyticsStatus::Ok, "{a:?}");
+    assert_eq!(labels(&a.metrics), ["Followers", "Following", "Posts"]);
+    assert!(
+        a.metrics
+            .iter()
+            .all(|m| m.aggregation == Aggregation::Latest)
+    );
+    assert_eq!(metric(&a.metrics, "Followers").total, Some(1520.0));
+    // No sign-in, no token: the public AppView needs none.
+    assert_eq!(fake.count("createSession"), 0);
+    assert_eq!(fake.requests().len(), 1);
+}
+
+#[tokio::test]
+async fn bluesky_post_counts() {
+    let fake = Fake::start().await;
+    let uri = "at://did:plc:abc123/app.bsky.feed.post/3kxyz";
+    fake.on(
+        &format!("GET /xrpc/app.bsky.feed.getPosts?uris={uri}"),
+        200,
+        json!({"posts": [{"uri": uri, "cid": "c", "likeCount": 40, "repostCount": 4, "replyCount": 3, "quoteCount": 1, "bookmarkCount": 2}]}),
+    );
+    let e = env(bsky(&fake), bsky_secrets(&fake)).await;
+    let post = e.published(uri).await;
+    let a = e.post(&post.id).await;
+    assert_eq!(a.status, AnalyticsStatus::Ok, "{a:?}");
+    assert_eq!(
+        labels(&a.metrics),
+        ["Likes", "Reposts", "Replies", "Quotes", "Bookmarks"]
+    );
+    assert_eq!(metric(&a.metrics, "Likes").total, Some(40.0));
+    assert_eq!(fake.count("createSession"), 0);
+}
+
+#[tokio::test]
+async fn bluesky_needs_no_permission_and_handles_empty_limits_and_gone_accounts() {
+    // No permission exists to ask for: the answer never names one.
+    let fake = Fake::start().await;
+    fake.on("getPosts", 200, json!({"posts": []}));
+    fake.on(
+        "getProfile",
+        200,
+        json!({"did": DID, "handle": "maya.bsky.social"}),
+    );
+    let e = env(bsky(&fake), bsky_secrets(&fake)).await;
+    let a = e.channel(7).await;
+    assert_eq!(a.status, AnalyticsStatus::Ok);
+    assert!(a.metrics.is_empty() && a.permission.is_none());
+    let post = e
+        .published("at://did:plc:abc123/app.bsky.feed.post/gone")
+        .await;
+    let p = e.post(&post.id).await;
+    assert_eq!(p.status, AnalyticsStatus::Ok);
+    assert!(p.metrics.is_empty());
+
+    let fake = Fake::start().await;
+    fake.on(
+        "getProfile",
+        429,
+        json!({"error": "RateLimitExceeded", "message": "Rate Limit Exceeded"}),
+    );
+    let e = env(bsky(&fake), bsky_secrets(&fake)).await;
+    assert_eq!(e.channel(7).await.status, AnalyticsStatus::TryLater);
+    assert_eq!(fake.requests().len(), 1);
+
+    // There is no sign-in to expire; a deactivated account, or a channel
+    // stored without its DID, needs reconnecting.
+    let fake = Fake::start().await;
+    fake.on(
+        "getProfile",
+        400,
+        json!({"error": "AccountDeactivated", "message": "Account is deactivated"}),
+    );
+    let e = env(bsky(&fake), bsky_secrets(&fake)).await;
+    assert_eq!(e.channel(7).await.status, AnalyticsStatus::NeedsReconnect);
+    assert!(e.needs_reconnect().await);
+
+    let fake = Fake::start().await;
+    let mut s = bsky_secrets(&fake);
+    s.as_object_mut().unwrap().remove("did");
+    let e = env(bsky(&fake), s).await;
+    assert_eq!(e.channel(7).await.status, AnalyticsStatus::NeedsReconnect);
+    assert!(fake.requests().is_empty());
+}
+
+// -------------------------------------------------------------- Mastodon
+//
+// Postiz `mastodon.provider.ts` `dynamicPostAnalytics` (622-683); the
+// account counts from `verify_credentials`.
+
+fn masto() -> Arc<dyn Provider> {
+    Arc::new(posta_core::providers::mastodon::Mastodon::new(http()))
+}
+
+fn masto_secrets(fake: &Fake) -> Value {
+    json!({"instanceUrl": fake.uri(), "accessToken": "m-tok"})
+}
+
+#[tokio::test]
+async fn mastodon_account_and_post_counts() {
+    let fake = Fake::start().await;
+    fake.on(
+        "GET /api/v1/accounts/verify_credentials",
+        200,
+        json!({"id": "1", "username": "maya", "followers_count": 480, "following_count": 120, "statuses_count": 960}),
+    );
+    fake.on(
+        "GET /api/v1/statuses/1100",
+        200,
+        json!({"id": "1100", "favourites_count": 22, "reblogs_count": 6, "replies_count": 3, "quotes_count": 1}),
+    );
+    let e = env(masto(), masto_secrets(&fake)).await;
+    let a = e.channel(30).await;
+    assert_eq!(a.status, AnalyticsStatus::Ok, "{a:?}");
+    assert_eq!(labels(&a.metrics), ["Followers", "Following", "Posts"]);
+    assert!(
+        a.metrics
+            .iter()
+            .all(|m| m.aggregation == Aggregation::Latest)
+    );
+    assert_eq!(metric(&a.metrics, "Posts").total, Some(960.0));
+
+    let post = e.published("1100").await;
+    let p = e.post(&post.id).await;
+    assert_eq!(p.status, AnalyticsStatus::Ok, "{p:?}");
+    assert_eq!(
+        labels(&p.metrics),
+        ["Favorites", "Boosts", "Replies", "Quotes"]
+    );
+    assert_eq!(metric(&p.metrics, "Favorites").total, Some(22.0));
+}
+
+#[tokio::test]
+async fn mastodon_token_without_read_access() {
+    let fake = Fake::start().await;
+    fake.on(
+        "/api/v1/accounts/verify_credentials",
+        403,
+        json!({"error": "This action is outside the authorized scopes"}),
+    );
+    let e = env(masto(), masto_secrets(&fake)).await;
+    let a = e.channel(7).await;
+    assert_eq!(a.status, AnalyticsStatus::NeedsPermission, "{a:?}");
+    let reason = a.reason.unwrap();
+    assert!(reason.contains("access token"), "{reason}");
+    assert!(reason.contains("outside the authorized scopes"), "{reason}");
+    assert!(!reason.contains("Add it"), "{reason}");
+    assert!(a.permission.is_none());
+    assert!(!e.needs_reconnect().await);
+}
+
+#[tokio::test]
+async fn mastodon_empty_rate_limited_and_revoked() {
+    let fake = Fake::start().await;
+    fake.on(
+        "/api/v1/accounts/verify_credentials",
+        200,
+        json!({"id": "1"}),
+    );
+    let e = env(masto(), masto_secrets(&fake)).await;
+    let a = e.channel(7).await;
+    assert_eq!(a.status, AnalyticsStatus::Ok);
+    assert!(a.metrics.is_empty());
+
+    let fake = Fake::start().await;
+    fake.on(
+        "/api/v1/accounts/verify_credentials",
+        429,
+        json!({"error": "Too many requests"}),
+    );
+    let e = env(masto(), masto_secrets(&fake)).await;
+    assert_eq!(e.channel(7).await.status, AnalyticsStatus::TryLater);
+    assert_eq!(fake.requests().len(), 1);
+
+    // A pasted token can't be renewed: a refused one means reconnecting.
+    let fake = Fake::start().await;
+    fake.on(
+        "/api/v1/accounts/verify_credentials",
+        401,
+        json!({"error": "The access token is invalid"}),
+    );
+    let e = env(masto(), masto_secrets(&fake)).await;
+    let a = e.channel(7).await;
+    assert_eq!(a.status, AnalyticsStatus::NeedsReconnect, "{a:?}");
+    assert!(e.needs_reconnect().await);
 }

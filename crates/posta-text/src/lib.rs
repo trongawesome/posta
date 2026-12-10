@@ -38,7 +38,7 @@ mod striptags;
 
 pub use count::{count_length, text_slicer, weighted_length};
 pub use html::normalize_fragment;
-pub use links::{has_links, strip_links};
+pub use links::{has_links, replace_scheme_urls, scheme_urls, strip_links};
 pub use mention::MentionFormat;
 pub use strip::{
     convert_images, convert_mention, convert_to_ascii, strip_html_validation, Editor, MentionFn,

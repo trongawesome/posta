@@ -140,6 +140,14 @@ const OPTIONAL_SCOPES: Record<string, NonNullable<ProviderInfo["oauth"]>["option
       scopes: ["instagram_manage_insights"],
     },
   ],
+  threads: [
+    {
+      key: "analytics",
+      label: "Also read statistics (Analytics)",
+      hint: "Posta reads your profile's views, likes, replies, reposts and quotes, and those of each post. Add the threads_manage_insights permission to your Threads app first.",
+      scopes: ["threads_manage_insights"],
+    },
+  ],
   tiktok: [
     {
       key: "analytics",
@@ -396,6 +404,11 @@ const ANALYTICS_SUPPORT: Record<string, AnalyticsSupport> = {
   instagram: { days: [7, 30], previousPeriod: false, posts: true, permissions: ["instagram_business_manage_insights"], option: "analytics" },
   "instagram-facebook": { days: [7, 30], previousPeriod: false, posts: true, permissions: ["instagram_manage_insights"], option: "analytics" },
   tiktok: { days: [7, 30], previousPeriod: false, posts: true, permissions: ["user.info.stats", "video.list"], option: "analytics" },
+  // Additions 0.14.
+  x: { days: [7, 30, 90], previousPeriod: false, posts: true, permissions: [], option: null },
+  threads: { days: [7, 30], previousPeriod: true, posts: true, permissions: ["threads_manage_insights"], option: "analytics" },
+  bluesky: { days: [7, 30], previousPeriod: false, posts: true, permissions: [], option: null },
+  mastodon: { days: [7, 30], previousPeriod: false, posts: true, permissions: [], option: null },
 };
 for (const p of providers) if (ANALYTICS_SUPPORT[p.id]) p.analytics = ANALYTICS_SUPPORT[p.id];
 
@@ -426,7 +439,7 @@ let media: Media[] = [
   { id: uuid(), path: swatch("#F6E7A6", "#D9B75B", "newsletter-cover.png"), name: "newsletter-cover.png", mime: "image/png", size: 342_600, width: 1200, height: 900, alt: null, createdAt: iso(subDays(now, 9)) },
 ];
 
-const toRef = (m: Media): MediaRef => ({ id: m.id, path: m.path, mime: m.mime, alt: m.alt ?? null });
+const toRef = (m: Media): MediaRef => ({ id: m.id, path: m.path, mime: m.mime, alt: m.alt ?? null, thumbnailId: m.thumbnailId ?? null, thumbnailMs: m.thumbnailMs ?? null });
 
 // ---------------------------------------------------------------- channels
 
@@ -462,6 +475,8 @@ let channels: Channel[] = emptyStart
       newChannel({ id: uuid(), provider: "instagram", name: "Lindqvist Studio", username: "lindqvist.studio", avatarUrl: null, disabled: false, needsReconnect: true, createdAt: iso(subDays(now, 21)), customerId: studioGroup, timeSlots: [600, 1140] }),
       newChannel({ id: uuid(), provider: "bluesky", name: "Maya", username: "maya.bsky.social", avatarUrl: null, disabled: false, needsReconnect: false, createdAt: iso(subDays(now, 12)) }),
       newChannel({ id: uuid(), provider: "tiktok", name: "Lindqvist Studio", username: "lindqvist.studio", avatarUrl: null, disabled: true, needsReconnect: false, createdAt: iso(subDays(now, 5)), customerId: studioGroup }),
+      newChannel({ id: uuid(), provider: "threads", name: "Maya Lindqvist", username: "maya.makes", avatarUrl: null, disabled: false, needsReconnect: false, createdAt: iso(subDays(now, 9)), customerId: personalGroup }),
+      newChannel({ id: uuid(), provider: "mastodon", name: "Maya", username: "maya", avatarUrl: null, disabled: false, needsReconnect: false, createdAt: iso(subDays(now, 9)), customerId: personalGroup }),
     ];
 
 const infoOf = (provider: string) => providers.find((p) => p.id === provider);
@@ -506,7 +521,7 @@ let posts: Post[] = emptyStart
       seedPost(1, "Three things I learned running our first in-person workshop: start with the mess, let people touch the prototype early, and end ten minutes before you think you should.", at(0, 12), "published", [2]),
       seedPost(2, "We’re open late on Thursday for the winter market. Come say hello and see the new ceramics line.", at(1, 10), "published", [0]),
       seedPost(0, "Small thread on how we price custom commissions, since a few of you asked.", at(1, 16, 15), "failed", [], { error: "X rejected the request: the access token has expired. Reconnect the channel and try again." }),
-      seedPost(1, "Hiring: we’re looking for a part-time studio assistant, two days a week. Details on the website.", at(2, 8, 45), "published"),
+      seedPost(1, "Hiring: we’re looking for a part-time studio assistant, two days a week. Details: https://lindqvist.studio/jobs/assistant", at(2, 8, 45), "published", [], { settings: { shortenLinks: true } }),
       seedPost(0, "Behind the scenes from this week’s photo shoot.", subHours(now, 2), "scheduled", [3]),
       seedPost(2, "Gift cards are back for the holidays, available in the shop and online.", at(3, 11), "scheduled", [6]),
       seedPost(0, "Quick poll: would you rather see more process videos or finished pieces?", at(3, 17, 30), "scheduled"),
@@ -517,6 +532,9 @@ let posts: Post[] = emptyStart
       seedPost(4, "Late opening tonight, see you at the market.", at(2, 18), "needs_review", [], { error: "The connection dropped after the post was sent. Posta can’t tell whether Bluesky received it. Check your profile, then send it again or mark it as done." }),
       seedPost(3, "New glaze tests from the kiln this morning.", at(4, 12), "scheduled", [0]),
       seedPost(5, "Ten seconds of wheel throwing, slowed down.", at(5, 16), "draft", [5]),
+      seedPost(4, "Glaze notes from this week, for anyone who asked about the blue.", at(0, 14), "published"),
+      seedPost(6, "What I keep on the studio wall: three rules and one bad sketch.", at(1, 9), "published"),
+      seedPost(7, "Open studio on Sunday. Bring a mug you made, any mug.", at(0, 17), "published"),
     ].map((p) => {
       // Keep seeded statuses consistent with the real clock.
       const t = new Date(p.publishAt!).getTime();
@@ -634,6 +652,26 @@ export function onMockChange(cb: () => void): () => void {
 }
 
 const changed = () => listeners.forEach((cb) => cb());
+
+/** For the 0.13 mocks (composerMock.ts): the media library and the posts. */
+export const mockStore = {
+  media: (id: string): Media | undefined => media.find((m) => m.id === id),
+  setMedia(next: Media) {
+    media = media.map((m) => (m.id === next.id ? next : m));
+    changed();
+  },
+  post: (id: string): Post | undefined => posts.find((p) => p.id === id),
+  thread(id: string): Post[] {
+    const out: Post[] = [];
+    let cur = posts.find((p) => p.id === id);
+    while (cur) {
+      out.push(cur);
+      const parent: Post = cur;
+      cur = posts.find((p) => p.parentId === parent.id);
+    }
+    return out;
+  },
+};
 
 // ---------------------------------------------------------------- series and library (additions 0.5)
 
@@ -958,7 +996,10 @@ function checkPost(args: NewPost, scheduled: boolean) {
 // Add `?analyticsEmpty` to the URL to see platforms answering with no data.
 // Facebook answers with daily series and the previous period, Instagram
 // (Lindqvist Studio) was connected without the statistics permission, TikTok
-// gives snapshot counts, the others have no statistics in Posta yet.
+// gives snapshot counts. Additions 0.14: X gives totals over the period's
+// posts, Threads daily views plus period totals with the period before,
+// Bluesky and Mastodon follower counts as of now; LinkedIn says why it has
+// none.
 
 const analyticsEmpty = typeof window !== "undefined" && new URLSearchParams(window.location.search).has("analyticsEmpty");
 
@@ -1026,6 +1067,65 @@ function tiktokAccount(channelId: string): AnalyticsMetric[] {
   ];
 }
 
+/** X: the period's own posts, public_metrics added up (x.rs channel_analytics). */
+function xAccount(channelId: string, days: number): AnalyticsMetric[] {
+  const n = (i: number) => noise(`${channelId}:${days}`, i);
+  const k = days / 7;
+  return [
+    single("Impressions", Math.round(k * (8_400 + n(1) * 3_000))),
+    single("Likes", Math.round(k * (310 + n(2) * 120))),
+    single("Reposts", Math.round(k * (42 + n(3) * 20))),
+    single("Replies", Math.round(k * (57 + n(4) * 30))),
+    single("Quotes", Math.round(k * (6 + n(5) * 6))),
+    single("Bookmarks", Math.round(k * (24 + n(6) * 15))),
+  ];
+}
+
+/** Threads: views per day, the rest as period totals, with the period before (threads.rs). */
+function threadsProfile(channelId: string, days: number): AnalyticsMetric[] {
+  const make = (offset: number) => {
+    const n = (i: number) => noise(`${channelId}:${offset}`, i);
+    const k = days / 7;
+    return [
+      metricOf("Views", "sum", series(`${channelId}views`, days, offset, 260, 240)),
+      single("Likes", Math.round(k * (90 + n(1) * 60))),
+      single("Replies", Math.round(k * (18 + n(2) * 14))),
+      single("Reposts", Math.round(k * (7 + n(3) * 8))),
+      single("Quotes", Math.round(k * (2 + n(4) * 4))),
+    ];
+  };
+  const cur = make(0);
+  const prev = make(days);
+  return cur.map((m, i) => ({
+    ...m,
+    previous: { total: prev[i].total ?? 0, from: ymd(subDays(now, 2 * days)), to: ymd(subDays(now, days)) },
+  }));
+}
+
+/** Bluesky and Mastodon: profile counts as of now (bluesky.rs, mastodon.rs). */
+function profileCounts(channelId: string, provider: string): AnalyticsMetric[] {
+  const latest = (label: string, value: number) => metricOf(label, "latest", [{ date: ymd(now), value }]);
+  const n = (i: number) => noise(channelId, i);
+  const base = provider === "bluesky" ? 1_520 : 480;
+  return [latest("Followers", base + Math.round(n(1) * 60)), latest("Following", provider === "bluesky" ? 310 : 120), latest("Posts", provider === "bluesky" ? 842 : 960)];
+}
+
+function channelStats(ch: Channel, days: number): AnalyticsMetric[] {
+  switch (ch.provider) {
+    case "tiktok":
+      return tiktokAccount(ch.id);
+    case "x":
+      return xAccount(ch.id, days);
+    case "threads":
+      return threadsProfile(ch.id, days);
+    case "bluesky":
+    case "mastodon":
+      return profileCounts(ch.id, ch.provider);
+    default:
+      return facebookPage(ch.id, days);
+  }
+}
+
 function postStats(post: Post, provider: string): AnalyticsMetric[] {
   const n = (i: number) => noise(post.id, i);
   if (provider === "facebook") {
@@ -1045,13 +1145,32 @@ function postStats(post: Post, provider: string): AnalyticsMetric[] {
   }
   if (provider === "tiktok")
     return [single("Views", 3000 + Math.round(n(1) * 9000)), single("Likes", 200 + Math.round(n(2) * 700)), single("Comments", Math.round(n(3) * 60)), single("Shares", Math.round(n(4) * 40))];
+  if (provider === "x")
+    return [
+      single("Impressions", 1800 + Math.round(n(1) * 4000)),
+      single("Likes", 40 + Math.round(n(2) * 90)),
+      single("Reposts", Math.round(n(3) * 14)),
+      single("Replies", Math.round(n(4) * 20)),
+      single("Quotes", Math.round(n(5) * 4)),
+      single("Bookmarks", Math.round(n(6) * 12)),
+    ];
+  if (provider === "threads")
+    return [single("Views", 600 + Math.round(n(1) * 1500)), single("Likes", 20 + Math.round(n(2) * 60)), single("Replies", Math.round(n(3) * 12)), single("Reposts", Math.round(n(4) * 6)), single("Quotes", Math.round(n(5) * 3))];
+  if (provider === "bluesky")
+    return [single("Likes", 12 + Math.round(n(1) * 50)), single("Reposts", Math.round(n(2) * 9)), single("Replies", Math.round(n(3) * 7)), single("Quotes", Math.round(n(4) * 3)), single("Bookmarks", Math.round(n(5) * 5))];
+  if (provider === "mastodon") return [single("Favorites", 8 + Math.round(n(1) * 30)), single("Boosts", Math.round(n(2) * 10)), single("Replies", Math.round(n(3) * 6)), single("Quotes", Math.round(n(4) * 2))];
   return [single("Views", 1200 + Math.round(n(1) * 3000)), single("Reach", 900 + Math.round(n(2) * 2000)), single("Likes", 80 + Math.round(n(3) * 200)), single("Comments", Math.round(n(4) * 30)), single("Saves", Math.round(n(5) * 40))];
 }
+
+/** The core's Linkedin::analytics_unavailable (linkedin.rs). */
+const LINKEDIN_NO_STATS =
+  "LinkedIn shares statistics only with apps it has approved for its Community Management API, after a review. Posta connects your personal profile with LinkedIn's self-serve products (Share on LinkedIn and Sign in with LinkedIn), which can publish posts but can't read follower counts or post statistics. Open your post on LinkedIn to see its numbers.";
 
 function analyticsGate(ch: Channel): Pick<ChannelAnalytics, "status" | "reason" | "permission"> | null {
   const p = infoOf(ch.provider);
   const name = p?.name ?? ch.provider;
   const support = ANALYTICS_SUPPORT[ch.provider];
+  if (ch.provider === "linkedin") return { status: "notAvailable", reason: LINKEDIN_NO_STATS, permission: null };
   if (!support) return { status: "notAvailable", reason: `Posta can't read statistics from ${name} yet. They are planned for a later version.`, permission: null };
   if (ch.provider === "instagram")
     return {
@@ -1682,7 +1801,7 @@ export const mock = {
     const gate = analyticsGate(ch);
     if (gate) return { ...out, ...gate, fetchedAt: null };
     if (analyticsEmpty) return out;
-    out.metrics = ch.provider === "tiktok" ? tiktokAccount(ch.id) : facebookPage(ch.id, args.days);
+    out.metrics = channelStats(ch, args.days);
     return out;
   },
 
@@ -1695,7 +1814,7 @@ export const mock = {
     const name = infoOf(ch.provider)?.name ?? ch.provider;
     const out: PostAnalytics = { postId: post.id, channelId: ch.id, provider: ch.provider, status: "notAvailable", reason: null, permission: null, metrics: [], fetchedAt: null };
     const gate = analyticsGate(ch);
-    if (gate?.status === "notAvailable") return { ...out, reason: `Posta can't read post statistics from ${name} yet. They are planned for a later version.` };
+    if (gate?.status === "notAvailable") return { ...out, reason: ch.provider === "linkedin" ? LINKEDIN_NO_STATS : `Posta can't read post statistics from ${name} yet. They are planned for a later version.` };
     if (post.status !== "published") return { ...out, reason: "Statistics appear once the post is published." };
     if (post.parentId) return { ...out, reason: "Statistics are shown for the first post of a thread." };
     if (gate) return { ...out, ...gate };

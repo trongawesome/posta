@@ -203,6 +203,7 @@ CREATE INDEX post_tags_tag ON post_tags(tag_id);
     CHANNEL_ORGANIZATION,
     MEDIA_NAMES,
     crate::automation::AUTOMATION_MIGRATION,
+    MEDIA_DETAILS_AND_LINKS,
 ];
 
 /// Migration 6: channel organization (`channel_org.rs`). Self-contained:
@@ -231,6 +232,24 @@ ALTER TABLE channels ADD COLUMN customer_id TEXT REFERENCES customers(id) ON DEL
 pub(crate) const MEDIA_NAMES: &str = r#"
 -- The file's name when it was imported (the stored copy is named by id).
 ALTER TABLE media ADD COLUMN name TEXT;
+"#;
+
+/// Media details and links (additions 0.13, `media_details.rs`,
+/// `links/`). Self-contained: two nullable columns and a new table, so it
+/// can be renumbered when merged with other migrations.
+pub(crate) const MEDIA_DETAILS_AND_LINKS: &str = r#"
+-- A video's cover: an image from the library, or a frame (milliseconds).
+ALTER TABLE media ADD COLUMN thumbnail_id TEXT;
+ALTER TABLE media ADD COLUMN thumbnail_ms INTEGER;
+-- Short links made for a post, kept so a retry reuses them.
+CREATE TABLE IF NOT EXISTS short_links (
+    post_id    TEXT NOT NULL,
+    original   TEXT NOT NULL,
+    short      TEXT NOT NULL,
+    service    TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (post_id, original)
+);
 "#;
 
 pub fn open(path: &Path) -> Result<Connection> {
@@ -320,7 +339,8 @@ pub fn channel_row(r: &Row) -> rusqlite::Result<Channel> {
     })
 }
 
-pub const MEDIA_COLS: &str = "id, path, mime, size, width, height, alt, created_at, name";
+pub const MEDIA_COLS: &str =
+    "id, path, mime, size, width, height, alt, created_at, name, thumbnail_id, thumbnail_ms";
 
 pub fn media_row(r: &Row) -> rusqlite::Result<Media> {
     Ok(Media {
@@ -333,6 +353,8 @@ pub fn media_row(r: &Row) -> rusqlite::Result<Media> {
         alt: r.get(6)?,
         created_at: parse_ts(&r.get::<_, String>(7)?)?,
         name: r.get(8)?,
+        thumbnail_id: r.get(9)?,
+        thumbnail_ms: r.get::<_, Option<i64>>(10)?.map(|n| n.max(0) as u64),
     })
 }
 
@@ -548,6 +570,54 @@ mod tests {
             .query_row("SELECT COUNT(*) FROM feed_items", [], |r| r.get(0))
             .unwrap();
         assert_eq!(n, 1);
+    }
+
+    /// The media details and links migration (0.13) upgrades a database
+    /// built from every earlier step and keeps its media and posts.
+    #[test]
+    fn media_details_and_links_join_an_existing_database() {
+        let c = Connection::open_in_memory().unwrap();
+        let pos = MIGRATIONS
+            .iter()
+            .position(|s| *s == MEDIA_DETAILS_AND_LINKS)
+            .unwrap();
+        assert_eq!(pos, MIGRATIONS.len() - 1, "it is the last step");
+        for (i, sql) in MIGRATIONS.iter().take(pos).enumerate() {
+            c.execute_batch(sql).unwrap();
+            c.pragma_update(None, "user_version", (i + 1) as i64)
+                .unwrap();
+        }
+        c.execute_batch(
+            "INSERT INTO media (id, path, mime, size, alt, created_at, name) \
+               VALUES ('m', '/x.mp4', 'video/mp4', 3, 'old alt', '2026-01-01T00:00:00Z', 'x.mp4');",
+        )
+        .unwrap();
+        migrate(&c).unwrap();
+        assert_eq!(schema_version(&c).unwrap(), MIGRATIONS.len() as i64);
+        let m = c
+            .query_row(
+                &format!("SELECT {MEDIA_COLS} FROM media WHERE id = 'm'"),
+                [],
+                media_row,
+            )
+            .unwrap();
+        assert_eq!(m.alt.as_deref(), Some("old alt"));
+        assert_eq!(m.thumbnail_id, None);
+        assert_eq!(m.thumbnail_ms, None);
+        c.execute_batch(
+            "UPDATE media SET thumbnail_ms = 1200 WHERE id = 'm'; \
+             INSERT INTO short_links (post_id, original, short, service, created_at) \
+               VALUES ('p', 'https://a.com', 'https://dub.sh/x', 'Dub', 't');",
+        )
+        .unwrap();
+        // One short link per post and link.
+        assert!(
+            c.execute_batch(
+                "INSERT INTO short_links (post_id, original, short, service, created_at) \
+                 VALUES ('p', 'https://a.com', 'https://dub.sh/y', 'Dub', 't')"
+            )
+            .is_err()
+        );
     }
 
     /// The mention cache migration builds on a database at version 3 and

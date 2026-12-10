@@ -16,16 +16,16 @@ Version 1 scope, decided 2026-12-10: everything that works locally or with a key
 | Templates and signatures | Done | Small | |
 | Sets (saved channels, settings and content) | Done | Small | |
 | Tags with colours | Done | Small | |
-| Alt text and video thumbnail per media item | Queued | Small | Core stores alt text; nothing lets the user set it |
-| Merge a thread into one post | Queued | Small | |
-| Update a published post's details | Queued | Small | Posta refuses to edit published posts |
-| Connect a post published outside Posta | Queued | Small | |
+| Alt text and video thumbnail per media item | Done | Small | Alt text to Bluesky, Mastodon, Threads, Instagram and LinkedIn pictures; covers to Instagram (picture or frame) and TikTok (frame). Not X or Facebook: Postiz sends neither, so the API shape is unconfirmed |
+| Merge a thread into one post | Done | Small | Preview first, Undo in the toast. Postiz's merge dialog is unused there, so the design is Posta's |
+| Update a published post's details | Queued | Small | Posta refuses to edit published posts. Postiz does this through its "missing content" flow, which needs each platform to list its recent posts: not small |
+| Connect a post published outside Posta | Queued | Small | Same Postiz flow (`missing()` per provider, then `updateReleaseId`); left for a pass that adds that listing per platform |
 | AI writing assistant | Done | Medium | Your own Anthropic key, or any OpenAI-compatible service (OpenAI, Ollama). Settings → AI; guide in docs/guides/ai-key.md |
 | AI post generator | Done | Medium | One draft per platform, sized to its limit |
 | AI "split into a thread" | Done | Small | Keeps the exact wording; Posta re-splits locally when the AI changes words or overshoots |
 | AI image generation | Done | Small | OpenAI-compatible images endpoint only (Anthropic has none); the picture goes into the media library |
-| Link shortening with click statistics | Queued | Medium | Needs a key for Dub, Short.io, Kutt or LinkDrip |
-| Link preview cards on LinkedIn | Queued | Small | Seen live: links post as plain `lnkd.in` links |
+| Link shortening with click statistics | Done | Medium | Your own Dub, Short.io or Kutt key (Settings → Links). Made at schedule time and stored, so a retry reuses them. LinkDrip left out (Postiz reads no clicks from it) |
+| Link preview cards on LinkedIn | Done | Small | Posta reads the page's Open Graph tags and sends an article card with an uploaded picture (Postiz doesn't); plain text if the page can't be read |
 | AI video generation | Later | Large | Needs two paid services |
 | Design editor (Polotno) | Skipped | Large | Needs a commercial licence |
 
@@ -64,9 +64,9 @@ Version 1 scope, decided 2026-12-10: everything that works locally or with a key
 
 | Feature | Status | Size | Notes |
 |---|---|---|---|
-| Channel analytics page | Done | Large | Facebook Pages, Instagram (both sign-in methods) and TikTok. Each needs a statistics permission, an optional sign-in choice "Also read statistics (Analytics)", off by default. Tested against stand-in servers only: nothing has run against a real account yet |
+| Channel analytics page | Done | Large | Facebook Pages, Instagram (both sign-in methods) and TikTok (X, Threads, Bluesky and Mastodon: row below). Each needs a statistics permission, an optional sign-in choice "Also read statistics (Analytics)", off by default. Tested against stand-in servers only: nothing has run against a real account yet |
 | Per-post statistics | Done | Medium | Same platforms, opened from the Analytics screen's list of published posts or from a published post in the composer. Tested against stand-in servers only: nothing has run against a real account yet |
-| Analytics for X, LinkedIn, Threads, Bluesky, Mastodon | Queued | Medium | The mention picker has landed, so these files are free |
+| Analytics for X, LinkedIn, Threads, Bluesky, Mastodon | Done | Medium | X: totals over the period's posts (7, 30, 90 days) and per post, as Postiz; no new permission, but X bills reads. Threads: profile insights with the period before and per post, `threads_manage_insights` behind the optional "Also read statistics (Analytics)". Bluesky and Mastodon: follower, following and post counts as of now, and per-post likes, reposts and replies; no permission. LinkedIn: "not available" with the reason (statistics need LinkedIn's reviewed Community Management API). Tested against stand-in servers only: nothing has run against a real account yet |
 
 ## Automation and integrations
 

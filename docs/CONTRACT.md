@@ -241,7 +241,7 @@ MCP: `get_channel_analytics {channelId, days?: 7, refresh?}` and `get_post_analy
 
 CLI: `posta analytics channel <id> [--days 7] [--refresh]` and `posta analytics post <id> [--refresh]`, with `--json` as elsewhere.
 
-Sign-in choice `analytics` ("Also read statistics (Analytics)") on `facebook`, `instagram`, `instagram-facebook` and `tiktok`; guide steps for it carry `"option": "analytics"` in `docs/guides/steps.json`.
+Sign-in choice `analytics` ("Also read statistics (Analytics)") on `facebook`, `instagram`, `instagram-facebook` and `tiktok` (and `threads` from 0.14); guide steps for it carry `"option": "analytics"` in `docs/guides/steps.json`.
 
 Desktop: the Analytics screen, and a Statistics entry on a published first post in the composer, open the post statistics dialog. The route `#/channels/add/<provider>/<channel id>/with/<choice,...>` opens the sign-in screen with those sign-in choices turned on (the Analytics screen's Reconnect button uses it with `analytics`). A dialog opened over another (`Modal`) now takes Escape and Tab only while it is on top.
 
@@ -385,6 +385,42 @@ CLI: `posta settings timezone` (shows it), `posta settings timezone <name>`, `po
 
 Not changed: the MCP server still turns times into local ones with the computer's zone (`crates/posta-mcp/src/time.rs`); a follow-up can use `Posta::zone()` there too.
 
+## Additions 0.13: media details, links
+
+All additive; existing calls and JSON keep their shape. One migration (`MEDIA_DETAILS_AND_LINKS`, the last entry of `MIGRATIONS`): nullable `media.thumbnail_id` and `media.thumbnail_ms`, and a new table `short_links (post_id, original, short, service, created_at, PRIMARY KEY (post_id, original))`.
+
+Types (camelCase JSON):
+
+- `Media` and `MediaRef` gain `thumbnailId?: string | null` (a library picture chosen as a video's cover) and `thumbnailMs?: number | null` (the frame chosen as its cover). As with `alt`, they live on the library item and a post takes a copy when it is saved.
+- `MediaSupport {provider, altText, altMax?, coverFrame, coverImage, note}`: what each platform takes (see `media_details.rs`). `MediaDetailsInput {alt?, thumbnailId?, thumbnailMs?}`: a missing field stays, `null` removes it, blank alt text removes it.
+- `ShortenerService`: `"dub"`, `"shortio"`, `"kutt"`. `ShortenerSettings {service, name, domain, apiUrl?, hasKey}`. `ShortenerInput {service, domain?, apiUrl?, statsUrl?, apiKey?}` (an empty key keeps the saved one; Short.io needs a domain).
+- `LinkClicks {original, short, clicks?, error?}`, `PostLinkClicks {service?, period?, links}` (`period`: `"all time"`, or `"last 30 days"` for Short.io).
+- `LinkPreview {url, title, description?, imageUrl?, site}`.
+
+Core (`Posta`):
+
+- `media_support() -> Vec<MediaSupport>`, `set_media_details(id, MediaDetailsInput) -> Media` (a cover only for a video; the cover picture must be a JPEG or PNG and not the video itself).
+- Sending: `MediaFile` gains `thumbnail: Option<Box<MediaFile>>` and `thumbnail_ms`. Instagram (as `instagram.provider.ts`): a single Reel with a cover picture sends `cover_url` (the picture, hosted like other media), otherwise `thumb_offset` (ms); carousel videos send `thumb_offset`; stories neither; pictures keep `alt_text` (max 1000, not stories). TikTok direct post sends `post_info.video_cover_timestamp_ms` (as `tiktok.provider.ts`; not in upload-to-inbox mode). Alt text already went to Bluesky, Mastodon, Threads and LinkedIn pictures.
+- Link shortener: `link_shortener()`, `set_link_shortener(ShortenerInput)` (key to the keychain as `link-shortener`; settings key `link_shortener`), `clear_link_shortener()`, `test_link_shortener(Option<ShortenerInput>) -> String` (one request that makes no link), `short_links(post_id)`, `link_clicks(post_id) -> PostLinkClicks` (the thread's links). Requests follow Postiz's `dub.ts`, `short.io.ts`, `kutt.ts`: Dub `POST {api}/links {url, domain}` (Bearer) → `shortLink`, clicks from `GET /links/info?domain&key`; Short.io `POST {api}/links {originalURL, domain}` → `shortURL`, clicks from `GET /links/expand?domain&path` then `GET {stats}/statistics/link/{id}?period=last30&tz=UTC` → `totalClicks`; Kutt `POST {api}/links {target, domain, reuse: false}` (`X-API-Key`) → `link`, clicks from the link list's `visit_count` (5 pages of 100). API addresses can be changed (self-hosted Kutt, tests).
+- Shortening is a post setting: `settings.shortenLinks: true` on the first post of a thread. The stored text keeps the full links. Short links are made when the post is scheduled (`create_post`, `update_post`) and, if any are missing, when it is sent; each is stored per post and link, so a retry never makes a second one. Links already on the service's domain are left alone. If the service fails, the post goes out with its links as written (as Postiz does).
+- LinkedIn link cards: a post with a link and no media is sent with `content.article {source, title, description?, thumbnail?}` (LinkedIn's Posts API does not read pages itself). Posta reads the page's Open Graph / Twitter / `<title>` tags through the automation fetcher (`http(s)` only, public addresses only, pinned, redirects re-checked, 3 MB page and 5 MB picture caps); the picture is uploaded with the Images API first and the post is created on the next check, as with pictures. Title cut at 200 characters and description at 300 (Posta's choice; LinkedIn states no limit). If the page can't be read, the post goes out as plain text as before; if the picture can't be read, the card goes without it. `Linkedin::with_card_reach(Reach)` (tests). `link_preview(url, Reach) -> LinkPreview` gives the card for the composer.
+
+Tauri commands added (in `composer_commands.rs`, each `{args}`): `media_support {}`, `set_media_details {id, details}`, `link_shortener {}`, `set_link_shortener {settings}`, `clear_link_shortener {}`, `test_link_shortener {settings?}`, `link_clicks {postId}`, `link_preview {url}` (public addresses only).
+
+Desktop app: per attached item an "ALT" button opens its details (alt text with each chosen platform's count and limit; for a video, the cover: the platform's choice, a frame picked on a slider, or a library picture). "Merge into one post" under a thread shows the merged text first; the merge moves the other posts' media to the first and can be undone from the toast. "Shorten links when sending" appears when the text has a link (or a link to Settings → Links when no shortener is set up). The LinkedIn preview shows the link card. The post statistics dialog lists link clicks; it opens for a published post that used short links even on platforms without post statistics. Settings tab "Links".
+
+## Additions 0.14: analytics for more platforms
+
+All additive; existing calls and JSON keep their shape. No database migration. Extends 0.8; Postiz sources are cited in each provider file and in `docs/PLATFORM-STATUS.md` (Analytics).
+
+- `Provider::analytics_unavailable() -> Option<String>` (default `None`): when `analytics()` is `None`, `channel_analytics` and `post_analytics` answer `notAvailable` with this sentence instead of "planned for a later version". LinkedIn uses it (its statistics need the reviewed Community Management API).
+- `ProviderInfo.analytics` is now set for `x` (days 7, 30, 90; no period before; no permission or choice), `threads` (7, 30; period before; `threads_manage_insights` behind the sign-in choice `analytics`), `bluesky` and `mastodon` (7, 30; counts as of now; no permission or choice). `linkedin` stays without it.
+- Metrics. X: `Impressions`, `Likes`, `Reposts`, `Replies`, `Quotes`, `Bookmarks` (channel: `sum`, one point each, totals over the posts published in the period; post: the same labels). Threads channel: `Views` (daily series), `Likes`, `Replies`, `Reposts`, `Quotes` (one point each); post: the same. Bluesky and Mastodon channel: `Followers`, `Following`, `Posts` (`latest`, as TikTok). Bluesky post: `Likes`, `Reposts`, `Replies`, `Quotes`, `Bookmarks`. Mastodon post: `Favorites`, `Boosts`, `Replies`, `Quotes` (Postiz's labels).
+- `Bluesky::with_appview(url)`: statistics are read from Bluesky's public AppView (`https://public.api.bsky.app`) without signing in.
+- The "needs permission" sentence for a platform with no named permission (Mastodon) now reads "Check the permissions of your … app or access token" instead of "Add it to …".
+- Sign-in choice `analytics` added on `threads`; its guide step carries `"option": "analytics"` in `docs/guides/steps.json`.
+
+Desktop: when every metric is a single period total (X), the Analytics screen adds "These are the totals of the posts published in these N days". The channel list heading for platforms without statistics reads "No statistics in Posta", and the not-available panel "No statistics from <platform>".
 
 ## Security notes
 

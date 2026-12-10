@@ -425,15 +425,16 @@ impl Posta {
             missing.join(" and ")
         };
         let mut s = if what.is_empty() {
-            format!("{name} did not allow Posta to read statistics for this channel.")
+            // Platforms with no named statistics permission (Mastodon, a
+            // token made without read access).
+            format!(
+                "{name} did not allow Posta to read statistics for this channel. Check the permissions of your {name} app or access token, then reconnect the channel in Channels{choice}."
+            )
         } else {
             format!(
-                "Statistics need the {what} permission, which this channel was connected without."
+                "Statistics need the {what} permission, which this channel was connected without. Add it to your {name} developer app, then reconnect the channel in Channels{choice}."
             )
         };
-        s.push_str(&format!(
-            " Add it to your {name} developer app, then reconnect the channel in Channels{choice}."
-        ));
         if let Some(m) = platform.filter(|m| !m.is_empty()) {
             s.push_str(&format!(" {name} said: {m}"));
         }
@@ -559,9 +560,11 @@ impl Posta {
         let name = p.info().name;
         let Some(support) = p.analytics().filter(|s| !s.days.is_empty()) else {
             out.status = AnalyticsStatus::NotAvailable;
-            out.reason = Some(format!(
-                "Posta can't read statistics from {name} yet. They are planned for a later version."
-            ));
+            out.reason = Some(p.analytics_unavailable().unwrap_or_else(|| {
+                format!(
+                    "Posta can't read statistics from {name} yet. They are planned for a later version."
+                )
+            }));
             return Ok(out);
         };
         if !support.days.contains(&days) {
@@ -642,11 +645,17 @@ impl Posta {
             out.reason = Some(why);
         };
         if !p.analytics().is_some_and(|s| s.posts) {
+            let why = match p.analytics() {
+                None => p.analytics_unavailable(),
+                Some(_) => None,
+            };
             not(
                 &mut out,
-                format!(
-                    "Posta can't read post statistics from {name} yet. They are planned for a later version."
-                ),
+                why.unwrap_or_else(|| {
+                    format!(
+                        "Posta can't read post statistics from {name} yet. They are planned for a later version."
+                    )
+                }),
             );
             return Ok(out);
         }

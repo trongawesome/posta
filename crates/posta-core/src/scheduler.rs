@@ -152,8 +152,8 @@ pub(crate) fn outgoing_preview(content: &str, media: &[MediaRef]) -> OutgoingPos
                 path: PathBuf::from(&m.path),
                 mime: m.mime.clone(),
                 alt: m.alt.clone(),
-                width: None,
-                height: None,
+                thumbnail_ms: m.thumbnail_ms,
+                ..Default::default()
             })
             .collect(),
         settings: Value::Null,
@@ -827,12 +827,15 @@ impl Posta {
                 .await
                 .map(|x| (x.width, x.height))
                 .unwrap_or((None, None));
+            let (thumbnail, thumbnail_ms) = self.media_thumbnail(m).await;
             media.push(MediaFile {
                 path: PathBuf::from(&m.path),
                 mime: m.mime.clone(),
                 alt: m.alt.clone(),
                 width,
                 height,
+                thumbnail,
+                thumbnail_ms,
             });
         }
         let reply = match &post.parent_id {
@@ -862,6 +865,7 @@ impl Posta {
         };
         let content =
             crate::text::for_provider(provider, &post.content, &post.settings, reply.is_none());
+        let content = self.with_short_links(&post, content).await;
         Ok(Prepared {
             channel_id: channel.id,
             channel_name: channel.name,

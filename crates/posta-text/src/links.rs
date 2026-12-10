@@ -19,7 +19,19 @@ pub(crate) fn boundary() -> String {
 
 /// The source of `urlRegex()` (strip.links.ts:44): a scheme'd URL or a bare
 /// domain with one of the TLDs X linkifies. To be compiled with `(?i)`.
+/// The source of `schemeUrl` (strip.links.ts:19): only links that start with
+/// `http://` or `https://`. To be compiled with `(?i)`.
+pub(crate) fn scheme_url_source() -> String {
+    url_parts().0
+}
+
 pub(crate) fn url_source() -> String {
+    let (scheme_url, bare_domain) = url_parts();
+    format!("(?:{scheme_url})|(?:{bare_domain})")
+}
+
+/// `schemeUrl` and `bareDomain`.
+fn url_parts() -> (String, String) {
     let b = boundary();
     let url_letter = r"(?![\x00-\x7F\x{FF00}-\x{FFEF}\p{sc=Common}\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}\p{sc=Hangul}\p{sc=Thai}\p{sc=Lao}\p{sc=Khmer}\p{sc=Myanmar}])[\p{L}\p{M}\p{N}]";
     let url_char = format!(
@@ -35,7 +47,7 @@ pub(crate) fn url_source() -> String {
     let bare_domain = format!(
         r"(?<![A-Za-z0-9_\x{{17F}}\x{{212A}}@./-])(?:[a-zA-Z0-9-]+\.)+(?:{tlds}){b}(?:/(?:{url_path})?)?"
     );
-    format!("(?:{scheme_url})|(?:{bare_domain})")
+    (scheme_url, bare_domain)
 }
 
 pub(crate) fn fancy(pattern: &str) -> Regex {
@@ -47,6 +59,8 @@ pub(crate) fn fancy(pattern: &str) -> Regex {
 }
 
 static URL: LazyLock<Regex> = LazyLock::new(|| fancy(&format!("(?i){}", url_source())));
+static SCHEME_URL: LazyLock<Regex> =
+    LazyLock::new(|| fancy(&format!("(?i){}", scheme_url_source())));
 static URL_AND_PUNCT: LazyLock<Regex> =
     LazyLock::new(|| fancy(&format!("(?i)(?:{})[.,!?;:]*", url_source())));
 
@@ -71,4 +85,47 @@ pub fn strip_links(text: &str) -> String {
     let s = crate::js::re("[ \t]{2,}").replace_all(&s, " ");
     let s = crate::js::re(" +\n").replace_all(&s, "\n");
     crate::js::trim(&s).to_string()
+}
+
+/// Every `http(s)://` link in `text`, in order, as Postiz's short-link
+/// service finds them (`schemeUrl`, short.link.service.ts). Bare domains
+/// such as `example.com` are not included.
+pub fn scheme_urls(text: &str) -> Vec<String> {
+    SCHEME_URL
+        .find_iter(text)
+        .filter_map(Result::ok)
+        .map(|m| m.as_str().to_string())
+        .collect()
+}
+
+/// `text` with each `http(s)://` link replaced by what `f` returns for it.
+pub fn replace_scheme_urls(text: &str, mut f: impl FnMut(&str) -> String) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut last = 0;
+    for m in SCHEME_URL.find_iter(text).filter_map(Result::ok) {
+        out.push_str(&text[last..m.start()]);
+        out.push_str(&f(m.as_str()));
+        last = m.end();
+    }
+    out.push_str(&text[last..]);
+    out
+}
+
+#[cfg(test)]
+mod scheme_tests {
+    use super::*;
+
+    #[test]
+    fn finds_and_replaces_scheme_links_only() {
+        let t =
+            "See https://example.com/a?b=1&amp;c=2, and www.x.com or example.org. Also http://b.io";
+        assert_eq!(
+            scheme_urls(t),
+            vec!["https://example.com/a?b=1&amp;c=2", "http://b.io"]
+        );
+        assert_eq!(
+            replace_scheme_urls("x https://a.com/1 y https://a.com/12", |u| format!("<{u}>")),
+            "x <https://a.com/1> y <https://a.com/12>"
+        );
+    }
 }

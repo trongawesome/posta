@@ -8,6 +8,7 @@ import { AiSettingsTab } from "./AiSettings";
 import { AppearanceSettings } from "./AppearanceSettings";
 import { NotificationSettings } from "./NotificationSettings";
 import { Automation } from "./AutomationSettings";
+import { LinkSettings } from "./LinkSettings";
 import { Button, ErrorNote, IconButton, PageHeader, Spinner, TextField, Toggle, useToast } from "../components/ui";
 
 const TABS: { id: Tab; label: string }[] = [
@@ -17,6 +18,7 @@ const TABS: { id: Tab; label: string }[] = [
   { id: "media-hosting", label: "Media hosting" },
   { id: "ai", label: "AI" },
   { id: "automation", label: "Automation" },
+  { id: "links", label: "Links" },
   { id: "assistants", label: "Assistants" },
   { id: "appearance", label: "Appearance" },
   { id: "notifications", label: "Notifications" },
@@ -48,6 +50,7 @@ export function Settings({ tab }: { tab: Tab }) {
             {tab === "media-hosting" && <MediaHosting />}
             {tab === "ai" && <AiSettingsTab />}
             {tab === "automation" && <Automation />}
+            {tab === "links" && <LinkSettings />}
             {tab === "assistants" && <Assistants />}
             {tab === "appearance" && <AppearanceSettings />}
             {tab === "notifications" && <NotificationSettings />}

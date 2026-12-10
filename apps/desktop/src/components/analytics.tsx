@@ -242,7 +242,7 @@ export function StatusPanel({
   const reconnect = () =>
     navigate({ name: "channel-setup", provider, reconnect: channelId, options: permission ? [permission.option] : undefined });
   if (status === "notAvailable")
-    return <EmptyState title={`No statistics from ${platform} yet`} body={reason ?? undefined} />;
+    return <EmptyState title={`No statistics from ${platform}`} body={reason ?? undefined} />;
   if (status === "tryLater")
     return (
       <EmptyState
