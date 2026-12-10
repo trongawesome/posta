@@ -126,6 +126,8 @@ pub fn run() {
             commands::disconnect_channel,
             commands::sign_in_page_url,
             commands::set_sign_in_page_url,
+            commands::channel_analytics,
+            commands::post_analytics,
             commands::create_series,
             commands::get_series,
             commands::list_series,

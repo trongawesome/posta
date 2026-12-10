@@ -163,6 +163,12 @@ pub struct ProviderInfo {
     /// (0.4).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shares_app_with: Option<String>,
+    /// Statistics this platform offers (`Provider::analytics`): the ranges
+    /// in days, whether the previous period is compared, per-post
+    /// statistics, and the permissions and sign-in choice they need.
+    /// Absent: none. Addition (0.5).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub analytics: Option<crate::analytics::AnalyticsSupport>,
     /// The composer can search accounts to mention on this platform
     /// (`Posta::search_mentions`, `Provider::searches_mentions`). Addition
     /// (0.6).

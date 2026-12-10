@@ -43,14 +43,15 @@ You will create a developer app: a registration that lets Posta post for you. It
 6. Check the overview and click **Go to dashboard**.
 7. Open the Instagram use case and click **Add** next to `instagram_business_basic` and `instagram_business_content_publish`. <!-- unverified label: they may already be added -->
 8. Only if you turn on **Also post thread replies as comments** in Posta: click **Add** next to `instagram_business_manage_comments` too. Posta uses it to post comments under your post. Leave this step out if you won't post comments: Posta then does not ask for it.
-9. In the left menu, open **Instagram**, then **API setup with Instagram login**.
-10. In the section for generating access tokens, add your Instagram account and sign in to it when asked. <!-- unverified label -->
-11. In **3. Set up Instagram business login**, click **Set up**.
-12. In **Redirect URL**, paste `{{redirect_uri}}` exactly as Posta shows it, with the slash at the end. Unless you changed it in Posta, it is `https://posta.undivided.app/oauth/`. Click **Save**.
-13. Click **Business login settings**.
-14. Check that **OAuth Redirect URIs** contains `{{redirect_uri}}` exactly as Posta shows it. Meta may change the address, for example by adding or removing a slash at the end. If it differs, correct it, then click **Save**.
-15. On the same screen, copy the **Instagram App ID** and the **Instagram app secret**. Do not use the App ID from App settings: it is a different number.
-16. In Posta, paste both values and click the button to sign in. Your browser opens Instagram. Approve access.
+9. Only if you turn on **Also read statistics (Analytics)** in Posta: click **Add** next to `instagram_business_manage_insights` too. Posta uses it to read the account's reach, views and interactions, and the statistics of each post, on the Analytics screen. Leave this step out if you won't use Analytics: Posta then does not ask for it.
+10. In the left menu, open **Instagram**, then **API setup with Instagram login**.
+11. In the section for generating access tokens, add your Instagram account and sign in to it when asked. <!-- unverified label -->
+12. In **3. Set up Instagram business login**, click **Set up**.
+13. In **Redirect URL**, paste `{{redirect_uri}}` exactly as Posta shows it, with the slash at the end. Unless you changed it in Posta, it is `https://posta.undivided.app/oauth/`. Click **Save**.
+14. Click **Business login settings**.
+15. Check that **OAuth Redirect URIs** contains `{{redirect_uri}}` exactly as Posta shows it. Meta may change the address, for example by adding or removing a slash at the end. If it differs, correct it, then click **Save**.
+16. On the same screen, copy the **Instagram App ID** and the **Instagram app secret**. Do not use the App ID from App settings: it is a different number.
+17. In Posta, paste both values and click the button to sign in. Your browser opens Instagram. Approve access.
 
 ## Copy these into Posta
 
@@ -71,6 +72,7 @@ You will create a developer app: a registration that lets Posta post for you. It
 | Posta cannot post an image | Check your storage bucket in Posta. The image must be JPEG and reachable at a public address. |
 | Posta says to sign in again after about two months | Instagram sign-ins last 60 days unless Posta refreshes them. Sign in again from Posta. |
 | "access_denied" | You cancelled the Instagram screen. Start again and approve. |
+| Analytics says statistics need one more permission | The channel was connected without "Also read statistics (Analytics)". Add `instagram_business_manage_insights` to your app, then reconnect the channel in Posta with that choice turned on. |
 
 ## Sources
 

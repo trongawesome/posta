@@ -215,3 +215,32 @@ MCP: `list_channels` entries gain `timeSlots` (`"HH:MM"`), `platformName` when r
 CLI: `posta channels rename <id> <name> | --reset`, `posta channels picture <id> <file> | --reset`, `posta channels slots <id> [HH:MM ...] [--reset | --clear]`, `posta channels group <id> <name> | --none`, `posta channels next-slot [--channel <id> ...]`, `posta groups list | rename <id> <name> | delete <id>`.
 
 Desktop: a "…" menu on each channel (rename, reset name, change or reset picture, edit time slots, group); channels listed by group, with a Groups section to rename or delete groups; a group picker at the top of the sidebar that narrows the sidebar, calendar and the composer's channel picker (kept in `localStorage` as `posta.groupFilter`); free time slots in the calendar's week view with the channels' pictures (click one to compose there with those channels); "Next free slot" beside the composer's date. `ComposerRequest.channelIds` starts the composer with given channels.
+
+## Additions 0.8: analytics
+
+All additive; existing calls and JSON keep their shape. Nothing new in the database.
+
+Types (`posta_core::analytics`, camelCase JSON):
+
+- `AnalyticsPoint {date, total}`, `Aggregation` (`sum` | `average` | `latest`), `AnalyticsBreakdown {label, parts: [{label, total, percent?}]}`, `PreviousPeriod {total, from, to}`.
+- `AnalyticsMetric {label, data: [AnalyticsPoint], aggregation, percent, breakdowns, total, previous?}`: `total` is the period's sum, average or latest value, as Postiz `withPeriodTotals`; `previous` only when the platform gives the period before.
+- `AnalyticsStatus`: `ok` | `notAvailable` | `needsPermission` | `needsReconnect` | `tryLater`. `PermissionHint {option, label, permissions}` names the sign-in choice and the permissions to add.
+- `ChannelAnalytics {channelId, provider, days, status, reason?, permission?, metrics, from, to, fetchedAt, comparesPrevious}` and `PostAnalytics {postId, channelId, provider, status, reason?, permission?, metrics, fetchedAt}`.
+- `AnalyticsSupport {days, previousPeriod, posts, permissions, option}`; `ProviderInfo.analytics: AnalyticsSupport | absent`.
+
+Core (`Posta`):
+
+- `channel_analytics(channel_id, days, refresh) -> ChannelAnalytics` and `post_analytics(post_id, refresh) -> PostAnalytics`. Only a channel or post that does not exist, or a `days` the platform does not offer, is an error (`invalid`); everything else is a status with a `reason`. Answers are kept in memory for an hour unless `refresh`. A post that is not published, a thread reply, or a post with no platform id answers `notAvailable`.
+- `forget_analytics(channel_id)`: drops the kept answers; called when a channel is reconnected.
+- `Provider::analytics()` (default `None`), `Provider::analytics_missing(secrets, needed)` (default: the permissions missing from `grantedScopes`), `Provider::channel_analytics(ctx, secrets, days, offset)` and `Provider::post_analytics(ctx, secrets, release)` (default: not available). Existing providers compile unchanged.
+- Statistics requests use `HttpClient::send_once` (0.6): one request, no retries, so a rate limit answers "try later" instead of waiting.
+
+Tauri commands added: `channel_analytics {channelId, days, refresh?}`, `post_analytics {postId, refresh?}`.
+
+MCP: `get_channel_analytics {channelId, days?: 7, refresh?}` and `get_post_analytics {id, refresh?}`, both read only. `list_platforms` shows `analyticsDays` and `postAnalytics` where a platform has statistics.
+
+CLI: `posta analytics channel <id> [--days 7] [--refresh]` and `posta analytics post <id> [--refresh]`, with `--json` as elsewhere.
+
+Sign-in choice `analytics` ("Also read statistics (Analytics)") on `facebook`, `instagram`, `instagram-facebook` and `tiktok`; guide steps for it carry `"option": "analytics"` in `docs/guides/steps.json`.
+
+Desktop: the Analytics screen, and a Statistics entry on a published first post in the composer, open the post statistics dialog. The route `#/channels/add/<provider>/<channel id>/with/<choice,...>` opens the sign-in screen with those sign-in choices turned on (the Analytics screen's Reconnect button uses it with `analytics`). A dialog opened over another (`Modal`) now takes Escape and Tab only while it is on top.

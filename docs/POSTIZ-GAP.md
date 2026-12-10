@@ -64,9 +64,9 @@ Version 1 scope, decided 2026-12-10: everything that works locally or with a key
 
 | Feature | Status | Size | Notes |
 |---|---|---|---|
-| Channel analytics page | Building | Large | First for Facebook, Instagram and TikTok; often needs an extra permission |
-| Per-post statistics | Building | Medium | |
-| Analytics for X, LinkedIn, Threads, Bluesky, Mastodon | Queued | Medium | After the mention picker lands, which edits the same files |
+| Channel analytics page | Done | Large | Facebook Pages, Instagram (both sign-in methods) and TikTok. Each needs a statistics permission, an optional sign-in choice "Also read statistics (Analytics)", off by default. Tested against stand-in servers only: nothing has run against a real account yet |
+| Per-post statistics | Done | Medium | Same platforms, opened from the Analytics screen's list of published posts or from a published post in the composer. Tested against stand-in servers only: nothing has run against a real account yet |
+| Analytics for X, LinkedIn, Threads, Bluesky, Mastodon | Queued | Medium | The mention picker has landed, so these files are free |
 
 ## Automation and integrations
 
@@ -78,7 +78,7 @@ Version 1 scope, decided 2026-12-10: everything that works locally or with a key
 | Outgoing webhooks on publish | Building | Small | |
 | Local HTTP API | Building | Medium | Loopback only |
 | Open Posta in a browser (local web access) | Later | Medium | User decision 2026-12-10: native app first |
-| More MCP tools (analytics, upload from URL, connect channel) | Building | Small | |
+| More MCP tools (analytics, upload from URL, connect channel) | Building | Small | Analytics part built: `get_channel_analytics`, `get_post_analytics` (read only) |
 | Upload media from a URL | Building | Small | |
 | Media search by file name | Building | Small | |
 

@@ -11,11 +11,11 @@ use std::collections::HashMap;
 
 use chrono::{DateTime, Utc};
 use posta_core::{
-    AppCredentialStatus, BucketConfig, Channel, ChannelCheck, ChannelRemoval, ConnectOutcome,
-    ConnectStart, CopyPost, Fields, LateAction, Media, MentionSearch, NewPost, Post, PostFamily,
-    PostPatch, PostSet, PostSetInput, PostStatus, Posta, ProviderInfo, Repeat, SchedulerStatus,
-    SendFrom, Series, SeriesChange, SeriesCreated, SeriesPatch, Signature, SignatureInput, Tag,
-    TagInput, Template, TemplateInput, ThreadEdit,
+    AppCredentialStatus, BucketConfig, Channel, ChannelAnalytics, ChannelCheck, ChannelRemoval,
+    ConnectOutcome, ConnectStart, CopyPost, Fields, LateAction, Media, MentionSearch, NewPost,
+    Post, PostAnalytics, PostFamily, PostPatch, PostSet, PostSetInput, PostStatus, Posta,
+    ProviderInfo, Repeat, SchedulerStatus, SendFrom, Series, SeriesChange, SeriesCreated,
+    SeriesPatch, Signature, SignatureInput, Tag, TagInput, Template, TemplateInput, ThreadEdit,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -168,6 +168,26 @@ pub struct SaveThreadArgs {
 pub struct SignInPageArgs {
     #[serde(default)]
     pub url: Option<String>,
+}
+
+/// `channel_analytics`: one of the provider's `analytics.days`. `refresh`
+/// asks the platform again instead of using the hour-old answer.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChannelAnalyticsArgs {
+    pub channel_id: String,
+    pub days: u32,
+    #[serde(default)]
+    pub refresh: bool,
+}
+
+/// `post_analytics`.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PostAnalyticsArgs {
+    pub post_id: String,
+    #[serde(default)]
+    pub refresh: bool,
 }
 
 /// `create_series`: the first occurrence (scheduled, with `publishAt`), how
@@ -504,6 +524,24 @@ pub mod ops {
             .map_err(message)
     }
 
+    /// A channel's statistics (`Posta::channel_analytics`); platforms
+    /// without them answer `notAvailable`, not an error.
+    pub async fn channel_analytics(
+        p: &Posta,
+        a: ChannelAnalyticsArgs,
+    ) -> CmdResult<ChannelAnalytics> {
+        p.channel_analytics(&a.channel_id, a.days, a.refresh)
+            .await
+            .map_err(message)
+    }
+
+    /// One published post's statistics (`Posta::post_analytics`).
+    pub async fn post_analytics(p: &Posta, a: PostAnalyticsArgs) -> CmdResult<PostAnalytics> {
+        p.post_analytics(&a.post_id, a.refresh)
+            .await
+            .map_err(message)
+    }
+
     pub async fn create_series(p: &Posta, a: CreateSeriesArgs) -> CmdResult<SeriesCreated> {
         p.create_series(a.post, a.repeat, a.tags)
             .await
@@ -829,6 +867,22 @@ pub async fn set_sign_in_page_url(
     args: SignInPageArgs,
 ) -> CmdResult<Option<String>> {
     ops::set_sign_in_page_url(&posta, args).await
+}
+
+#[tauri::command]
+pub async fn channel_analytics(
+    posta: State<'_, Posta>,
+    args: ChannelAnalyticsArgs,
+) -> CmdResult<ChannelAnalytics> {
+    ops::channel_analytics(&posta, args).await
+}
+
+#[tauri::command]
+pub async fn post_analytics(
+    posta: State<'_, Posta>,
+    args: PostAnalyticsArgs,
+) -> CmdResult<PostAnalytics> {
+    ops::post_analytics(&posta, args).await
 }
 
 #[tauri::command]
