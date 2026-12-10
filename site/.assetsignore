@@ -1,0 +1,7 @@
+README.md
+cloudflare.config.ts
+wrangler.config.ts
+.assetsignore
+.wrangler
+.cloudflare
+node_modules
