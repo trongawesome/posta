@@ -779,10 +779,50 @@ async fn run(cli: Cli) -> Result<()> {
             }
             ChannelsCmd::Org(cmd) => org::run_org(&posta, &out, cmd).await?,
             ChannelsCmd::Remove { id } => {
-                posta.remove_channel(&id).await?;
-                out.print(&serde_json::json!({ "removed": id }), || {
-                    format!("Removed {id}")
-                })?;
+                // The same removal as the app's: the platform is asked to
+                // end Posta's access where it documents a way.
+                let ch = posta.get_channel(&id).await?;
+                let platform = posta
+                    .providers()
+                    .await
+                    .into_iter()
+                    .find(|p| p.id == ch.provider)
+                    .map(|p| p.name)
+                    .unwrap_or_else(|| ch.provider.clone());
+                let r = posta.remove_channel(&id).await?;
+                let not_revoked = r.revoke_supported && !r.revoked;
+                if not_revoked {
+                    // Also in JSON mode: on stderr, so scripts see it too.
+                    eprintln!(
+                        "Warning: {platform} did not confirm that Posta's access to {} was ended{}. \
+                         Remove Posta in the account's settings on {platform}.",
+                        ch.name,
+                        r.revoke_error
+                            .as_deref()
+                            .map(|e| format!(" ({})", e.trim_end_matches('.')))
+                            .unwrap_or_default()
+                    );
+                }
+                out.print(
+                    &serde_json::json!({
+                        "removed": id,
+                        "revokeSupported": r.revoke_supported,
+                        "revoked": r.revoked,
+                        "revokeError": r.revoke_error,
+                    }),
+                    || {
+                        if r.revoked {
+                            format!("Removed {id}; {platform} ended Posta's access")
+                        } else if not_revoked {
+                            format!("Removed {id} from Posta")
+                        } else {
+                            format!(
+                                "Removed {id}. {platform} has no way for Posta to end its access: \
+                                 remove Posta in the account's settings on {platform}."
+                            )
+                        }
+                    },
+                )?;
             }
         },
         Cmd::Post(p) => match p {

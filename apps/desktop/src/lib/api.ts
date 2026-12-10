@@ -140,7 +140,9 @@ export const platformPosts = (id: string, opts: { goAhead?: boolean; refresh?: b
 /** Records the post as the one already on the platform (nothing is sent). Ask the person first. */
 export const linkPlatformPost = (id: string, remoteId: string): Promise<Post> => call("link_platform_post", { id, remoteId });
 /** "It did not go out": a needs_review post back to a draft. */
-export const markNotPublished = (id: string): Promise<Post> => call("mark_not_published", { id, status: "draft", publishAt: null });
+/** A post waiting for review that did not go out: back to a draft, or scheduled again at `at`. */
+export const markNotPublished = (id: string, at: Date | null = null): Promise<Post> =>
+  call("mark_not_published", { id, status: at ? "scheduled" : "draft", publishAt: at ? at.toISOString() : null });
 /** Changes the text of a published post on the platform (sent once). Ask the person first. */
 export const editLivePost = (id: string, content: string): Promise<Post> => call("edit_live_post", { id, content });
 

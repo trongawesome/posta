@@ -25,6 +25,7 @@ import { ShortenLinksOption, linksIn } from "../components/LinkOptions";
 import { SHORTEN_SETTING } from "../lib/composerTypes";
 import { PostPlugs, PostPlugsStatus } from "../components/PostPlugs";
 import { EditLivePost, PlatformPostsPanel } from "../components/PlatformPosts";
+import { shortWhen } from "../components/MovePost";
 import type { Editor } from "@tiptap/react";
 
 const SHARED = "__shared__";
@@ -458,7 +459,15 @@ export function Composer({ request, onClose, onOpen }: { request: ComposerReques
 
   /** After linking, "did not go out" or a live edit: the post changed elsewhere. */
   const platformChanged = (p: Post) => {
-    toast(p.status === "published" ? (existing?.status === "published" ? t("platformPosts.toast.edited") : t("platformPosts.toast.linked")) : t("platformPosts.toast.notSent"));
+    toast(
+      p.status === "published"
+        ? existing?.status === "published"
+          ? t("platformPosts.toast.edited")
+          : t("platformPosts.toast.linked")
+        : p.status === "scheduled" && p.publishAt
+          ? t("platformPosts.toast.scheduledAgain", { when: shortWhen(new Date(p.publishAt)) })
+          : t("platformPosts.toast.notSent"),
+    );
     postsChanged();
     onClose();
   };

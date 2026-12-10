@@ -1,7 +1,8 @@
 // Posts on the platform (core 0.18): finding a post that went out without
 // Posta knowing, linking it, "it did not go out", and changing the text of
-// a live post where the platform allows it. Nothing here publishes: linking
-// and "did not go out" only change Posta's record; a live edit changes the
+// a live post where the platform allows it. Nothing here publishes at once:
+// linking and "did not go out" only change Posta's record (back to a draft,
+// or scheduled again for a time the person picks); a live edit changes the
 // existing post once. Each of those asks the person first.
 
 import { useCallback, useEffect, useState } from "react";
@@ -11,8 +12,9 @@ import { formatDate } from "../i18n/format";
 import * as api from "../lib/api";
 import { useStore } from "../lib/store";
 import { plainToHtml, previewText } from "../lib/text";
-import { zoned } from "../lib/zone";
+import { nowZoned, zoned } from "../lib/zone";
 import type { PlatformPost, PlatformPostList, Post } from "../lib/types";
+import { MoveDialog, shortWhen } from "./MovePost";
 import { Button, ErrorNote, Modal, ModalHeader, Spinner } from "./ui";
 
 /** The platform's name and what it allows, for a post's channel. */
@@ -40,6 +42,9 @@ export function PlatformPostsPanel({ post, onChanged }: { post: Post; onChanged:
   const [open, setOpen] = useState(review && !paid);
   const [confirming, setConfirming] = useState<string | null>(null);
   const [notSent, setNotSent] = useState(false);
+  /** "Schedule it again": picking the time, then the time picked (to confirm). */
+  const [picking, setPicking] = useState(false);
+  const [again, setAgain] = useState<Date | null>(null);
   const [busy, setBusy] = useState(false);
   const [declined, setDeclined] = useState(false);
 
@@ -75,16 +80,18 @@ export function PlatformPostsPanel({ post, onChanged }: { post: Post; onChanged:
     }
   };
 
-  const markNotSent = async () => {
+  /** Back to a draft (`at` null) or scheduled again at `at`. */
+  const markNotSent = async (at: Date | null) => {
     setBusy(true);
     setError(null);
     try {
-      onChanged(await api.markNotPublished(post.id));
+      onChanged(await api.markNotPublished(post.id, at));
     } catch (e) {
       setError(errorText(e));
     } finally {
       setBusy(false);
       setNotSent(false);
+      setAgain(null);
     }
   };
 
@@ -116,13 +123,40 @@ export function PlatformPostsPanel({ post, onChanged }: { post: Post; onChanged:
         )}
       </div>
 
-      {notSent && (
+      {notSent && !again && (
         <ConfirmRow
-          text={t("platformPosts.notSentConfirm")}
+          text={t("platformPosts.notSentChoose")}
           confirmLabel={t("platformPosts.notSentYes")}
           busy={busy}
-          onConfirm={() => void markNotSent()}
+          onConfirm={() => void markNotSent(null)}
           onCancel={() => setNotSent(false)}
+          other={{ label: t("platformPosts.scheduleAgain"), onClick: () => setPicking(true) }}
+        />
+      )}
+
+      {again && (
+        <ConfirmRow
+          text={t("platformPosts.scheduleConfirm", { platform: name, when: shortWhen(again) })}
+          confirmLabel={t("platformPosts.scheduleYes")}
+          busy={busy}
+          onConfirm={() => void markNotSent(again)}
+          onCancel={() => setAgain(null)}
+        />
+      )}
+
+      {picking && (
+        <MoveDialog
+          post={post}
+          title={t("platformPosts.scheduleTitle")}
+          submitLabel={t("platformPosts.scheduleNext")}
+          hint={t("platformPosts.scheduleHint", { platform: name })}
+          start={new Date(Math.ceil((nowZoned().getTime() + 15 * 60_000) / 300_000) * 300_000)}
+          future
+          onClose={() => setPicking(false)}
+          onMove={async (at) => {
+            setAgain(at);
+            return true;
+          }}
         />
       )}
 
@@ -223,14 +257,34 @@ function RemoteRow({ post }: { post: PlatformPost }) {
   );
 }
 
-function ConfirmRow({ text, confirmLabel, busy, onConfirm, onCancel }: { text: string; confirmLabel: string; busy: boolean; onConfirm: () => void; onCancel: () => void }) {
+function ConfirmRow({
+  text,
+  confirmLabel,
+  busy,
+  onConfirm,
+  onCancel,
+  other,
+}: {
+  text: string;
+  confirmLabel: string;
+  busy: boolean;
+  onConfirm: () => void;
+  onCancel: () => void;
+  /** A second choice beside the first (not a confirmation of its own). */
+  other?: { label: string; onClick: () => void };
+}) {
   return (
     <div className="flex flex-col gap-2 rounded-[6px] bg-subtle p-2" role="group">
       <p className="text-[12px] text-ink-soft">{text}</p>
-      <div className="flex gap-2">
+      <div className="flex flex-wrap gap-2">
         <Button size="sm" variant="primary" onClick={onConfirm} busy={busy}>
           {confirmLabel}
         </Button>
+        {other && (
+          <Button size="sm" onClick={other.onClick} disabled={busy}>
+            {other.label}
+          </Button>
+        )}
         <Button size="sm" variant="ghost" onClick={onCancel} disabled={busy}>
           {t("common.cancel")}
         </Button>

@@ -481,12 +481,12 @@ fn secret(s: &Secrets, key: &str) -> Result<String, ProviderError> {
         .ok_or_else(|| ProviderError::Disconnected(format!("stored sign-in is missing `{key}`")))
 }
 
-fn normalize_instance(s: &str) -> String {
-    let s = s.trim().trim_end_matches('/');
-    if s.starts_with("http://") || s.starts_with("https://") {
-        s.to_string()
-    } else {
-        format!("https://{s}")
+/// `check_server_address`'s words as a sentence of their own.
+fn capitalized(s: &str) -> String {
+    let mut c = s.chars();
+    match c.next() {
+        Some(f) => f.to_uppercase().chain(c).collect(),
+        None => String::new(),
     }
 }
 
@@ -709,16 +709,42 @@ impl Provider for Mastodon {
         Ok(())
     }
 
+    /// A pasted access token. The address is checked like the sign-in's
+    /// ([`check_server_address`]) and the token tried through the same
+    /// network guard (public addresses only, no redirects), so a typed
+    /// address can't make Posta reach this computer or the local network.
     async fn connect(&self, fields: &Fields) -> Result<Connected, ProviderError> {
-        let base = normalize_instance(field(fields, "instanceUrl")?);
-        let token = field(fields, "accessToken")?.to_string();
-        let url = format!("{base}/api/v1/accounts/verify_credentials");
-        let v: Value = self
-            .http
-            .send_json(Effect::Safe, classify_connect, |c| {
-                c.get(&url).bearer_auth(&token)
-            })
+        let base = check_server_address(field(fields, "instanceUrl")?, self.allow_local)
+            .map_err(|m| ProviderError::BadBody(capitalized(&m)))?;
+        let token = field(fields, "accessToken")?.trim().to_string();
+        let r = self
+            .guarded(
+                Method::GET,
+                &format!("{base}/api/v1/accounts/verify_credentials"),
+                &[("Authorization", format!("Bearer {token}"))],
+                None,
+            )
             .await?;
+        let body = String::from_utf8_lossy(&r.body);
+        if !(200..300).contains(&r.status) {
+            return Err(ProviderError::BadBody(
+                match classify_connect(&body, r.status) {
+                    Some(
+                        Classified::BadBody(m)
+                        | Classified::Disconnect(m)
+                        | Classified::Retry(m)
+                        | Classified::Unclear(m)
+                        | Classified::RefreshToken(m),
+                    ) => m,
+                    None => format!(
+                        "{} did not accept the access token ({})",
+                        host_of(&base),
+                        answer_detail(&r.body, r.status)
+                    ),
+                },
+            ));
+        }
+        let v: Value = serde_json::from_slice(&r.body).unwrap_or(Value::Null);
         let account = account_details(&base, &v)?;
         let mut secrets = Secrets::new();
         secrets.insert("instanceUrl".into(), json!(base));
@@ -1132,6 +1158,30 @@ mod tests {
         Mastodon::new(HttpClient::new(std::sync::Arc::new(
             RecordingSleeper::new(),
         )))
+    }
+
+    /// A pasted token is checked like the sign-in: addresses of this
+    /// computer, the local network, IP literals, other schemes, ports and
+    /// paths are refused before anything is sent.
+    #[tokio::test]
+    async fn a_pasted_token_follows_the_sign_in_address_rules() {
+        let m = mastodon();
+        for (addr, says) in [
+            ("http://mastodon.social", "https://"),
+            ("https://127.0.0.1", "IP address"),
+            ("https://10.0.0.5", "IP address"),
+            ("localhost", "this computer"),
+            ("https://nas.local", "this computer"),
+            ("https://mastodon.social:8443", "port"),
+            ("https://mastodon.social/@me", "path"),
+            ("https://user:pw@mastodon.social", "user name"),
+        ] {
+            let mut f = Fields::new();
+            f.insert("instanceUrl".into(), json!(addr));
+            f.insert("accessToken".into(), json!("tok"));
+            let e = m.connect(&f).await.err().unwrap().to_string();
+            assert!(e.contains(says), "{addr}: {e}");
+        }
     }
 
     /// The network guard: a sign-in request to this computer or a private,

@@ -152,14 +152,37 @@ export function PostMenu({ post, onOpen, onMove, className = "" }: { post: Post;
   );
 }
 
-/** Pick a new date and time for a post; the keyboard way to do what dragging does. */
-export function MoveDialog({ post, onClose, onMove }: { post: Post; onClose: () => void; onMove: (at: Date) => Promise<boolean> }) {
-  const start = post.publishAt ? zoned(post.publishAt) : nowZoned();
+/**
+ * Pick a new date and time for a post; the keyboard way to do what dragging
+ * does. Also used to pick the time of a post scheduled again (`title`,
+ * `submitLabel`, `hint`, `start`, `future` change the wording, the time it
+ * starts from, and refuse a past time whatever the post's status).
+ */
+export function MoveDialog({
+  post,
+  onClose,
+  onMove,
+  title = t("movePost.title"),
+  submitLabel = t("movePost.move"),
+  hint,
+  start: from,
+  future = false,
+}: {
+  post: Post;
+  onClose: () => void;
+  onMove: (at: Date) => Promise<boolean>;
+  title?: string;
+  submitLabel?: string;
+  hint?: string;
+  start?: Date;
+  future?: boolean;
+}) {
+  const start = from ?? (post.publishAt ? zoned(post.publishAt) : nowZoned());
   const [value, setValue] = useState(start);
   const [busy, setBusy] = useState(false);
   const dateId = useId();
   const timeId = useId();
-  const past = post.status === "scheduled" && unzoned(value).getTime() < Date.now();
+  const past = (future || post.status === "scheduled") && unzoned(value).getTime() < Date.now();
   const cls = `h-9 rounded-[8px] border bg-surface px-2.5 text-[13px] outline-none focus:border-ink ${past ? "border-st-failed" : "border-line-strong"}`;
   const submit = async () => {
     if (past) return;
@@ -169,8 +192,8 @@ export function MoveDialog({ post, onClose, onMove }: { post: Post; onClose: () 
     if (ok) onClose();
   };
   return (
-    <Modal label={t("movePost.title")} onClose={onClose} className="w-[420px]">
-      <ModalHeader title={t("movePost.title")} onClose={onClose} />
+    <Modal label={title} onClose={onClose} className="w-[420px]">
+      <ModalHeader title={title} onClose={onClose} />
       <form
         className="flex flex-col gap-4 px-4 py-4"
         onSubmit={(e) => {
@@ -224,14 +247,14 @@ export function MoveDialog({ post, onClose, onMove }: { post: Post; onClose: () 
           </p>
         ) : (
           <p className="text-[12px] text-muted">
-            {post.status === "draft" ? t("movePost.staysDraft") : t("movePost.sentThen")}
+            {hint ?? (post.status === "draft" ? t("movePost.staysDraft") : t("movePost.sentThen"))}
             {post.seriesId ? ` ${t("movePost.leavesSeries")}` : ""}
           </p>
         )}
         <div className="flex justify-end gap-2">
           <Button onClick={onClose}>{t("common.cancel")}</Button>
           <Button type="submit" variant="primary" busy={busy} disabled={past}>
-            {t("movePost.move")}
+            {submitLabel}
           </Button>
         </div>
       </form>

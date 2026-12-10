@@ -39,7 +39,9 @@ async fn server() -> MockServer {
 
 fn posta(dir: &std::path::Path, http: HttpClient) -> Posta {
     let mut registry = ProviderRegistry::new();
-    registry.register(Arc::new(Mastodon::new(http)));
+    registry.register(Arc::new(
+        Mastodon::new(http).allow_local_servers_for_tests(),
+    ));
     Posta::open_with(
         dir,
         PostaOptions {

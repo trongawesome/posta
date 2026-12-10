@@ -490,10 +490,12 @@ impl Posta {
     }
 
     /// Removes the channel, its credentials and all its posts. Where the
-    /// platform documents a way, Posta first asks it to end Posta's access
-    /// (best effort; see `disconnect_channel` for the outcome).
-    pub async fn remove_channel(&self, id: &str) -> Result<()> {
-        self.disconnect_channel(id).await.map(|_| ())
+    /// platform documents a way, Posta first asks it to end Posta's access;
+    /// that is best effort, and the result says whether it worked (the
+    /// channel is removed either way). The one removal path: the app, the
+    /// CLI and `disconnect_channel` all come here.
+    pub async fn remove_channel(&self, id: &str) -> Result<ChannelRemoval> {
+        self.disconnect_channel(id).await
     }
 
     /// Enables or disables a channel (a disabled channel's posts fail instead

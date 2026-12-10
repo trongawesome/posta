@@ -365,7 +365,7 @@ pub mod ops {
     }
 
     pub async fn remove_channel(p: &Posta, a: IdArgs) -> CmdResult<()> {
-        p.remove_channel(&a.id).await.map_err(message)
+        p.remove_channel(&a.id).await.map(drop).map_err(message)
     }
 
     pub async fn create_post(p: &Posta, a: NewPost) -> CmdResult<Vec<Post>> {

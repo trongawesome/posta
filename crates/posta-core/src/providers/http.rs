@@ -13,8 +13,10 @@
 //! * Anything else: `BadBody` with the provider's message or the platform's.
 //!
 //! Requests that create something ([`Effect::Publish`],
-//! [`Effect::PublishDeduplicated`]) are never sent again when the first one
-//! may have been acted on (`docs/CONTRACT.md`, "Publish at most once"):
+//! [`Effect::PublishDeduplicated`]) or change something already live
+//! ([`Effect::Edit`]: the text of a published post) are never sent again
+//! when the first one may have been acted on (`docs/CONTRACT.md`, "Publish
+//! at most once"):
 //!
 //! * Any 5xx answer is `Unknown`: a server or gateway error says nothing
 //!   about whether the post was created before it.
