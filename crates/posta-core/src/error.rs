@@ -57,6 +57,11 @@ pub const NEWER_DATA_MESSAGE: &str =
     "This data was last opened by a newer version of Posta. Update Posta to continue.";
 
 impl Error {
+    /// The database stayed locked by another program past the busy timeout.
+    pub fn is_busy(&self) -> bool {
+        matches!(self, Error::Db(e) if crate::db::is_busy(e))
+    }
+
     /// Stable kind of the error: `not_found`, `invalid`, `provider`,
     /// `database`, `file`, `keychain`, `data`, `media_host_required`,
     /// `connect`, `sign_in_page_missing`, `newer_version`. Provider errors report the provider kind instead

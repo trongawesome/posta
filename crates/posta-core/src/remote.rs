@@ -568,7 +568,7 @@ impl Posta {
         let published_at = remote.created_at.map(ts).unwrap_or_else(|| now.clone());
         let release = remote.release();
         let changed = self.db(|c| {
-            let tx = c.unchecked_transaction()?;
+            let tx = crate::db::write_tx(c)?;
             // Only a post nobody is sending, in the state it was checked
             // in: a send that started meanwhile keeps its claim.
             let n = tx.execute(
@@ -921,7 +921,7 @@ impl Posta {
             .map(|p| p.info().name)
             .unwrap_or_else(|| "The platform".into());
         self.db(|c| {
-            let tx = c.unchecked_transaction()?;
+            let tx = crate::db::write_tx(c)?;
             match &new_release {
                 Some(r) => {
                     // Only over the provisional id it was asked for: a

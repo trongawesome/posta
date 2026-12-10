@@ -104,7 +104,7 @@ impl Posta {
         let now = self.now();
         let keep: HashSet<&str> = items.iter().filter_map(|t| t.id.as_deref()).collect();
         self.db(|c| {
-            let tx = c.unchecked_transaction()?;
+            let tx = crate::db::write_tx(c)?;
             // Hang every kept reply on the first post, so deleting the
             // others can't cascade into them.
             for id in &keep {

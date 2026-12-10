@@ -686,7 +686,7 @@ async fn one_image_is_uploaded_then_posted_after_a_grace_check() {
     let ch = e.connect().await;
     let m = e.image("a").await;
     // No public setter for alt text yet: set it in the database.
-    rusqlite::Connection::open(e.dir.path().join("posta.db"))
+    posta_core::db::open(&e.dir.path().join("posta.db"))
         .unwrap()
         .execute("UPDATE media SET alt = 'a red square' WHERE id = ?1", [&m])
         .unwrap();

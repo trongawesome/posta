@@ -2,6 +2,7 @@
 //! `schema_migrations` table (see [`migrate`]).
 
 use std::path::Path;
+use std::time::Duration;
 
 use chrono::{DateTime, SecondsFormat, Utc};
 use rusqlite::{Connection, OptionalExtension, Row, params};
@@ -284,10 +285,22 @@ CREATE TABLE IF NOT EXISTS short_links (
 );
 "#;
 
+/// How long a statement waits for another program's write lock before
+/// SQLite answers "database is locked".
+pub const BUSY_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// Opens the database the way every connection to it must be opened: the
+/// only place a connection is made (the app, `posta`, the MCP server and
+/// the local API all go through [`crate::Posta::open`]). Several programs
+/// use the same file at once, so: WAL (readers never wait for the writer),
+/// [`BUSY_TIMEOUT`], `synchronous = FULL` (a committed result, such as a
+/// sent post's address, survives a power cut), foreign keys, and the SQL
+/// functions. Transactions that write start with [`write_tx`].
+#[allow(clippy::disallowed_methods)] // the one place a connection is opened
 pub fn open(path: &Path) -> Result<Connection> {
     let conn = Connection::open(path)?;
     register_functions(&conn)?;
-    conn.busy_timeout(std::time::Duration::from_secs(10))?;
+    conn.busy_timeout(BUSY_TIMEOUT)?;
     // SQLite answers "busy" without waiting in a few cases (switching a new
     // file to WAL while another program does the same, WAL recovery), so
     // the setup is tried again for a while; `migrate` rolls back on error.
@@ -295,6 +308,7 @@ pub fn open(path: &Path) -> Result<Connection> {
     loop {
         let setup = (|| -> Result<()> {
             conn.pragma_update(None, "journal_mode", "WAL")?;
+            conn.pragma_update(None, "synchronous", "FULL")?;
             conn.pragma_update(None, "foreign_keys", "ON")?;
             migrate(&conn)
         })();
@@ -307,7 +321,87 @@ pub fn open(path: &Path) -> Result<Connection> {
     }
 }
 
-fn is_busy(e: &rusqlite::Error) -> bool {
+/// Starts a transaction that writes: `BEGIN IMMEDIATE`, which takes the
+/// write lock at once (waiting up to [`BUSY_TIMEOUT`] for another program's
+/// write to end).
+///
+/// Every transaction in Posta starts here; the others are not allowed
+/// (`clippy.toml`, and the test `tests/write_tx_rule.rs`). A deferred
+/// transaction (`unchecked_transaction`, `transaction`, plain `BEGIN`) that
+/// reads before it writes cannot wait: when another program commits after
+/// its read, SQLite refuses its first write at once with "database is
+/// locked" (the snapshot it read is out of date), whatever the busy
+/// timeout. That lost the result of a sent post. A transaction that only
+/// reads needs none: each statement reads a consistent snapshot by itself.
+#[allow(clippy::disallowed_methods)] // the one place a transaction starts
+pub fn write_tx(conn: &Connection) -> rusqlite::Result<rusqlite::Transaction<'_>> {
+    rusqlite::Transaction::new_unchecked(conn, rusqlite::TransactionBehavior::Immediate) // write-tx-rule: the helper
+}
+
+/// The waits between tries of a write that records what was already done
+/// outside (see [`retry_busy`]): each try itself waits up to
+/// [`BUSY_TIMEOUT`], so the last one ends about 45 seconds after the first.
+pub(crate) const RECORD_RETRY_WAITS: [Duration; 3] = [
+    Duration::from_millis(250),
+    Duration::from_secs(1),
+    Duration::from_secs(4),
+];
+
+/// Runs `f` and, while it fails because the database stays locked (another
+/// program held the write lock longer than [`BUSY_TIMEOUT`]), runs it again
+/// after each of `waits`. `on_busy(n, error)` is called before the `n`th
+/// wait (from 0). `f` must be safe to run again after a busy error: a
+/// statement or a [`write_tx`] transaction that hit one changed nothing.
+pub(crate) fn retry_busy<T>(
+    waits: &[Duration],
+    mut f: impl FnMut() -> Result<T>,
+    mut on_busy: impl FnMut(usize, &Error),
+) -> Result<T> {
+    let mut n = 0;
+    loop {
+        match f() {
+            Err(e) if e.is_busy() && n < waits.len() => {
+                on_busy(n, &e);
+                std::thread::sleep(waits[n]);
+                n += 1;
+            }
+            other => return other,
+        }
+    }
+}
+
+/// A test's hook (see [`test_point`]).
+#[cfg(test)]
+pub(crate) type TestHook = Box<dyn FnMut(&str)>;
+
+#[cfg(test)]
+thread_local! {
+    static TEST_POINT: std::cell::RefCell<Option<TestHook>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// Unit tests only: runs the hook set with [`set_test_point`] on this
+/// thread, so a test can act at a given step of a transaction (another
+/// connection committing between a read and a write).
+#[cfg(test)]
+pub(crate) fn test_point(point: &str) {
+    TEST_POINT.with(|h| {
+        if let Some(f) = h.borrow_mut().as_mut() {
+            f(point)
+        }
+    })
+}
+
+#[cfg(not(test))]
+#[inline(always)]
+pub(crate) fn test_point(_: &str) {}
+
+#[cfg(test)]
+pub(crate) fn set_test_point(f: Option<TestHook>) {
+    TEST_POINT.with(|h| *h.borrow_mut() = f);
+}
+
+pub(crate) fn is_busy(e: &rusqlite::Error) -> bool {
     matches!(
         e.sqlite_error_code(),
         Some(rusqlite::ErrorCode::DatabaseBusy | rusqlite::ErrorCode::DatabaseLocked)
@@ -750,6 +844,111 @@ pub fn set_setting(conn: &Connection, key: &str, value: &str) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Two programs on one database: `a` reads, `b` commits a write, then
+    /// `a` writes in the same transaction. `deferred` picks the kind `a`
+    /// starts.
+    fn read_then_write(deferred: bool) -> (rusqlite::Result<usize>, rusqlite::Result<usize>) {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("t.db");
+        let a = open(&path).unwrap();
+        let b = open(&path).unwrap();
+        b.busy_timeout(Duration::ZERO).unwrap();
+        #[allow(clippy::disallowed_methods)]
+        let tx = if deferred {
+            a.unchecked_transaction().unwrap() // write-tx-rule: the fault, shown on purpose
+        } else {
+            write_tx(&a).unwrap()
+        };
+        let _: Option<String> = tx
+            .query_row("SELECT value FROM settings WHERE key = 'k'", [], |r| {
+                r.get(0)
+            })
+            .optional()
+            .unwrap();
+        let other = b.execute("INSERT INTO settings (key, value) VALUES ('b', '1')", []);
+        let mine = tx.execute("INSERT INTO settings (key, value) VALUES ('k', 'a')", []);
+        if mine.is_ok() {
+            tx.commit().unwrap();
+        }
+        (other, mine)
+    }
+
+    #[test]
+    fn a_deferred_transaction_that_read_cannot_wait_for_another_write() {
+        let started = std::time::Instant::now();
+        let (other, mine) = read_then_write(true);
+        assert!(other.is_ok());
+        let e = mine.unwrap_err();
+        assert!(is_busy(&e), "{e}");
+        // Refused at once: the busy timeout (10 s) did not apply.
+        assert!(started.elapsed() < BUSY_TIMEOUT / 2);
+    }
+
+    #[test]
+    fn write_tx_holds_the_write_lock_from_the_start() {
+        let (other, mine) = read_then_write(false);
+        // The other program has to wait (refused here: no timeout) ...
+        assert!(is_busy(&other.unwrap_err()));
+        // ... and the transaction's own write goes through.
+        assert_eq!(mine.unwrap(), 1);
+    }
+
+    #[test]
+    fn retry_busy_tries_again_until_the_lock_is_free() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("t.db");
+        let a = open(&path).unwrap();
+        let b = open(&path).unwrap();
+        b.busy_timeout(Duration::ZERO).unwrap();
+        let held = std::cell::RefCell::new(Some(write_tx(&a).unwrap()));
+        let mut busy = 0;
+        let n = retry_busy(
+            &[Duration::ZERO; 3],
+            || Ok(b.execute("INSERT INTO settings (key, value) VALUES ('k', 'v')", [])?),
+            |n, e| {
+                assert!(e.is_busy());
+                busy += 1;
+                if n == 1 {
+                    held.borrow_mut().take().unwrap().commit().unwrap();
+                }
+            },
+        )
+        .unwrap();
+        assert_eq!((n, busy), (1, 2));
+
+        // Locked for good: busy after the last wait.
+        let _held = write_tx(&a).unwrap();
+        let mut busy = 0;
+        let e = retry_busy(
+            &[Duration::ZERO; 2],
+            || Ok(b.execute("UPDATE settings SET value = 'w'", [])?),
+            |_, _| busy += 1,
+        )
+        .unwrap_err();
+        assert!(e.is_busy());
+        assert_eq!(busy, 2);
+    }
+
+    #[test]
+    fn every_connection_gets_the_same_settings() {
+        let dir = tempfile::tempdir().unwrap();
+        let c = open(&dir.path().join("t.db")).unwrap();
+        let mode: String = c
+            .query_row("PRAGMA journal_mode", [], |r| r.get(0))
+            .unwrap();
+        let sync: i64 = c.query_row("PRAGMA synchronous", [], |r| r.get(0)).unwrap();
+        let fk: i64 = c
+            .query_row("PRAGMA foreign_keys", [], |r| r.get(0))
+            .unwrap();
+        let busy: i64 = c
+            .query_row("PRAGMA busy_timeout", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(
+            (mode.as_str(), sync, fk, busy),
+            ("wal", 2, 1, BUSY_TIMEOUT.as_millis() as i64)
+        );
+    }
 
     #[test]
     fn migrations_apply_once() {

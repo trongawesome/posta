@@ -383,7 +383,7 @@ impl Posta {
         let anchor = new_anchor.unwrap_or(s.anchor);
         let stamp = ts(now);
         let (replaced, on_platform, kept_edited) = self.db(|c| {
-            let tx = c.unchecked_transaction()?;
+            let tx = crate::db::write_tx(c)?;
             let future = format!("status = 'scheduled' AND publish_at > '{}'", ts(now));
             let on_platform = occurrences(&tx, id, &format!("{future} AND handed_off = 1"))?;
             let kept = occurrences(
@@ -449,7 +449,7 @@ impl Posta {
         let s = self.series_row(id)?;
         let now = ts(self.now());
         let (replaced, on_platform, kept_edited) = self.db(|c| {
-            let tx = c.unchecked_transaction()?;
+            let tx = crate::db::write_tx(c)?;
             let on_platform = occurrences(&tx, id, "status = 'scheduled' AND handed_off = 1")?;
             let kept = occurrences(
                 &tx,

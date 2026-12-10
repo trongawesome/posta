@@ -2,6 +2,9 @@
 //! build that numbered its steps differently is repaired, a database from a
 //! newer Posta is refused, and programs opening a new database at once all
 //! succeed. Only temporary folders are used.
+// Old and broken databases are made with plain connections, without the
+// migrations `db::open` runs.
+#![allow(clippy::disallowed_methods)]
 
 use rusqlite::Connection;
 

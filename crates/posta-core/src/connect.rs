@@ -35,6 +35,12 @@ pub const DEFAULT_CONNECT_TIMEOUT: Duration = Duration::from_secs(10 * 60);
 /// Refresh this long before the stored expiry.
 pub const REFRESH_MARGIN_SECONDS: i64 = 5 * 60;
 
+/// Waits between tries of saving a renewed sign-in.
+const SECRET_SAVE_WAITS: [std::time::Duration; 2] = [
+    std::time::Duration::from_millis(250),
+    std::time::Duration::from_secs(1),
+];
+
 /// How long a refresh waits for another process refreshing the same channel.
 pub const REFRESH_FILE_LOCK_WAIT: std::time::Duration = std::time::Duration::from_secs(60);
 
@@ -720,9 +726,32 @@ impl Posta {
             }
             Err(e) => return Err(e),
         };
-        self.inner.secrets.set(channel_id, &new).map_err(|e| {
-            ProviderError::Retryable(format!("could not save the new sign-in: {e}"))
-        })?;
+        // The platform may have retired the old refresh token already, so
+        // the new sign-in is worth a few tries (a keychain that is briefly
+        // locked or busy). If it still can't be saved, nothing is sent with
+        // it: the error says so and the channel may need reconnecting.
+        let mut tries = 0;
+        loop {
+            match self.inner.secrets.set(channel_id, &new) {
+                Ok(()) => break,
+                Err(e) if tries < SECRET_SAVE_WAITS.len() => {
+                    tracing::warn!(
+                        "channel {channel_id}: saving the new sign-in failed ({e}); trying again"
+                    );
+                    tokio::time::sleep(SECRET_SAVE_WAITS[tries]).await;
+                    tries += 1;
+                }
+                Err(e) => {
+                    tracing::error!(
+                        "channel {channel_id}: the renewed sign-in could NOT be saved: {e}. \
+                         The old one may no longer work; reconnect the channel if posts fail."
+                    );
+                    return Err(ProviderError::Retryable(format!(
+                        "could not save the new sign-in: {e}"
+                    )));
+                }
+            }
+        }
         self.changed();
         Ok(new)
     }

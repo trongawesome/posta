@@ -1,0 +1,12 @@
+# Several programs write the same SQLite file at once (the app, `posta`, the
+# MCP server). Connections and transactions go through `posta_core::db`
+# only; see "Security notes" in docs/CONTRACT.md.
+disallowed-methods = [
+    { path = "rusqlite::Connection::unchecked_transaction", reason = "a deferred transaction that reads then writes fails at once with \"database is locked\" when another program commits in between: use posta_core::db::write_tx" },
+    { path = "rusqlite::Connection::transaction", reason = "deferred: use posta_core::db::write_tx" },
+    { path = "rusqlite::Connection::transaction_with_behavior", reason = "use posta_core::db::write_tx" },
+    { path = "rusqlite::Transaction::new", reason = "use posta_core::db::write_tx" },
+    { path = "rusqlite::Transaction::new_unchecked", reason = "use posta_core::db::write_tx" },
+    { path = "rusqlite::Connection::open", reason = "use posta_core::db::open, which sets WAL, the busy timeout and the other pragmas every connection needs" },
+    { path = "rusqlite::Connection::open_with_flags", reason = "use posta_core::db::open" },
+]

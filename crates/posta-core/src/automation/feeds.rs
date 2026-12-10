@@ -345,7 +345,7 @@ impl Posta {
             .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
         let channels = serde_json::to_string(&input.channel_ids)?;
         self.db(|c| {
-            let tx = c.unchecked_transaction()?;
+            let tx = crate::db::write_tx(c)?;
             if old.is_none() {
                 tx.execute(
                     "INSERT INTO feeds (id, url, template, created_at, updated_at) \
@@ -589,7 +589,7 @@ impl Posta {
         let current: HashSet<String> = keys;
         let forget_before = ts(now - Duration::days(FORGET_AFTER_DAYS));
         self.db(|c| {
-            let tx = c.unchecked_transaction()?;
+            let tx = crate::db::write_tx(c)?;
             tx.execute(
                 "UPDATE feeds SET title = CASE WHEN ?2 <> '' THEN ?2 ELSE title END, etag = ?3, \
                  last_modified = ?4, checked_at = ?5, next_check_at = ?6, failures = 0, \

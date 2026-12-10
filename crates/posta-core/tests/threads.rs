@@ -784,7 +784,7 @@ async fn single_image_with_alt_text() {
     let ch = e.connect().await;
     e.fake.set(|s| s.in_progress = 0);
     let m = e.jpeg("a.jpg").await;
-    rusqlite::Connection::open(e.dir.path().join("posta.db"))
+    posta_core::db::open(&e.dir.path().join("posta.db"))
         .unwrap()
         .execute("UPDATE media SET alt = 'green square' WHERE id = ?1", [&m])
         .unwrap();

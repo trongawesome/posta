@@ -688,7 +688,7 @@ impl Posta {
         let enabled = input.enabled.unwrap_or(true);
         let now = ts(self.now());
         let id = self.db(|c| {
-            let tx = c.unchecked_transaction()?;
+            let tx = crate::db::write_tx(c)?;
             let old: Option<(String, bool)> = tx
                 .query_row(
                     "SELECT id, enabled FROM plug_rules WHERE channel_id = ?1 AND plug = ?2",
@@ -751,7 +751,7 @@ impl Posta {
     pub fn remove_plug_rule(&self, id: &str) -> Result<()> {
         let now = ts(self.now());
         let n = self.db(|c| {
-            let tx = c.unchecked_transaction()?;
+            let tx = crate::db::write_tx(c)?;
             let n = tx.execute("DELETE FROM plug_rules WHERE id = ?1", params![id])?;
             cancel_watching(&tx, id, &Msg::RuleRemoved.to_string(), &now)?;
             tx.commit()?;
@@ -1011,7 +1011,7 @@ impl Posta {
         let stale = ts(now_t - chrono::Duration::minutes(STALE_SENDING_MINUTES));
         let msg = &Msg::PlugStoppedWhileSending.to_string();
         let n = self.db(|c| {
-            let tx = c.unchecked_transaction()?;
+            let tx = crate::db::write_tx(c)?;
             let mut n = 0;
             for table in ["plug_watch", "plug_jobs"] {
                 n += tx.execute(
@@ -1064,7 +1064,7 @@ impl Posta {
         let first = chrono::Duration::hours(CHECK_EVERY_HOURS);
         // Like rules.
         let added = self.db(|c| {
-            let tx = c.unchecked_transaction()?;
+            let tx = crate::db::write_tx(c)?;
             let rules: Vec<PlugRule> = {
                 let mut st = tx.prepare(&format!(
                     "SELECT {RULE_COLS} FROM plug_rules WHERE enabled = 1"
@@ -1140,7 +1140,7 @@ impl Posta {
             let p = self.inner.registry.get(&provider);
             let channels = self.channels_by_id()?;
             jobs += self.db(|c| {
-                let tx = c.unchecked_transaction()?;
+                let tx = crate::db::write_tx(c)?;
                 let mut n = 0;
                 for pl in &choices {
                     for other in &pl.channel_ids {
@@ -1424,7 +1424,7 @@ impl Posta {
         let now = ts(now_t);
         let late = ts(now_t - chrono::Duration::hours(MAX_LATE_HOURS));
         let claimed = self.db(|c| {
-            let tx = c.unchecked_transaction()?;
+            let tx = crate::db::write_tx(c)?;
             tx.execute(
                 "UPDATE plug_jobs SET state = 'cancelled', updated_at = ?3, \
                  message = 'Posta was not running at the time, so this was not sent' \
@@ -1484,8 +1484,12 @@ impl Posta {
         } else {
             ("retry", "next_at")
         };
-        self.db(|c| {
-            match acted {
+        // The platform already acted (or refused): kept through a busy
+        // database. If it still can't be saved, the row stays `sending`;
+        // `plug_sweep` makes it `unknown` after `STALE_SENDING_MINUTES`, so
+        // it is never sent again.
+        self.db_record(&format!("plug action {id}: its result"), |c| {
+            match &acted {
                 Acted::Done(url) => c.execute(
                     &format!(
                         "UPDATE {table} SET state = 'done', result_url = ?2, message = NULL, \
@@ -1504,7 +1508,7 @@ impl Posta {
                         Msg::PlugTryFailed {
                             attempt: attempts,
                             max: MAX_ATTEMPTS,
-                            detail: m.into(),
+                            detail: m.clone().into(),
                         }
                         .to_string(),
                         now

@@ -247,7 +247,7 @@ impl Posta {
         .await?;
         let before = post.publish_at;
         self.db(|c| {
-            let tx = c.unchecked_transaction()?;
+            let tx = crate::db::write_tx(c)?;
             let replies = scheduler::descendants(&tx, id)?;
             match (at, before) {
                 (None, _) => {

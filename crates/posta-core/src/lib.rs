@@ -163,6 +163,10 @@ pub(crate) struct Inner {
     /// Each channel's latest listing of its posts on the platform
     /// (`remote`), kept a few minutes.
     pub(crate) platform_posts: remote::ListCache,
+    /// Results of sends that could not be saved after every try (the
+    /// database stayed locked): saved again at each turn of the scheduler
+    /// while the claim is still this `Posta`'s (`scheduler::finish`).
+    pub(crate) unsaved_results: Mutex<Vec<scheduler::UnsavedResult>>,
 }
 
 /// Secret-store key of the media bucket settings.
@@ -262,6 +266,7 @@ impl Posta {
                 analytics_cache: analytics::Cache::default(),
                 owner: format!("{}-{}", std::process::id(), Uuid::new_v4().simple()),
                 platform_posts: Default::default(),
+                unsaved_results: Mutex::new(Vec::new()),
             }),
         })
     }
@@ -283,6 +288,41 @@ impl Posta {
     pub(crate) fn db<T>(&self, f: impl FnOnce(&Connection) -> Result<T>) -> Result<T> {
         let c = self.inner.conn.lock().unwrap_or_else(|e| e.into_inner());
         f(&c)
+    }
+
+    /// Like [`Posta::db`], for a write that records something already done
+    /// outside Posta (a post sent, a plug action done, a webhook delivered):
+    /// tried again after [`db::RECORD_RETRY_WAITS`] while another program
+    /// keeps the database locked past the busy timeout, with the connection
+    /// free between tries. If it still fails, the error is logged (`what`
+    /// names the record) and returned; each caller leaves its rows so that
+    /// nothing is done again. `f` may run more than once.
+    pub(crate) fn db_record<T>(
+        &self,
+        what: &str,
+        f: impl FnMut(&Connection) -> Result<T>,
+    ) -> Result<T> {
+        self.db_record_with(what, &db::RECORD_RETRY_WAITS, f)
+    }
+
+    /// [`Posta::db_record`] with the given waits between tries.
+    pub(crate) fn db_record_with<T>(
+        &self,
+        what: &str,
+        waits: &[Duration],
+        mut f: impl FnMut(&Connection) -> Result<T>,
+    ) -> Result<T> {
+        let r = db::retry_busy(
+            waits,
+            || self.db(&mut f),
+            |n, e| {
+                tracing::warn!("{what}: {e}; saving it again (try {})", n + 2);
+            },
+        );
+        if let Err(e) = &r {
+            tracing::error!("{what} could not be saved: {e}");
+        }
+        r
     }
 
     /// Records that stored data changed (see [`Posta::change_seq`]).
@@ -401,6 +441,10 @@ impl Posta {
         let a = connected.account;
         let now = ts(self.now());
         let id = self.db(|c| {
+            // One write transaction: two programs adding the same account
+            // at once make one channel.
+            let tx = crate::db::write_tx(c)?;
+            let c: &Connection = &tx;
             let existing: Option<String> = c
                 .query_row(
                     "SELECT id FROM channels WHERE provider = ?1 AND external_id = ?2",
@@ -408,14 +452,14 @@ impl Posta {
                     |r| r.get(0),
                 )
                 .optional()?;
-            match existing {
+            let id = match existing {
                 Some(id) => {
                     c.execute(
                         "UPDATE channels SET name = ?2, username = ?3, avatar_url = ?4, \
                          needs_reconnect = 0 WHERE id = ?1",
                         params![id, a.name, a.username, a.avatar_url],
                     )?;
-                    Ok(id)
+                    id
                 }
                 None => {
                     let id = Uuid::new_v4().to_string();
@@ -432,9 +476,11 @@ impl Posta {
                             now
                         ],
                     )?;
-                    Ok(id)
+                    id
                 }
-            }
+            };
+            tx.commit()?;
+            Ok(id)
         })?;
         self.inner.secrets.set(&id, &connected.secrets)?;
         // A reconnect may add the statistics permission: ask again.
@@ -617,7 +663,7 @@ impl Posta {
         let group_id = Uuid::new_v4().to_string();
         let mut ids = Vec::new();
         let kept = self.db(|c| {
-            let tx = c.unchecked_transaction()?;
+            let tx = crate::db::write_tx(c)?;
             for plan in plans {
                 let root_id = Uuid::new_v4().to_string();
                 insert_post(
@@ -890,7 +936,7 @@ impl Posta {
             };
         let now = ts(self.now());
         self.db(|c| {
-            let tx = c.unchecked_transaction()?;
+            let tx = crate::db::write_tx(c)?;
             tx.execute(
                 "UPDATE posts SET send_from = ?2, handoff_at = ?3 WHERE id = ?1",
                 params![id, send_from.as_str(), handoff_at.map(ts)],

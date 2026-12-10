@@ -71,7 +71,7 @@ async fn concurrent_refusals_refresh_once() {
 /// A post's claim and job log, read straight from the database, for
 /// assertion messages.
 fn claim_and_jobs(dir: &std::path::Path, id: &str) -> String {
-    let c = rusqlite::Connection::open(dir.join("posta.db")).unwrap();
+    let c = posta_core::db::open(&dir.join("posta.db")).unwrap();
     let claim: (String, Option<String>, Option<String>, i64) = c
         .query_row(
             "SELECT status, claim_owner, claimed_at, attempts FROM posts WHERE id = ?1",
@@ -265,7 +265,7 @@ async fn restart_with_a_claimed_check_resumes_it() {
     let p = e.schedule(&ch.id, "video", t0()).await;
     e.posta.tick().await.unwrap();
     // Simulate a crash in the middle of a check: the claim cleared the time.
-    rusqlite::Connection::open(e.dir.path().join("posta.db"))
+    posta_core::db::open(&e.dir.path().join("posta.db"))
         .unwrap()
         .execute(
             "UPDATE posts SET pending_next_at = NULL WHERE id = ?1",
@@ -327,7 +327,7 @@ async fn default_cap_is_ninety_checks_twenty_seconds_apart() {
 
 /// `pending_next_at` and `pending_waited_ms` of a post, from the database.
 fn pending_row(dir: &std::path::Path, id: &str) -> (Option<chrono::DateTime<chrono::Utc>>, i64) {
-    let c = rusqlite::Connection::open(dir.join("posta.db")).unwrap();
+    let c = posta_core::db::open(&dir.join("posta.db")).unwrap();
     let (at, waited): (Option<String>, i64) = c
         .query_row(
             "SELECT pending_next_at, pending_waited_ms FROM posts WHERE id = ?1",

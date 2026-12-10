@@ -118,38 +118,45 @@ impl Posta {
             return Err(Error::Invalid("the color should look like #2563eb".into()));
         }
         let id = self.db(|c| {
-            let clash: Option<String> = c
-                .query_row("SELECT id FROM tags WHERE name = ?1", params![name], |r| {
-                    r.get(0)
-                })
-                .optional()?;
-            if clash.is_some() && clash != input.id {
-                return Err(Error::Invalid(format!(
-                    "a tag named “{name}” already exists"
-                )));
-            }
-            match &input.id {
-                Some(id) => {
-                    let n = c.execute(
-                        "UPDATE tags SET name = ?2, color = COALESCE(?3, color) WHERE id = ?1",
-                        params![id, name, input.color],
-                    )?;
-                    if n == 0 {
-                        return Err(Error::NotFound(format!("tag {id}")));
-                    }
-                    Ok(id.clone())
+            // One write transaction: the name check holds until the write.
+            let tx = crate::db::write_tx(c)?;
+            let c: &Connection = &tx;
+            let id = (|| -> Result<String> {
+                let clash: Option<String> = c
+                    .query_row("SELECT id FROM tags WHERE name = ?1", params![name], |r| {
+                        r.get(0)
+                    })
+                    .optional()?;
+                if clash.is_some() && clash != input.id {
+                    return Err(Error::Invalid(format!(
+                        "a tag named “{name}” already exists"
+                    )));
                 }
-                None => {
-                    let id = ensure_tag(c, &name)?;
-                    if let Some(color) = &input.color {
-                        c.execute(
-                            "UPDATE tags SET color = ?2 WHERE id = ?1",
-                            params![id, color],
+                match &input.id {
+                    Some(id) => {
+                        let n = c.execute(
+                            "UPDATE tags SET name = ?2, color = COALESCE(?3, color) WHERE id = ?1",
+                            params![id, name, input.color],
                         )?;
+                        if n == 0 {
+                            return Err(Error::NotFound(format!("tag {id}")));
+                        }
+                        Ok(id.clone())
                     }
-                    Ok(id)
+                    None => {
+                        let id = ensure_tag(c, &name)?;
+                        if let Some(color) = &input.color {
+                            c.execute(
+                                "UPDATE tags SET color = ?2 WHERE id = ?1",
+                                params![id, color],
+                            )?;
+                        }
+                        Ok(id)
+                    }
                 }
-            }
+            })()?;
+            tx.commit()?;
+            Ok(id)
         })?;
         self.changed();
         self.list_tags()
@@ -174,7 +181,7 @@ impl Posta {
     pub async fn set_post_tags(&self, post_id: &str, names: Vec<String>) -> Result<Post> {
         let post = self.get_post(post_id).await?;
         self.db(|c| {
-            let tx = c.unchecked_transaction()?;
+            let tx = crate::db::write_tx(c)?;
             set_group_tags(&tx, &post.group_id, &names)?;
             tx.commit()?;
             Ok(())
@@ -267,7 +274,7 @@ impl Posta {
         }
         let now = ts(self.now());
         let id = self.db(|c| {
-            let tx = c.unchecked_transaction()?;
+            let tx = crate::db::write_tx(c)?;
             let id = match &input.id {
                 Some(id) => {
                     let n = tx.execute(

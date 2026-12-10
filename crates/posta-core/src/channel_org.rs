@@ -400,7 +400,7 @@ impl Posta {
     pub async fn delete_customer(&self, id: &str) -> Result<()> {
         self.get_customer(id).await?;
         self.db(|c| {
-            let tx = c.unchecked_transaction()?;
+            let tx = crate::db::write_tx(c)?;
             tx.execute(
                 "UPDATE channels SET customer_id = NULL WHERE customer_id = ?1",
                 params![id],
@@ -563,6 +563,7 @@ mod tests {
     /// The migration applied to a database made with the schema before it,
     /// with channels and posts in it.
     #[test]
+    #[allow(clippy::disallowed_methods)] // an old database, made by hand
     fn migration_upgrades_an_existing_database() {
         let at = crate::db::MIGRATIONS
             .iter()

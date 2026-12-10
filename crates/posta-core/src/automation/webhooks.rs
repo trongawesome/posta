@@ -521,14 +521,21 @@ impl Posta {
     ) {
         let now = ts(self.now());
         let finished = (outcome != "sending").then_some(now);
-        let _ = self.db(|c| {
-            c.execute(
-                "UPDATE webhook_deliveries SET outcome = ?2, attempts = ?3, status_code = ?4, \
+        // What the receiver answered: kept through a busy database. A
+        // delivery is never sent again from its log row, so a row that
+        // still can't be saved only stays "sending" in the log (and the
+        // failure is logged).
+        let _ = self.db_record(
+            &format!("webhook delivery {row}: its outcome ({outcome})"),
+            |c| {
+                c.execute(
+                    "UPDATE webhook_deliveries SET outcome = ?2, attempts = ?3, status_code = ?4, \
                  message = ?5, finished_at = ?6 WHERE id = ?1",
-                params![row, outcome, attempts, status, message, finished],
-            )?;
-            Ok(())
-        });
+                    params![row, outcome, attempts, status, message, finished],
+                )?;
+                Ok(())
+            },
+        );
         self.changed();
     }
 }

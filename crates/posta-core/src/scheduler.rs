@@ -224,7 +224,8 @@ struct Candidate {
     late_ok: bool,
 }
 
-enum Outcome {
+#[derive(Clone)]
+pub(crate) enum Outcome {
     Published(Release),
     /// The platform holds the post until its time.
     HandedOff(Release),
@@ -235,6 +236,13 @@ enum Outcome {
     Disconnected(String),
     Retry(String),
     NeedsReview(String),
+}
+
+/// A send's result that could not be saved yet (see `finish`).
+pub(crate) struct UnsavedResult {
+    id: String,
+    attempt: i64,
+    outcome: Outcome,
 }
 
 /// Where a pending post's polling stands.
@@ -356,6 +364,10 @@ impl Posta {
         const ABANDONED: &str = "(claim_owner IS NULL OR (claim_owner <> ?2 \
              AND (claimed_at IS NULL OR claimed_at < ?3)))";
         let n = self.db(|c| {
+            // One write transaction: a claim's owner finishing between the
+            // read and the writes below must not have its result replaced.
+            let tx = crate::db::write_tx(c)?;
+            let c: &rusqlite::Connection = &tx;
             c.execute(
                 &format!(
                     "UPDATE posts SET pending_next_at = ?1, claim_owner = NULL, claimed_at = NULL \
@@ -388,6 +400,8 @@ impl Posta {
                 )?;
                 fail_rest_of_thread(c, id, &Msg::ThreadEarlierNeedsReview.to_string(), &now)?;
             }
+            drop(st);
+            tx.commit()?;
             Ok(rows.into_iter().map(|(id, _)| id).collect::<Vec<_>>())
         })?;
         for id in &n {
@@ -564,6 +578,8 @@ impl Posta {
     /// already in flight, after marking handed-off posts whose time came as
     /// published.
     pub async fn dispatch_due(&self) -> Result<Vec<JoinHandle<()>>> {
+        // Results of earlier sends that the database refused to save.
+        self.save_unsaved_results();
         // Recurring posts whose turn came get their next occurrence first.
         if let Err(e) = self.materialize_series().await {
             tracing::error!("scheduler: recurring posts: {e}");
@@ -579,14 +595,20 @@ impl Posta {
                 let rows = st.query_map(params![ts(now)], |r| r.get(0))?;
                 rows.collect::<rusqlite::Result<_>>()?
             };
-            for id in &ids {
-                c.execute(
+            // Only the posts this call moved: another program moving the
+            // same post at once sends its webhook itself.
+            let mut moved = Vec::new();
+            for id in ids {
+                let n = c.execute(
                     "UPDATE posts SET status = 'published', published_at = publish_at, \
                      updated_at = ?2 WHERE id = ?1 AND status = 'scheduled' AND handed_off = 1",
                     params![id, ts(now)],
                 )?;
+                if n == 1 {
+                    moved.push(id);
+                }
             }
-            Ok(ids)
+            Ok(moved)
         })?;
         if !went_out.is_empty() {
             self.changed();
@@ -700,18 +722,23 @@ impl Posta {
         }
         let _heartbeat = self.claim_heartbeat(id);
         self.changed();
-        let attempt: i64 = self.db(|c| {
-            let a = c.query_row(
-                "SELECT attempts FROM posts WHERE id = ?1",
-                params![id],
-                |r| r.get(0),
-            )?;
-            c.execute(
-                "INSERT INTO jobs (post_id, attempt, started_at) VALUES (?1, ?2, ?3)",
-                params![id, a, now],
-            )?;
-            Ok(a)
-        })?;
+        // Kept through a busy database: the claim is already taken, and a
+        // claim left behind only goes to review once this program stops.
+        let attempt: i64 =
+            self.db_record(&format!("post {id}: the start of its attempt"), |c| {
+                let tx = crate::db::write_tx(c)?;
+                let a = tx.query_row(
+                    "SELECT attempts FROM posts WHERE id = ?1",
+                    params![id],
+                    |r| r.get(0),
+                )?;
+                tx.execute(
+                    "INSERT INTO jobs (post_id, attempt, started_at) VALUES (?1, ?2, ?3)",
+                    params![id, a, now],
+                )?;
+                tx.commit()?;
+                Ok(a)
+            })?;
 
         let outcome = self.attempt(id, provider, scheduled_for).await;
         let pending = matches!(outcome, Outcome::Pending(..));
@@ -1283,6 +1310,28 @@ impl Posta {
     }
 
     fn finish(&self, id: &str, attempt: i64, outcome: Outcome) -> Result<()> {
+        self.finish_with(id, attempt, outcome, &db::RECORD_RETRY_WAITS)
+    }
+
+    /// Saves again the results kept by [`Posta::finish`] when the database
+    /// stayed locked (one try each; kept again if it is still locked).
+    pub(crate) fn save_unsaved_results(&self) {
+        let kept = std::mem::take(&mut *self.inner.unsaved_results.lock().unwrap());
+        for r in kept {
+            match self.finish_with(&r.id, r.attempt, r.outcome, &[]) {
+                Ok(()) => tracing::warn!("post {}: its result was saved late", r.id),
+                Err(e) => tracing::error!("post {}: its result is still not saved: {e}", r.id),
+            }
+        }
+    }
+
+    fn finish_with(
+        &self,
+        id: &str,
+        attempt: i64,
+        outcome: Outcome,
+        waits: &[std::time::Duration],
+    ) -> Result<()> {
         let now_t = self.now();
         let now = ts(now_t);
         let max = self.inner.config.max_attempts as i64;
@@ -1297,13 +1346,20 @@ impl Posta {
         };
         let me = self.inner.owner.clone();
         let mut lost: Option<String> = None;
-        self.db(|c| {
-            // IMMEDIATE: the transaction reads the claim, then writes. A
-            // deferred one that has read cannot wait for another process's
-            // write (SQLite answers "database is locked" at once instead of
-            // using the busy timeout), which left a sent post in
+        let what = format!("post {id}: the result ({})", outcome_word(&outcome));
+        // The result of something already sent: tried again while another
+        // program keeps the database locked. If it still can't be saved the
+        // post stays `publishing` under this claim, which stops being
+        // confirmed; after `CLAIM_STALE` it is taken as interrupted and
+        // goes to review. It is never sent again.
+        let saved = self.db_record_with(&what, waits, |c| {
+            lost = None;
+            // IMMEDIATE (`write_tx`): the transaction reads the claim, then
+            // writes. A deferred one that has read cannot wait for another
+            // process's write (SQLite answers "database is locked" at once
+            // instead of using the busy timeout), which left a sent post in
             // `publishing` when two processes finished at the same moment.
-            let tx = rusqlite::Transaction::new_unchecked(c, rusqlite::TransactionBehavior::Immediate)?;
+            let tx = crate::db::write_tx(c)?;
             // Only the claim's holder records the outcome: a post another
             // process took over (marked for review as interrupted, deleted,
             // sent by hand) keeps what that process decided.
@@ -1314,6 +1370,7 @@ impl Posta {
                     |r| Ok((r.get(0)?, r.get(1)?)),
                 )
                 .optional()?;
+            crate::db::test_point("finish:read");
             let mine = matches!(&held, Some((s, o)) if s == "publishing"
                 && o.as_deref().is_none_or(|o| o == me));
             if !mine {
@@ -1334,7 +1391,7 @@ impl Posta {
                 "UPDATE posts SET claim_owner = NULL, claimed_at = NULL WHERE id = ?1",
                 params![id],
             )?;
-            let (job_outcome, msg): (&str, Option<String>) = match outcome {
+            let (job_outcome, msg): (&str, Option<String>) = match outcome.clone() {
                 Outcome::Published(r) => {
                     tx.execute(
                         "UPDATE posts SET status = 'published', published_at = ?2, release_id = ?3, \
@@ -1460,7 +1517,30 @@ impl Posta {
             }
             tx.commit()?;
             Ok(())
-        })?;
+        });
+        if let Err(e) = saved {
+            // The post stays `publishing` under this claim, so it is never
+            // claimed and sent again. The result is kept and saved at the
+            // next turns; if this program stops first, the claim goes stale
+            // and the post goes to review ("check the account").
+            tracing::error!(
+                "post {id}: its result ({}) was NOT saved: {e}. It is not sent again; \
+                 saving it is tried again at the next turns.",
+                outcome_word(&outcome)
+            );
+            if e.is_busy() {
+                self.inner
+                    .unsaved_results
+                    .lock()
+                    .unwrap()
+                    .push(UnsavedResult {
+                        id: id.to_string(),
+                        attempt,
+                        outcome,
+                    });
+            }
+            return Err(e);
+        }
         if let Some(what) = lost {
             tracing::warn!(
                 "post {id}: the claim was taken over while it was being sent ({what}); not recorded"
@@ -1535,3 +1615,7 @@ fn fail_rest_of_thread(c: &Connection, id: &str, msg: &str, now: &str) -> Result
     }
     Ok(())
 }
+
+#[cfg(test)]
+#[path = "scheduler_tests.rs"]
+mod tests;

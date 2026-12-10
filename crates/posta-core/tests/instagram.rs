@@ -747,7 +747,7 @@ async fn single_jpeg_is_a_container_polled_then_published() {
     let e = IEnv::new().await;
     let ch = e.connect().await;
     let m = e.media(e.image("a.jpg", image::ImageFormat::Jpeg)).await;
-    rusqlite::Connection::open(e.dir.path().join("posta.db"))
+    posta_core::db::open(&e.dir.path().join("posta.db"))
         .unwrap()
         .execute("UPDATE media SET alt = 'green square' WHERE id = ?1", [&m])
         .unwrap();
