@@ -603,6 +603,17 @@ messages! {
     RepliesHourCap { max: u32 } = "replies_hour_cap" => "Waiting: Posta sends at most {max} replies an hour from one account";
     RepliesDayCap { max: u32 } = "replies_day_cap" => "Waiting: Posta sends at most {max} replies a day from one account";
     ReplyWaitsForAccount = "reply_waits_for_account" => "Waiting until the account can reply again";
+    // ------------------------------------------------------------ comment replies at the relay (relay/replies.rs)
+    ReplyAtRelay = "reply_at_relay" => "Your relay sends this reply";
+    RepliesAtRelay = "replies_at_relay" => "Your relay answers this channel's comments, also while this computer is off";
+    RepliesRelayHanding = "replies_relay_handing" => "Handing this channel's comment replies to your relay; Posta tries again at the next sync";
+    RepliesRelayTakingBack = "replies_relay_taking_back" => "Taking this channel's comment replies back from your relay; Posta tries again at the next sync";
+    RepliesRelayNeedsUpdate = "replies_relay_needs_update" => "your relay is older than this Posta and can't answer comments yet. Choose \"Update relay\" in Settings first";
+    RepliesRelayNotOnPlatform { platform: String } = "replies_relay_not_on_platform" => "your relay can't answer comments on {platform}";
+    RepliesRelayNeedsRule = "replies_relay_needs_rule" => "turn on a rule first: the relay answers with this channel's rules";
+    RepliesRelayUnreachable = "replies_relay_unreachable" => "your relay answers this channel's comments and Posta couldn't reach it, so nothing changed. Check the internet connection and try again";
+    RepliesRelayBusy = "replies_relay_busy" => "your relay is answering this channel's comments right now; try again in a minute";
+    RepliesRelayRefused { detail: Detail } = "replies_relay_refused" => "your relay did not take this channel's comment replies ({detail})";
 
     // ------------------------------------------------------------ checking a post (composer)
     PickChannel = "pick_channel" => "pick at least one channel";

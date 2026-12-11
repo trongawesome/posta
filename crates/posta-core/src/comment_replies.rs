@@ -395,6 +395,9 @@ pub struct ReplyActivity {
     pub reply_id: Option<String>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
+    /// `relay` when the relay answered it (0.24); absent: this computer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub via: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -488,6 +491,9 @@ pub struct ReplyStatus {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub next_check_at: Option<DateTime<Utc>>,
     pub limits: ReplyLimits,
+    /// "Also answer while this computer is off" (0.24).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub relay: Option<crate::relay::ReplyRelay>,
 }
 
 /// What one run did.
@@ -689,7 +695,7 @@ fn rule_row(r: &Row) -> rusqlite::Result<ReplyRule> {
 
 const JOB_COLS: &str = "id, channel_id, rule_id, comment_id, media_id, media_url, author, \
      comment_text, commented_at, reply, state, attempts, next_at, message, reply_id, created_at, \
-     updated_at";
+     updated_at, via";
 
 fn job_row(r: &Row) -> rusqlite::Result<ReplyActivity> {
     let message: Option<String> = r.get(13)?;
@@ -712,6 +718,7 @@ fn job_row(r: &Row) -> rusqlite::Result<ReplyActivity> {
         reply_id: r.get(14)?,
         created_at: parse_t(&r.get::<_, String>(15)?)?,
         updated_at: parse_t(&r.get::<_, String>(16)?)?,
+        via: r.get(17)?,
     })
 }
 
@@ -724,13 +731,17 @@ fn rules_of(c: &Connection, channel_id: &str) -> rusqlite::Result<Vec<ReplyRule>
 }
 
 /// A hash of a stored sign-in (to tell when it changed).
-fn fingerprint(s: &Secrets) -> String {
+pub(crate) fn fingerprint(s: &Secrets) -> String {
     let text = serde_json::to_string(s).unwrap_or_default();
     hex::encode(Sha256::digest(text.as_bytes()))
 }
 
 /// The channel's checks row, made if missing.
-fn ensure_channel_row(c: &Connection, channel_id: &str, now: &str) -> rusqlite::Result<()> {
+pub(crate) fn ensure_channel_row(
+    c: &Connection,
+    channel_id: &str,
+    now: &str,
+) -> rusqlite::Result<()> {
     c.execute(
         "INSERT OR IGNORE INTO reply_channels (channel_id, updated_at) VALUES (?1, ?2)",
         params![channel_id, now],
@@ -852,8 +863,8 @@ impl Posta {
         let keywords_json = serde_json::to_string(&keywords).unwrap_or_else(|_| "[]".into());
         let enabled = input.enabled.unwrap_or(true);
         let now = ts(self.now());
-        let id = self.db(|c| {
-            let tx = write_tx(c)?;
+        let new_id = Uuid::new_v4().to_string();
+        let apply = |tx: &rusqlite::Transaction| -> Result<String> {
             let any_on_before: bool = tx.query_row(
                 "SELECT EXISTS (SELECT 1 FROM reply_rules WHERE channel_id = ?1 AND enabled = 1)",
                 params![input.channel_id],
@@ -878,11 +889,11 @@ impl Posta {
                     }
                     tx.execute(
                         "UPDATE reply_rules SET keywords = ?2, reply = ?3, enabled = ?4, \
-                         since = CASE WHEN ?5 THEN ?6 ELSE since END, updated_at = ?6 WHERE id = ?1",
+                     since = CASE WHEN ?5 THEN ?6 ELSE since END, updated_at = ?6 WHERE id = ?1",
                         params![id, keywords_json, reply, enabled, enabled && !was_on, now],
                     )?;
                     if !enabled {
-                        cancel_waiting(&tx, Some(id), None, &Msg::RuleTurnedOff.to_string(), &now)?;
+                        cancel_waiting(tx, Some(id), None, &Msg::RuleTurnedOff.to_string(), &now)?;
                     }
                     id.clone()
                 }
@@ -899,34 +910,59 @@ impl Posta {
                         .into());
                     }
                     let position: i64 = tx.query_row(
-                        "SELECT COALESCE(MAX(position), -1) + 1 FROM reply_rules WHERE channel_id = ?1",
-                        params![input.channel_id],
-                        |r| r.get(0),
-                    )?;
-                    let id = Uuid::new_v4().to_string();
+                    "SELECT COALESCE(MAX(position), -1) + 1 FROM reply_rules WHERE channel_id = ?1",
+                    params![input.channel_id],
+                    |r| r.get(0),
+                )?;
+                    let id = new_id.clone();
                     tx.execute(
                         "INSERT INTO reply_rules (id, channel_id, keywords, reply, enabled, \
-                         position, since, created_at, updated_at) \
-                         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7, ?7)",
-                        params![id, input.channel_id, keywords_json, reply, enabled, position, now],
+                     position, since, created_at, updated_at) \
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7, ?7)",
+                        params![
+                            id,
+                            input.channel_id,
+                            keywords_json,
+                            reply,
+                            enabled,
+                            position,
+                            now
+                        ],
                     )?;
                     id
                 }
             };
             if enabled {
-                ensure_channel_row(&tx, &input.channel_id, &now)?;
+                ensure_channel_row(tx, &input.channel_id, &now)?;
                 // The person acted: a stop is lifted and the channel is
                 // checked at the next run. A channel that was not watched
                 // starts with a check that marks everything seen.
                 tx.execute(
-                    "UPDATE reply_channels SET next_check_at = NULL, failures = 0, \
-                     state = CASE WHEN state IN ('permission', 'signin') THEN 'watching' ELSE state END, \
-                     message = CASE WHEN state IN ('permission', 'signin') THEN NULL ELSE message END, \
-                     stopped_for = NULL, primed_at = CASE WHEN ?2 THEN primed_at ELSE NULL END, \
-                     updated_at = ?3 WHERE channel_id = ?1",
-                    params![input.channel_id, any_on_before, now],
-                )?;
+                "UPDATE reply_channels SET next_check_at = NULL, failures = 0, \
+                 state = CASE WHEN state IN ('permission', 'signin') THEN 'watching' ELSE state END, \
+                 message = CASE WHEN state IN ('permission', 'signin') THEN NULL ELSE message END, \
+                 stopped_for = NULL, primed_at = CASE WHEN ?2 THEN primed_at ELSE NULL END, \
+                 updated_at = ?3 WHERE channel_id = ?1",
+                params![input.channel_id, any_on_before, now],
+            )?;
             }
+            Ok(id)
+        };
+        // A channel the relay answers: the relay gets the new rules first
+        // (worked out in a transaction that is then rolled back); when it
+        // can't be reached nothing changes.
+        if self.reply_answerer(&input.channel_id)? != "desktop" {
+            let rules = self.db(|c| {
+                let tx = write_tx(c)?;
+                apply(&tx)?;
+                Ok(rules_of(&tx, &input.channel_id)?)
+            })?;
+            self.relay_replies_before_change(&input.channel_id, rules)
+                .await?;
+        }
+        let id = self.db(|c| {
+            let tx = write_tx(c)?;
+            let id = apply(&tx)?;
             tx.commit()?;
             Ok(id)
         })?;
@@ -936,8 +972,21 @@ impl Posta {
 
     /// Removes a rule; its replies not sent yet are cancelled, the rest
     /// stays in the activity.
-    pub fn remove_reply_rule(&self, id: &str) -> Result<()> {
+    pub async fn remove_reply_rule(&self, id: &str) -> Result<()> {
         let now = ts(self.now());
+        // A channel the relay answers: the relay gets the rules without this
+        // one first; when it can't be reached nothing changes.
+        if let Ok(rule) = self.get_reply_rule(id)
+            && self.reply_answerer(&rule.channel_id)? != "desktop"
+        {
+            let rest: Vec<ReplyRule> = self
+                .reply_rules(Some(&rule.channel_id))?
+                .into_iter()
+                .filter(|r| r.id != id)
+                .collect();
+            self.relay_replies_before_change(&rule.channel_id, rest)
+                .await?;
+        }
         let n = self.db(|c| {
             let tx = write_tx(c)?;
             let n = tx.execute("DELETE FROM reply_rules WHERE id = ?1", params![id])?;
@@ -993,6 +1042,7 @@ impl Posta {
                 checked_at: None,
                 next_check_at: None,
                 limits,
+                relay: None,
             });
         };
         let hint = permission_hint(p.as_ref(), &caps);
@@ -1081,6 +1131,7 @@ impl Posta {
             checked_at: row.as_ref().and_then(|r| r.checked_at),
             next_check_at: row.as_ref().and_then(|r| r.next_check_at),
             limits,
+            relay: self.reply_relay(channel_id).await.ok(),
         })
     }
 
@@ -1109,7 +1160,10 @@ impl Posta {
         self.replies_sweep()?;
         let channels: Vec<String> = self.db(|c| {
             let mut st = c.prepare(
-                "SELECT DISTINCT channel_id FROM reply_rules WHERE enabled = 1 ORDER BY channel_id",
+                "SELECT DISTINCT channel_id FROM reply_rules WHERE enabled = 1 \
+                 AND NOT EXISTS (SELECT 1 FROM reply_relay x \
+                 WHERE x.channel_id = reply_rules.channel_id AND x.answerer <> 'desktop') \
+                 ORDER BY channel_id",
             )?;
             let rows = st.query_map([], |r| r.get(0))?;
             Ok(rows.collect::<rusqlite::Result<_>>()?)
@@ -1129,7 +1183,9 @@ impl Posta {
         let due: Vec<String> = self.db(|c| {
             let mut st = c.prepare(
                 "SELECT id FROM reply_jobs WHERE state = 'waiting' \
-                 AND (next_at IS NULL OR next_at <= ?1) ORDER BY created_at, id LIMIT ?2",
+                 AND (next_at IS NULL OR next_at <= ?1) AND NOT EXISTS (SELECT 1 FROM reply_relay x \
+                 WHERE x.channel_id = reply_jobs.channel_id AND x.answerer <> 'desktop') \
+                 ORDER BY created_at, id LIMIT ?2",
             )?;
             let rows =
                 st.query_map(params![now, (MAX_REPLIES_PER_RUN * 5) as i64], |r| r.get(0))?;
@@ -1315,7 +1371,9 @@ impl Posta {
             ensure_channel_row(&tx, channel_id, &now)?;
             let n = tx.execute(
                 "UPDATE reply_channels SET next_check_at = ?2, checked_at = ?3, updated_at = ?3 \
-                 WHERE channel_id = ?1 AND (next_check_at IS NULL OR next_check_at <= ?3)",
+                 WHERE channel_id = ?1 AND (next_check_at IS NULL OR next_check_at <= ?3) \
+                 AND NOT EXISTS (SELECT 1 FROM reply_relay x WHERE x.channel_id = ?1 \
+                 AND x.answerer <> 'desktop')",
                 params![channel_id, next, now],
             )?;
             tx.commit()?;
@@ -1338,6 +1396,17 @@ impl Posta {
         let own = ch.username.clone();
         let (seen, queued) = self.db(|c| {
             let tx = write_tx(c)?;
+            // Handed to the relay while this read was out: the relay answers
+            // these comments (it has not seen them), so nothing is recorded.
+            let elsewhere: bool = tx.query_row(
+                "SELECT EXISTS (SELECT 1 FROM reply_relay WHERE channel_id = ?1 \
+                 AND answerer <> 'desktop')",
+                params![channel_id],
+                |r| r.get(0),
+            )?;
+            if elsewhere {
+                return Ok((0, 0));
+            }
             let rules = rules_of(&tx, channel_id)?;
             let primed = channel_row(&tx, channel_id)?.is_some_and(|r| r.primed);
             let ids: Vec<&str> = media
@@ -1632,7 +1701,9 @@ impl Posta {
                  claimed_at = ?2, message = NULL, updated_at = ?2 \
                  WHERE id = ?1 AND state = 'waiting' AND (next_at IS NULL OR next_at <= ?2) \
                  AND (rule_id IS NULL OR EXISTS (SELECT 1 FROM reply_rules r \
-                      WHERE r.id = reply_jobs.rule_id AND r.enabled = 1))",
+                      WHERE r.id = reply_jobs.rule_id AND r.enabled = 1)) \
+                 AND NOT EXISTS (SELECT 1 FROM reply_relay x \
+                      WHERE x.channel_id = reply_jobs.channel_id AND x.answerer <> 'desktop')",
                 params![id, now],
             )?;
             if n == 0 {
@@ -2060,5 +2131,163 @@ mod tests {
             clean_rule(&many, "x"),
             Err(Msg::ReplyRuleTooManyKeywords { .. })
         ));
+    }
+
+    /// The matching fixture shared with the relay's Worker test
+    /// (`relay/test/replies.test.mjs`): both must give these answers.
+    /// `POSTA_WRITE_FIXTURES=1` writes the desktop's answers into it.
+    #[test]
+    fn comment_matching_fixture() {
+        use serde_json::{Value, json};
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/comment_matching.json");
+        let mut fx: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        let limits = json!({
+            "checkEveryMinutes": CHECK_EVERY_MINUTES,
+            "maxPosts": MAX_POSTS,
+            "postDays": POST_DAYS,
+            "commentsPerPost": COMMENTS_PER_POST,
+            "maxCommentAgeHours": MAX_COMMENT_AGE_HOURS,
+            "perRun": MAX_REPLIES_PER_RUN,
+            "perHour": MAX_REPLIES_PER_HOUR,
+            "perDay": MAX_REPLIES_PER_DAY,
+            "rateLimitPauseMinutes": RATE_LIMIT_PAUSE_MINUTES,
+            "blockedPauseHours": BLOCKED_PAUSE_HOURS,
+            "maxBackoffMinutes": MAX_BACKOFF_MINUTES,
+            "maxAttempts": MAX_ATTEMPTS,
+            "retryMinutes": RETRY_MINUTES,
+        });
+        let time = |v: &Value| v.as_str().map(|s| s.parse::<DateTime<Utc>>().unwrap());
+        let mut got = fx.clone();
+        got["limits"] = limits;
+        for w in got["words"].as_array_mut().unwrap() {
+            w["words"] = json!(words(w["text"].as_str().unwrap()));
+        }
+        for k in got["keywords"].as_array_mut().unwrap() {
+            k["matches"] = json!(keyword_matches(
+                k["keyword"].as_str().unwrap(),
+                k["text"].as_str().unwrap()
+            ));
+        }
+        for c in got["checks"].as_array_mut().unwrap() {
+            let media = crate::providers::instagram::parse_media_comments(
+                &c["answer"],
+                c["ownId"].as_str().unwrap(),
+                c["ownUsername"].as_str().unwrap(),
+            );
+            let rules: Vec<ReplyRule> = c["rules"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|r| ReplyRule {
+                    id: r["id"].as_str().unwrap().into(),
+                    channel_id: "ch".into(),
+                    keywords: serde_json::from_value(r["keywords"].clone()).unwrap(),
+                    reply: r["reply"].as_str().unwrap().into(),
+                    enabled: r["enabled"].as_bool().unwrap(),
+                    position: r["position"].as_u64().unwrap() as u32,
+                    since: time(&r["since"]).unwrap(),
+                    created_at: time(&r["createdAt"]).unwrap(),
+                    updated_at: time(&r["createdAt"]).unwrap(),
+                })
+                .collect();
+            let seen: HashSet<String> = serde_json::from_value(c["seen"].clone()).unwrap();
+            let plan = plan_check(
+                &rules,
+                &media,
+                |id| seen.contains(id),
+                c["primed"].as_bool().unwrap(),
+                time(&c["now"]).unwrap(),
+                c["channelUsername"].as_str(),
+            );
+            c["expect"] = json!({
+                "seen": plan.seen,
+                "replies": plan.replies.iter().map(|r| json!([r.comment_id, r.rule_id])).collect::<Vec<_>>(),
+            });
+        }
+        if std::env::var("POSTA_WRITE_FIXTURES").is_ok() {
+            std::fs::write(&path, serde_json::to_string_pretty(&got).unwrap() + "\n").unwrap();
+            fx = got.clone();
+        }
+        assert_eq!(
+            fx, got,
+            "run with POSTA_WRITE_FIXTURES=1 and review the change"
+        );
+    }
+
+    /// The relay's word splitting (`words` in `relay/worker.js`, run by
+    /// Node) against the desktop's, on many random texts mixing scripts,
+    /// marks, joiners, emoji, flags and punctuation. Skipped, with a note,
+    /// without Node.
+    #[test]
+    fn relay_words_match_the_desktop_on_random_texts() {
+        use std::io::Write;
+        let node = std::process::Command::new("node").arg("--version").output();
+        if node.is_err() {
+            eprintln!("note: Node is not installed; the relay word comparison is skipped");
+            return;
+        }
+        let pool: Vec<char> =
+            "aZé ñ1 9.,:;'\"_-!?#@\t\n\r\u{301}\u{308}\u{200d}\u{200b}\u{feff}\u{a0}\
+             ΣσςΌ İıß ǅ Ꭰ אב׳״ مرحبا٫١ ไทยภา ກາ ခမ ក្ខ 中文価格 ひらがなー カタカナ ｶﾀ 한국어 \
+             😀👍🏽❤️🇫🇷🇩🇪🏳️‍🌈 ¼½ ⅣⅫ ０９ｐ ﹐﹒ ‘’․‧ \u{2028}\u{85}\u{600}\u{6dd}"
+                .chars()
+                .collect();
+        let mut seed: u64 = 0x9e37_79b9_7f4a_7c15;
+        let mut next = move || {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            seed
+        };
+        let texts: Vec<String> = (0..20_000)
+            .map(|_| {
+                let n = (next() % 24) as usize;
+                (0..n)
+                    .map(|_| pool[(next() % pool.len() as u64) as usize])
+                    .collect()
+            })
+            .collect();
+        let worker = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("relay/worker.js");
+        let script = format!(
+            "import({:?}).then((m) => {{ let s = ''; process.stdin.setEncoding('utf8'); process.stdin.on('data', (d) => (s += d)); \
+             process.stdin.on('end', () => process.stdout.write(JSON.stringify(JSON.parse(s).map(m.words)))); }});",
+            format!("file://{}", worker.display())
+        );
+        let mut child = std::process::Command::new("node")
+            .arg("--input-type=module")
+            .arg("-e")
+            .arg(&script)
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(serde_json::to_string(&texts).unwrap().as_bytes())
+            .unwrap();
+        let out = child.wait_with_output().unwrap();
+        let theirs: Vec<Vec<String>> = serde_json::from_slice(&out.stdout).unwrap();
+        assert_eq!(theirs.len(), texts.len());
+        let mut differ = Vec::new();
+        for (t, w) in texts.iter().zip(&theirs) {
+            if &words(t) != w {
+                differ.push(format!(
+                    "{t:?} ({}): desktop {:?}, relay {w:?}",
+                    t.escape_unicode(),
+                    words(t)
+                ));
+            }
+        }
+        assert!(
+            differ.is_empty(),
+            "{} of {} differ:\n{}",
+            differ.len(),
+            texts.len(),
+            differ[..differ.len().min(20)].join("\n")
+        );
     }
 }

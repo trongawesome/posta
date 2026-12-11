@@ -2,7 +2,7 @@
 //! rules as `commands.rs`: one `args` object each, the work in [`ops`].
 
 use posta_core::{
-    Posta, ReplyActivity, ReplyQuery, ReplyRule, ReplyRuleInput, ReplyRun, ReplyStatus,
+    Posta, ReplyActivity, ReplyQuery, ReplyRelay, ReplyRule, ReplyRuleInput, ReplyRun, ReplyStatus,
     ReplySupport,
 };
 use serde::Deserialize;
@@ -34,6 +34,13 @@ pub struct ReplyStatusArgs {
     pub channel_id: String,
 }
 
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SetReplyRelayArgs {
+    pub channel_id: String,
+    pub on: bool,
+}
+
 /// The command bodies, callable from tests.
 pub mod ops {
     use super::*;
@@ -50,8 +57,14 @@ pub mod ops {
         p.save_reply_rule(a.rule).await.map_err(message)
     }
 
-    pub fn remove_reply_rule(p: &Posta, a: IdArgs) -> CmdResult<()> {
-        p.remove_reply_rule(&a.id).map_err(message)
+    pub async fn remove_reply_rule(p: &Posta, a: IdArgs) -> CmdResult<()> {
+        p.remove_reply_rule(&a.id).await.map_err(message)
+    }
+
+    pub async fn set_reply_relay(p: &Posta, a: SetReplyRelayArgs) -> CmdResult<ReplyRelay> {
+        p.set_reply_relay(&a.channel_id, a.on)
+            .await
+            .map_err(message)
     }
 
     pub fn reply_activity(p: &Posta, a: ReplyActivityArgs) -> CmdResult<Vec<ReplyActivity>> {
@@ -91,7 +104,15 @@ pub async fn save_reply_rule(
 
 #[tauri::command]
 pub async fn remove_reply_rule(posta: State<'_, Posta>, args: IdArgs) -> CmdResult<()> {
-    ops::remove_reply_rule(&posta, args)
+    ops::remove_reply_rule(&posta, args).await
+}
+
+#[tauri::command]
+pub async fn set_reply_relay(
+    posta: State<'_, Posta>,
+    args: SetReplyRelayArgs,
+) -> CmdResult<ReplyRelay> {
+    ops::set_reply_relay(&posta, args).await
 }
 
 #[tauri::command]

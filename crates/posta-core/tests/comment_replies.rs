@@ -74,6 +74,12 @@ impl Provider for Seeded {
     ) -> Result<String, CommentError> {
         self.0.reply_to_comment(ctx, s, id, text).await
     }
+    fn relay_watch(
+        &self,
+        s: &Secrets,
+    ) -> Option<std::result::Result<posta_core::providers::RelayWatch, String>> {
+        self.0.relay_watch(s)
+    }
 }
 
 // ----------------------------------------------------------- stand-in
@@ -895,7 +901,7 @@ async fn turning_a_rule_off_and_on() {
     assert_eq!(posts, ["/v27.0/c1/replies", "/v27.0/c3/replies"]);
     assert_eq!(e.fake.s().replies, 1);
     // Removing the rule stops the checks.
-    e.posta.remove_reply_rule(&rule.id).unwrap();
+    e.posta.remove_reply_rule(&rule.id).await.unwrap();
     let reads = e.fake.reads();
     e.run_and_wait().await;
     assert_eq!(e.fake.reads(), reads);
@@ -1024,4 +1030,175 @@ fn meta_errors_are_read() {
         comment_error(400, &b(100, None), true),
         CommentError::Refused(_)
     ));
+}
+
+// ------------------------------------------------ at the relay (0.24)
+
+/// Moves Posta's clock and the Worker's together.
+async fn both_at(e: &Env, w: &common::worker::Worker, t: DateTime<Utc>) {
+    e.clock.set(t);
+    common::worker::worker_time(w, t).await;
+}
+
+/// The real relay Worker (under Node) answers while this computer is off,
+/// with the same rules and limits, and hands the channel back: a comment
+/// that arrives between the last check on one side and the hand-over is
+/// answered once, by the side that answers next; results come home as
+/// activity; nothing is answered twice in either direction.
+#[tokio::test]
+async fn the_relay_answers_while_the_computer_is_off_and_gives_the_channel_back() {
+    if !common::worker::node_ok() {
+        eprintln!("note: Node 18 or later is not installed; the relay end-to-end test is skipped");
+        return;
+    }
+    use base64::Engine;
+    let b64 = |b: &[u8]| base64::engine::general_purpose::STANDARD.encode(b);
+    let (auth, data) = (b64(&[7u8; 32]), b64(&[8u8; 32]));
+    let w = common::worker::start(&auth, &data);
+    let e = Env::new().await;
+    let ch = e.instagram().await;
+    e.fake.post("m1", e.now() - Duration::days(1));
+    e.rule(&ch, &["price"], "Sent you the price!").await;
+    e.run_and_wait().await; // primed here
+    e.posta.relay_attach(&w.url, &auth, &data).await.unwrap();
+    both_at(&e, &w, e.now()).await;
+
+    // An older relay: the switch says to update it first.
+    e.posta.relay_set_deployed_version(4).unwrap();
+    let err = e.posta.set_reply_relay(&ch.id, true).await.unwrap_err();
+    assert!(err.to_string().contains("Update relay"), "{err}");
+    e.posta
+        .relay_set_deployed_version(relay::RELAY_VERSION)
+        .unwrap();
+
+    // A comment after this computer's last check, before the hand-over.
+    e.fake.comment("m1", "c-between", "ann", "price?", e.now());
+    let r = e.posta.set_reply_relay(&ch.id, true).await.unwrap();
+    assert_eq!(r.answerer, "relay", "{r:?}");
+    assert!(r.wanted);
+    // This computer no longer reads or answers this channel.
+    let reads = e.fake.reads();
+    e.advance_min(CHECK_EVERY);
+    e.run().await;
+    assert_eq!(e.fake.reads(), reads);
+    assert!(e.fake.reply_posts().is_empty());
+
+    // The computer is off: the relay's cron answers, once, with the same
+    // token and request.
+    both_at(&e, &w, e.now() + Duration::minutes(1)).await;
+    common::worker::control(&w, "/__run", json!({})).await;
+    common::worker::control(&w, "/__run", json!({})).await;
+    let posts = e.fake.reply_posts();
+    assert_eq!(posts.len(), 1);
+    assert_eq!(posts[0].path, "/v27.0/c-between/replies");
+    assert_eq!(posts[0].bearer.as_deref(), Some("Bearer token-1"));
+    assert_eq!(
+        query_value(&posts[0].query, "message").as_deref(),
+        Some("Sent you the price!")
+    );
+    // Five minutes later, another comment.
+    e.fake.comment("m1", "c-off", "bob", "the PRICE", e.now());
+    both_at(&e, &w, e.now() + Duration::minutes(CHECK_EVERY)).await;
+    common::worker::control(&w, "/__run", json!({})).await;
+    assert_eq!(e.fake.reply_posts().len(), 2);
+
+    // The computer is back: results come home as activity, by the relay.
+    e.posta.relay_sync().await.unwrap();
+    let a = e.activity(&ch);
+    let done: Vec<(&str, &str)> = a
+        .iter()
+        .map(|x| (x.comment_id.as_str(), x.via.as_deref().unwrap_or("")))
+        .collect();
+    assert!(done.contains(&("c-between", "relay")), "{done:?}");
+    assert!(done.contains(&("c-off", "relay")), "{done:?}");
+    assert!(a.iter().all(|x| x.state == ReplyState::Done), "{a:?}");
+    // A second sync changes nothing.
+    e.posta.relay_sync().await.unwrap();
+    assert_eq!(e.activity(&ch).len(), 2);
+    let st = e.posta.reply_status(&ch.id).await.unwrap();
+    assert_eq!(st.relay.as_ref().unwrap().answerer, "relay");
+
+    // A comment the relay has not checked yet, then the switch goes off:
+    // this computer answers it (once), and never the ones the relay did.
+    e.fake.comment("m1", "c-back", "cat", "price", e.now());
+    let r = e.posta.set_reply_relay(&ch.id, false).await.unwrap();
+    assert_eq!(r.answerer, "desktop", "{r:?}");
+    assert!(!r.wanted);
+    e.advance_min(CHECK_EVERY);
+    e.run().await;
+    e.advance_min(CHECK_EVERY);
+    e.run().await;
+    let paths: Vec<String> = e
+        .fake
+        .reply_posts()
+        .iter()
+        .map(|p| p.path.clone())
+        .collect();
+    assert_eq!(
+        paths,
+        [
+            "/v27.0/c-between/replies",
+            "/v27.0/c-off/replies",
+            "/v27.0/c-back/replies"
+        ]
+    );
+    // The relay holds nothing for it any more: its runs read nothing.
+    let reads = e.fake.reads();
+    both_at(&e, &w, e.now() + Duration::minutes(CHECK_EVERY)).await;
+    common::worker::control(&w, "/__run", json!({})).await;
+    assert_eq!(e.fake.reads(), reads);
+    let check = e.posta.relay_check().await.unwrap();
+    let ping = check.status.relay.unwrap_or_default();
+    assert_eq!(ping["watching"], 0, "{ping}");
+}
+
+/// While a hand-over is unconfirmed (the relay can't be reached), neither
+/// side answers; the rules can't change while it is unsettled; the channel
+/// can't be turned off until the relay gives it back.
+#[tokio::test]
+async fn an_unconfirmed_hand_over_answers_nowhere_and_changes_wait_for_the_relay() {
+    let e = Env::new().await;
+    let ch = e.instagram().await;
+    e.fake.post("m1", e.now() - Duration::days(1));
+    let rule = e.rule(&ch, &["price"], "Sent you the price!").await;
+    e.run_and_wait().await;
+    // A relay address where nothing answers.
+    let gone = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", gone.local_addr().unwrap());
+    drop(gone);
+    use base64::Engine;
+    let k = base64::engine::general_purpose::STANDARD.encode([1u8; 32]);
+    e.posta.relay_attach(&url, &k, &k).await.unwrap();
+    e.posta
+        .relay_set_deployed_version(relay::RELAY_VERSION)
+        .unwrap();
+    let r = e.posta.set_reply_relay(&ch.id, true).await.unwrap();
+    assert_eq!(r.answerer, "handing", "{r:?}");
+    e.fake.comment("m1", "c1", "ann", "price", e.now());
+    let reads = e.fake.reads();
+    for _ in 0..3 {
+        e.advance_min(CHECK_EVERY);
+        e.run().await;
+    }
+    assert_eq!(e.fake.reads(), reads, "not checked here");
+    assert!(e.fake.reply_posts().is_empty());
+    // A rule change waits for the hand-over to be settled.
+    let err = e
+        .posta
+        .save_reply_rule(ReplyRuleInput {
+            id: Some(rule.id.clone()),
+            channel_id: ch.id.clone(),
+            keywords: vec!["cost".into()],
+            reply: "x".into(),
+            enabled: Some(true),
+        })
+        .await
+        .unwrap_err();
+    assert!(err.to_string().contains("try again"), "{err}");
+    assert_eq!(
+        e.posta.get_reply_rule(&rule.id).unwrap().keywords,
+        ["price"]
+    );
+    // Turning the channel off needs the relay to give it back first.
+    assert!(e.posta.set_channel_disabled(&ch.id, true).await.is_err());
 }

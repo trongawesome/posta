@@ -1,0 +1,1080 @@
+{
+  "about": "Comment matching shared by the desktop (comment_replies.rs, test comment_matching_fixture) and the relay (relay/test/replies.test.mjs). Expected values are the desktop's: regenerate them with POSTA_WRITE_FIXTURES=1 cargo test -p posta-core comment_matching_fixture, then review the change.",
+  "checks": [
+    {
+      "answer": {
+        "data": [
+          {
+            "comments": {
+              "data": [
+                {
+                  "from": {
+                    "id": "u1",
+                    "username": "fan1"
+                  },
+                  "id": "a1",
+                  "text": "price?",
+                  "timestamp": "2026-03-01T11:30:00+0000",
+                  "username": "fan1"
+                },
+                {
+                  "id": "a2",
+                  "text": "price?",
+                  "timestamp": "2026-03-01T10:30:00+0000",
+                  "username": "fan2"
+                },
+                {
+                  "from": {
+                    "id": "u3",
+                    "username": "fan3"
+                  },
+                  "id": "a3",
+                  "text": "shipping to EU?",
+                  "timestamp": "2026-03-01T11:59:00.000Z"
+                },
+                {
+                  "from": {
+                    "id": "17841",
+                    "username": "shop"
+                  },
+                  "id": "a4",
+                  "text": "price",
+                  "timestamp": "2026-03-01T11:00:00+0000",
+                  "username": "shop"
+                },
+                {
+                  "id": "a5",
+                  "text": "price",
+                  "timestamp": "2026-03-01T11:00:00+0000",
+                  "username": "SHOP"
+                },
+                {
+                  "id": "a6",
+                  "parent_id": "a1",
+                  "text": "price",
+                  "timestamp": "2026-03-01T11:00:00+0000",
+                  "username": "fan6"
+                },
+                {
+                  "id": "a7",
+                  "text": "price",
+                  "timestamp": "2026-02-25T11:00:00+0000",
+                  "username": "fan7"
+                },
+                {
+                  "id": "a8",
+                  "text": "price",
+                  "timestamp": null,
+                  "username": "fan8"
+                },
+                {
+                  "id": "a1",
+                  "text": "price?",
+                  "timestamp": "2026-03-01T11:30:00+0000",
+                  "username": "fan1"
+                },
+                {
+                  "id": "a9",
+                  "text": "nothing here",
+                  "timestamp": "2026-03-01T11:30:00+0000",
+                  "username": "fan9"
+                },
+                {
+                  "from": {
+                    "id": "17841"
+                  },
+                  "id": "a10",
+                  "text": "price",
+                  "timestamp": "2026-03-01T11:30:00+0000",
+                  "username": "other"
+                }
+              ]
+            },
+            "id": "m1",
+            "permalink": "https://www.instagram.com/p/m1/",
+            "timestamp": "2026-02-28T10:00:00+0000"
+          },
+          {
+            "comments": {
+              "data": [
+                {
+                  "id": "b1",
+                  "text": "price",
+                  "timestamp": "2026-03-01T11:30:00+0000",
+                  "username": "fanb"
+                }
+              ]
+            },
+            "id": "m2",
+            "permalink": "https://www.instagram.com/p/m2/",
+            "timestamp": "2026-02-01T10:00:00+0000"
+          },
+          {
+            "comments": {
+              "data": [
+                {
+                  "id": "d1",
+                  "text": "price",
+                  "timestamp": "2026-03-01T11:30:00+0000",
+                  "username": "fand"
+                }
+              ]
+            },
+            "id": "m3"
+          },
+          {
+            "comments": {
+              "data": [
+                {
+                  "id": "e1",
+                  "text": "LINK please",
+                  "timestamp": "1772362000",
+                  "username": "fane"
+                },
+                {
+                  "text": "no id"
+                }
+              ]
+            },
+            "id": "m4",
+            "permalink": "https://www.instagram.com/p/m4/",
+            "timestamp": 1772300000
+          },
+          {
+            "permalink": "no id"
+          }
+        ]
+      },
+      "channelUsername": "@shop",
+      "expect": {
+        "replies": [
+          [
+            "a1",
+            "r0"
+          ],
+          [
+            "a2",
+            "r1"
+          ],
+          [
+            "a3",
+            "r2"
+          ]
+        ],
+        "seen": [
+          "a1",
+          "a2",
+          "a3",
+          "a4",
+          "a5",
+          "a6",
+          "a7",
+          "a8",
+          "a10",
+          "b1",
+          "d1",
+          "e1"
+        ]
+      },
+      "name": "primed",
+      "now": "2026-03-01T12:00:00Z",
+      "ownId": "17841",
+      "ownUsername": "shop",
+      "primed": true,
+      "rules": [
+        {
+          "createdAt": "2026-02-01T00:00:00Z",
+          "enabled": true,
+          "id": "r1",
+          "keywords": [
+            "price"
+          ],
+          "position": 1,
+          "reply": "one",
+          "since": "2026-02-01T00:00:00Z"
+        },
+        {
+          "createdAt": "2026-02-02T00:00:00Z",
+          "enabled": true,
+          "id": "r0",
+          "keywords": [
+            "price",
+            "link"
+          ],
+          "position": 0,
+          "reply": "zero",
+          "since": "2026-03-01T11:00:00Z"
+        },
+        {
+          "createdAt": "2026-01-01T00:00:00Z",
+          "enabled": false,
+          "id": "rOff",
+          "keywords": [
+            "price"
+          ],
+          "position": 0,
+          "reply": "off",
+          "since": "2026-01-01T00:00:00Z"
+        },
+        {
+          "createdAt": "2026-01-15T00:00:00Z",
+          "enabled": true,
+          "id": "r2",
+          "keywords": [
+            "shipping"
+          ],
+          "position": 1,
+          "reply": "two",
+          "since": "2026-02-01T00:00:00Z"
+        }
+      ],
+      "seen": [
+        "a9"
+      ]
+    },
+    {
+      "answer": {
+        "data": [
+          {
+            "comments": {
+              "data": [
+                {
+                  "from": {
+                    "id": "u1",
+                    "username": "fan1"
+                  },
+                  "id": "a1",
+                  "text": "price?",
+                  "timestamp": "2026-03-01T11:30:00+0000",
+                  "username": "fan1"
+                },
+                {
+                  "id": "a2",
+                  "text": "price?",
+                  "timestamp": "2026-03-01T10:30:00+0000",
+                  "username": "fan2"
+                },
+                {
+                  "from": {
+                    "id": "u3",
+                    "username": "fan3"
+                  },
+                  "id": "a3",
+                  "text": "shipping to EU?",
+                  "timestamp": "2026-03-01T11:59:00.000Z"
+                },
+                {
+                  "from": {
+                    "id": "17841",
+                    "username": "shop"
+                  },
+                  "id": "a4",
+                  "text": "price",
+                  "timestamp": "2026-03-01T11:00:00+0000",
+                  "username": "shop"
+                },
+                {
+                  "id": "a5",
+                  "text": "price",
+                  "timestamp": "2026-03-01T11:00:00+0000",
+                  "username": "SHOP"
+                },
+                {
+                  "id": "a6",
+                  "parent_id": "a1",
+                  "text": "price",
+                  "timestamp": "2026-03-01T11:00:00+0000",
+                  "username": "fan6"
+                },
+                {
+                  "id": "a7",
+                  "text": "price",
+                  "timestamp": "2026-02-25T11:00:00+0000",
+                  "username": "fan7"
+                },
+                {
+                  "id": "a8",
+                  "text": "price",
+                  "timestamp": null,
+                  "username": "fan8"
+                },
+                {
+                  "id": "a1",
+                  "text": "price?",
+                  "timestamp": "2026-03-01T11:30:00+0000",
+                  "username": "fan1"
+                },
+                {
+                  "id": "a9",
+                  "text": "nothing here",
+                  "timestamp": "2026-03-01T11:30:00+0000",
+                  "username": "fan9"
+                },
+                {
+                  "from": {
+                    "id": "17841"
+                  },
+                  "id": "a10",
+                  "text": "price",
+                  "timestamp": "2026-03-01T11:30:00+0000",
+                  "username": "other"
+                }
+              ]
+            },
+            "id": "m1",
+            "permalink": "https://www.instagram.com/p/m1/",
+            "timestamp": "2026-02-28T10:00:00+0000"
+          },
+          {
+            "comments": {
+              "data": [
+                {
+                  "id": "b1",
+                  "text": "price",
+                  "timestamp": "2026-03-01T11:30:00+0000",
+                  "username": "fanb"
+                }
+              ]
+            },
+            "id": "m2",
+            "permalink": "https://www.instagram.com/p/m2/",
+            "timestamp": "2026-02-01T10:00:00+0000"
+          },
+          {
+            "comments": {
+              "data": [
+                {
+                  "id": "d1",
+                  "text": "price",
+                  "timestamp": "2026-03-01T11:30:00+0000",
+                  "username": "fand"
+                }
+              ]
+            },
+            "id": "m3"
+          },
+          {
+            "comments": {
+              "data": [
+                {
+                  "id": "e1",
+                  "text": "LINK please",
+                  "timestamp": "1772362000",
+                  "username": "fane"
+                },
+                {
+                  "text": "no id"
+                }
+              ]
+            },
+            "id": "m4",
+            "permalink": "https://www.instagram.com/p/m4/",
+            "timestamp": 1772300000
+          },
+          {
+            "permalink": "no id"
+          }
+        ]
+      },
+      "channelUsername": "shop",
+      "expect": {
+        "replies": [],
+        "seen": [
+          "a1",
+          "a2",
+          "a3",
+          "a4",
+          "a5",
+          "a6",
+          "a7",
+          "a8",
+          "a9",
+          "a10",
+          "b1",
+          "d1",
+          "e1"
+        ]
+      },
+      "name": "first check",
+      "now": "2026-03-01T12:00:00Z",
+      "ownId": "17841",
+      "ownUsername": "shop",
+      "primed": false,
+      "rules": [
+        {
+          "createdAt": "2026-02-01T00:00:00Z",
+          "enabled": true,
+          "id": "r1",
+          "keywords": [
+            "price"
+          ],
+          "position": 1,
+          "reply": "one",
+          "since": "2026-02-01T00:00:00Z"
+        },
+        {
+          "createdAt": "2026-02-02T00:00:00Z",
+          "enabled": true,
+          "id": "r0",
+          "keywords": [
+            "price",
+            "link"
+          ],
+          "position": 0,
+          "reply": "zero",
+          "since": "2026-03-01T11:00:00Z"
+        },
+        {
+          "createdAt": "2026-01-01T00:00:00Z",
+          "enabled": false,
+          "id": "rOff",
+          "keywords": [
+            "price"
+          ],
+          "position": 0,
+          "reply": "off",
+          "since": "2026-01-01T00:00:00Z"
+        },
+        {
+          "createdAt": "2026-01-15T00:00:00Z",
+          "enabled": true,
+          "id": "r2",
+          "keywords": [
+            "shipping"
+          ],
+          "position": 1,
+          "reply": "two",
+          "since": "2026-02-01T00:00:00Z"
+        }
+      ],
+      "seen": []
+    },
+    {
+      "answer": {
+        "data": [
+          {
+            "comments": {
+              "data": [
+                {
+                  "from": {
+                    "id": "u1",
+                    "username": "fan1"
+                  },
+                  "id": "a1",
+                  "text": "price?",
+                  "timestamp": "2026-03-01T11:30:00+0000",
+                  "username": "fan1"
+                },
+                {
+                  "id": "a2",
+                  "text": "price?",
+                  "timestamp": "2026-03-01T10:30:00+0000",
+                  "username": "fan2"
+                },
+                {
+                  "from": {
+                    "id": "u3",
+                    "username": "fan3"
+                  },
+                  "id": "a3",
+                  "text": "shipping to EU?",
+                  "timestamp": "2026-03-01T11:59:00.000Z"
+                },
+                {
+                  "from": {
+                    "id": "17841",
+                    "username": "shop"
+                  },
+                  "id": "a4",
+                  "text": "price",
+                  "timestamp": "2026-03-01T11:00:00+0000",
+                  "username": "shop"
+                },
+                {
+                  "id": "a5",
+                  "text": "price",
+                  "timestamp": "2026-03-01T11:00:00+0000",
+                  "username": "SHOP"
+                },
+                {
+                  "id": "a6",
+                  "parent_id": "a1",
+                  "text": "price",
+                  "timestamp": "2026-03-01T11:00:00+0000",
+                  "username": "fan6"
+                },
+                {
+                  "id": "a7",
+                  "text": "price",
+                  "timestamp": "2026-02-25T11:00:00+0000",
+                  "username": "fan7"
+                },
+                {
+                  "id": "a8",
+                  "text": "price",
+                  "timestamp": null,
+                  "username": "fan8"
+                },
+                {
+                  "id": "a1",
+                  "text": "price?",
+                  "timestamp": "2026-03-01T11:30:00+0000",
+                  "username": "fan1"
+                },
+                {
+                  "id": "a9",
+                  "text": "nothing here",
+                  "timestamp": "2026-03-01T11:30:00+0000",
+                  "username": "fan9"
+                },
+                {
+                  "from": {
+                    "id": "17841"
+                  },
+                  "id": "a10",
+                  "text": "price",
+                  "timestamp": "2026-03-01T11:30:00+0000",
+                  "username": "other"
+                }
+              ]
+            },
+            "id": "m1",
+            "permalink": "https://www.instagram.com/p/m1/",
+            "timestamp": "2026-02-28T10:00:00+0000"
+          },
+          {
+            "comments": {
+              "data": [
+                {
+                  "id": "b1",
+                  "text": "price",
+                  "timestamp": "2026-03-01T11:30:00+0000",
+                  "username": "fanb"
+                }
+              ]
+            },
+            "id": "m2",
+            "permalink": "https://www.instagram.com/p/m2/",
+            "timestamp": "2026-02-01T10:00:00+0000"
+          },
+          {
+            "comments": {
+              "data": [
+                {
+                  "id": "d1",
+                  "text": "price",
+                  "timestamp": "2026-03-01T11:30:00+0000",
+                  "username": "fand"
+                }
+              ]
+            },
+            "id": "m3"
+          },
+          {
+            "comments": {
+              "data": [
+                {
+                  "id": "e1",
+                  "text": "LINK please",
+                  "timestamp": "1772362000",
+                  "username": "fane"
+                },
+                {
+                  "text": "no id"
+                }
+              ]
+            },
+            "id": "m4",
+            "permalink": "https://www.instagram.com/p/m4/",
+            "timestamp": 1772300000
+          },
+          {
+            "permalink": "no id"
+          }
+        ]
+      },
+      "channelUsername": null,
+      "expect": {
+        "replies": [
+          [
+            "a1",
+            "r0"
+          ],
+          [
+            "a2",
+            "r1"
+          ],
+          [
+            "a3",
+            "r2"
+          ],
+          [
+            "a4",
+            "r0"
+          ],
+          [
+            "a5",
+            "r0"
+          ],
+          [
+            "a10",
+            "r0"
+          ]
+        ],
+        "seen": [
+          "a1",
+          "a2",
+          "a3",
+          "a4",
+          "a5",
+          "a6",
+          "a7",
+          "a8",
+          "a9",
+          "a10",
+          "b1",
+          "d1",
+          "e1"
+        ]
+      },
+      "name": "no own username",
+      "now": "2026-03-01T12:00:00Z",
+      "ownId": "",
+      "ownUsername": "",
+      "primed": true,
+      "rules": [
+        {
+          "createdAt": "2026-02-01T00:00:00Z",
+          "enabled": true,
+          "id": "r1",
+          "keywords": [
+            "price"
+          ],
+          "position": 1,
+          "reply": "one",
+          "since": "2026-02-01T00:00:00Z"
+        },
+        {
+          "createdAt": "2026-02-02T00:00:00Z",
+          "enabled": true,
+          "id": "r0",
+          "keywords": [
+            "price",
+            "link"
+          ],
+          "position": 0,
+          "reply": "zero",
+          "since": "2026-03-01T11:00:00Z"
+        },
+        {
+          "createdAt": "2026-01-01T00:00:00Z",
+          "enabled": false,
+          "id": "rOff",
+          "keywords": [
+            "price"
+          ],
+          "position": 0,
+          "reply": "off",
+          "since": "2026-01-01T00:00:00Z"
+        },
+        {
+          "createdAt": "2026-01-15T00:00:00Z",
+          "enabled": true,
+          "id": "r2",
+          "keywords": [
+            "shipping"
+          ],
+          "position": 1,
+          "reply": "two",
+          "since": "2026-02-01T00:00:00Z"
+        }
+      ],
+      "seen": []
+    }
+  ],
+  "keywords": [
+    {
+      "keyword": "price",
+      "matches": true,
+      "text": "what's the PRICE?"
+    },
+    {
+      "keyword": "price",
+      "matches": false,
+      "text": "prices?"
+    },
+    {
+      "keyword": "price",
+      "matches": false,
+      "text": "pricey"
+    },
+    {
+      "keyword": "link in bio",
+      "matches": true,
+      "text": "LINK in Bio please"
+    },
+    {
+      "keyword": "link in bio",
+      "matches": false,
+      "text": "link bio"
+    },
+    {
+      "keyword": "格",
+      "matches": true,
+      "text": "この価格は?"
+    },
+    {
+      "keyword": "価格",
+      "matches": true,
+      "text": "この価格は?"
+    },
+    {
+      "keyword": "🔥",
+      "matches": true,
+      "text": "wow🔥"
+    },
+    {
+      "keyword": "🔥",
+      "matches": false,
+      "text": "wow"
+    },
+    {
+      "keyword": "#sale",
+      "matches": true,
+      "text": "is the sale on"
+    },
+    {
+      "keyword": "sale",
+      "matches": true,
+      "text": "#sale!"
+    },
+    {
+      "keyword": "can't",
+      "matches": true,
+      "text": "I CAN'T wait"
+    },
+    {
+      "keyword": "can",
+      "matches": false,
+      "text": "I can't wait"
+    },
+    {
+      "keyword": "café",
+      "matches": true,
+      "text": "CAFÉ open?"
+    },
+    {
+      "keyword": "naive",
+      "matches": false,
+      "text": "naïve"
+    },
+    {
+      "keyword": "ΣΟΦΟΣ",
+      "matches": true,
+      "text": "σοφος"
+    },
+    {
+      "keyword": "σοφός",
+      "matches": true,
+      "text": "ΣΟΦΌΣ"
+    },
+    {
+      "keyword": "  ",
+      "matches": false,
+      "text": "anything"
+    },
+    {
+      "keyword": "﻿",
+      "matches": true,
+      "text": "a﻿b"
+    },
+    {
+      "keyword": "!!",
+      "matches": true,
+      "text": "wow!!"
+    },
+    {
+      "keyword": "?",
+      "matches": true,
+      "text": "really?"
+    },
+    {
+      "keyword": "ไทย",
+      "matches": true,
+      "text": "ไทยภาษา"
+    },
+    {
+      "keyword": "ภาษา",
+      "matches": true,
+      "text": "ไทยภาษา"
+    },
+    {
+      "keyword": "가격",
+      "matches": false,
+      "text": "가격이 얼마예요"
+    },
+    {
+      "keyword": "가격이",
+      "matches": true,
+      "text": "가격이 얼마예요"
+    },
+    {
+      "keyword": "Ｐｒｉｃｅ",
+      "matches": true,
+      "text": "ｐｒｉｃｅ"
+    },
+    {
+      "keyword": "DM",
+      "matches": true,
+      "text": "dm me"
+    },
+    {
+      "keyword": "dm me",
+      "matches": true,
+      "text": "DM   me"
+    },
+    {
+      "keyword": "e-mail",
+      "matches": false,
+      "text": "email"
+    },
+    {
+      "keyword": "mail",
+      "matches": true,
+      "text": "e-mail"
+    }
+  ],
+  "limits": {
+    "blockedPauseHours": 24,
+    "checkEveryMinutes": 5,
+    "commentsPerPost": 50,
+    "maxAttempts": 3,
+    "maxBackoffMinutes": 360,
+    "maxCommentAgeHours": 72,
+    "maxPosts": 10,
+    "perDay": 100,
+    "perHour": 20,
+    "perRun": 10,
+    "postDays": 14,
+    "rateLimitPauseMinutes": 60,
+    "retryMinutes": 10
+  },
+  "words": [
+    {
+      "text": "Hello, World!",
+      "words": [
+        "hello",
+        "world"
+      ]
+    },
+    {
+      "text": "can't stop",
+      "words": [
+        "can't",
+        "stop"
+      ]
+    },
+    {
+      "text": "3.14 and 1,000",
+      "words": [
+        "3.14",
+        "and",
+        "1,000"
+      ]
+    },
+    {
+      "text": "この価格は?",
+      "words": [
+        "こ",
+        "の",
+        "価",
+        "格",
+        "は"
+      ]
+    },
+    {
+      "text": "カタカナとひらがな",
+      "words": [
+        "カタカナ",
+        "と",
+        "ひ",
+        "ら",
+        "が",
+        "な"
+      ]
+    },
+    {
+      "text": "ไทยภาษา",
+      "words": [
+        "ไ",
+        "ท",
+        "ย",
+        "ภ",
+        "า",
+        "ษ",
+        "า"
+      ]
+    },
+    {
+      "text": "中文价格多少",
+      "words": [
+        "中",
+        "文",
+        "价",
+        "格",
+        "多",
+        "少"
+      ]
+    },
+    {
+      "text": "#sale 🔥 now",
+      "words": [
+        "sale",
+        "now"
+      ]
+    },
+    {
+      "text": "e-mail me",
+      "words": [
+        "e",
+        "mail",
+        "me"
+      ]
+    },
+    {
+      "text": "naïve café",
+      "words": [
+        "naïve",
+        "café"
+      ]
+    },
+    {
+      "text": "ΣΟΦΟΣ",
+      "words": [
+        "σοφος"
+      ]
+    },
+    {
+      "text": "İstanbul",
+      "words": [
+        "i̇stanbul"
+      ]
+    },
+    {
+      "text": "price?!",
+      "words": [
+        "price"
+      ]
+    },
+    {
+      "text": "prices",
+      "words": [
+        "prices"
+      ]
+    },
+    {
+      "text": "foo_bar baz",
+      "words": [
+        "foo_bar",
+        "baz"
+      ]
+    },
+    {
+      "text": "👍🏽 ok",
+      "words": [
+        "ok"
+      ]
+    },
+    {
+      "text": "🇫🇷🇩🇪",
+      "words": []
+    },
+    {
+      "text": "",
+      "words": []
+    },
+    {
+      "text": "   ",
+      "words": []
+    },
+    {
+      "text": "a‍b",
+      "words": [
+        "a‍b"
+      ]
+    },
+    {
+      "text": "א׳ב",
+      "words": [
+        "א׳ב"
+      ]
+    },
+    {
+      "text": "x́y",
+      "words": [
+        "x́y"
+      ]
+    },
+    {
+      "text": "word\r\nnext",
+      "words": [
+        "word",
+        "next"
+      ]
+    },
+    {
+      "text": "﻿price",
+      "words": [
+        "price"
+      ]
+    },
+    {
+      "text": "مرحبا بالعالم",
+      "words": [
+        "مرحبا",
+        "بالعالم"
+      ]
+    },
+    {
+      "text": "안녕하세요 가격",
+      "words": [
+        "안녕하세요",
+        "가격"
+      ]
+    },
+    {
+      "text": "Ｐｒｉｃｅ",
+      "words": [
+        "ｐｒｉｃｅ"
+      ]
+    },
+    {
+      "text": "1.2.3",
+      "words": [
+        "1.2.3"
+      ]
+    },
+    {
+      "text": "U.S.A.",
+      "words": [
+        "u.s.a"
+      ]
+    },
+    {
+      "text": "don't'",
+      "words": [
+        "don't"
+      ]
+    },
+    {
+      "text": "a:b",
+      "words": [
+        "a:b"
+      ]
+    },
+    {
+      "text": "😀😀",
+      "words": []
+    }
+  ]
+}

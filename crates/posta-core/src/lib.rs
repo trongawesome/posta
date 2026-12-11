@@ -92,6 +92,7 @@ pub use plugs::{
 pub use providers::{
     PendingCheck, Provider, ProviderContext, ProviderError, ProviderRegistry, PublishResult,
 };
+pub use relay::ReplyRelay;
 pub use remote::{
     FindOptions, LinkSummary, PlatformPost, PlatformPostList, PlatformPostsStatus, ReleaseStatus,
 };

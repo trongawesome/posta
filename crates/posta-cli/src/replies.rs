@@ -47,6 +47,42 @@ pub enum RepliesCmd {
     },
     /// Check comments and send the replies that are due now.
     Run,
+    /// Answer a channel's comments from your relay, also while this
+    /// computer is off (`on`), or only from this computer again (`off`);
+    /// `status` says who answers now.
+    Relay {
+        #[command(subcommand)]
+        cmd: RelayCmd,
+    },
+}
+
+#[derive(Subcommand)]
+pub enum RelayCmd {
+    /// The relay answers the channel's comments with its rules. The
+    /// channel's sign-in and rules are kept, encrypted, in your own
+    /// Cloudflare account until you turn this off.
+    On { channel: String },
+    /// This computer answers again; the relay deletes the sign-in and rules.
+    Off { channel: String },
+    /// Who answers the channel's comments now.
+    Status { channel: String },
+}
+
+fn relay_line(r: &posta_core::ReplyRelay) -> String {
+    let who = match r.answerer.as_str() {
+        "relay" => "your relay",
+        "handing" => "being handed to your relay",
+        _ => "this computer",
+    };
+    let mut s = format!(
+        "channel {}: answered by {who} (\"also while this computer is off\" is {})",
+        r.channel_id,
+        if r.wanted { "on" } else { "off" }
+    );
+    if let Some(m) = r.message.as_ref().or(r.reason.as_ref()) {
+        s.push_str(&format!("\n    {m}"));
+    }
+    s
 }
 
 fn rule_line(r: &ReplyRule) -> String {
@@ -128,7 +164,7 @@ pub async fn run(posta: &Posta, out: &Out, cmd: RepliesCmd) -> Result<()> {
             })
         }
         RepliesCmd::Remove { id } => {
-            posta.remove_reply_rule(&id)?;
+            posta.remove_reply_rule(&id).await?;
             deleted(out, &id)
         }
         RepliesCmd::Activity {
@@ -148,6 +184,14 @@ pub async fn run(posta: &Posta, out: &Out, cmd: RepliesCmd) -> Result<()> {
                     a.iter().map(activity_line).collect::<Vec<_>>().join("\n")
                 }
             })
+        }
+        RepliesCmd::Relay { cmd } => {
+            let r = match cmd {
+                RelayCmd::On { channel } => posta.set_reply_relay(&channel, true).await?,
+                RelayCmd::Off { channel } => posta.set_reply_relay(&channel, false).await?,
+                RelayCmd::Status { channel } => posta.reply_relay(&channel).await?,
+            };
+            out.print(&r, || relay_line(&r))
         }
         RepliesCmd::Run => {
             let r = posta.run_replies_once().await?;

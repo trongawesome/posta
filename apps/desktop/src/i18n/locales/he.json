@@ -2129,5 +2129,21 @@
   "coreMsg.reply_too_old": "The comment is more than {hours} hours old, so Posta did not reply",
   "coreMsg.replies_hour_cap": "Waiting: Posta sends at most {max} replies an hour from one account",
   "coreMsg.replies_day_cap": "Waiting: Posta sends at most {max} replies a day from one account",
-  "coreMsg.reply_waits_for_account": "Waiting until the account can reply again"
+  "coreMsg.reply_waits_for_account": "Waiting until the account can reply again",
+  "coreMsg.reply_at_relay": "Your relay sends this reply",
+  "coreMsg.replies_at_relay": "Your relay answers this channel's comments, also while this computer is off",
+  "coreMsg.replies_relay_handing": "Handing this channel's comment replies to your relay; Posta tries again at the next sync",
+  "coreMsg.replies_relay_taking_back": "Taking this channel's comment replies back from your relay; Posta tries again at the next sync",
+  "coreMsg.replies_relay_needs_update": "your relay is older than this Posta and can't answer comments yet. Choose \"Update relay\" in Settings first",
+  "coreMsg.replies_relay_not_on_platform": "your relay can't answer comments on {platform}",
+  "coreMsg.replies_relay_needs_rule": "turn on a rule first: the relay answers with this channel's rules",
+  "coreMsg.replies_relay_unreachable": "your relay answers this channel's comments and Posta couldn't reach it, so nothing changed. Check the internet connection and try again",
+  "coreMsg.replies_relay_busy": "your relay is answering this channel's comments right now; try again in a minute",
+  "coreMsg.replies_relay_refused": "your relay did not take this channel's comment replies ({detail})",
+  "channelReplies.relay.switch": "Also answer while this computer is off",
+  "channelReplies.relay.privacy": "Your relay, in your own Cloudflare account, then checks comments every 5 minutes and answers them with these rules and the same limits. It keeps this channel's sign-in and rules there, encrypted, and the comments it answers until this computer collects them. Turning this off, removing the channel or removing the relay deletes them from the relay.",
+  "channelReplies.relay.atRelay": "Your relay answers now. What it answered shows here after this computer syncs with it.",
+  "channelReplies.relay.handing": "Handing over to your relay. Nobody answers until it confirms; Posta tries again at the next sync.",
+  "relay.replies": "Comment replies",
+  "relay.repliesValue": "{channels} channel(s), {checks} checks a day; about {rows} of {free} storage writes a day"
 }

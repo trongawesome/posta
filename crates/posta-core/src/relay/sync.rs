@@ -148,6 +148,17 @@ impl Posta {
         Ok(())
     }
 
+    /// Records the deployed relay's version as `relay_connect` and
+    /// `relay_update` do (tests of a relay attached with `relay_attach`).
+    #[doc(hidden)]
+    pub fn relay_set_deployed_version(&self, version: u32) -> Result<()> {
+        let mut d = self.relay_deployed().unwrap_or_else(|| json!({}));
+        d["version"] = json!(version);
+        self.db(|c| db::set_setting(c, super::cloudflare::DEPLOYED_SETTING, &d.to_string()))?;
+        self.changed();
+        Ok(())
+    }
+
     /// Whether posts go to the relay when it can send them (default yes).
     pub async fn relay_auto(&self) -> Result<bool> {
         Ok(self
@@ -187,7 +198,9 @@ impl Posta {
     }
 
     /// The relay locks (in this process, then across processes).
-    async fn relay_locks(&self) -> (tokio::sync::OwnedMutexGuard<()>, Option<std::fs::File>) {
+    pub(crate) async fn relay_locks(
+        &self,
+    ) -> (tokio::sync::OwnedMutexGuard<()>, Option<std::fs::File>) {
         let g = self.refresh_lock(LOCK).lock_owned().await;
         let f = self.refresh_file_lock(LOCK).await;
         (g, f)
@@ -455,7 +468,7 @@ impl Posta {
     }
 
     /// The deployed relay's version (0 when not known).
-    fn relay_deployed_version(&self) -> u32 {
+    pub(crate) fn relay_deployed_version(&self) -> u32 {
         self.relay_deployed()
             .and_then(|d| d["version"].as_u64())
             .unwrap_or(0) as u32
@@ -890,6 +903,8 @@ impl Posta {
     /// Takes back every post of a channel the relay holds (before the
     /// channel is removed or paused).
     pub async fn relay_take_back_channel(&self, channel_id: &str) -> Result<()> {
+        // Its comment replies too (0.24).
+        self.relay_replies_take_back(channel_id).await?;
         let plans = self.relay_plans_of(channel_id)?;
         if plans.is_empty() {
             return Ok(());
@@ -903,6 +918,7 @@ impl Posta {
 
     /// Takes back every post the relay holds (before it is removed).
     pub(crate) async fn relay_take_back_all(&self) -> Result<usize> {
+        self.relay_replies_take_back_all().await?;
         let plans: Vec<String> = self.db(|c| {
             let mut st = c.prepare(
                 "SELECT DISTINCT relay_plan FROM posts WHERE handed_off = 2 AND relay_plan IS NOT NULL",
@@ -1054,6 +1070,11 @@ impl Posta {
                 Ok(v) => self.relay_apply_results(&v, &mut report).await?,
                 Err(e) => report.problem = Some(e.to_string()),
             }
+        }
+        // Comment replies: hand over, update, take back (each under the
+        // relay lock).
+        if report.problem.is_none() {
+            self.relay_sync_replies().await?;
         }
         // Holds not confirmed, then new hand-overs.
         let handing = self.db(|c| {
@@ -1377,11 +1398,16 @@ impl Posta {
                 leases.push(json!({ "channelId": ch, "gen": g }));
             }
         }
-        if !acked.is_empty() || !leases.is_empty() {
+        // Comment replies the relay answered come home.
+        let replies = self.relay_apply_reply_results(v).await?;
+        if !acked.is_empty() || !leases.is_empty() || !replies.is_empty() {
             // Saved first, acknowledged after: a lost ack means the same
             // results again, which change nothing the second time.
             let _ = self
-                .relay_call("/v1/ack", &json!({ "planIds": acked, "leases": leases }))
+                .relay_call(
+                    "/v1/ack",
+                    &json!({ "planIds": acked, "leases": leases, "replies": replies }),
+                )
                 .await;
         }
         self.changed();

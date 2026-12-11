@@ -300,6 +300,7 @@ pub fn run() {
             reply_commands::reply_activity,
             reply_commands::reply_status,
             reply_commands::run_replies,
+            reply_commands::set_reply_relay,
         ])
         .build(tauri::generate_context!())
         .expect("error while building Posta");

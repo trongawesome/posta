@@ -3,7 +3,7 @@
 
 import { useEffect, useId, useState } from "react";
 import { ExternalLink } from "lucide-react";
-import { replyActivity, replyRules, replyStatus, replySupport, removeReplyRule, saveReplyRule } from "../lib/replyApi";
+import { replyActivity, replyRules, replyStatus, replySupport, removeReplyRule, saveReplyRule, setReplyRelay } from "../lib/replyApi";
 import type { ReplyActivity, ReplyRule, ReplyStatus, ReplySupport } from "../lib/replyTypes";
 import * as api from "../lib/api";
 import { navigate } from "../lib/store";
@@ -145,6 +145,8 @@ export function ChannelRepliesDialog({ channel, onClose }: { channel: Channel; o
 
         {status && !stopped && status.state !== "off" && <StatusLine status={status} />}
 
+        {status?.relay && <RelaySwitch status={status} busy={busy} onChange={(on) => void act(() => setReplyRelay(channel.id, on))} />}
+
         <section aria-labelledby="reply-rules" className="flex flex-col gap-2">
           <div className="flex items-center justify-between">
             <h3 id="reply-rules" className="text-[12px] font-medium text-muted">
@@ -258,6 +260,27 @@ function StatusLine({ status }: { status: ReplyStatus }) {
     <div className="text-[12px]">
       <p className={status.state === "watching" ? "text-muted" : "font-medium text-st-review"}>{text}</p>
       {status.message && <p className="text-muted">{coreMessage(status.message, status.messageCoded)}</p>}
+    </div>
+  );
+}
+
+/** "Also answer while this computer is off" (0.24). */
+function RelaySwitch({ status, busy, onChange }: { status: ReplyStatus; busy: boolean; onChange: (on: boolean) => void }) {
+  const r = status.relay!;
+  const who = r.answerer === "relay" ? t("channelReplies.relay.atRelay") : r.answerer === "handing" ? t("channelReplies.relay.handing") : null;
+  const why = !r.available && !r.wanted && r.reason ? coreMessage(r.reason, r.reasonCoded) : null;
+  return (
+    <div className="flex flex-col gap-1.5 rounded-[8px] border border-line px-3.5 py-3">
+      <Toggle
+        checked={r.wanted}
+        disabled={busy || (!r.available && !r.wanted)}
+        onChange={onChange}
+        label={t("channelReplies.relay.switch")}
+        description={t("channelReplies.relay.privacy")}
+      />
+      {who && <p className="text-[12px] text-muted">{who}</p>}
+      {why && <p className="text-[12px] text-muted">{why}</p>}
+      {r.message && <p className="text-[12px] text-st-review">{coreMessage(r.message, r.messageCoded)}</p>}
     </div>
   );
 }

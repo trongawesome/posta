@@ -266,6 +266,12 @@ export interface RelayStatus {
   nextRun?: string | null;
   dailyRequestsEstimate: number;
   freeRequestsPerDay: number;
+  /** Channels whose comments the relay answers (0.24), their checks a day,
+   * and about how many storage rows the relay writes a day. */
+  replyChannels?: number;
+  replyChecksPerDay?: number;
+  dailyRowsWrittenEstimate?: number;
+  freeRowsWrittenPerDay?: number;
 }
 
 /** What relay_check found. */

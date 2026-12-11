@@ -3,7 +3,16 @@
 
 import { PostaError } from "./errors";
 import { mockStore } from "./mock";
-import type { ReplyActivity, ReplyLimits, ReplyQuery, ReplyRule, ReplyRuleInput, ReplyRun, ReplyStatus, ReplySupport } from "./replyTypes";
+import type { ReplyActivity, ReplyLimits, ReplyQuery, ReplyRelay, ReplyRule, ReplyRuleInput, ReplyRun, ReplyStatus, ReplySupport } from "./replyTypes";
+
+/** The preview's relay switches, by channel. */
+const atRelay = new Map<string, boolean>();
+const relayOf = (channelId: string): ReplyRelay => ({
+  channelId,
+  wanted: atRelay.get(channelId) ?? false,
+  answerer: atRelay.get(channelId) ? "relay" : "desktop",
+  available: true,
+});
 
 const delay = (ms = 150) => new Promise((r) => setTimeout(r, ms));
 const uuid = () => crypto.randomUUID();
@@ -142,7 +151,16 @@ export const replyMock = {
       checkedAt: on ? checked.toISOString() : undefined,
       nextCheckAt: on ? new Date(checked.getTime() + 5 * 60_000).toISOString() : undefined,
       limits: LIMITS,
+      relay: relayOf(ch.id),
     };
+  },
+  async set_reply_relay(a: { channelId: string; on: boolean }): Promise<ReplyRelay> {
+    await delay();
+    if (a.on && !rules.some((r) => r.channelId === a.channelId && r.enabled)) {
+      throw new PostaError("invalid", "Turn a rule on first: the relay answers with this channel's rules.");
+    }
+    atRelay.set(a.channelId, a.on);
+    return relayOf(a.channelId);
   },
   async run_replies(): Promise<ReplyRun> {
     await delay();

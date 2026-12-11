@@ -5,7 +5,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { inTauri, PostaError } from "./api";
 import { replyMock } from "./replyMock";
-import type { ReplyActivity, ReplyQuery, ReplyRule, ReplyRuleInput, ReplyRun, ReplyStatus, ReplySupport } from "./replyTypes";
+import type { ReplyActivity, ReplyQuery, ReplyRelay, ReplyRule, ReplyRuleInput, ReplyRun, ReplyStatus, ReplySupport } from "./replyTypes";
 
 type ReplyMock = typeof replyMock;
 
@@ -37,5 +37,8 @@ export const removeReplyRule = (id: string): Promise<void> => call("remove_reply
 export const replyActivity = (query: ReplyQuery = {}): Promise<ReplyActivity[]> => call("reply_activity", { query });
 /** Whether the channel's comments are being checked, and why not. */
 export const replyStatus = (channelId: string): Promise<ReplyStatus> => call("reply_status", { channelId });
+/** "Also answer while this computer is off": hands the channel's comments
+ * to the relay (on) or takes them back (off). */
+export const setReplyRelay = (channelId: string, on: boolean): Promise<ReplyRelay> => call("set_reply_relay", { channelId, on });
 /** Checks now (also runs every minute on its own). */
 export const runReplies = (): Promise<ReplyRun> => call("run_replies");

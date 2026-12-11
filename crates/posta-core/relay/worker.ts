@@ -7,7 +7,7 @@
 //
 // Licence: AGPL-3.0-only, as the rest of Posta.
 
-export const VERSION = 4;
+export const VERSION = 5;
 
 /** Subrequests one run may send (the free plan allows 50 per invocation). */
 export const RUN_BUDGET = 40;
@@ -516,6 +516,371 @@ export function classify(step: any, status: number, text: string): Verdict {
   return { kind: "failed", error: { kind: "platform", status, message: platformMessage(text) } };
 }
 
+// ------------------------------------------------------- comment matching
+//
+// Keyword replies to comments (version 5; docs/CONTRACT.md, "Comment
+// replies at the relay (0.24)"). The decisions are the desktop's
+// (`crates/posta-core/src/comment_replies.rs`: `keyword_matches`,
+// `first_match`, `plan_check`), made the same way here; one fixture file
+// (`crates/posta-core/tests/fixtures/comment_matching.json`) is run by a
+// Rust test and a Worker test, so the two can't drift.
+//
+// Words are found with the default word boundaries of Unicode's UAX #29,
+// as the desktop's `unicode-segmentation` does, written out below. Not
+// `Intl.Segmenter`: ICU, behind it, splits Chinese, Japanese, Thai, Lao,
+// Khmer and Burmese with dictionaries, which UAX #29's default rules (and
+// the desktop) do not, so "格" would match "価格" on the desktop and not at
+// the relay, and the other way round for Thai. The Word_Break classes are
+// derived from the Unicode properties JavaScript's regular expressions know
+// (the derivation in UAX #29's table 3); where the derivation is not exact
+// (a few format and prepend characters) the difference is listed in the
+// contract.
+
+/** Limits, the desktop's (`comment_replies.rs`; the fixture repeats them
+ * and both tests check). */
+export const REPLY_LIMITS = {
+  checkEveryMinutes: 5,
+  maxPosts: 10,
+  postDays: 14,
+  commentsPerPost: 50,
+  maxCommentAgeHours: 72,
+  perRun: 10,
+  perHour: 20,
+  perDay: 100,
+  rateLimitPauseMinutes: 60,
+  blockedPauseHours: 24,
+  maxBackoffMinutes: 360,
+  maxAttempts: 3,
+  retryMinutes: 10,
+};
+/** Seen comments are kept this long at the relay: a comment seen this long
+ * ago is older than `maxCommentAgeHours` and is never answered anyway. */
+const SEEN_KEEP_MS = (REPLY_LIMITS.maxCommentAgeHours + 24) * 3600_000;
+/** New replies one check queues (one atomic write holds at most 128 keys);
+ * comments past this are not marked seen and are looked at next time. */
+const MAX_NEW_PER_CHECK = 100;
+/** A taken-back channel's leftovers are deleted after this if the desktop
+ * never acknowledges them (ms). */
+const TAKEN_KEEP_MS = 7 * 24 * 3600_000;
+/** Seen comments kept per channel at most (the oldest go first; a value
+ * stays far below the storage's limit). */
+const MAX_SEEN = 20_000;
+const FINISHED_REPLY = ["done", "failed", "unknown", "cancelled"];
+
+const WB = {
+  Other: 0, CR: 1, LF: 2, Newline: 3, Extend: 4, ZWJ: 5, RI: 6, Format: 7, Katakana: 8,
+  Hebrew: 9, ALetter: 10, SingleQuote: 11, DoubleQuote: 12, MidNumLet: 13, MidLetter: 14,
+  MidNum: 15, Numeric: 16, ExtendNumLet: 17, WSegSpace: 18,
+};
+const RE_EXTEND = /[\p{Grapheme_Extend}\p{Mc}\p{Emoji_Modifier}]/u;
+const RE_KATAKANA = /[\p{Script=Katakana}〱-〵゛゜゠ーｰ]/u;
+const RE_HEBREW = /[\p{Script=Hebrew}&&\p{Lo}]/v;
+// Line_Break=Complex_Context (dictionary scripts): not ALetter in UAX #29.
+const RE_SA = /[\p{Script=Thai}\p{Script=Lao}\p{Script=Myanmar}\p{Script=Khmer}\p{Script=Tai_Le}\p{Script=New_Tai_Lue}\p{Script=Tai_Tham}\p{Script=Tai_Viet}\p{Script=Ahom}]/u;
+const RE_ALETTER_EXTRA = /[˂-˅˒-˗˞˟˭˯-˿׳꜠꜡꞉꞊꭛꭪꭫]/u;
+const RE_ALPHA = /\p{Alphabetic}/u;
+const RE_NOT_ALETTER = /[\p{Ideographic}\p{Script=Hiragana}]/u;
+const RE_ALNUM = /[\p{Alphabetic}\p{N}]/u;
+const RE_PICT = /\p{Extended_Pictographic}/u;
+const MID_NUM_LET = new Set([0x2e, 0x2018, 0x2019, 0x2024, 0xfe52, 0xff07, 0xff0e]);
+const MID_LETTER = new Set([0x3a, 0xb7, 0x387, 0x55f, 0x5f4, 0x2027, 0xfe13, 0xfe55, 0xff1a]);
+const MID_NUM = new Set([0x2c, 0x3b, 0x37e, 0x589, 0x60c, 0x60d, 0x66c, 0x7f8, 0x2044, 0xfe10, 0xfe14, 0xfe50, 0xfe54, 0xff0c, 0xff1b]);
+const WSEG = new Set([0x20, 0x1680, 0x2000, 0x2001, 0x2002, 0x2003, 0x2004, 0x2005, 0x2006, 0x2008, 0x2009, 0x200a, 0x205f, 0x3000]);
+// General_Category=Format characters that are Prepend (Grapheme_Cluster_Break):
+// Format excludes them; their Word_Break is Numeric (the Arabic number signs)
+// or Other.
+const PREPEND_NUMERIC = new Set([0x600, 0x601, 0x602, 0x603, 0x604, 0x605, 0x6dd, 0x890, 0x891, 0x8e2, 0x110bd, 0x110cd]);
+const PREPEND_OTHER = new Set([0x70f]);
+
+function wbClass(ch: string): number {
+  const c = ch.codePointAt(0) as number;
+  if (c === 0x0d) return WB.CR;
+  if (c === 0x0a) return WB.LF;
+  if (c === 0x0b || c === 0x0c || c === 0x85 || c === 0x2028 || c === 0x2029) return WB.Newline;
+  if (c === 0x200d) return WB.ZWJ;
+  if (RE_EXTEND.test(ch)) return WB.Extend;
+  if (c >= 0x1f1e6 && c <= 0x1f1ff) return WB.RI;
+  if (PREPEND_NUMERIC.has(c)) return WB.Numeric;
+  if (PREPEND_OTHER.has(c)) return WB.Other;
+  if (/\p{Cf}/u.test(ch) && c !== 0x200b && c !== 0x200c) return WB.Format;
+  if (RE_KATAKANA.test(ch)) return WB.Katakana;
+  if (RE_HEBREW.test(ch)) return WB.Hebrew;
+  if ((RE_ALPHA.test(ch) || RE_ALETTER_EXTRA.test(ch)) && !RE_NOT_ALETTER.test(ch) && !RE_SA.test(ch)) return WB.ALetter;
+  if (c === 0x27) return WB.SingleQuote;
+  if (c === 0x22) return WB.DoubleQuote;
+  if (MID_NUM_LET.has(c)) return WB.MidNumLet;
+  if (MID_LETTER.has(c)) return WB.MidLetter;
+  if (MID_NUM.has(c)) return WB.MidNum;
+  if (/\p{Nd}/u.test(ch) || c === 0x66b) return WB.Numeric;
+  if (/\p{Pc}/u.test(ch) || c === 0x202f) return WB.ExtendNumLet;
+  if (WSEG.has(c)) return WB.WSegSpace;
+  return WB.Other;
+}
+
+/** The text split at UAX #29's default word boundaries. */
+export function wordSegments(text: string): string[] {
+  const cps = Array.from(text);
+  const cls = cps.map(wbClass);
+  const ign = (k: number) => cls[k] === WB.Extend || cls[k] === WB.Format || cls[k] === WB.ZWJ;
+  const ah = (x: number) => x === WB.ALetter || x === WB.Hebrew;
+  const midL = (x: number) => x === WB.MidLetter || x === WB.MidNumLet || x === WB.SingleQuote;
+  const midN = (x: number) => x === WB.MidNum || x === WB.MidNumLet || x === WB.SingleQuote;
+  const nl = (x: number) => x === WB.Newline || x === WB.CR || x === WB.LF;
+  /** The class of the character before `i` once WB4 has folded marks into
+   * their base (index too), or -1. */
+  const before = (i: number): number => {
+    let k = i - 1;
+    while (k >= 0 && ign(k)) {
+      // WB4 does not apply after sot or a line break.
+      if (k === 0 || nl(cls[k - 1])) return k;
+      k--;
+    }
+    return k;
+  };
+  const after = (i: number): number => {
+    let k = i + 1;
+    while (k < cps.length && ign(k)) k++;
+    return k < cps.length ? k : -1;
+  };
+  const breakAt = (i: number): boolean => {
+    const a = cls[i - 1];
+    const b = cls[i];
+    if (a === WB.CR && b === WB.LF) return false; // WB3
+    if (nl(a) || nl(b)) return true; // WB3a, WB3b
+    if (a === WB.ZWJ && RE_PICT.test(cps[i])) return false; // WB3c
+    if (a === WB.WSegSpace && b === WB.WSegSpace) return false; // WB3d
+    if (b === WB.Extend || b === WB.Format || b === WB.ZWJ) return false; // WB4
+    const ai = before(i);
+    const A = ai >= 0 ? cls[ai] : -1;
+    if (ai >= 0 && ign(ai)) return true; // marks at the start stand alone
+    const ci = after(i);
+    const C = ci >= 0 ? cls[ci] : -1;
+    const a0i = ai >= 0 ? before(ai) : -1;
+    const A0 = a0i >= 0 && !ign(a0i) ? cls[a0i] : -1;
+    if (ah(A) && ah(b)) return false; // WB5
+    if (ah(A) && midL(b) && ah(C)) return false; // WB6
+    if (ah(A0) && midL(A) && ah(b)) return false; // WB7
+    if (A === WB.Hebrew && b === WB.SingleQuote) return false; // WB7a
+    if (A === WB.Hebrew && b === WB.DoubleQuote && C === WB.Hebrew) return false; // WB7b
+    if (A0 === WB.Hebrew && A === WB.DoubleQuote && b === WB.Hebrew) return false; // WB7c
+    if (A === WB.Numeric && b === WB.Numeric) return false; // WB8
+    if (ah(A) && b === WB.Numeric) return false; // WB9
+    if (A === WB.Numeric && ah(b)) return false; // WB10
+    if (A0 === WB.Numeric && midN(A) && b === WB.Numeric) return false; // WB11
+    if (A === WB.Numeric && midN(b) && C === WB.Numeric) return false; // WB12
+    if (A === WB.Katakana && b === WB.Katakana) return false; // WB13
+    if ((ah(A) || A === WB.Numeric || A === WB.Katakana || A === WB.ExtendNumLet) && b === WB.ExtendNumLet) return false; // WB13a
+    if (A === WB.ExtendNumLet && (ah(b) || b === WB.Numeric || b === WB.Katakana)) return false; // WB13b
+    if (A === WB.RI && b === WB.RI) {
+      // WB15, WB16: regional indicators pair up.
+      let n = 0;
+      for (let k = ai; k >= 0 && (cls[k] === WB.RI || ign(k)); k = before(k)) if (cls[k] === WB.RI) n++;
+      return n % 2 === 0;
+    }
+    return true; // WB999
+  };
+  const out: string[] = [];
+  let start = 0;
+  for (let i = 1; i <= cps.length; i++) {
+    if (i === cps.length || breakAt(i)) {
+      if (i > start) out.push(cps.slice(start, i).join(""));
+      start = i;
+    }
+  }
+  return out;
+}
+
+/** Lower-cased words: segments with a letter or a number, as Rust's
+ * `unicode_words` (`char::is_alphanumeric`). */
+export function words(text: string): string[] {
+  return wordSegments(text)
+    .filter((s) => RE_ALNUM.test(s))
+    .map((s) => s.toLowerCase());
+}
+
+/** `comment_replies::keyword_matches`. */
+export function keywordMatches(keyword: string, text: string): boolean {
+  const k = words(keyword);
+  if (k.length === 0) {
+    // Rust's `trim` (White_Space), not JavaScript's (which also takes U+FEFF).
+    const kk = keyword.replace(/^\p{White_Space}+|\p{White_Space}+$/gu, "").toLowerCase();
+    return kk !== "" && text.toLowerCase().includes(kk);
+  }
+  const t = words(text);
+  for (let i = 0; i + k.length <= t.length; i++) {
+    let ok = true;
+    for (let j = 0; j < k.length && ok; j++) ok = t[i + j] === k[j];
+    if (ok) return true;
+  }
+  return false;
+}
+
+/** A platform's time stamp, as `providers::parse_time`: RFC 3339, the Graph
+ * API's `+0000`, or Unix seconds. Milliseconds, or null. */
+export function parseTime(v: any): number | null {
+  if (typeof v === "number" && Number.isInteger(v)) return v * 1000;
+  if (typeof v !== "string") return null;
+  const s = v.trim();
+  const m = /^(\d{4})-(\d\d)-(\d\d)[Tt](\d\d):(\d\d):(\d\d)(\.\d+)?([Zz]|[+-]\d\d:?\d\d)$/.exec(s);
+  if (m) {
+    // `%z` (no colon) takes no fraction; RFC 3339 needs the colon.
+    if (m[7] && !/^[Zz]$|:/.test(m[8])) return null;
+    let off = 0;
+    if (!/^[Zz]$/.test(m[8])) {
+      const sign = m[8][0] === "-" ? -1 : 1;
+      const d = m[8].slice(1).replace(":", "");
+      off = sign * (Number(d.slice(0, 2)) * 60 + Number(d.slice(2, 4)));
+    }
+    const ms = m[7] ? Math.floor(Number(`0${m[7]}`) * 1000) : 0;
+    const t = Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6], ms) - off * 60_000;
+    return Number.isFinite(t) ? t : null;
+  }
+  if (/^[+-]?\d+$/.test(s)) return Number(s) * 1000;
+  return null;
+}
+
+/** `comment_replies::first_match`: rules with `since` in ms. */
+export function firstMatch(rules: any[], comment: any): any {
+  const made = comment.createdAt;
+  if (made === null || made === undefined) return null;
+  const sorted = [...rules].sort((a, b) => a.position - b.position || a.createdAt - b.createdAt);
+  return sorted.find((r) => r.enabled && made >= r.since && r.keywords.some((k: string) => keywordMatches(k, comment.text))) || null;
+}
+
+/** `comment_replies::plan_check`. Times in ms. */
+export function planCheck(rules: any[], media: any[], isSeen: (id: string) => boolean, primed: boolean, now: number, ownUsername: string | null): any {
+  const plan: any = { seen: [], replies: [] };
+  const taken = new Set<string>();
+  const oldestPost = now - REPLY_LIMITS.postDays * 86400_000;
+  const oldestComment = now - REPLY_LIMITS.maxCommentAgeHours * 3600_000;
+  const asciiLower = (s: string) => s.replace(/[A-Z]/g, (c) => c.toLowerCase());
+  for (const m of media) {
+    for (const c of m.comments) {
+      if (isSeen(c.id) || taken.has(c.id)) continue;
+      taken.add(c.id);
+      plan.seen.push(c.id);
+      if (!primed || (c.parentId !== null && c.parentId !== undefined) || c.own) continue;
+      if (ownUsername && typeof c.author === "string" && asciiLower(ownUsername.replace(/^@+/, "")) === asciiLower(c.author)) continue;
+      if (m.createdAt === null || m.createdAt === undefined || m.createdAt < oldestPost) continue;
+      if (c.createdAt === null || c.createdAt === undefined) continue;
+      if (c.createdAt < oldestComment) continue;
+      const rule = firstMatch(rules, c);
+      if (rule) {
+        plan.replies.push({
+          commentId: c.id,
+          mediaId: m.id,
+          mediaUrl: m.url,
+          author: c.author ?? null,
+          text: c.text,
+          commentedAt: c.createdAt,
+          ruleId: rule.id,
+          reply: rule.reply,
+        });
+      }
+    }
+  }
+  return plan;
+}
+
+/** The media list with nested comments (`instagram::parse_media_comments`),
+ * at the pointers the watch names. */
+export function parseComments(v: any, ownId: string, ownUsername: string): any[] {
+  const list = (x: any) => (x && Array.isArray(x.data) ? x.data : []);
+  const str = (x: any) => (typeof x === "string" ? x : null);
+  const asciiLower = (s: string) => s.replace(/[A-Z]/g, (c) => c.toLowerCase());
+  const out: any[] = [];
+  for (const m of list(v)) {
+    const id = str(m && m.id);
+    if (id === null) continue;
+    const comments: any[] = [];
+    for (const c of list(m.comments)) {
+      const cid = str(c && c.id);
+      if (cid === null) continue;
+      const author = str(c.username) ?? str(c.from && c.from.username);
+      const authorId = str(c.from && c.from.id);
+      const own =
+        (ownId !== "" && authorId === ownId) ||
+        (ownUsername !== "" && author !== null && asciiLower(author) === asciiLower(ownUsername));
+      const parent = str(c.parent_id);
+      comments.push({
+        id: cid,
+        text: str(c.text) ?? "",
+        author,
+        authorId,
+        createdAt: parseTime(c.timestamp),
+        parentId: parent ? parent : null,
+        own,
+      });
+    }
+    out.push({ id, url: str(m.permalink) ?? "", createdAt: parseTime(m.timestamp), comments });
+  }
+  return out;
+}
+
+/** A Graph error on a comments read or a reply, in the desktop's terms
+ * (`instagram::comment_error`); the codes come with the watch. */
+export function commentError(errors: any, status: number, body: string, publish: boolean): any {
+  let v: any = null;
+  try {
+    v = JSON.parse(body);
+  } catch {
+    v = null;
+  }
+  const e = (v && v.error) || {};
+  const code = Number.isInteger(e.code) ? e.code : null;
+  const sub = Number.isInteger(e.error_subcode) ? e.error_subcode : null;
+  const msg = platformMessage(body);
+  const unclear = (errors.unclearTexts || []).some((t: string) => body.includes(t)) || e.is_transient === true;
+  if (status >= 500 || unclear) {
+    return publish ? { kind: "unknown", detail: `answered ${status}: ${msg}` } : { kind: "retry", detail: `answered ${status}: ${msg}` };
+  }
+  if ((errors.blocked || []).includes(code) || (errors.blockedSub || []).includes(sub)) return { kind: "blocked", detail: msg };
+  if (status === 429 || (errors.rate || []).includes(code)) return { kind: "rate", detail: msg };
+  if (code === errors.token) {
+    return (errors.tokenExpiredSub || []).includes(sub) || msg.toLowerCase().includes(errors.tokenExpiredText || "\u0000")
+      ? { kind: "signin", detail: msg }
+      : { kind: "disconnected", detail: msg };
+  }
+  if (status === 401) return { kind: "signin", detail: msg };
+  const pr = errors.permissionRange || [];
+  if ((errors.permission || []).includes(code) || (code !== null && pr.length === 2 && code >= pr[0] && code <= pr[1]) || status === 403) {
+    return { kind: "permission", detail: msg };
+  }
+  if ((errors.gone || []).some((g: any) => g[0] === code && g[1] === sub)) return { kind: "gone", detail: msg };
+  return { kind: "refused", detail: msg };
+}
+
+/** Why a comment watch can't be held, or null. */
+export function checkWatch(w: any): string | null {
+  if (!w || typeof w !== "object") return "no watch";
+  if (w.v !== 1) return `watch version ${w.v} is not 1`;
+  for (const k of ["read", "reply"]) {
+    const r = w[k];
+    if (!r || typeof r.url !== "string" || !isSafeUrl(r.url)) return "requests must use https";
+    if (r.token !== "bearer" && r.token !== "query") return "bad token place";
+  }
+  if (!w.reply.url.includes("{commentId}")) return "the reply needs the comment";
+  if (!w.errors || typeof w.errors !== "object") return "no error codes";
+  const a = w.auth || {};
+  if (a.kind === "lease") {
+    if (!a.refresh || typeof a.refresh.url !== "string" || !isSafeUrl(a.refresh.url)) return "a lease needs a refresh request";
+  } else if (a.kind !== "static") return "bad auth";
+  return null;
+}
+
+/** A watch request's address with its query and the token. */
+function watchRequest(r: any, token: string, vars: any, extra: Array<[string, string]> = []): any {
+  let url = r.url;
+  for (const [k, v] of Object.entries(vars)) url = url.split(`{${k}}`).join(encodeURIComponent(String(v)));
+  const u = new URL(url);
+  for (const [k, v] of r.query || []) u.searchParams.append(k, v);
+  for (const [k, v] of extra) u.searchParams.append(k, v);
+  const headers: any = {};
+  if (r.token === "bearer") headers.Authorization = `Bearer ${token}`;
+  else u.searchParams.append("access_token", token);
+  return { url: u.toString(), init: { method: r.method || "GET", headers }, streamed: false };
+}
+
 // ------------------------------------------------------------ the object
 
 export class PostaRelay {
@@ -588,6 +953,15 @@ export class PostaRelay {
       case "/v1/run":
         await this.run();
         out = { ok: true };
+        break;
+      case "/v1/replies/hold":
+        out = await this.holdWatch(payload);
+        break;
+      case "/v1/replies/update":
+        out = await this.updateWatch(payload);
+        break;
+      case "/v1/replies/take":
+        out = await this.takeWatch(payload);
         break;
       default:
         return new Response("Not found", { status: 404 });
@@ -689,6 +1063,8 @@ export class PostaRelay {
       if (!FINISHED.includes(r.state) && (nextAt === null || r.nextAt < nextAt)) nextAt = r.nextAt;
     }
     const leases = (await this.storage.list({ prefix: "lease:" })).size;
+    let watching = 0;
+    for (const w of (await this.storage.list({ prefix: "watch:" })).values()) if (!w.taken) watching++;
     return {
       version: VERSION,
       now: iso(hooks.now()),
@@ -696,6 +1072,7 @@ export class PostaRelay {
       nextAt: nextAt === null ? null : iso(nextAt),
       ...counts,
       leases,
+      watching,
       usage: { day: meta.day || null, runs: meta.runs || 0, subrequests: meta.subrequests || 0 },
     };
   }
@@ -819,7 +1196,7 @@ export class PostaRelay {
     for (const [k, l] of m) {
       if (l.refreshed && !l.taken) leases.push({ channelId: k.slice(6), gen: l.gen, tokens: await this.open(l.sealed) });
     }
-    return { plans, states, leases };
+    return { plans, states, leases, replies: await this.watchResults() };
   }
 
   async ack(p: any): Promise<any> {
@@ -845,6 +1222,8 @@ export class PostaRelay {
       const cur = await this.storage.get(key);
       if (cur && cur.gen === l.gen && cur.taken) await this.storage.delete(key);
     }
+    for (const a of (p && p.replies) || []) await this.ackWatch(a);
+    for (const t of (p && p.takenReplies) || []) await this.forgetWatch(t);
     return { acknowledged: n };
   }
 
@@ -863,6 +1242,8 @@ export class PostaRelay {
     // lock only after the look-up left a window in which a run could start
     // refreshing with the tokens being handed back.)
     if (this.inflight.has(lockId)) return { result: "busy" };
+    // A comment check of the channel in progress uses its sign-in.
+    if (this.inflight.has(`watch:${ch}`)) return { result: "busy" };
     this.inflight.add(lockId);
     try {
       for (const r of await this.plans()) {
@@ -933,6 +1314,8 @@ export class PostaRelay {
         this.inflight.delete(r.id);
       }
     }
+    // Comments on the channels whose replies the relay answers.
+    await this.runWatches(budget, now);
     // Media of finished plans leave the bucket (the desktop deletes them
     // too when the results come home; deleting twice is harmless).
     for (const r of await this.plans()) {
@@ -1529,6 +1912,591 @@ export class PostaRelay {
     } finally {
       clearTimeout(timer);
     }
+  }
+
+  // ------------------------------------------------------ comment replies
+  //
+  // `watch:<ch>`: a channel whose comments the relay answers: {gen, taken,
+  // primed, nextCheckAt, pausedUntil, failures, stop, claims (times replies
+  // were claimed, for the caps), version, acked}. `rsecret:<ch>`: sealed
+  // {watch, rules, token}, deleted by a take. A taken record stays until
+  // the desktop acknowledges. `rseen:<ch>`: {ids: {commentId: seenAt}}.
+  // `rjob:<ch>:<commentId>`: one reply, ever: {state, attempts, claimedAt,
+  // nextAt, runner, v, ruleId, commentedAt, outcome, sealed: {author, text,
+  // reply, mediaId, mediaUrl}}. `rgone:<ch>`: {gen, exp}, a hand-over taken
+  // back (a hold of that generation or older arriving late is refused).
+
+  /** Holds a channel's comment replies (the desktop's hand-over). */
+  async holdWatch(p: any): Promise<any> {
+    const ch = p && p.channelId;
+    if (typeof ch !== "string" || !ch || !Number.isInteger(p.gen)) return { result: "refused", reason: "bad hand-over" };
+    const problem = checkWatch(p.watch);
+    if (problem) return { result: "refused", reason: problem };
+    if (typeof p.token !== "string" || !p.token) return { result: "refused", reason: "no sign-in" };
+    if (!Array.isArray(p.rules)) return { result: "refused", reason: "no rules" };
+    const lock = `watch:${ch}`;
+    if (this.inflight.has(lock)) return { result: "refused", reason: "busy" };
+    this.inflight.add(lock);
+    try {
+      const gone = await this.storage.get(`rgone:${ch}`);
+      if (gone && gone.gen >= p.gen) return { result: "refused", reason: "taken back" };
+      const old = await this.storage.get(lock);
+      if (old && old.gen > p.gen) return { result: "refused", reason: "taken back" };
+      if (old && old.gen === p.gen) return old.taken ? { result: "refused", reason: "taken back" } : { result: "held" };
+      const now = hooks.now();
+      // The desktop's seen comments and the replies it had not sent yet.
+      // Jobs first, then the seen set, then the record: a hold cut off
+      // halfway is sent again whole and finds what is already here.
+      const seenRec = (await this.storage.get(`rseen:${ch}`)) || { ids: {} };
+      for (const id of p.seen || []) if (typeof id === "string" && !seenRec.ids[id]) seenRec.ids[id] = now;
+      const jobs = (p.jobs || []).filter((j: any) => j && typeof j.commentId === "string" && typeof j.reply === "string");
+      for (let i = 0; i < jobs.length; i += 64) {
+        const part = jobs.slice(i, i + 64);
+        const keys = part.map((j: any) => `rjob:${ch}:${j.commentId}`);
+        const have = await this.storage.get(keys);
+        const put: any = {};
+        for (const [k, j] of part.map((j: any, n: number) => [keys[n], j])) {
+          seenRec.ids[j.commentId] = seenRec.ids[j.commentId] || now;
+          if (have.get(k)) continue;
+          put[k] = await this.newJob(j, Number(j.attempts) || 0, now);
+        }
+        if (Object.keys(put).length) await this.storage.put(put);
+      }
+      await this.storage.put(`rseen:${ch}`, seenRec);
+      const claims = (p.claims || []).map((t: any) => Date.parse(t)).filter((t: number) => Number.isFinite(t) && t > now - 86400_000);
+      await this.storage.put(lock, {
+        gen: p.gen,
+        taken: false,
+        heldAt: now,
+        primed: !!p.primed,
+        nextCheckAt: now,
+        pausedUntil: null,
+        failures: 0,
+        stop: null,
+        checkedAt: null,
+        claims: [...(old && !old.taken ? old.claims || [] : []), ...claims],
+        version: 1,
+        acked: 0,
+        tokenExpiresAt: p.tokenExpiresAt ? Date.parse(p.tokenExpiresAt) : null,
+      });
+      // The sign-in and rules in a key of their own, which only a hold or an
+      // update writes and a take deletes: no run's write of the record can
+      // bring them back.
+      await this.storage.put(`rsecret:${ch}`, await this.seal({ watch: p.watch, rules: p.rules, token: p.token }));
+      await this.storage.delete(`rgone:${ch}`);
+      return { result: "held" };
+    } finally {
+      this.inflight.delete(lock);
+    }
+  }
+
+  private async newJob(j: any, attempts: number, now: number): Promise<any> {
+    return {
+      commentId: j.commentId,
+      state: "waiting",
+      attempts,
+      claimedAt: null,
+      nextAt: j.nextAt ? Date.parse(j.nextAt) || null : null,
+      runner: null,
+      v: 0,
+      ruleId: j.ruleId ?? null,
+      commentedAt: typeof j.commentedAt === "number" ? j.commentedAt : Date.parse(j.commentedAt) || null,
+      createdAt: now,
+      outcome: null,
+      sealed: await this.seal({
+        author: j.author ?? null,
+        text: j.text ?? "",
+        reply: j.reply,
+        mediaId: j.mediaId ?? null,
+        mediaUrl: j.mediaUrl ?? null,
+      }),
+    };
+  }
+
+  /** New rules or a new sign-in for a held channel. Replies waiting on a
+   * rule that is now off or gone are cancelled. */
+  async updateWatch(p: any): Promise<any> {
+    const ch = p && p.channelId;
+    const lock = `watch:${ch}`;
+    if (this.inflight.has(lock)) return { result: "refused", reason: "busy" };
+    this.inflight.add(lock);
+    try {
+      const w = await this.storage.get(lock);
+      const sealed = await this.storage.get(`rsecret:${ch}`);
+      if (!w || w.taken || w.gen !== p.gen || !sealed) return { result: "refused", reason: "not held" };
+      const s = await this.open(sealed);
+      if (Array.isArray(p.rules)) s.rules = p.rules;
+      if (p.watch) {
+        const problem = checkWatch(p.watch);
+        if (problem) return { result: "refused", reason: problem };
+        s.watch = p.watch;
+      }
+      if (typeof p.token === "string" && p.token && p.token !== s.token) {
+        s.token = p.token;
+        w.tokenExpiresAt = p.tokenExpiresAt ? Date.parse(p.tokenExpiresAt) : null;
+        // A new sign-in: a stop for the old one no longer applies.
+        w.stop = null;
+      }
+      const on = new Set(s.rules.filter((r: any) => r.enabled).map((r: any) => r.id));
+      const now = hooks.now();
+      const put: any = {};
+      for (const [k, j] of await this.storage.list({ prefix: `rjob:${ch}:` })) {
+        if (j.state === "waiting" && j.ruleId && !on.has(j.ruleId)) {
+          j.state = "cancelled";
+          j.outcome = { kind: "rule_off" };
+          j.v = ++w.version;
+          j.updatedAt = now;
+          put[k] = j;
+        }
+      }
+      put[lock] = w;
+      put[`rsecret:${ch}`] = await this.seal(s);
+      await this.putMany(put);
+      return { result: "updated" };
+    } finally {
+      this.inflight.delete(lock);
+    }
+  }
+
+  /** Writes up to any number of keys, 128 at a time (each batch atomic). */
+  private async putMany(entries: any): Promise<void> {
+    const keys = Object.keys(entries);
+    for (let i = 0; i < keys.length; i += 128) {
+      const part: any = {};
+      for (const k of keys.slice(i, i + 128)) part[k] = entries[k];
+      await this.storage.put(part);
+    }
+  }
+
+  /** Gives a channel's comment replies back to the desktop: the sign-in
+   * and rules are deleted at once; the seen comments and the replies come
+   * back (again, unchanged, if the answer is lost) until the desktop
+   * acknowledges them (`takenReplies` in /v1/ack). */
+  async takeWatch(p: any): Promise<any> {
+    const ch = p && p.channelId;
+    if (typeof ch !== "string" || !ch) return { result: "refused", reason: "bad channel" };
+    const lock = `watch:${ch}`;
+    // A check or a reply of this channel in progress: try again shortly.
+    if (this.inflight.has(lock)) return { result: "busy" };
+    this.inflight.add(lock);
+    try {
+      const now = hooks.now();
+      const w = await this.storage.get(lock);
+      if (!w || (Number.isInteger(p.gen) && w.gen < p.gen)) {
+        // A hold of this generation still on its way is refused.
+        const gen = Number.isInteger(p.gen) ? p.gen : w ? w.gen : 0;
+        await this.storage.put(`rgone:${ch}`, { gen, exp: now + GONE_TTL_MS });
+        if (w) await this.forgetAll(ch);
+        return { result: "none" };
+      }
+      const put: any = {};
+      const jobs: any[] = [];
+      for (const [k, j] of await this.storage.list({ prefix: `rjob:${ch}:` })) {
+        if (j.state === "sending") {
+          // Claimed by an instance that is gone: it may have gone out.
+          j.state = "unknown";
+          j.outcome = { kind: "unknown", detail: "the relay stopped while this reply was being sent" };
+          j.v = ++w.version;
+          j.updatedAt = now;
+          put[k] = j;
+        }
+        jobs.push(await this.jobOut(j));
+      }
+      if (!w.taken) {
+        w.taken = true;
+        w.takenAt = now;
+      }
+      put[lock] = w;
+      await this.putMany(put);
+      // The sign-in and the rules leave now.
+      await this.storage.delete(`rsecret:${ch}`);
+      const seen = (await this.storage.get(`rseen:${ch}`)) || { ids: {} };
+      return {
+        result: "returned",
+        gen: w.gen,
+        primed: !!w.primed,
+        seen: Object.keys(seen.ids),
+        claims: (w.claims || []).map(iso),
+        jobs,
+      };
+    } finally {
+      this.inflight.delete(lock);
+    }
+  }
+
+  /** A job as the desktop gets it. */
+  private async jobOut(j: any): Promise<any> {
+    const s = await this.open(j.sealed);
+    return {
+      commentId: j.commentId,
+      state: j.state,
+      attempts: j.attempts,
+      claimedAt: j.claimedAt ? iso(j.claimedAt) : null,
+      nextAt: j.nextAt ? iso(j.nextAt) : null,
+      ruleId: j.ruleId,
+      commentedAt: j.commentedAt ? iso(j.commentedAt) : null,
+      createdAt: j.createdAt ? iso(j.createdAt) : null,
+      replyId: j.replyId ?? null,
+      outcome: j.outcome,
+      v: j.v,
+      ...s,
+    };
+  }
+
+  private async forgetAll(ch: string): Promise<void> {
+    const keys = [`watch:${ch}`, `rseen:${ch}`, `rsecret:${ch}`, ...(await this.storage.list({ prefix: `rjob:${ch}:` })).keys()];
+    for (let i = 0; i < keys.length; i += 128) await this.storage.delete(keys.slice(i, i + 128));
+  }
+
+  /** The desktop has saved what a take returned: forgotten here. */
+  private async forgetWatch(t: any): Promise<void> {
+    const ch = t && t.channelId;
+    const lock = `watch:${ch}`;
+    if (typeof ch !== "string" || this.inflight.has(lock)) return;
+    this.inflight.add(lock);
+    try {
+      const w = await this.storage.get(lock);
+      if (!w || !w.taken || w.gen !== t.gen) return;
+      await this.storage.put(`rgone:${ch}`, { gen: w.gen, exp: hooks.now() + GONE_TTL_MS });
+      await this.forgetAll(ch);
+    } finally {
+      this.inflight.delete(lock);
+    }
+  }
+
+  /** What changed since the desktop last acknowledged, per held channel. */
+  private async watchResults(): Promise<any[]> {
+    const out: any[] = [];
+    for (const [k, w] of await this.storage.list({ prefix: "watch:" })) {
+      if (w.taken) continue;
+      const ch = k.slice(6);
+      const jobs: any[] = [];
+      if (w.version > w.acked) {
+        for (const j of (await this.storage.list({ prefix: `rjob:${ch}:` })).values()) {
+          if (j.v > w.acked) jobs.push(await this.jobOut(j));
+        }
+      }
+      out.push({
+        channelId: ch,
+        gen: w.gen,
+        version: w.version,
+        primed: !!w.primed,
+        checkedAt: w.checkedAt ? iso(w.checkedAt) : null,
+        nextCheckAt: w.nextCheckAt ? iso(w.nextCheckAt) : null,
+        pausedUntil: w.pausedUntil ? iso(w.pausedUntil) : null,
+        failures: w.failures || 0,
+        stop: w.stop,
+        hold: w.hold || null,
+        jobs,
+      });
+    }
+    return out;
+  }
+
+  /** The desktop has saved results up to `version`: finished replies up to
+   * it are deleted (their comments stay seen). */
+  private async ackWatch(a: any): Promise<void> {
+    const ch = a && a.channelId;
+    const lock = `watch:${ch}`;
+    if (typeof ch !== "string" || this.inflight.has(lock)) return;
+    this.inflight.add(lock);
+    try {
+      const w = await this.storage.get(lock);
+      if (!w || w.taken || w.gen !== a.gen || !(a.version > w.acked)) return;
+      w.acked = Math.min(a.version, w.version);
+      const drop: string[] = [];
+      for (const [k, j] of await this.storage.list({ prefix: `rjob:${ch}:` })) {
+        if (FINISHED_REPLY.includes(j.state) && j.v <= w.acked) drop.push(k);
+      }
+      await this.storage.put(lock, w);
+      for (let i = 0; i < drop.length; i += 128) await this.storage.delete(drop.slice(i, i + 128));
+    } finally {
+      this.inflight.delete(lock);
+    }
+  }
+
+  /** Every held channel: a check when it is due, then its due replies
+   * (at most `perRun` in all). */
+  private async runWatches(budget: any, now: number): Promise<void> {
+    const sent = { n: 0 };
+    for (const [k, w0] of await this.storage.list({ prefix: "watch:" })) {
+      const ch = k.slice(6);
+      if (w0.taken) {
+        if (w0.takenAt && w0.takenAt < now - TAKEN_KEEP_MS) await this.forgetAll(ch);
+        continue;
+      }
+      const lock = `watch:${ch}`;
+      if (this.inflight.has(lock)) continue;
+      this.inflight.add(lock);
+      try {
+        await this.runWatch(ch, budget, sent);
+      } finally {
+        this.inflight.delete(lock);
+      }
+    }
+    for (const [k, g] of await this.storage.list({ prefix: "rgone:" })) {
+      if (g.exp < now) await this.storage.delete(k);
+    }
+  }
+
+  private async runWatch(ch: string, budget: any, sent: any): Promise<void> {
+    const key = `watch:${ch}`;
+    let w = await this.storage.get(key);
+    if (!w || w.taken) return;
+    const now = hooks.now();
+    // Replies left `sending` by an instance that is gone (this channel's
+    // lock is held, so none of this instance is in progress): they may
+    // have gone out, so they are unknown, never sent again.
+    const jobs = await this.storage.list({ prefix: `rjob:${ch}:` });
+    const put: any = {};
+    for (const [jk, j] of jobs) {
+      if (j.state === "sending") {
+        j.state = "unknown";
+        j.outcome = { kind: "unknown", detail: "the relay stopped while this reply was being sent" };
+        j.v = ++w.version;
+        j.updatedAt = now;
+        put[jk] = j;
+      } else if (j.state === "waiting" && j.commentedAt && j.commentedAt < now - REPLY_LIMITS.maxCommentAgeHours * 3600_000) {
+        j.state = "cancelled";
+        j.outcome = { kind: "too_old" };
+        j.v = ++w.version;
+        j.updatedAt = now;
+        put[jk] = j;
+      }
+    }
+    if (Object.keys(put).length) {
+      put[key] = w;
+      await this.putMany(put);
+    }
+    const sealed = await this.storage.get(`rsecret:${ch}`);
+    if (!sealed || w.stop) return;
+    const s = await this.open(sealed);
+    if (w.tokenExpiresAt && w.tokenExpiresAt <= now) {
+      w.stop = { kind: "signin", detail: "the sign-in expired" };
+      w.version++;
+      await this.storage.put(key, w);
+      return;
+    }
+    if (w.pausedUntil && w.pausedUntil > now) return;
+    // A check, when due. Claimed (the next one is due later) before the
+    // request: a second run finds it not due.
+    if ((w.nextCheckAt === null || w.nextCheckAt <= now) && budget.left >= 2) {
+      w.nextCheckAt = now + REPLY_LIMITS.checkEveryMinutes * 60_000;
+      w.checkedAt = now;
+      await this.storage.put(key, w);
+      w = await this.check(ch, w, s, budget, now);
+      if (!w || w.stop || (w.pausedUntil && w.pausedUntil > now)) return;
+    }
+    // Due replies, oldest first.
+    const due = [...(await this.storage.list({ prefix: `rjob:${ch}:` })).entries()]
+      .filter(([, j]) => j.state === "waiting" && (!j.nextAt || j.nextAt <= now))
+      .sort(([, a], [, b]) => a.createdAt - b.createdAt);
+    for (const [jk] of due) {
+      if (sent.n >= REPLY_LIMITS.perRun || budget.left < 1) return;
+      const r = await this.sendReply(ch, jk, s, budget);
+      if (r === "sent") sent.n++;
+      if (r === "stop") return;
+    }
+  }
+
+  /** Reads the comments and queues the replies (`planCheck`). Returns the
+   * record as saved. */
+  private async check(ch: string, w: any, s: any, budget: any, now: number): Promise<any> {
+    const key = `watch:${ch}`;
+    const watch = s.watch;
+    const got = await this.send(watchRequest(watch.read, s.token, {}), budget);
+    let fail: any = null;
+    let v: any = null;
+    if (got.thrown) fail = { kind: "retry", detail: got.thrown };
+    else if (got.status < 200 || got.status >= 300) fail = commentError(watch.errors, got.status, got.text, false);
+    else {
+      try {
+        v = JSON.parse(got.text);
+      } catch {
+        fail = { kind: "retry", detail: "the answer could not be read" };
+      }
+    }
+    // Read again: a take or an update may have come in while the request
+    // was out.
+    const cur = await this.storage.get(key);
+    if (!cur || cur.taken || cur.gen !== w.gen) return null;
+    w = cur;
+    if (fail) {
+      this.holdFor(w, fail, now);
+      w.version++;
+      await this.storage.put(key, w);
+      return w;
+    }
+    const media = parseComments(v, watch.ownId || "", watch.ownUsername || "");
+    const seenRec = (await this.storage.get(`rseen:${ch}`)) || { ids: {} };
+    // Seen comments are forgotten once too old to be answered.
+    for (const [id, t] of Object.entries(seenRec.ids)) if ((t as number) < now - SEEN_KEEP_MS) delete seenRec.ids[id];
+    const rules = (s.rules || []).map((r: any) => ({ ...r, since: Date.parse(r.since), createdAt: Date.parse(r.createdAt) }));
+    const plan = planCheck(rules, media, (id) => !!seenRec.ids[id], !!w.primed, now, watch.channelUsername || null);
+    // At most MAX_NEW_PER_CHECK replies are queued; the comments past them
+    // are not marked seen and come up at the next check.
+    let replies = plan.replies;
+    const left = new Set<string>();
+    if (replies.length > MAX_NEW_PER_CHECK) {
+      for (const r of replies.slice(MAX_NEW_PER_CHECK)) left.add(r.commentId);
+      replies = replies.slice(0, MAX_NEW_PER_CHECK);
+    }
+    // Jobs first (a comment already queued keeps its job), then the seen
+    // set and the record.
+    for (let i = 0; i < replies.length; i += 64) {
+      const part = replies.slice(i, i + 64);
+      const keys = part.map((r: any) => `rjob:${ch}:${r.commentId}`);
+      const have = await this.storage.get(keys);
+      const put: any = {};
+      for (let n = 0; n < part.length; n++) {
+        if (have.get(keys[n])) continue;
+        const job = await this.newJob(part[n], 0, now);
+        job.v = ++w.version;
+        put[keys[n]] = job;
+      }
+      if (Object.keys(put).length) await this.storage.put(put);
+    }
+    for (const id of plan.seen) if (!left.has(id)) seenRec.ids[id] = now;
+    const all = Object.entries(seenRec.ids);
+    if (all.length > MAX_SEEN) {
+      all.sort((a: any, b: any) => a[1] - b[1]);
+      for (const [id] of all.slice(0, all.length - MAX_SEEN)) delete seenRec.ids[id];
+    }
+    // The record as it is now (an update may have come in), with this
+    // check's outcome.
+    const last = await this.storage.get(key);
+    if (!last || last.taken || last.gen !== w.gen) return null;
+    last.primed = true;
+    last.failures = 0;
+    last.pausedUntil = null;
+    last.hold = null;
+    last.version = Math.max(last.version, w.version) + 1;
+    await this.storage.put({ [`rseen:${ch}`]: seenRec, [key]: last });
+    return last;
+  }
+
+  /** Pauses or stops the channel after an error, as the desktop does. */
+  private holdFor(w: any, e: any, now: number): void {
+    if (e.kind === "permission" || e.kind === "signin" || e.kind === "disconnected") {
+      w.stop = { kind: e.kind, detail: e.detail };
+    } else if (e.kind === "rate") {
+      w.pausedUntil = now + REPLY_LIMITS.rateLimitPauseMinutes * 60_000;
+      w.nextCheckAt = w.pausedUntil;
+      w.hold = { kind: "rate", detail: e.detail, minutes: REPLY_LIMITS.rateLimitPauseMinutes };
+    } else if (e.kind === "blocked") {
+      w.pausedUntil = now + REPLY_LIMITS.blockedPauseHours * 3600_000;
+      w.nextCheckAt = w.pausedUntil;
+      w.hold = { kind: "blocked", detail: e.detail, hours: REPLY_LIMITS.blockedPauseHours };
+    } else {
+      w.failures = (w.failures || 0) + 1;
+      const wait = Math.min(REPLY_LIMITS.checkEveryMinutes * 2 ** Math.min(w.failures, 10), REPLY_LIMITS.maxBackoffMinutes);
+      w.nextCheckAt = now + wait * 60_000;
+      w.hold = { kind: "read", detail: e.detail };
+    }
+  }
+
+  /** Claims one reply within the caps and sends it: "sent", "skip", or
+   * "stop" (the channel can't reply now). */
+  private async sendReply(ch: string, jk: string, s: any, budget: any): Promise<string> {
+    const key = `watch:${ch}`;
+    const now = hooks.now();
+    const [w, j, held] = await Promise.all([this.storage.get(key), this.storage.get(jk), this.storage.get(`rsecret:${ch}`)]);
+    if (!w || w.taken || w.stop || !held || !j || j.state !== "waiting") return "skip";
+    if (j.ruleId && !(s.rules || []).some((r: any) => r.id === j.ruleId && r.enabled)) return "skip";
+    w.claims = (w.claims || []).filter((t: number) => t > now - 86400_000);
+    const inHour = w.claims.filter((t: number) => t > now - 3600_000).length;
+    const cap = w.claims.length >= REPLY_LIMITS.perDay ? "day" : inHour >= REPLY_LIMITS.perHour ? "hour" : null;
+    if (cap) {
+      if (!j.outcome || j.outcome.kind !== `cap_${cap}`) {
+        j.outcome = { kind: `cap_${cap}` };
+        j.v = ++w.version;
+        await this.storage.put({ [jk]: j, [key]: w });
+      }
+      return "stop";
+    }
+    // The claim is the record: written (with the cap's count) before the
+    // platform is called; the output gate holds the request until then.
+    j.state = "sending";
+    j.attempts++;
+    j.claimedAt = now;
+    j.runner = this.instance;
+    j.outcome = null;
+    w.claims.push(now);
+    await this.storage.put({ [jk]: j, [key]: w });
+    const { reply } = await this.open(j.sealed);
+    const built = watchRequest(s.watch.reply, s.token, { commentId: j.commentId }, [[s.watch.reply.messageParam || "message", reply]]);
+    const got = await this.send(built, budget);
+    let out: any;
+    if (got.thrown) out = { kind: "unknown", detail: got.thrown };
+    else if (got.status >= 200 && got.status < 300) {
+      let id: any = null;
+      try {
+        id = JSON.parse(got.text).id;
+      } catch {
+        id = null;
+      }
+      out = typeof id === "string" ? { kind: "done", id } : { kind: "unknown", detail: "the platform accepted the reply but returned no id" };
+    } else out = commentError(s.watch.errors, got.status, got.text, true);
+    // Saved only if this claim still stands (a take or a newer instance
+    // may have settled it as unknown meanwhile).
+    const [w2, cur] = await Promise.all([this.storage.get(key), this.storage.get(jk)]);
+    if (!cur || cur.state !== "sending" || cur.runner !== this.instance) return "sent";
+    cur.runner = null;
+    cur.updatedAt = hooks.now();
+    let stop = false;
+    switch (out.kind) {
+      case "done":
+        cur.state = "done";
+        cur.replyId = out.id;
+        break;
+      case "permission":
+      case "signin":
+      case "disconnected":
+      case "rate":
+        // Refused before anything was posted: waits for the account.
+        cur.state = "waiting";
+        cur.attempts = Math.max(cur.attempts - 1, 0);
+        cur.claimedAt = null;
+        cur.outcome = { kind: "account" };
+        stop = true;
+        break;
+      case "retry":
+        if (cur.attempts < REPLY_LIMITS.maxAttempts) {
+          cur.state = "waiting";
+          cur.nextAt = hooks.now() + REPLY_LIMITS.retryMinutes * 60_000;
+          cur.outcome = { kind: "retry", detail: out.detail, attempt: cur.attempts, max: REPLY_LIMITS.maxAttempts };
+        } else {
+          cur.state = "failed";
+          cur.outcome = { kind: "retry", detail: out.detail };
+        }
+        break;
+      case "unknown":
+        cur.state = "unknown";
+        cur.outcome = out;
+        break;
+      default:
+        // blocked, gone, refused
+        cur.state = "failed";
+        cur.outcome = out;
+        stop = out.kind === "blocked";
+    }
+    const ww = w2 && !w2.taken && w2.gen === w.gen ? w2 : null;
+    if (ww) {
+      if (out.kind === "rate" || out.kind === "blocked" || out.kind === "permission" || out.kind === "signin" || out.kind === "disconnected") {
+        this.holdFor(ww, out, hooks.now());
+      }
+      if (cur.state === "waiting" && cur.claimedAt === null) {
+        // Not posted: it does not count toward the caps.
+        const i = ww.claims.lastIndexOf(j.claimedAt);
+        if (i >= 0) ww.claims.splice(i, 1);
+      }
+      cur.v = ++ww.version;
+      await this.storage.put({ [jk]: cur, [key]: ww });
+    } else {
+      cur.v = (cur.v || 0) + 1;
+      await this.storage.put(jk, cur);
+    }
+    return stop ? "stop" : "sent";
   }
 
   /** Refreshes the lease's tokens; a verdict to stop with, or null. */
