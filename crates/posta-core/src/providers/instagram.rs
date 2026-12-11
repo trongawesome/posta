@@ -708,7 +708,7 @@ impl IgGraph<'_> {
 /// A request's address and query.
 type UrlQuery = (String, Vec<(&'static str, String)>);
 
-/// Comment replies (Additions 0.22), shared by both sign-in routes. Meta's
+/// Comment replies (Additions 0.23), shared by both sign-in routes. Meta's
 /// pages read 2026-12-11: IG Comment (`from`, `parent_id`, `timestamp`,
 /// `username`, `text`), IG Media comments ("Returns a maximum of 50 comments
 /// per query", newest first, top-level only unless `replies` is expanded),
@@ -1378,7 +1378,7 @@ impl Provider for Instagram {
         self.publisher(secrets)?.recent_media(limit).await
     }
 
-    /// Comment replies (Additions 0.22) on graph.instagram.com, with
+    /// Comment replies (Additions 0.23) on graph.instagram.com, with
     /// `instagram_business_manage_comments` (the `comments` choice).
     fn comment_replies(&self) -> Option<crate::comment_replies::CommentReplyCaps> {
         Some(crate::comment_replies::CommentReplyCaps {

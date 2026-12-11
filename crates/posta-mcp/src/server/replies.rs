@@ -1,4 +1,4 @@
-//! Comment reply tools (Additions 0.22): a read-only view of the keyword
+//! Comment reply tools (Additions 0.23): a read-only view of the keyword
 //! rules and of the replies, and saving a rule, which needs a confirmation
 //! token (see `posta_core::confirm`) because it makes Posta answer comments
 //! publicly on its own. Comment texts and user names are other people's

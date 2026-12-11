@@ -1102,7 +1102,7 @@ pub trait Provider: Send + Sync {
     // ------------------------------------------------- comment replies
 
     /// Whether Posta can answer comments on this account's posts with
-    /// keyword rules, and the permission that needs (Additions 0.22,
+    /// keyword rules, and the permission that needs (Additions 0.23,
     /// `comment_replies`). Default: no. Only for a platform whose API
     /// documents reading comments and replying to one.
     fn comment_replies(&self) -> Option<crate::comment_replies::CommentReplyCaps> {

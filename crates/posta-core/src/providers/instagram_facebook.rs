@@ -633,7 +633,7 @@ impl Provider for InstagramFacebook {
         self.publisher(secrets)?.recent_media(limit).await
     }
 
-    /// Comment replies (Additions 0.22) on graph.facebook.com with the Page
+    /// Comment replies (Additions 0.23) on graph.facebook.com with the Page
     /// token (Meta's Comment Moderation page: "Facebook Page token"), with
     /// `instagram_manage_comments` (the `comments` choice). Proven live by
     /// the owner on 2026-12-11: the media list with nested comments and

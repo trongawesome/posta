@@ -857,7 +857,7 @@ Worker tests: `crates/posta-core/relay/test/` (run by `pnpm test` in `apps/deskt
 
 Not verified, because nothing was deployed: every call against the real Cloudflare API (shapes are from the documentation, checked only against stand-ins), the Worker under `workerd` (it is tested under Node with fake storage, fetch and R2), the object's free-plan CPU limit, whether binding R2 needs an R2 permission, and every platform request (stand-ins only, as for the rest of Posta). For media (0.20), also unverified: that Instagram and Threads accept a `workers.dev` link with a query string and fetch it within the hour (Postiz hands them presigned or public bucket links, which work the same way); whether `media_publish` is safe to repeat (treated as not); Bluesky's blob size limit, taken from the app's code (976 KB) and not from a documented limit; `FixedLengthStream` as a fetch body under `workerd` (Node gets a plain stream).
 
-## Additions 0.22: comment replies
+## Additions 0.23: comment replies
 
 All additive; existing calls and JSON keep their shape. One migration step, `comment_replies` (last in `MIGRATIONS`, only new tables: `reply_rules`, `reply_channels`, `reply_seen`, `reply_jobs`). Module docs: `crates/posta-core/src/comment_replies.rs`. Instagram only, both sign-in methods (`instagram`, `instagram-facebook`); public replies only, no private messages; Facebook Pages are not included.
 

@@ -1,4 +1,4 @@
-//! Keyword replies to comments (Additions 0.22; see `docs/CONTRACT.md`).
+//! Keyword replies to comments (Additions 0.23; see `docs/CONTRACT.md`).
 //!
 //! Per Instagram channel, a list of rules: keywords and a reply. While
 //! Posta runs, every [`CHECK_EVERY_MINUTES`] minutes it reads the account's

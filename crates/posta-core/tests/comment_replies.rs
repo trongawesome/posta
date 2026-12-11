@@ -1,4 +1,4 @@
-//! Keyword replies to Instagram comments (Additions 0.22) against a local
+//! Keyword replies to Instagram comments (Additions 0.23) against a local
 //! stand-in for the Graph API. The real providers (`instagram` and
 //! `instagram-facebook`) talk to it; a thin wrapper only lets a channel be
 //! added from fields instead of a browser sign-in. Time is a mock clock.

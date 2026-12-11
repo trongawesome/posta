@@ -1,4 +1,4 @@
-//! `posta replies` (Additions 0.22): keyword replies to Instagram comments.
+//! `posta replies` (Additions 0.23): keyword replies to Instagram comments.
 //! The checks run in the scheduler (`posta daemon` or the app);
 //! `posta replies run` does one round now.
 
