@@ -26,7 +26,7 @@ CREATE TABLE IF NOT EXISTS relay_leases (
 
 /// The Worker's version; `VERSION` in `relay/worker.ts` (a Worker test
 /// checks they match).
-pub const RELAY_VERSION: u32 = 3;
+pub const RELAY_VERSION: u32 = 4;
 
 /// The Worker Posta deploys: `relay/worker.ts` without its types, built by
 /// `node crates/posta-core/relay/build.mjs` (a Worker test checks it is

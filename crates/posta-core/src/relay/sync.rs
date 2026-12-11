@@ -375,6 +375,20 @@ impl Posta {
                 Ok(())
             })
             .map_err(|e| e.to_string())?;
+            if u.convert == MediaConvert::None {
+                // As it is, straight from the file: a large video goes in
+                // parts, never whole in memory. Its size is the one the plan
+                // was compiled with (a TikTok plan declares its chunks).
+                let size = host
+                    .upload_file(&m.key, std::path::Path::new(&u.path), &m.mime)
+                    .await
+                    .map_err(|e| e.to_string())?;
+                if m.size.is_some_and(|s| s != size) {
+                    return Err(format!("{} changed while it was handed over", u.path));
+                }
+                m.size = Some(size);
+                continue;
+            }
             let bytes = tokio::fs::read(&u.path)
                 .await
                 .map_err(|e| format!("{}: {e}", u.path))?;

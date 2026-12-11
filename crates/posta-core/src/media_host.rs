@@ -38,7 +38,35 @@ pub trait MediaHost: Send + Sync {
 
     /// Deletes the object. Deleting a missing object succeeds.
     async fn delete(&self, key: &str) -> Result<(), ProviderError>;
+
+    /// Stores the file at `path` under `key` as it is, and returns its size.
+    /// The default reads the file and calls [`MediaHost::upload`];
+    /// [`S3Host`] sends a large file in parts read one at a time, so a video
+    /// of up to [`crate::media::MAX_VIDEO_BYTES`] is never held whole.
+    async fn upload_file(
+        &self,
+        key: &str,
+        path: &std::path::Path,
+        content_type: &str,
+    ) -> Result<u64, ProviderError> {
+        let bytes = tokio::fs::read(path)
+            .await
+            .map_err(|e| ProviderError::Retryable(format!("could not read the file: {e}")))?;
+        let size = bytes.len() as u64;
+        self.upload(key, bytes, content_type).await?;
+        Ok(size)
+    }
 }
+
+/// Files larger than this go to an S3 bucket in parts (multipart upload).
+pub const MULTIPART_FROM: u64 = 64 * 1024 * 1024;
+/// The size of each part but the last. Every part but the last has the same
+/// size (R2: "Each part must be uniform in size with an exception for the
+/// final part which can be smaller"); S3's smallest part is 5 MiB.
+pub const PART_SIZE: u64 = 16 * 1024 * 1024;
+/// Sends of one part before the upload is given up (a part sent again
+/// replaces the earlier one with the same number).
+const PART_TRIES: u32 = 3;
 
 // ------------------------------------------------------------------ SigV4
 
@@ -243,6 +271,8 @@ pub struct S3Host {
     signer: SigV4,
     clock: Arc<dyn Clock>,
     client: reqwest::Client,
+    multipart_from: u64,
+    part_size: u64,
 }
 
 impl S3Host {
@@ -287,7 +317,17 @@ impl S3Host {
             cfg,
             clock,
             client,
+            multipart_from: MULTIPART_FROM,
+            part_size: PART_SIZE,
         })
+    }
+
+    /// Smaller multipart sizes, so tests can send small files in parts.
+    #[doc(hidden)]
+    pub fn with_parts(mut self, multipart_from: u64, part_size: u64) -> Self {
+        self.multipart_from = multipart_from;
+        self.part_size = part_size.max(1);
+        self
     }
 
     fn virtual_host(&self) -> bool {
@@ -342,7 +382,34 @@ impl S3Host {
         body: Vec<u8>,
         content_type: Option<&str>,
     ) -> Result<reqwest::Response, ProviderError> {
+        self.signed_query(method, key, &[], body, content_type)
+            .await
+    }
+
+    /// A signed request with query parameters (multipart upload).
+    async fn signed_query(
+        &self,
+        method: reqwest::Method,
+        key: &str,
+        query: &[(&str, &str)],
+        body: Vec<u8>,
+        content_type: Option<&str>,
+    ) -> Result<reqwest::Response, ProviderError> {
         let (origin, host, path) = self.locate(key);
+        let query: Vec<(String, String)> = query
+            .iter()
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect();
+        let mut encoded: Vec<String> = query
+            .iter()
+            .map(|(k, v)| format!("{}={}", uri_encode(k, false), uri_encode(v, false)))
+            .collect();
+        encoded.sort();
+        let url = if encoded.is_empty() {
+            format!("{origin}{path}")
+        } else {
+            format!("{origin}{path}?{}", encoded.join("&"))
+        };
         let now = self.clock.now();
         let hash = sha256_hex(&body);
         let (stamp, _) = amz_date(now);
@@ -358,7 +425,7 @@ impl S3Host {
             &SignRequest {
                 method: method.as_str(),
                 path: &path,
-                query: vec![],
+                query,
                 headers: headers.clone(),
                 payload_hash: &hash,
             },
@@ -366,7 +433,7 @@ impl S3Host {
         );
         let mut r = self
             .client
-            .request(method, format!("{origin}{path}"))
+            .request(method, url)
             .header("Authorization", auth)
             .header("x-amz-content-sha256", hash)
             .header("x-amz-date", stamp);
@@ -428,6 +495,184 @@ impl MediaHost for S3Host {
         } else {
             Err(bucket_error(resp).await)
         }
+    }
+
+    /// Up to [`MULTIPART_FROM`] in one PUT; larger files in parts of
+    /// [`PART_SIZE`], read from disk one at a time (S3 multipart upload:
+    /// `CreateMultipartUpload`, `UploadPart`, `CompleteMultipartUpload`, all
+    /// in R2's S3 interface). A part that fails is sent again, three sends in
+    /// all; an upload that can't finish is aborted, so no parts are left.
+    async fn upload_file(
+        &self,
+        key: &str,
+        path: &std::path::Path,
+        content_type: &str,
+    ) -> Result<u64, ProviderError> {
+        use tokio::io::AsyncReadExt;
+        let unreadable =
+            |e: std::io::Error| ProviderError::Retryable(format!("could not read the file: {e}"));
+        let mut file = tokio::fs::File::open(path).await.map_err(unreadable)?;
+        let size = file.metadata().await.map_err(unreadable)?.len();
+        if size <= self.multipart_from {
+            let mut bytes = Vec::with_capacity(size as usize);
+            file.read_to_end(&mut bytes).await.map_err(unreadable)?;
+            let n = bytes.len() as u64;
+            self.upload(key, bytes, content_type).await?;
+            return Ok(n);
+        }
+        let resp = self
+            .signed_query(
+                reqwest::Method::POST,
+                key,
+                &[("uploads", "")],
+                Vec::new(),
+                Some(content_type),
+            )
+            .await?;
+        if !resp.status().is_success() {
+            return Err(bucket_error(resp).await);
+        }
+        let text = resp.text().await.unwrap_or_default();
+        let Some(upload_id) = xml_value(&text, "UploadId") else {
+            return Err(ProviderError::Retryable(
+                "the storage bucket did not start the upload".into(),
+            ));
+        };
+        let sent = self.send_parts(key, &upload_id, &mut file, size).await;
+        let done = match sent {
+            Ok(parts) => self.complete_parts(key, &upload_id, &parts).await,
+            Err(e) => Err(e),
+        };
+        if let Err(e) = done {
+            // No parts are kept in the bucket (aborting is free on R2).
+            let _ = self
+                .signed_query(
+                    reqwest::Method::DELETE,
+                    key,
+                    &[("uploadId", upload_id.as_str())],
+                    Vec::new(),
+                    None,
+                )
+                .await;
+            return Err(e);
+        }
+        Ok(size)
+    }
+}
+
+/// The text of the first `<name>` element of an S3 XML answer.
+fn xml_value(xml: &str, name: &str) -> Option<String> {
+    let start = xml.find(&format!("<{name}>"))? + name.len() + 2;
+    let end = xml[start..].find(&format!("</{name}>"))? + start;
+    let v = xml[start..end].trim();
+    (!v.is_empty()).then(|| v.to_string())
+}
+
+impl S3Host {
+    /// The parts of a multipart upload, in order: `(number, ETag)`.
+    async fn send_parts(
+        &self,
+        key: &str,
+        upload_id: &str,
+        file: &mut tokio::fs::File,
+        size: u64,
+    ) -> Result<Vec<(u32, String)>, ProviderError> {
+        use tokio::io::AsyncReadExt;
+        let mut parts = Vec::new();
+        let mut sent = 0u64;
+        let mut number = 0u32;
+        while sent < size {
+            number += 1;
+            let len = self.part_size.min(size - sent) as usize;
+            let mut bytes = vec![0u8; len];
+            file.read_exact(&mut bytes)
+                .await
+                .map_err(|e| ProviderError::Retryable(format!("could not read the file: {e}")))?;
+            let n = number.to_string();
+            let mut last_error = None;
+            let mut etag = None;
+            for _ in 0..PART_TRIES {
+                let resp = self
+                    .signed_query(
+                        reqwest::Method::PUT,
+                        key,
+                        &[("partNumber", n.as_str()), ("uploadId", upload_id)],
+                        bytes.clone(),
+                        None,
+                    )
+                    .await;
+                match resp {
+                    Ok(r) if r.status().is_success() => {
+                        etag = r
+                            .headers()
+                            .get("etag")
+                            .and_then(|v| v.to_str().ok())
+                            .map(String::from);
+                        if etag.is_some() {
+                            break;
+                        }
+                        last_error = Some(ProviderError::Retryable(
+                            "the storage bucket did not confirm a part of the file".into(),
+                        ));
+                    }
+                    Ok(r) => last_error = Some(bucket_error(r).await),
+                    Err(e) => last_error = Some(e),
+                }
+            }
+            let Some(etag) = etag else {
+                return Err(last_error.unwrap_or_else(|| {
+                    ProviderError::Retryable("a part of the file was not stored".into())
+                }));
+            };
+            sent += len as u64;
+            tracing::info!("{key}: {sent} of {size} bytes in the bucket");
+            parts.push((number, etag));
+        }
+        Ok(parts)
+    }
+
+    async fn complete_parts(
+        &self,
+        key: &str,
+        upload_id: &str,
+        parts: &[(u32, String)],
+    ) -> Result<(), ProviderError> {
+        let mut xml = String::from("<CompleteMultipartUpload>");
+        for (n, etag) in parts {
+            let etag = etag
+                .replace('&', "&amp;")
+                .replace('<', "&lt;")
+                .replace('>', "&gt;");
+            xml.push_str(&format!(
+                "<Part><PartNumber>{n}</PartNumber><ETag>{etag}</ETag></Part>"
+            ));
+        }
+        xml.push_str("</CompleteMultipartUpload>");
+        let resp = self
+            .signed_query(
+                reqwest::Method::POST,
+                key,
+                &[("uploadId", upload_id)],
+                xml.into_bytes(),
+                Some("application/xml"),
+            )
+            .await?;
+        if !resp.status().is_success() {
+            return Err(bucket_error(resp).await);
+        }
+        // S3 may answer 200 with an error in the body.
+        let text = resp.text().await.unwrap_or_default();
+        if text.contains("<Error>") {
+            let code = xml_value(&text, "Code").unwrap_or_default();
+            return Err(ProviderError::Retryable(
+                crate::messages::Msg::BucketHttp {
+                    status: 200u16.into(),
+                    code,
+                }
+                .to_string(),
+            ));
+        }
+        Ok(())
     }
 }
 

@@ -17,6 +17,7 @@
 //! | `media.<i>.url` | a link to the plan's media `i`, served by the relay and valid for an hour from the run that sends it |
 //! | `media.<i>.size`, `media.<i>.mime` | its size in bytes and its type |
 //! | `media.<i>.lastByte` | its size minus one (a `Content-Range` of the whole file; version 3) |
+//! | `chunk.first`, `chunk.last` | the first and last byte of the chunk being sent (an `upload` step with `chunks`; version 4) |
 //!
 //! In a JSON template a string that is exactly one placeholder becomes the
 //! value with its JSON type; other strings are filled in as text.
@@ -37,6 +38,10 @@ pub const PLAN_VERSION_MEDIA: u32 = 2;
 /// `media.<i>.lastByte`, a request address that is one `{{v.<var>}}`
 /// (addition 0.21). Only a relay of version 3 or later reads it.
 pub const PLAN_VERSION_UPLOAD: u32 = 3;
+/// The version of a plan that pushes a file in chunks (`Step::chunks`,
+/// `chunk.first`, `chunk.last`; addition 0.22). Only a relay of version 4
+/// or later reads it.
+pub const PLAN_VERSION_CHUNKS: u32 = 4;
 
 /// One post and its thread on one channel.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -158,6 +163,24 @@ pub struct Step {
     pub poll: Option<Poll>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub classify: Vec<ClassifyRule>,
+    /// An `upload` whose file goes in chunks, one request each (version 4).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chunks: Option<Chunks>,
+}
+
+/// A file sent in chunks (version 4): `count` chunks of `size` bytes, the
+/// last one carrying the rest (`count` = the file's size / `size`, rounded
+/// down, as TikTok's `total_chunk_count`). Each chunk is one request with a
+/// range of the bucket object; the relay keeps which chunk is next, so it
+/// goes on from there after a crash or at a later run. Chunks start only
+/// while `within_seconds` from the step that opened the upload have not
+/// passed (TikTok's upload address lasts an hour).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Chunks {
+    pub size: u64,
+    pub count: u64,
+    pub within_seconds: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -316,6 +339,7 @@ impl Step {
             optional: false,
             poll: None,
             classify: Vec::new(),
+            chunks: None,
         }
     }
     pub fn extract(mut self, var: &str, pointer: &str) -> Self {
@@ -473,8 +497,18 @@ fn is_var_url(url: &str) -> bool {
 
 /// The plan language version a plan needs: 2 when it uses anything added
 /// in 0.20 (media, polling over runs, `present`, a fallback address), 3
-/// when it pushes a file to an upload address (0.21).
+/// when it pushes a file to an upload address (0.21), 4 when it pushes one
+/// in chunks (0.22).
 pub fn needed_version(plan: &Plan) -> u32 {
+    let chunked = plan
+        .segments
+        .iter()
+        .flat_map(|s| &s.steps)
+        .any(|s| s.chunks.is_some())
+        || placeholders(plan).iter().any(|n| n.starts_with("chunk."));
+    if chunked {
+        return PLAN_VERSION_CHUNKS;
+    }
     let upload = plan
         .segments
         .iter()
@@ -538,6 +572,34 @@ pub fn check(plan: &Plan) -> Result<(), String> {
                 ));
             }
         }
+        for step in &seg.steps {
+            let text = serde_json::to_string(&step.request).unwrap_or_default();
+            let Some(c) = &step.chunks else {
+                if text.contains("{{chunk.") {
+                    return Err(format!(
+                        "step {} names a chunk but is not sent in chunks",
+                        step.name
+                    ));
+                }
+                continue;
+            };
+            let size = match step.request.body {
+                Body::Media { index } => plan.media.get(index).and_then(|m| m.size),
+                _ => None,
+            };
+            let fits = step.effect == StepEffect::Upload
+                && c.size > 0
+                && c.count > 0
+                && size.is_some_and(|s| s / c.size == c.count)
+                // Longer than the time one chunk may take at the relay (300 s).
+                && c.within_seconds > 300;
+            if !fits {
+                return Err(format!(
+                    "the chunks of {} do not match its file and upload",
+                    step.name
+                ));
+            }
+        }
     }
     for name in placeholders(plan) {
         if let Some(rest) = name.strip_prefix("media.") {
@@ -558,6 +620,8 @@ pub fn check(plan: &Plan) -> Result<(), String> {
             }
         } else if !(name == "now"
             || name == "postId"
+            || name == "chunk.first"
+            || name == "chunk.last"
             || name == "auth.refreshToken"
             || name.starts_with("v.")
             || (name.starts_with('s') && name[1..].starts_with(|c: char| c.is_ascii_digit())))

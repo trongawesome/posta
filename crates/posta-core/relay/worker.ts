@@ -7,7 +7,7 @@
 //
 // Licence: AGPL-3.0-only, as the rest of Posta.
 
-export const VERSION = 3;
+export const VERSION = 4;
 
 /** Subrequests one run may send (the free plan allows 50 per invocation). */
 export const RUN_BUDGET = 40;
@@ -27,8 +27,13 @@ const RETRY_LATER_MS = 60_000;
 /** A request with no answer after this is given up (ms). */
 const FETCH_TIMEOUT_MS = 60_000;
 /** A request whose body is a file from the bucket (a video of up to 64 MB
- * pushed to TikTok) gets longer; a run may last 15 minutes. */
+ * pushed to TikTok, or one chunk of a larger one) gets longer; a run may
+ * last 15 minutes. */
 const MEDIA_FETCH_TIMEOUT_MS = 300_000;
+/** Bytes one run pushes in chunks (version 4): no more than a version 3
+ * run pushes in its one PUT. At least one chunk goes in every run; the
+ * rest goes at the next run, at once. */
+export const RUN_UPLOAD_BYTES = 64_000_000;
 const FINISHED = ["done", "failed", "unknown", "late"];
 /** A media link the relay mints is valid this long (ms). Platforms that
  * fetch media (Instagram, Threads) do so while a container is processed,
@@ -310,6 +315,12 @@ function lookup(name: string, scope: any): any {
     if (!item || item[m[2]] === undefined || item[m[2]] === null) throw new TemplateError(`no ${m[2]} for media ${i}`);
     return item[m[2]];
   }
+  // One chunk of a chunked upload (version 4): its first and last byte.
+  m = /^chunk\.(first|last)$/.exec(name);
+  if (m) {
+    if (!scope.chunk) throw new TemplateError(`${name} outside a chunked upload`);
+    return scope.chunk[m[1]];
+  }
   m = /^v\.(.+)$/.exec(name);
   if (m) {
     if (!(m[1] in scope.vars)) throw new TemplateError(`missing value ${m[1]}`);
@@ -346,7 +357,9 @@ export function fillJson(v: any, scope: any): any {
   return v;
 }
 
-async function buildRequest(req: any, scope: any, plan: any, env: any): Promise<any> {
+/** The request a step sends. `range` (one chunk, version 4): only those
+ * bytes of a `media` body are read from the bucket and sent. */
+async function buildRequest(req: any, scope: any, plan: any, env: any, range?: any): Promise<any> {
   const url = fillText(req.url, scope);
   // An address taken from an answer (TikTok's upload_url, version 3) is
   // checked once it is known, as plain ones are when the plan is held.
@@ -365,8 +378,9 @@ async function buildRequest(req: any, scope: any, plan: any, env: any): Promise<
     headers["content-type"] = "application/x-www-form-urlencoded";
   } else if (body.kind === "media") {
     // Streamed from the bucket to the platform, with its length.
-    const obj = await mediaObject(plan, body.index, env);
-    const size = obj.size ?? plan.media[body.index].size;
+    const obj = await mediaObject(plan, body.index, env, range);
+    // An R2 object's `size` is the whole object's, also for a ranged read.
+    const size = range ? range.length : obj.size ?? plan.media[body.index].size;
     if (typeof (globalThis as any).FixedLengthStream === "function" && typeof size === "number") {
       const fixed = new (globalThis as any).FixedLengthStream(size);
       obj.body.pipeTo(fixed.writable).catch(() => {});
@@ -402,13 +416,27 @@ function isSafeUrl(url: string): boolean {
  * answer (`{{v.upload_url}}`, version 3). */
 const VAR_URL = /^\{\{v\.[A-Za-z0-9_]+\}\}$/;
 
-async function mediaObject(plan: any, index: number, env: any): Promise<any> {
+async function mediaObject(plan: any, index: number, env: any, range?: any): Promise<any> {
   const m = (plan.media || [])[index];
   if (!m) throw new TemplateError(`no media ${index}`);
   if (!env.MEDIA) throw new TemplateError("no media bucket is bound to the relay");
-  const obj = await env.MEDIA.get(m.key);
+  const obj = await env.MEDIA.get(m.key, range ? { range } : undefined);
   if (!obj) throw new TemplateError(`media ${m.key} is not in the bucket`);
   return obj;
+}
+
+/** The byte ranges `[first, end)` of a chunked upload (version 4): `count`
+ * chunks of `chunkSize` bytes, the last one carrying the rest of the file.
+ * TikTok's media transfer guide: "The value of total_chunk_count should be
+ * equal to video_size divided by chunk_size, rounded down to the nearest
+ * integer", and the final chunk "can be greater than chunk_size ... to
+ * accommodate any trailing bytes". `null` when the numbers don't agree. */
+export function chunkRanges(size: any, chunkSize: any, count: any): Array<[number, number]> | null {
+  for (const n of [size, chunkSize, count]) if (!Number.isSafeInteger(n) || n < 1) return null;
+  if (Math.floor(size / chunkSize) !== count) return null;
+  const out: Array<[number, number]> = [];
+  for (let k = 0; k < count; k++) out.push([k * chunkSize, k === count - 1 ? size : (k + 1) * chunkSize]);
+  return out;
 }
 
 // ------------------------------------------------------------ classifying
@@ -1102,6 +1130,22 @@ export class PostaRelay {
           return;
         }
         const step = seg.steps[prog.step];
+        if (step.effect === "upload" && step.chunks) {
+          // A file in chunks (version 4), each chunk's outcome kept.
+          const out = await this.sendChunks(r, s, step, scope, budget, lease, save);
+          if (out === "stopped") return;
+          // "next": every chunk was taken; "settle": unclear whether the
+          // final chunk arrived, so the status (polled) settles it.
+          prog.stepState = null;
+          prog.tries = 0;
+          prog.pollRuns = 0;
+          prog.resent = false;
+          prog.probe = false;
+          prog.chunk = 0;
+          prog.step++;
+          await save("running");
+          continue;
+        }
         let built: any;
         try {
           built = await buildRequest(step.request, scope, plan, this.env);
@@ -1112,6 +1156,9 @@ export class PostaRelay {
         prog.stepState = "sending";
         if (creating) r.sentCreating = true;
         await save("running");
+        // Taken before the request: an upload address its answer brings is
+        // counted from no later than this (TikTok's lasts an hour).
+        const sentAt = hooks.now();
         let verdict: Verdict = { kind: "ok" };
         let answer: any = null;
         let status = 0;
@@ -1253,6 +1300,7 @@ export class PostaRelay {
         prog.tries = 0;
         prog.pollRuns = 0;
         prog.resent = false;
+        if (step.effect === "publish" || step.effect === "publish_dedup") prog.openedAt = sentAt;
         prog.step++;
         if (step.doneIf && status === step.doneIf.status) segmentDone = true;
         await save("running");
@@ -1286,6 +1334,131 @@ export class PostaRelay {
     }
     r.runner = null;
     await save("done");
+  }
+
+  /** A chunked `upload` (version 4): the file's chunks in order, each one
+   * PUT of a range read from the bucket, the next chunk's number written
+   * after each one is taken, so a crash or a later run goes on from there
+   * and the step that opened the upload is never sent again.
+   *
+   * The platform publishes only once the final chunk is in (TikTok's media
+   * transfer guide: 201 "All parts are uploaded. TikTok will start the
+   * posting process"), so until the final chunk has been sent anything that
+   * ends the upload ends it with nothing published (failed). A chunk whose
+   * answer is unclear (no answer, 5xx, 429) is sent again at a later run,
+   * three sends at most (TikTok, 5xx: "You should retry submitting this
+   * chunk"). A range the platform already has is refused with 416
+   * ("Content-Range does not reflect the actual upload progress"), never
+   * taken twice: a 416 on a send made again means the earlier send arrived,
+   * and the next chunk goes, which TikTok takes only if it holds exactly
+   * the bytes before it (a 416 on a first send fails the post). For the
+   * final chunk sent again, a refusal or running out of sends goes to the
+   * status step instead: the earlier send may have completed the upload.
+   * Chunks start only while the upload address lasts (`withinSeconds` from
+   * the opening step, less the time one chunk may take).
+   *
+   * "next": all chunks taken; "settle": the status step decides; "stopped":
+   * the plan was saved as waiting or final. */
+  private async sendChunks(r: any, s: any, step: any, scope: any, budget: any, lease: any, save: (state: string) => Promise<void>): Promise<string> {
+    const { plan, prog } = s;
+    const body = step.request.body || {};
+    const ranges = chunkRanges(((plan.media || [])[body.index] || {}).size, step.chunks.size, step.chunks.count);
+    const stopWith = async (v: Verdict) => {
+      await this.stop(r, s, v, save);
+      return "stopped";
+    };
+    const nothingPublished = (message: string) => stopWith({ kind: "failed", error: { kind: "platform", message: `${message}; nothing was published` } });
+    if (!ranges) return nothingPublished("the chunks do not match the file");
+    if (typeof prog.openedAt !== "number") prog.openedAt = hooks.now();
+    const deadline = prog.openedAt + step.chunks.withinSeconds * 1000;
+    let moved = 0;
+    let refreshed = false;
+    for (;;) {
+      const k = prog.chunk || 0;
+      if (k >= ranges.length) return "next";
+      const last = k === ranges.length - 1;
+      // The final chunk went out before and its outcome is unclear.
+      const finalMayBeIn = last && !!prog.resent;
+      const [first, end] = ranges[k];
+      if (hooks.now() + MEDIA_FETCH_TIMEOUT_MS > deadline) {
+        if (finalMayBeIn) return "settle";
+        return nothingPublished(`the upload address ran out (it lasts ${Math.round(step.chunks.withinSeconds / 60)} minutes) before the whole file was sent`);
+      }
+      if (budget.left < 2 || (moved > 0 && moved + (end - first) > RUN_UPLOAD_BYTES)) {
+        // The rest at the next run, at once (the alarm).
+        prog.stepState = null;
+        r.runner = null;
+        r.nextAt = hooks.now();
+        await save("waiting");
+        return "stopped";
+      }
+      // The ranged read from the bucket is a subrequest too.
+      budget.left--;
+      budget.used++;
+      let built: any;
+      scope.chunk = { first, last: end - 1 };
+      try {
+        built = await buildRequest(step.request, scope, plan, this.env, { offset: first, length: end - first });
+      } catch (e: any) {
+        if (finalMayBeIn) return "settle";
+        return stopWith({ kind: "failed", error: { kind: "template", message: `${e.message || e}; nothing was published` } });
+      } finally {
+        scope.chunk = null;
+      }
+      prog.stepState = "sending";
+      await save("running");
+      const got = await this.send(built, budget);
+      const status = got.thrown ? null : got.status;
+      if (status !== null && ((status >= 200 && status < 300) || (step.accept || []).includes(status))) {
+        prog.chunk = k + 1;
+        prog.resent = false;
+        prog.probe = false;
+        prog.tries = 0;
+        prog.stepState = null;
+        moved += end - first;
+        await save("running");
+        continue;
+      }
+      prog.stepState = null;
+      if (status === 401) {
+        // A refusal: the chunk was not taken. Once per run, under a lease.
+        if (lease && !refreshed) {
+          refreshed = true;
+          const v = await this.refresh(plan, lease, scope, budget);
+          if (v) return stopWith(v);
+          continue;
+        }
+        return stopWith({ kind: "failed", error: { kind: "disconnected", message: platformMessage(got.text || "") } });
+      }
+      if (status === null || status === 429 || status >= 500) {
+        prog.resent = true;
+        prog.probe = false;
+        prog.tries = (prog.tries || 0) + 1;
+        if (prog.tries < MAX_TRIES) {
+          r.runner = null;
+          r.nextAt = hooks.now() + RETRY_LATER_MS;
+          await save("waiting");
+          return "stopped";
+        }
+        if (last) return "settle";
+        return nothingPublished(`part of the file was not taken after ${MAX_TRIES} tries (${status === null ? got.thrown : `HTTP ${status}`})`);
+      }
+      if (prog.resent && last) return "settle";
+      if (prog.resent && status === 416) {
+        prog.chunk = k + 1;
+        prog.resent = false;
+        prog.probe = true;
+        prog.tries = 0;
+        await save("running");
+        continue;
+      }
+      const why: any = {
+        403: "the upload address expired before the whole file was sent",
+        404: "the platform no longer knows this upload",
+        416: "the platform's count of the bytes it has did not match what was sent",
+      };
+      return nothingPublished(why[status] || `a part of the file was refused (HTTP ${status}): ${platformMessage(got.text || "")}`);
+    }
   }
 
   private async stop(r: any, s: any, v: Verdict, save: (state: string) => Promise<void>): Promise<void> {
@@ -1440,6 +1613,15 @@ export function checkPlan(plan: any): string | null {
         if (!seg.steps.slice(0, i).some((x: any) => x.effect === "publish" || x.effect === "publish_dedup")) {
           return "an upload must come after the step that opened it";
         }
+      }
+      if (st.chunks !== undefined && st.chunks !== null) {
+        // Version 4: the file in chunks, checked against its size now.
+        if (plan.v < 4 || st.effect !== "upload") return "only an upload of a version 4 plan is sent in chunks";
+        const body = st.request.body || {};
+        const m = body.kind === "media" && Array.isArray(plan.media) ? plan.media[body.index] : null;
+        if (!m || !chunkRanges(m.size, st.chunks.size, st.chunks.count)) return "the chunks do not match the file";
+        const within = st.chunks.withinSeconds;
+        if (!Number.isInteger(within) || within * 1000 <= MEDIA_FETCH_TIMEOUT_MS) return "a chunked upload needs the time its address lasts";
       }
       if (st.poll && (st.poll.runs || 0) > MAX_POLL_RUNS) return "too many polling runs";
       if (st.poll && st.poll.runs > 1 && st.effect !== "safe") return "only safe steps may poll over several runs";

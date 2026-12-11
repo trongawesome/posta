@@ -14,8 +14,9 @@
 //! the pending data, so polling survives a restart and nothing is sent twice.
 //!
 //! With the computer off, Posta Relay sends videos up to
-//! [`RELAY_MAX_VIDEO`] (`relay_plan`): init, one PUT of the whole file
-//! streamed from the R2 bucket to the `upload_url`, then the status polled
+//! [`RELAY_MAX_VIDEO`] (`relay_plan`): init, one PUT of the whole file (up
+//! to [`RELAY_SINGLE_PUT`]) or one PUT per chunk, streamed from the R2
+//! bucket to the `upload_url`, then the status polled
 //! over runs, under the lease because the refresh token rotates. Photos
 //! stay on the computer: TikTok pulls them only from a verified domain.
 //!
@@ -61,14 +62,25 @@ pub const MAX_SINGLE_CHUNK: u64 = 64 * 1024 * 1024;
 /// Postiz `TIKTOK_CHUNK_SIZE`: larger files are sent in 10 MB chunks.
 pub const CHUNK_SIZE: u64 = 10 * 1024 * 1024;
 
-/// The largest video the relay sends to TikTok. TikTok's media transfer
+/// The largest video the relay sends to TikTok in one PUT (a version 3
+/// plan, which a version 3 relay still reads). TikTok's media transfer
 /// guide (read 2026-12-11): "Each chunk must be at least 5 MB but no
 /// greater than 64 MB" and "Videos with a total size greater than 64 MB
-/// must be uploaded in multiple chunks"; the relay sends one chunk (one
-/// PUT streamed from the bucket), so 64 MB, counted in decimal megabytes,
-/// the smaller reading of TikTok's "MB". Larger videos stay on this
-/// computer (`relay_media_too_big`).
-pub const RELAY_MAX_VIDEO: u64 = 64_000_000;
+/// must be uploaded in multiple chunks"; 64 MB counted in decimal
+/// megabytes, the smaller reading of TikTok's "MB".
+pub const RELAY_SINGLE_PUT: u64 = 64_000_000;
+
+/// The largest video the relay sends to TikTok (in chunks above
+/// [`RELAY_SINGLE_PUT`], a version 4 plan): the largest video Posta takes
+/// in at all ([`crate::media::MAX_VIDEO_BYTES`], 1 GiB). TikTok takes up to
+/// 4 GB; the reasons the relay stops at 1 GiB on Cloudflare's free plan are
+/// in `docs/CONTRACT.md` ("TikTok in chunks at the relay"). Larger videos
+/// stay on this computer (`relay_media_too_big`).
+pub const RELAY_MAX_VIDEO: u64 = crate::media::MAX_VIDEO_BYTES;
+
+/// TikTok: "The upload_url is valid for one hour after issuance. The upload
+/// must be completed in this time range." (direct-post reference).
+pub const UPLOAD_URL_SECONDS: u32 = 3600;
 
 /// TikTok's init refusals the relay explains as a local send does
 /// (direct-post reference, error codes).
@@ -739,7 +751,8 @@ impl Provider for TikTok {
     /// domain verified with TikTok, which the relay's `workers.dev` address
     /// is not. Init (creating: it opens the publish id, kept before the
     /// upload), one PUT of the whole file streamed from the bucket to the
-    /// returned `upload_url` (an `upload` step), then the publish status
+    /// returned `upload_url` (an `upload` step; above 64,000,000 bytes one
+    /// PUT per chunk, version 4), then the publish status
     /// polled over runs. TikTok rotates refresh tokens, so the relay holds
     /// the channel's lease, as for X. Photo posts stay here: TikTok takes
     /// photos only by `PULL_FROM_URL`.
@@ -764,13 +777,26 @@ impl Provider for TikTok {
         if video.size > RELAY_MAX_VIDEO {
             return Err(Msg::RelayMediaTooBig {
                 platform: "TikTok".into(),
-                limit: "64 MB".into(),
+                limit: "1 GB".into(),
             }
             .into());
         }
         if video.size == 0 {
             return Err("the video file is empty".into());
         }
+        // One PUT up to 64,000,000 bytes (a version 3 plan); above, chunks
+        // of `chunk_size` (10 MiB: at least 5 MB and at most 64 MB in either
+        // reading of "MB"), `floor(size / chunk)` of them, the last carrying
+        // the rest (under 2 chunks, so under TikTok's 128 MB), as the
+        // desktop sends them. Smaller limits only in tests.
+        let (chunk, count) = match chunk_plan(
+            video.size,
+            RELAY_SINGLE_PUT.min(self.max_single_chunk),
+            self.chunk_size,
+        ) {
+            (_, 0) => (video.size, 1),
+            plan => plan,
+        };
         input.media_allowed()?;
         let method = posting_method(&post.settings);
         let info = post_info_of(&post.settings, &post.content, video.thumbnail_ms, false)
@@ -794,11 +820,20 @@ impl Provider for TikTok {
                 .bearer()
                 .json(json!({
                     "post_info": info,
-                    "source_info": {
-                        "source": "FILE_UPLOAD",
-                        "video_size": size,
-                        "chunk_size": size,
-                        "total_chunk_count": 1,
+                    "source_info": if count == 1 {
+                        json!({
+                            "source": "FILE_UPLOAD",
+                            "video_size": size,
+                            "chunk_size": size,
+                            "total_chunk_count": 1,
+                        })
+                    } else {
+                        json!({
+                            "source": "FILE_UPLOAD",
+                            "video_size": size,
+                            "chunk_size": chunk,
+                            "total_chunk_count": count,
+                        })
                     },
                 })),
         )
@@ -820,14 +855,23 @@ impl Provider for TikTok {
             }
         }
 
-        // The whole file in one PUT (TikTok: a single chunk up to 64 MB),
-        // streamed from the bucket.
-        let mut put = Request::new("PUT", "{{v.upload_url}}").header(
-            "Content-Range",
-            format!("bytes 0-{{{{media.{i}.lastByte}}}}/{size}"),
-        );
+        // The whole file in one PUT (TikTok: a single chunk up to 64 MB), or
+        // one PUT per chunk, each streamed from a range of the bucket object.
+        let range = if count == 1 {
+            format!("bytes 0-{{{{media.{i}.lastByte}}}}/{size}")
+        } else {
+            format!("bytes {{{{chunk.first}}}}-{{{{chunk.last}}}}/{size}")
+        };
+        let mut put = Request::new("PUT", "{{v.upload_url}}").header("Content-Range", range);
         put.body = Body::Media { index: i };
-        let upload = Step::new("upload", StepEffect::Upload, put);
+        let mut upload = Step::new("upload", StepEffect::Upload, put);
+        if count > 1 {
+            upload.chunks = Some(Chunks {
+                size: chunk,
+                count,
+                within_seconds: UPLOAD_URL_SECONDS,
+            });
+        }
 
         // The publish status, about once a minute for half an hour: an
         // unclear upload is settled here, never sent as a new post.
@@ -905,8 +949,9 @@ impl Provider for TikTok {
                 },
             }],
             secrets,
-            // Polled for up to 30 runs a minute or more apart.
-            wait_minutes: 32,
+            // Chunks within the upload address's hour, then polled for up
+            // to 30 runs a minute or more apart.
+            wait_minutes: if count == 1 { 32 } else { 92 },
         })
     }
 

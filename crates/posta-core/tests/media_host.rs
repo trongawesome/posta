@@ -300,3 +300,208 @@ async fn bucket_saved_by_another_process_is_used_at_once() {
     let err = app.posta.test_media_bucket(None).await.unwrap_err();
     assert_eq!(err.code(), "media_host_required");
 }
+
+// --------------------------------------------- large files, in parts
+
+/// What the multipart fake saw: `(method, query, body length)` per request,
+/// the stored objects, and the parts of open uploads.
+#[derive(Default)]
+struct Parts {
+    log: Vec<(String, String, usize)>,
+    objects: HashMap<String, Vec<u8>>,
+    open: HashMap<String, HashMap<u32, Vec<u8>>>,
+    /// Part number -> answers before it is stored (500s).
+    fail: HashMap<u32, u32>,
+    next_id: u32,
+}
+
+/// A fake S3 with multipart upload (CreateMultipartUpload, UploadPart,
+/// CompleteMultipartUpload, AbortMultipartUpload) as the S3 API names
+/// them, checking every signature, query included.
+async fn fake_s3_parts() -> (MockServer, Arc<Mutex<Parts>>) {
+    let server = MockServer::start().await;
+    let st: Arc<Mutex<Parts>> = Arc::default();
+    let host = server.address().to_string();
+    let s = st.clone();
+    Mock::given(path_regex("^/media/.+"))
+        .respond_with(move |req: &Request| {
+            let hash = hex::encode(Sha256::digest(&req.body));
+            let query: Vec<(String, String)> = req.url.query_pairs().into_owned().collect();
+            let mut headers = vec![
+                ("host".to_string(), host.clone()),
+                ("x-amz-content-sha256".to_string(), hash.clone()),
+                ("x-amz-date".to_string(), h(req, "x-amz-date")),
+            ];
+            if !h(req, "content-type").is_empty() {
+                headers.push(("content-type".into(), h(req, "content-type")));
+            }
+            let expected = signer().authorization(
+                &SignRequest {
+                    method: req.method.as_str(),
+                    path: req.url.path(),
+                    query: query.clone(),
+                    headers,
+                    payload_hash: &hash,
+                },
+                parse_amz(&h(req, "x-amz-date")),
+            );
+            if h(req, "authorization") != expected || h(req, "x-amz-content-sha256") != hash {
+                return ResponseTemplate::new(403)
+                    .set_body_string("<Error><Code>SignatureDoesNotMatch</Code></Error>");
+            }
+            let q: HashMap<String, String> = query.into_iter().collect();
+            let key = req.url.path().to_string();
+            let mut s = s.lock().unwrap();
+            s.log.push((
+                req.method.to_string(),
+                req.url.query().unwrap_or_default().to_string(),
+                req.body.len(),
+            ));
+            match (req.method.as_str(), q.get("uploadId"), q.get("partNumber")) {
+                ("POST", None, None) if q.contains_key("uploads") => {
+                    s.next_id += 1;
+                    let id = format!("up{}", s.next_id);
+                    s.open.insert(id.clone(), HashMap::new());
+                    ResponseTemplate::new(200).set_body_string(format!(
+                        "<InitiateMultipartUploadResult><UploadId>{id}</UploadId></InitiateMultipartUploadResult>"
+                    ))
+                }
+                ("PUT", Some(id), Some(n)) => {
+                    let n: u32 = n.parse().unwrap();
+                    if let Some(left) = s.fail.get_mut(&n)
+                        && *left > 0
+                    {
+                        *left -= 1;
+                        return ResponseTemplate::new(500)
+                            .set_body_string("<Error><Code>InternalError</Code></Error>");
+                    }
+                    let Some(parts) = s.open.get_mut(id) else {
+                        return ResponseTemplate::new(404).set_body_string("<Code>NoSuchUpload</Code>");
+                    };
+                    parts.insert(n, req.body.clone());
+                    ResponseTemplate::new(200).insert_header("etag", format!("\"etag-{n}\"").as_str())
+                }
+                ("POST", Some(id), None) => {
+                    let Some(parts) = s.open.remove(id) else {
+                        return ResponseTemplate::new(404).set_body_string("<Code>NoSuchUpload</Code>");
+                    };
+                    let body = String::from_utf8_lossy(&req.body).to_string();
+                    let mut bytes = Vec::new();
+                    for (i, piece) in body.split("<Part>").skip(1).enumerate() {
+                        let n = i as u32 + 1;
+                        assert!(piece.contains(&format!("<PartNumber>{n}</PartNumber>")), "{body}");
+                        assert!(piece.contains(&format!("<ETag>\"etag-{n}\"</ETag>")), "{body}");
+                        bytes.extend_from_slice(&parts[&n]);
+                    }
+                    s.objects.insert(key, bytes);
+                    ResponseTemplate::new(200).set_body_string("<CompleteMultipartUploadResult/>")
+                }
+                ("DELETE", Some(id), None) => {
+                    s.open.remove(id);
+                    ResponseTemplate::new(204)
+                }
+                ("PUT", None, None) => {
+                    s.objects.insert(key, req.body.clone());
+                    ResponseTemplate::new(200)
+                }
+                _ => ResponseTemplate::new(400),
+            }
+        })
+        .mount(&server)
+        .await;
+    (server, st)
+}
+
+fn file_of(dir: &std::path::Path, n: usize) -> (std::path::PathBuf, Vec<u8>) {
+    let bytes: Vec<u8> = (0..n).map(|i| (i * 7 % 251) as u8).collect();
+    let p = dir.join("big.mp4");
+    std::fs::write(&p, &bytes).unwrap();
+    (p, bytes)
+}
+
+#[tokio::test]
+async fn a_large_file_goes_to_the_bucket_in_parts_read_one_at_a_time() {
+    let (server, st) = fake_s3_parts().await;
+    let dir = tempfile::tempdir().unwrap();
+    let (path, bytes) = file_of(dir.path(), 2500);
+    let host = S3Host::new(cfg(&server), Arc::new(MockClock::new(t0())))
+        .unwrap()
+        .with_parts(1000, 1000);
+    let n = host
+        .upload_file("posta/relay/p/0.mp4", &path, "video/mp4")
+        .await
+        .unwrap();
+    assert_eq!(n, 2500);
+    {
+        let s = st.lock().unwrap();
+        assert_eq!(s.objects["/media/posta/relay/p/0.mp4"], bytes);
+        let log: Vec<(&str, usize)> = s.log.iter().map(|(m, _, n)| (m.as_str(), *n)).collect();
+        // Started, three parts of at most 1000 bytes (one request each, so
+        // never the whole file at once), completed.
+        assert_eq!(
+            log,
+            [
+                ("POST", 0),
+                ("PUT", 1000),
+                ("PUT", 1000),
+                ("PUT", 500),
+                ("POST", log[4].1)
+            ]
+        );
+        assert!(s.log[0].1.contains("uploads"));
+        assert!(s.log[1].1.contains("partNumber=1") && s.log[1].1.contains("uploadId=up1"));
+        assert!(s.open.is_empty());
+    }
+
+    // A file up to the threshold: one PUT, as before.
+    let (path, bytes) = file_of(dir.path(), 1000);
+    host.upload_file("posta/relay/p/1.mp4", &path, "video/mp4")
+        .await
+        .unwrap();
+    let s = st.lock().unwrap();
+    assert_eq!(s.objects["/media/posta/relay/p/1.mp4"], bytes);
+    assert_eq!(s.log.last().unwrap().0, "PUT");
+    assert_eq!(s.log.last().unwrap().1, "");
+}
+
+#[tokio::test]
+async fn a_part_that_fails_is_sent_again_and_an_upload_that_cannot_finish_is_aborted() {
+    let (server, st) = fake_s3_parts().await;
+    let dir = tempfile::tempdir().unwrap();
+    let (path, bytes) = file_of(dir.path(), 2500);
+    let host = S3Host::new(cfg(&server), Arc::new(MockClock::new(t0())))
+        .unwrap()
+        .with_parts(1000, 1000);
+    // Part 2 fails twice: the third send stores it.
+    st.lock().unwrap().fail.insert(2, 2);
+    host.upload_file("posta/relay/p/0.mp4", &path, "video/mp4")
+        .await
+        .unwrap();
+    assert_eq!(
+        st.lock().unwrap().objects["/media/posta/relay/p/0.mp4"],
+        bytes
+    );
+
+    // Part 3 keeps failing: the upload is given up and aborted, nothing is
+    // left in the bucket, and the error says the bucket answered.
+    st.lock().unwrap().fail.insert(3, 10);
+    let e = host
+        .upload_file("posta/relay/p/9.mp4", &path, "video/mp4")
+        .await
+        .unwrap_err();
+    assert!(e.to_string().contains("500"), "{e}");
+    let s = st.lock().unwrap();
+    assert!(!s.objects.contains_key("/media/posta/relay/p/9.mp4"));
+    assert!(s.open.is_empty(), "the upload was aborted");
+    let last = s.log.last().unwrap();
+    assert_eq!(last.0, "DELETE");
+    assert!(last.1.contains("uploadId=up2"));
+    assert_eq!(
+        s.log
+            .iter()
+            .filter(|(m, q, _)| m == "PUT" && q.contains("partNumber=3") && q.contains("up2"))
+            .count(),
+        3,
+        "three sends of the failing part"
+    );
+}
