@@ -161,7 +161,7 @@
   },
   "coreMsg.image_unreadable": "无法读取图片：{error}",
   "coreMsg.instagram_comment_empty": "评论为空",
-  "coreMsg.instagram_comment_permission": "首条评论需要 {permission} 权限，而此频道连接时没有该权限。请将其添加到你的 Meta 应用的 Instagram 用例中，然后在“频道”中开启“Also post thread replies as comments”并重新连接该频道，或删除回复",
+  "coreMsg.instagram_comment_permission": "首条评论需要 {permission} 权限，而此频道连接时没有该权限。请将其添加到你的 Meta 应用的 Instagram 用例中，然后在“频道”中开启“Comments: post and reply”并重新连接该频道，或删除回复",
   "coreMsg.instagram_comment_text": "首条评论只能是文字；请将照片或视频移到帖子中",
   "coreMsg.instagram_file_type": "Instagram 接受照片（JPEG，或会转换为 JPEG 的 PNG、GIF 和 WebP）和 MP4 视频，不接受 {mime}",
   "coreMsg.instagram_needs_media": "Instagram 帖子至少需要一张照片或一个视频",
@@ -279,7 +279,7 @@
   "coreMsg.publish_at_past": "publishAt 是过去的时间",
   "coreMsg.rate_limited_or_server_error": "请求受限或服务器错误（HTTP {status}）",
   "coreMsg.rate_limited_publish": "{detail}。没有发布任何内容；请稍后重试",
-  "coreMsg.replies_need_comment_permission": "串文回复会作为评论发布，而此频道连接时没有评论权限。请在“频道”中开启“Also post thread replies as comments”并重新连接，或删除回复",
+  "coreMsg.replies_need_comment_permission": "串文回复会作为评论发布，而此频道连接时没有评论权限。请在“频道”中开启“Comments: post and reply”并重新连接，或删除回复",
   "coreMsg.replies_too_long": "{platform} 串文回复最多 {max} 个字符（这条有 {count} 个）",
   "coreMsg.replies_too_long_hint": "{platform} 串文回复最多 {max} 个字符（这条有 {count} 个）。{hint}",
   "coreMsg.reply_parent_no_address": "被回复的帖子没有平台地址",
@@ -378,6 +378,13 @@
   "sidebar.nextOn": "下一条帖子：{when}",
   "firstRun.title": "添加你的第一个频道",
   "firstRun.intro": "Posta 在这台电脑上排期并发送帖子。无需注册账户：连接一个社交账户，就可以开始写了。",
+  "firstRun.ai.optional": "Optional",
+  "firstRun.ai.title": "Pick the AI that writes for you",
+  "firstRun.ai.intro": "Posta can help you write posts with an AI you already have on this computer. Pick one of the ones it found, or skip this for now.",
+  "firstRun.ai.continue": "Continue",
+  "firstRun.ai.skip": "Skip for now",
+  "firstRun.ai.later": "You can change this later in Settings → AI.",
+  "firstRun.ai.signInUnknown": "Posta couldn’t tell whether you are signed in. You can test it later in Settings → AI.",
   "firstRun.quick": {
     "other": "{names} 大约需要两分钟。"
   },
@@ -705,6 +712,8 @@
   "channels.setup.connectTitle": "连接 {platform}",
   "channels.setup.howToConnect": "如何连接 {platform}",
   "channels.setup.methodChoiceNote": "Meta 提供两种设置方式。请选择你的 Meta 应用显示的那种。如果不确定，先从第一种开始。",
+  "channels.setup.methodOther": "My Instagram isn’t linked to a Facebook Page",
+  "channels.setup.methodBack": "Connect through a Facebook Page instead",
   "channels.toast.reconnected": "已重新连接 {name}",
   "channels.toast.accountsAdded": {
     "other": "已添加 {count} 个 {platform} 账户"

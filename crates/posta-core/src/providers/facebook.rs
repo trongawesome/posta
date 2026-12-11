@@ -330,8 +330,8 @@ impl Facebook {
         let mut spec = login_spec(&self.hosts, &self.bounce_url, SCOPES);
         spec.optional_scopes.push(ScopeOption {
             key: COMMENTS_OPTION.into(),
-            label: "Also post thread replies as comments".into(),
-            hint: "Thread replies become comments from the Page. Add pages_manage_engagement and pages_read_user_content to your app first, or Facebook refuses the sign-in.".into(),
+            label: "Comments: post and reply".into(),
+            hint: "Lets Posta post follow-up comments from the Page under your posts, such as the replies in a thread. Add pages_manage_engagement and pages_read_user_content to your app first, or Facebook refuses the sign-in.".into(),
             scopes: COMMENT_SCOPES.iter().map(|s| s.to_string()).collect(),
             app: "Meta app".into(),
             steps: meta_use_case_steps(PAGE_USE_CASE, COMMENT_SCOPES),

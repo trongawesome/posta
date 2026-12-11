@@ -235,13 +235,16 @@ export function PlatformList({ providers }: { providers: ProviderInfo[] }) {
 
 /** `options`: sign-in choices to turn on at the start (from the Analytics screen's Reconnect button). */
 export function ChannelSetup({ providerId, reconnect, options }: { providerId: string; reconnect?: string; options?: string[] }) {
-  const { provider, providers, channel } = useStore();
+  const { provider, providers, channel, channels } = useStore();
   const info = provider(providerId);
   const reconnecting = reconnect ? channel(reconnect) : undefined;
   const methods = info && providers ? methodsOf(info, providers) : [];
-  // Opened from the platform list (the platform's own id): the first method. Opened for one method (a reconnect): that one.
+  // Opened from the platform list (the platform's own id): the first method,
+  // unless another one is already in use. Opened for one method (a reconnect): that one.
   const [methodId, setMethodId] = useState<string | null>(null);
-  const chosen = methods.find((m) => m.id === methodId) ?? (info?.connectionMethod?.group === info?.id ? methods[0] : info) ?? info;
+  const fromList = info?.connectionMethod?.group === info?.id;
+  const inUse = useMethodInUse(fromList && !reconnecting ? methods : [], channels ?? []);
+  const chosen = methods.find((m) => m.id === (methodId ?? inUse)) ?? (fromList ? methods[0] : info) ?? info;
 
   if (!providers) {
     return (
@@ -277,7 +280,7 @@ export function ChannelSetup({ providerId, reconnect, options }: { providerId: s
           </h1>
         </nav>
       </header>
-      <div className="scroll-quiet min-h-0 flex-1 overflow-y-auto">
+      <div className="scroll-quiet @container min-h-0 flex-1 overflow-y-auto">
         {methods.length > 1 && !reconnecting && chosen && <MethodChoice name={info.name} methods={methods} chosen={chosen.id} onChoose={setMethodId} />}
         {chosen &&
           (chosen.serverSignIn ? (
@@ -292,30 +295,52 @@ export function ChannelSetup({ providerId, reconnect, options }: { providerId: s
   );
 }
 
-/** A platform with more than one way to connect (Instagram): pick one. Each has its own guide below. */
+/**
+ * Of several ways to connect a platform, one other than the first that is
+ * already in use: a channel connected that way, or app keys saved for it.
+ * Null while looking, or when none is.
+ */
+function useMethodInUse(methods: ProviderInfo[], channels: Channel[]): string | null {
+  const others = methods.slice(1).map((m) => m.id);
+  const withChannel = others.find((id) => channels.some((c) => c.provider === id)) ?? null;
+  const [withKeys, setWithKeys] = useState<string | null>(null);
+  const key = others.join(",");
+  useEffect(() => {
+    if (!key || withChannel) return;
+    let live = true;
+    Promise.all(key.split(",").map((id) => api.oauthApp(id).then((s) => (s.configured ? id : null), () => null))).then((found) => {
+      if (live) setWithKeys(found.find(Boolean) ?? null);
+    });
+    return () => {
+      live = false;
+    };
+  }, [key, withChannel]);
+  return withChannel ?? withKeys;
+}
+
+/**
+ * A platform with more than one way to connect (Instagram). The first way
+ * is shown; a link under it opens the other one, for the people it is for.
+ */
 function MethodChoice({ name, methods, chosen, onChoose }: { name: string; methods: ProviderInfo[]; chosen: string; onChoose: (id: string) => void }) {
+  const first = methods[0];
+  const current = methods.find((m) => m.id === chosen) ?? first;
+  const other = current.id === first.id ? methods[1] : first;
   return (
-    <fieldset className="mx-auto max-w-[980px] px-6 pt-8">
-      <legend className="mb-1 font-medium">{t("channels.setup.howToConnect", { platform: name })}</legend>
-      <p className="mb-3 text-muted">{t("channels.setup.methodChoiceNote")}</p>
-      <div className="grid grid-cols-2 gap-3">
-        {methods.map((m) => {
-          const on = m.id === chosen;
-          return (
-            <label
-              key={m.id}
-              className={`flex cursor-pointer items-start gap-3 rounded-[8px] border px-4 py-3.5 ${on ? "border-ink bg-surface" : "border-line hover:border-line-strong hover:bg-subtle"}`}
-            >
-              <input type="radio" name="connect-method" checked={on} onChange={() => onChoose(m.id)} className="mt-1 accent-ink" />
-              <span>
-                <span className="block font-medium">{m.connectionMethod?.label ?? m.name}</span>
-                {m.connectionMethod?.description && <span className="mt-0.5 block text-muted">{m.connectionMethod.description}</span>}
-              </span>
-            </label>
-          );
-        })}
+    <div className="mx-auto max-w-[980px] px-6 pt-8">
+      <h2 className="mb-2 font-medium">{t("channels.setup.howToConnect", { platform: name })}</h2>
+      <div className="rounded-[8px] border border-line px-4 py-3.5">
+        <p className="font-medium">{current.connectionMethod?.label ?? current.name}</p>
+        {current.connectionMethod?.description && <p className="mt-0.5 text-muted">{current.connectionMethod.description}</p>}
       </div>
-    </fieldset>
+      <button
+        type="button"
+        onClick={() => onChoose(other.id)}
+        className="mt-2 rounded-[4px] px-1 text-[12px] text-muted underline underline-offset-2 hover:text-ink"
+      >
+        {current.id === first.id ? t("channels.setup.methodOther") : t("channels.setup.methodBack")}
+      </button>
+    </div>
   );
 }
 
@@ -359,7 +384,7 @@ function FieldsSetup({ info, reconnecting, embedded }: { info: ProviderInfo; rec
   };
 
   return (
-    <div className={`grid grid-cols-[minmax(0,1fr)_400px] gap-10 ${embedded ? "" : "mx-auto max-w-[980px] px-6 py-8"}`}>
+    <div className={`grid grid-cols-1 gap-8 @4xl:grid-cols-[minmax(0,1fr)_400px] @4xl:gap-10 ${embedded ? "" : "mx-auto max-w-[980px] px-6 py-8"}`}>
       <section aria-labelledby={stepsH}>
         <h2 id={stepsH} className="font-medium">
           {t("channels.setup.howToGetKeys")}
@@ -526,7 +551,7 @@ function ServerSignInSetup({ info, reconnecting }: { info: ProviderInfo; reconne
 
   return (
     <div className="mx-auto flex max-w-[980px] flex-col gap-6 px-6 py-8">
-      <div className="grid grid-cols-[minmax(0,1fr)_400px] gap-10">
+      <div className="grid grid-cols-1 gap-8 @4xl:grid-cols-[minmax(0,1fr)_400px] @4xl:gap-10">
         <section aria-labelledby={stepsH}>
           <h2 id={stepsH} className="font-medium">
             {reconnecting ? t("channels.setup.signInAgain", { platform: info.name }) : t("channels.server.howTitle")}
@@ -949,9 +974,10 @@ function OwnKeys({
 
   const waiting = stage.name === "waiting" || stage.name === "choose";
 
+  // Side by side when there is room; in a narrow window the sign-in box comes after the steps.
   return (
-    <div className="grid grid-cols-[minmax(0,1fr)_400px] gap-10">
-      <section aria-labelledby="steps-h">
+    <div className="grid grid-cols-1 gap-8 @4xl:grid-cols-[minmax(0,1fr)_400px] @4xl:gap-10">
+      <section aria-labelledby="steps-h" className="min-w-0 [overflow-wrap:anywhere]">
         <h2 id="steps-h" className="font-medium">
           {reconnecting ? t("channels.setup.signInAgain", { platform: info.name }) : t("channels.setup.setUpOwnApp")}
         </h2>

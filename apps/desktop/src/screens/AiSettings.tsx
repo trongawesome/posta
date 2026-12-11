@@ -151,14 +151,15 @@ export function AiSettingsTab() {
 }
 
 /** What was found on this computer, looked up when the screen opens and on Rescan. */
-interface Scan {
+export interface Scan {
   busy: boolean;
   local: LocalDetection | null;
   apple: AppleStatus | null;
   tools: ToolDetection | null;
 }
 
-function useScan() {
+/** Looks on this computer when the component using it appears, and again on `rescan`. */
+export function useScan() {
   const [scan, setScan] = useState<Scan>({ busy: true, local: null, apple: null, tools: null });
   const rescan = useCallback(async () => {
     setScan((s) => ({ ...s, busy: true }));
@@ -174,6 +175,126 @@ function useScan() {
     void rescan();
   }, [rescan]);
   return { scan, rescan };
+}
+
+/** A suggestion from what was found: what stays on this computer first, then a signed-in tool. */
+export type Suggestion = { provider: "local"; server: LocalServer } | { provider: "apple" } | { provider: AiProvider; tool: FoundTool } | null;
+
+export function suggestionOf(scan: Scan): Suggestion {
+  const readyServer = scan.local?.servers.find((s) => !s.needsKey && s.models.length);
+  const signedInTool = scan.tools?.tools.find((f) => f.signedIn === true);
+  if (readyServer) return { provider: "local", server: readyServer };
+  if (scan.apple?.available) return { provider: "apple" };
+  if (signedInTool) return { provider: providerOf(signedInTool.tool), tool: signedInTool };
+  return null;
+}
+
+/**
+ * "Found on this computer": the signed-in tools, model apps and Apple's
+ * model that the scan found, each a choice, with what was not found under
+ * them. Used in Settings → AI and in the first-run AI step.
+ */
+export function FoundOnComputer({
+  scan,
+  rescan,
+  selected,
+  suggestion,
+  onPickTool,
+  onPickLocal,
+  onPickApple,
+  firstRun,
+  children,
+}: {
+  scan: Scan;
+  rescan: () => void | Promise<void>;
+  selected: { provider: AiProvider | null; localBase?: string };
+  suggestion: Suggestion;
+  onPickTool: (f: FoundTool) => void;
+  onPickLocal: (s: LocalServer) => void;
+  onPickApple: () => void;
+  /** In the first-run step: say which tools are not installed even when nothing was found, and there is no Test button. */
+  firstRun?: boolean;
+  /** More rows after what was found (Settings: the saved model app that isn't running). */
+  children?: ReactNode;
+}) {
+  const servers = scan.local?.servers ?? [];
+  const tools = scan.tools?.tools ?? [];
+  const appleOk = !!scan.apple?.available;
+  const p = selected.provider;
+  const notFound = LOCAL_APP_NAMES.filter((n) => !servers.some((s) => s.name === n));
+  const toolsMissing = scan.tools?.missing ?? [];
+  const nothing = !servers.length && !appleOk && !tools.length;
+  // The first-run step leaves out what the person can do nothing about (a build without Apple's model).
+  const appleHidden = (r: AppleUnavailable) => r === "notMac" || (!!firstRun && r === "notInBuild");
+  const appleReason = scan.apple && !scan.apple.available && scan.apple.reason && !appleHidden(scan.apple.reason) ? t(APPLE_REASON[scan.apple.reason]) : null;
+  const link = (href: string, label: string) => (
+    <a href={href} target="_blank" rel="noreferrer" className="inline-flex items-center gap-0.5 text-ink underline underline-offset-2">
+      {label} <ExternalLink size={11} aria-hidden />
+    </a>
+  );
+  return (
+    <div className="flex flex-col gap-2" role="radiogroup" aria-label={t("ai.foundTitle")}>
+      <div className="flex items-center justify-between gap-2">
+        <h3 className="text-[13px] font-medium">{t("ai.foundTitle")}</h3>
+        <Button size="sm" variant="ghost" onClick={() => void rescan()} busy={scan.busy}>
+          <RefreshCw size={12} aria-hidden />
+          {t("ai.rescan")}
+        </Button>
+      </div>
+      {scan.busy && !scan.local ? (
+        <p className="text-[12px] text-muted" role="status">
+          {t("ai.scanning")}
+        </p>
+      ) : (
+        <>
+          {tools.map((f) => (
+            <ChoiceRow
+              key={f.tool}
+              selected={p === providerOf(f.tool)}
+              onSelect={() => onPickTool(f)}
+              icon={<SquareTerminal size={14} />}
+              title={f.name}
+              detail={toolDetail(f)}
+              note={toolNote(f, !firstRun)}
+              badge={suggestion && "tool" in suggestion && suggestion.tool.tool === f.tool ? t("ai.suggested") : undefined}
+            />
+          ))}
+          {servers.map((s) => (
+            <ChoiceRow
+              key={s.baseUrl}
+              selected={p === "local" && selected.localBase === s.baseUrl}
+              onSelect={() => onPickLocal(s)}
+              icon={<Cpu size={14} />}
+              title={s.name}
+              detail={localDetail(s)}
+              badge={suggestion && "server" in suggestion && suggestion.server.baseUrl === s.baseUrl ? t("ai.suggested") : undefined}
+            />
+          ))}
+          {children}
+          {appleOk && (
+            <ChoiceRow
+              selected={p === "apple"}
+              onSelect={onPickApple}
+              icon={<Cpu size={14} />}
+              title={t("ai.appleName")}
+              detail={t("ai.appleDetail")}
+              badge={suggestion?.provider === "apple" ? t("ai.suggested") : undefined}
+            />
+          )}
+          {nothing && (
+            <p className="text-[13px] text-ink-soft">
+              {tr("ai.nothingFound", { ollama: link(OLLAMA_DOWNLOAD, "Ollama"), lmstudio: link(LMSTUDIO_DOWNLOAD, "LM Studio") /* i18n-ignore: product names */ })}
+            </p>
+          )}
+          {(!nothing || firstRun) && toolsMissing.length > 0 && <p className="text-[12px] text-muted">{t("ai.notInstalled", { names: toolsMissing.join(", ") })}</p>}
+          {servers.length > 0 && notFound.length > 0 && <p className="text-[12px] text-muted">{t("ai.notFound", { names: notFound.join(", ") })}</p>}
+          {tools.length > 0 && <p className="text-[12px] text-muted">{t("ai.toolsNotAffiliated")}</p>}
+          {/* Each reason already names Apple Intelligence. */}
+          {appleReason && <p className="text-[12px] text-muted">{appleReason}</p>}
+        </>
+      )}
+    </div>
+  );
 }
 
 /** A row in the list of choices: a radio with a title, a detail line and an optional note. */
@@ -232,7 +353,7 @@ const hostPort = (url: string) => {
 const toolDetail = (f: FoundTool) => [f.place, f.version].filter(Boolean).join(" · ");
 
 /** The account line: who is signed in, the plan, and how much is left. */
-function toolNote(f: FoundTool): string {
+function toolNote(f: FoundTool, canTest = true): string {
   if (f.signedIn === false) return t("ai.toolSignedOut");
   const parts: string[] = [];
   if (f.account) parts.push(f.account);
@@ -242,7 +363,7 @@ function toolNote(f: FoundTool): string {
     const win = f.usage.windowMinutes === 300 ? t("ai.toolWindow5h") : f.usage.windowMinutes === 10080 ? t("ai.toolWindowWeek") : f.usage.windowMinutes === 43200 ? t("ai.toolWindowMonth") : null;
     parts.push(win ? t("ai.toolLeftIn", { percent: left, window: win }) : t("ai.toolLeft", { percent: left }));
   }
-  if (f.signedIn === null) parts.push(t("ai.toolSignInUnknown"));
+  if (f.signedIn === null) parts.push(canTest ? t("ai.toolSignInUnknown") : t("firstRun.ai.signInUnknown"));
   return parts.join(" · ");
 }
 
@@ -282,17 +403,7 @@ function TextForm({ saved, onSaved }: { saved: AiSettings; onSaved: (s: AiSettin
   const appleOk = !!scan.apple?.available;
   // A suggestion when nothing is set up yet: preselected in the form, never saved by itself.
   // What stays on this computer comes first, then a signed-in tool.
-  const readyServer = servers.find((s) => !s.needsKey && s.models.length);
-  const signedInTool = tools.find((f) => f.signedIn === true);
-  const suggestion: { provider: "local"; server: LocalServer } | { provider: "apple" } | { provider: AiProvider; tool: FoundTool } | null = saved.ready
-    ? null
-    : readyServer
-      ? { provider: "local", server: readyServer }
-      : appleOk
-        ? { provider: "apple" }
-        : signedInTool
-          ? { provider: providerOf(signedInTool.tool), tool: signedInTool }
-          : null;
+  const suggestion = saved.ready ? null : suggestionOf(scan);
   useEffect(() => {
     if (touched.current || !suggestion) return;
     if ("server" in suggestion) {
@@ -392,10 +503,6 @@ function TextForm({ saved, onSaved }: { saved: AiSettings; onSaved: (s: AiSettin
     }
   };
 
-  const notFound = LOCAL_APP_NAMES.filter((n) => !servers.some((s) => s.name === n));
-  const toolsMissing = scan.tools?.missing ?? [];
-  const nothing = !servers.length && !appleOk && !tools.length;
-  const appleReason = scan.apple && !scan.apple.available && scan.apple.reason && scan.apple.reason !== "notMac" ? t(APPLE_REASON[scan.apple.reason]) : null;
   const link = (href: string, label: string) => (
     <a href={href} target="_blank" rel="noreferrer" className="inline-flex items-center gap-0.5 text-ink underline underline-offset-2">
       {label} <ExternalLink size={11} aria-hidden />
@@ -410,74 +517,25 @@ function TextForm({ saved, onSaved }: { saved: AiSettings; onSaved: (s: AiSettin
         if (!missing) void run("save");
       }}
     >
-      <div className="flex flex-col gap-2" role="radiogroup" aria-label={t("ai.foundTitle")}>
-        <div className="flex items-center justify-between gap-2">
-          <h3 className="text-[13px] font-medium">{t("ai.foundTitle")}</h3>
-          <Button size="sm" variant="ghost" onClick={() => void rescan()} busy={scan.busy}>
-            <RefreshCw size={12} aria-hidden />
-            {t("ai.rescan")}
-          </Button>
-        </div>
-        {scan.busy && !scan.local ? (
-          <p className="text-[12px] text-muted" role="status">
-            {t("ai.scanning")}
-          </p>
-        ) : (
-          <>
-            {tools.map((f) => (
-              <ChoiceRow
-                key={f.tool}
-                selected={p === providerOf(f.tool)}
-                onSelect={() => pickTool(f)}
-                icon={<SquareTerminal size={14} />}
-                title={f.name}
-                detail={toolDetail(f)}
-                note={toolNote(f)}
-                badge={suggestion && "tool" in suggestion && suggestion.tool.tool === f.tool ? t("ai.suggested") : undefined}
-              />
-            ))}
-            {servers.map((s) => (
-              <ChoiceRow
-                key={s.baseUrl}
-                selected={p === "local" && form.localBase === s.baseUrl}
-                onSelect={() => pickLocal(s)}
-                icon={<Cpu size={14} />}
-                title={s.name}
-                detail={localDetail(s)}
-                badge={suggestion && "server" in suggestion && suggestion.server.baseUrl === s.baseUrl ? t("ai.suggested") : undefined}
-              />
-            ))}
-            {savedLocalMissing && (
-              <ChoiceRow
-                selected={p === "local" && form.localBase === saved.baseUrl}
-                onSelect={() => set("provider")("local")}
-                icon={<Cpu size={14} />}
-                title={saved.model}
-                detail={t("ai.localNotRunning", { where: hostPort(saved.baseUrl!) })}
-              />
-            )}
-            {appleOk && (
-              <ChoiceRow
-                selected={p === "apple"}
-                onSelect={() => set("provider")("apple")}
-                icon={<Cpu size={14} />}
-                title={t("ai.appleName")}
-                detail={t("ai.appleDetail")}
-                badge={suggestion?.provider === "apple" ? t("ai.suggested") : undefined}
-              />
-            )}
-            {nothing && (
-              <p className="text-[13px] text-ink-soft">
-                {tr("ai.nothingFound", { ollama: link(OLLAMA_DOWNLOAD, "Ollama"), lmstudio: link(LMSTUDIO_DOWNLOAD, "LM Studio") /* i18n-ignore: product names */ })}
-              </p>
-            )}
-            {!nothing && toolsMissing.length > 0 && <p className="text-[12px] text-muted">{t("ai.notInstalled", { names: toolsMissing.join(", ") })}</p>}
-            {servers.length > 0 && notFound.length > 0 && <p className="text-[12px] text-muted">{t("ai.notFound", { names: notFound.join(", ") })}</p>}
-            {tools.length > 0 && <p className="text-[12px] text-muted">{t("ai.toolsNotAffiliated")}</p>}
-            {appleReason && <p className="text-[12px] text-muted">{t("ai.appleUnavailable", { reason: appleReason })}</p>}
-          </>
+      <FoundOnComputer
+        scan={scan}
+        rescan={rescan}
+        selected={{ provider: p, localBase: form.localBase }}
+        suggestion={suggestion}
+        onPickTool={pickTool}
+        onPickLocal={pickLocal}
+        onPickApple={() => set("provider")("apple")}
+      >
+        {savedLocalMissing && (
+          <ChoiceRow
+            selected={p === "local" && form.localBase === saved.baseUrl}
+            onSelect={() => set("provider")("local")}
+            icon={<Cpu size={14} />}
+            title={saved.model}
+            detail={t("ai.localNotRunning", { where: hostPort(saved.baseUrl!) })}
+          />
         )}
-      </div>
+      </FoundOnComputer>
 
       <div className="flex flex-col gap-2" role="radiogroup" aria-label={t("ai.keyChoicesTitle")}>
         <h3 className="text-[13px] font-medium">{t("ai.keyChoicesTitle")}</h3>

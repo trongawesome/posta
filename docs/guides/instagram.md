@@ -5,7 +5,7 @@
 ## What you'll be able to do
 
 - Publish photos, videos and carousels (up to 20 items) to your Instagram professional account from Posta.
-- Add text comments under your post, such as a first comment, if you turn on "Also post thread replies as comments" when you connect: each reply in a Posta thread becomes a comment. It needs one more permission in your app.
+- Add text comments under your post, such as a first comment, if you turn on "Comments: post and reply" when you connect: each reply in a Posta thread becomes a comment. The same choice lets Posta answer comments automatically. It needs one more permission in your app.
 - Post up to 100 times in 24 hours. That is Instagram's limit for posts made through its API.
 - Invite up to 3 collaborators, post a Reel as a Trial Reel, or mark a post as made with AI, from the post's Instagram settings. No extra permissions are needed.
 
@@ -43,7 +43,7 @@ You will create a developer app: a registration that lets Posta post for you. It
 5. On the requirements screen, click **Next**.
 6. Check the overview and click **Go to dashboard**.
 7. Open the Instagram use case and click **Add** next to `instagram_business_basic` and `instagram_business_content_publish`. <!-- unverified label: they may already be added -->
-8. Only if you turn on **Also post thread replies as comments** in Posta: click **Add** next to `instagram_business_manage_comments` too. Posta uses it to post comments under your post. Leave this step out if you won't post comments: Posta then does not ask for it.
+8. Only if you turn on **Comments: post and reply** in Posta: click **Add** next to `instagram_business_manage_comments` too. Posta uses it to post comments under your post. Leave this step out if you won't post comments: Posta then does not ask for it.
 9. Only if you turn on **Also read statistics (Analytics)** in Posta: click **Add** next to `instagram_business_manage_insights` too. Posta uses it to read the account's reach, views and interactions, and the statistics of each post, on the Analytics screen. Leave this step out if you won't use Analytics: Posta then does not ask for it.
 10. In the left menu, open **Instagram**, then **API setup with Instagram login**.
 11. In the section for generating access tokens, add your Instagram account and sign in to it when asked. <!-- unverified label -->
@@ -64,7 +64,7 @@ The labels on Meta's screens change. Look for the words below rather than an exa
 
 ### Optional: comments
 
-For **Also post thread replies as comments** (CLI: `--option comments`). Posta posts each reply in a thread as a comment under your post. Needs `instagram_business_manage_comments`.
+For **Comments: post and reply** (CLI: `--option comments`). Posta posts each reply in a thread as a comment under your post. Needs `instagram_business_manage_comments`.
 
 1. On developers.facebook.com, open the app you use with Posta.
 2. Open the use case named "Manage messaging and content on Instagram" (look in the left menu, or under Use cases on the dashboard). *Unverified.*
@@ -102,8 +102,8 @@ For **Also read statistics (Analytics)** (CLI: `--option analytics`). Posta read
 | Instagram says the redirect address is invalid | The address in Business login settings differs from Posta's. Meta may have changed the slash at the end. Make it match `{{redirect_uri}}` exactly. |
 | "Matching code was not found or was already used" | The sign-in code was used or expired (it lasts 1 hour, once). Start the sign-in again from Posta. |
 | Sign-in fails and you used the App ID from App settings | That is the Facebook App ID. Use the Instagram App ID and Instagram app secret from Business login settings. |
-| Posta says a permission is missing | Go back to step 7 and check that both permissions are added, plus `instagram_business_manage_comments` if you turned on "Also post thread replies as comments". Then sign in again and approve every permission. |
-| Posta says thread replies need permission to comment | The channel was connected without "Also post thread replies as comments". Add `instagram_business_manage_comments` to your app, then reconnect the channel in Posta with that choice turned on. Or post without comments. |
+| Posta says a permission is missing | Go back to step 7 and check that both permissions are added, plus `instagram_business_manage_comments` if you turned on "Comments: post and reply". Then sign in again and approve every permission. |
+| Posta says thread replies need permission to comment | The channel was connected without "Comments: post and reply". Add `instagram_business_manage_comments` to your app, then reconnect the channel in Posta with that choice turned on. Or post without comments. |
 | Posta cannot post an image | Check your storage bucket in Posta. The image must be JPEG and reachable at a public address. |
 | Posta says to sign in again after about two months | Instagram sign-ins last 60 days unless Posta refreshes them. Sign in again from Posta. |
 | "access_denied" | You cancelled the Instagram screen. Start again and approve. |

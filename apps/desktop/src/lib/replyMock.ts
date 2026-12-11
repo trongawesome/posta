@@ -24,8 +24,8 @@ const LIMITS: ReplyLimits = {
 
 const SUPPORT: ReplySupport = {
   platforms: [
-    { provider: "instagram", name: "Instagram", permission: { option: "comments", label: "Comments", permissions: ["instagram_business_manage_comments"] } },
-    { provider: "instagram-facebook", name: "Instagram (through Facebook)", permission: { option: "comments", label: "Comments", permissions: ["instagram_manage_comments"] } },
+    { provider: "instagram", name: "Instagram", permission: { option: "comments", label: "Comments: post and reply", permissions: ["instagram_business_manage_comments"] } },
+    { provider: "instagram-facebook", name: "Instagram (through Facebook)", permission: { option: "comments", label: "Comments: post and reply", permissions: ["instagram_manage_comments"] } },
   ],
   limits: LIMITS,
 };
@@ -34,11 +34,18 @@ let rules: ReplyRule[] = [];
 let activity: ReplyActivity[] = [];
 let seeded = false;
 
+/**
+ * `?replies=empty`: no rules and nothing answered yet. `?replies=long`: long
+ * comments and user names. `?replies=needsPermission`: connected without
+ * the comments choice. Default: one rule and three replies.
+ */
+const scene = typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("replies") : null;
+
 function seed() {
   if (seeded) return;
   seeded = true;
   const ig = mockStore.channels().find((c) => c.provider === "instagram" || c.provider === "instagram-facebook");
-  if (!ig) return;
+  if (!ig || scene === "empty") return;
   const t = new Date(Date.now() - 3 * 86_400_000).toISOString();
   const rule: ReplyRule = { id: uuid(), channelId: ig.id, keywords: ["price", "how much"], reply: "Thanks for asking! Prices are in the link in our bio.", enabled: true, position: 0, since: t, createdAt: t, updatedAt: t };
   rules = [rule];
@@ -49,6 +56,17 @@ function seed() {
     { ...base, id: uuid(), commentId: "c2", author: "maria_k", commentText: "Price please 🙏", commentedAt: at(5), state: "done", replyId: "r2", createdAt: at(5), updatedAt: at(5) },
     { ...base, id: uuid(), commentId: "c1", author: "tom.bakes", commentText: "What's the price?", commentedAt: at(26), state: "unknown", createdAt: at(26), updatedAt: at(26), message: "Posta could not confirm it went out, so it won't try again: the platform did not answer" },
   ];
+  if (scene === "long") {
+    rules = [
+      { ...rule, keywords: ["price", "how much", "cost", "costs", "pricing", "shipping to europe", "do you ship internationally"], reply: "Thanks so much for asking! All our prices, including shipping to Europe and the rest of the world, are on the page linked in our bio. If anything is unclear, send us a message and we will get back to you within a day." },
+      ...rules.slice(1),
+    ];
+    activity = [
+      { ...activity[0], author: "the.very.long.username.of.someone.who.loves.ceramics_and_pottery_2026", commentText: "Hi! I have been following your studio for a long time and I absolutely love the new glaze on the blue mugs. How much is the blue one, and do you ship to Europe? Asking for a friend who also wants two of the small bowls in the same colour, if they are still available after the holiday rush.", reply: rules[0].reply },
+      { ...activity[1], author: "maria_k", commentText: "Pricepleaseeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee🙏🙏🙏🙏🙏" },
+      { ...activity[2], state: "failed", message: "Instagram refused the reply: the comment was deleted or hidden before Posta could answer it, so there was nothing left to reply to." },
+    ];
+  }
 }
 
 function channel(channelId: string) {
@@ -116,9 +134,9 @@ export const replyMock = {
     const checked = new Date(Date.now() - 2 * 60_000);
     return {
       channelId: ch.id,
-      state: on ? "watching" : "off",
+      state: scene === "needsPermission" ? "stopped" : on ? "watching" : "off",
       rulesOn: on,
-      needsPermission: false,
+      needsPermission: scene === "needsPermission",
       needsReconnect: false,
       permission: p.permission,
       checkedAt: on ? checked.toISOString() : undefined,

@@ -168,8 +168,8 @@ impl Instagram {
             .push(("enable_fb_login".into(), "0".into()));
         spec.optional_scopes.push(ScopeOption {
             key: COMMENTS_OPTION.into(),
-            label: "Also post thread replies as comments".into(),
-            hint: "Thread replies become comments under your post, such as a first comment. Add instagram_business_manage_comments to your app first.".into(),
+            label: "Comments: post and reply".into(),
+            hint: "Lets Posta post follow-up comments under your posts, such as a first comment or the replies in a thread, and answer comments automatically. Add instagram_business_manage_comments to your app first.".into(),
             scopes: vec![COMMENT_PERMISSION.into()],
             app: "Meta app".into(),
             steps: super::facebook::meta_use_case_steps(

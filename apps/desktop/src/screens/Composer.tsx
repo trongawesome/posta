@@ -833,7 +833,7 @@ export function Composer({ request, onClose, onOpen }: { request: ComposerReques
             </div>
 
             {/* ------------------------------------------------ footer */}
-            <footer className="flex min-h-14 shrink-0 items-center gap-3 border-t border-line px-4 py-2.5">
+            <footer className="flex min-h-14 shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-t border-line px-4 py-2.5">
               {existing && !readOnly && (
                 <Button variant={confirmDelete ? "danger" : "ghost"} onClick={remove} disabled={saving} onBlur={() => setConfirmDelete(false)}>
                   <Trash2 size={14} aria-hidden />
@@ -854,11 +854,15 @@ export function Composer({ request, onClose, onOpen }: { request: ComposerReques
                   )}
                 </>
               )}
-              <div className="min-w-0 flex-1">
-                <SendFromLine channels={selectedChannels} existing={existing} predicted={predicted} mode={mode} when={when} />
-              </div>
+              {/* Where the post is sent from, on its own line above the buttons so it can be read whole. */}
+              {mode !== "draft" && selectedChannels.length > 0 && (
+                <div className="order-first min-w-0 basis-full">
+                  <SendFromLine channels={selectedChannels} existing={existing} predicted={predicted} mode={mode} when={when} />
+                </div>
+              )}
               {!readOnly && (
-                <>
+                // In a narrow window these wrap together, kept to the end.
+                <div className="ms-auto flex min-w-0 flex-wrap items-center justify-end gap-x-3 gap-y-2">
                   <Segmented
                     label={t("composer.whenToPost")}
                     value={mode}
@@ -875,9 +879,13 @@ export function Composer({ request, onClose, onOpen }: { request: ComposerReques
                   <Button variant="primary" onClick={submit} busy={saving} disabled={!!blocker} title={blocker ?? undefined}>
                     {mode === "draft" ? t("composer.submit.draft") : mode === "now" ? t("composer.mode.now") : editing ? t("common.save") : repeating ? t("composer.submit.repeats") : t("composer.mode.schedule")}
                   </Button>
-                </>
+                </div>
               )}
-              {readOnly && <Button onClick={onClose}>{t("common.close")}</Button>}
+              {readOnly && (
+                <Button onClick={onClose} className="ms-auto">
+                  {t("common.close")}
+                </Button>
+              )}
             </footer>
             {blocker && !readOnly && (selected.length > 0 || editing) && !empty && (
               <p className="-mt-1 px-4 pb-2.5 text-end text-[12px] text-st-failed" role="status">
@@ -1763,7 +1771,7 @@ function SendFromLine({
   return (
     <p className="flex min-w-0 items-center gap-2 text-[12px] text-muted" title={groups.size > 1 ? parts.map((p) => p.text).join("; ") : undefined}>
       <span className="shrink-0">{SEND_FROM[parts[0].from].icon}</span>
-      <span className="truncate">
+      <span className="line-clamp-2 leading-[1.35]">
         {groups.size > 1 ? t("composer.sendFrom.several", { parts: parts.map((p) => p.text).join("; ") }) : parts[0].text}
         {needsComputer && t("composer.sendFrom.keepAwake", { when: whenLabel(when) })}
         {existing && mode === "schedule" && <RelayReason post={existing} />}

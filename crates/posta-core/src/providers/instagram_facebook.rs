@@ -298,8 +298,8 @@ impl Provider for InstagramFacebook {
         let mut spec = facebook::login_spec(&self.hosts, &self.bounce_url, SCOPES);
         spec.optional_scopes.push(ScopeOption {
             key: COMMENTS_OPTION.into(),
-            label: "Also post thread replies as comments".into(),
-            hint: "Thread replies become comments under your post, such as a first comment. Add instagram_manage_comments to your Meta app's Instagram use case first, or Facebook refuses the sign-in.".into(),
+            label: "Comments: post and reply".into(),
+            hint: "Lets Posta post follow-up comments under your posts, such as a first comment or the replies in a thread, and answer comments automatically. Add instagram_manage_comments to your Meta app's Instagram use case first, or Facebook refuses the sign-in.".into(),
             scopes: vec![COMMENT_SCOPE.into()],
             app: "Meta app".into(),
             steps: facebook::meta_use_case_steps(facebook::INSTAGRAM_USE_CASE, &[COMMENT_SCOPE]),

@@ -546,7 +546,7 @@ async fn comments_choice_asks_for_both_comment_permissions() {
     assert_eq!(opts[1].key, "analytics");
     assert_eq!(opts[1].scopes, ["read_insights"]);
     assert_eq!(opts[0].key, "comments");
-    assert_eq!(opts[0].label, "Also post thread replies as comments");
+    assert_eq!(opts[0].label, "Comments: post and reply");
     assert_eq!(
         opts[0].scopes,
         ["pages_manage_engagement", "pages_read_user_content"]
@@ -579,7 +579,7 @@ async fn comments_choice_asks_for_both_comment_permissions() {
     assert_eq!(declined[0].permissions, ["pages_read_user_content"]);
     assert_eq!(
         declined[0].message,
-        "Connected without “Also post thread replies as comments”: pages_read_user_content was not granted at sign-in. To turn it on later, add pages_read_user_content to your Meta app, then reconnect the channel in Channels with that choice ticked."
+        "Connected without “Comments: post and reply”: pages_read_user_content was not granted at sign-in. To turn it on later, add pages_read_user_content to your Meta app, then reconnect the channel in Channels with that choice ticked."
     );
     assert_eq!(
         declined[0].message_coded.as_ref().unwrap().code,
@@ -696,9 +696,7 @@ async fn thread_without_the_comment_permission_is_refused_before_posting() {
         .unwrap_err()
         .to_string();
     assert!(
-        err.contains(
-            "Reconnect it in Channels with \"Also post thread replies as comments\" turned on"
-        ),
+        err.contains("Reconnect it in Channels with \"Comments: post and reply\" turned on"),
         "{err}"
     );
     let checks = fb

@@ -335,7 +335,7 @@ pub struct OAuthInfo {
 pub struct ScopeOption {
     /// What `begin_connect_with` takes, for example `comments`.
     pub key: String,
-    /// The choice, in words (`Also post thread replies as comments`).
+    /// The choice, in words (`Comments: post and reply`).
     pub label: String,
     /// What it needs from the person, in words (one sentence; kept for
     /// fronts that show only a line).

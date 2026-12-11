@@ -889,7 +889,7 @@ async fn comments_choice_adds_the_comment_permission() {
     assert_eq!(opts[1].key, "analytics");
     assert_eq!(opts[1].scopes, ["instagram_manage_insights"]);
     assert_eq!(opts[0].key, "comments");
-    assert_eq!(opts[0].label, "Also post thread replies as comments");
+    assert_eq!(opts[0].label, "Comments: post and reply");
     assert_eq!(opts[0].scopes, [COMMENT_SCOPE]);
     assert!(opts[0].hint.contains("instagram_manage_comments"));
 

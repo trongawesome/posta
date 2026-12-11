@@ -263,7 +263,7 @@
   "facebook": {
     "limits": [
       "You can: Publish posts with text, photos and videos to a Facebook Page you manage.",
-      "You can: Add comments under your post, if you turn on \"Also post thread replies as comments\" when you connect: each reply in a Posta thread becomes a comment from the Page, with text and at most one photo. It needs two more permissions in your app.",
+      "You can: Add comments under your post, if you turn on \"Comments: post and reply\" when you connect: each reply in a Posta thread becomes a comment from the Page, with text and at most one photo. It needs two more permissions in your app.",
       "You can: Let Facebook hold a scheduled post, from 10 minutes to 30 days ahead, so it goes out even when your computer is off.",
       "You can't: Reach the public straight away. Your app stays in development mode (Meta's unreviewed test state). Meta says that anything created in development mode \"can only be seen by role users\": people with a role on your app. Your posts may be visible only to you until Meta reviews your app. Review needs Meta's App Review and Business Verification.",
       "You can't: Post to a personal Facebook profile. Meta only allows posting to Pages.",
@@ -327,7 +327,7 @@
         "link": null
       },
       {
-        "title": "Only if you turn on \"Also post thread replies as comments\" in Posta: click Add next to pages_manage_engagement, and also next to pages_read_user_content.",
+        "title": "Only if you turn on \"Comments: post and reply\" in Posta: click Add next to pages_manage_engagement, and also next to pages_read_user_content.",
         "body": "Posta uses the first to post thread replies as comments on your post. Meta will not accept it unless the second is added too. Leave this step out if you won't post threads: Posta then does not ask for either.",
         "link": null,
         "option": "comments"
@@ -397,7 +397,7 @@
       },
       {
         "problem": "Facebook shows \"Invalid Scopes\" followed by a permission name when you sign in",
-        "fix": "Posta asked for a permission that is not added to your developer app. Go back to the permission steps, click Add next to the permission Facebook named, then sign in again. If Facebook names pages_manage_engagement or pages_read_user_content and you don't need thread replies, turn off \"Also post thread replies as comments\" in Posta instead."
+        "fix": "Posta asked for a permission that is not added to your developer app. Go back to the permission steps, click Add next to the permission Facebook named, then sign in again. If Facebook names pages_manage_engagement or pages_read_user_content and you don't need thread replies, turn off \"Comments: post and reply\" in Posta instead."
       },
       {
         "problem": "You are not sure whether to publish the app",
@@ -405,11 +405,11 @@
       },
       {
         "problem": "Posta says a permission is missing",
-        "fix": "Go back to the permission steps and check that pages_show_list, pages_manage_posts and pages_read_engagement are added, plus pages_manage_engagement and pages_read_user_content if you turned on \"Also post thread replies as comments\". Then sign in again and approve every permission."
+        "fix": "Go back to the permission steps and check that pages_show_list, pages_manage_posts and pages_read_engagement are added, plus pages_manage_engagement and pages_read_user_content if you turned on \"Comments: post and reply\". Then sign in again and approve every permission."
       },
       {
         "problem": "Posta says thread replies need permission to comment",
-        "fix": "The channel was connected without \"Also post thread replies as comments\". Add pages_manage_engagement and pages_read_user_content to your app, then reconnect the channel in Posta with that choice turned on. Or post without replies."
+        "fix": "The channel was connected without \"Comments: post and reply\". Add pages_manage_engagement and pages_read_user_content to your app, then reconnect the channel in Posta with that choice turned on. Or post without replies."
       },
       {
         "problem": "Friends cannot see your posts",
@@ -429,7 +429,7 @@
     "limits": [
       "Only if your Meta app's Instagram use case shows \"API setup with Instagram login\". Most apps today show only \"API setup with Unified login\" and \"API setup with Facebook login\" (in the app we tested, there was no Instagram login and no Instagram App ID or secret): then choose Through Facebook above, Posta's default.",
       "You can: Publish photos, videos and carousels (up to 20 items) to your Instagram professional account from Posta.",
-      "You can: Add text comments under your post, such as a first comment, if you turn on \"Also post thread replies as comments\" when you connect: each reply in a Posta thread becomes a comment. It needs one more permission in your app.",
+      "You can: Add text comments under your post, such as a first comment, if you turn on \"Comments: post and reply\" when you connect: each reply in a Posta thread becomes a comment. The same choice lets Posta answer comments automatically. It needs one more permission in your app.",
       "You can: Post up to 100 times in 24 hours. That is Instagram's limit for posts made through its API.",
       "You can't: Post images without a storage bucket (online file storage Instagram can fetch from). Instagram only takes images from a public web address, and only JPEG. Set up a bucket first: see storage-bucket.md.",
       "You can't: Count on the public seeing your posts. Your app stays in development mode (Meta's unreviewed test state). Meta does not say whether posts from an unreviewed app are public. Meta also says Instagram \"requires successful completion of the App Review process before your app can access live data.\"",
@@ -482,7 +482,7 @@
         "link": null
       },
       {
-        "title": "Only if you turn on \"Also post thread replies as comments\" in Posta: click Add next to instagram_business_manage_comments too.",
+        "title": "Only if you turn on \"Comments: post and reply\" in Posta: click Add next to instagram_business_manage_comments too.",
         "body": "Posta uses it to post comments under your post. Leave this step out if you won't post comments: Posta then does not ask for it.",
         "link": null,
         "option": "comments"
@@ -561,11 +561,11 @@
       },
       {
         "problem": "Posta says a permission is missing",
-        "fix": "Go back to step 7 and check that both permissions are added, plus instagram_business_manage_comments if you turned on \"Also post thread replies as comments\". Then sign in again and approve every permission."
+        "fix": "Go back to step 7 and check that both permissions are added, plus instagram_business_manage_comments if you turned on \"Comments: post and reply\". Then sign in again and approve every permission."
       },
       {
         "problem": "Posta says thread replies need permission to comment",
-        "fix": "The channel was connected without \"Also post thread replies as comments\". Add instagram_business_manage_comments to your app, then reconnect the channel in Posta with that choice turned on. Or post without comments."
+        "fix": "The channel was connected without \"Comments: post and reply\". Add instagram_business_manage_comments to your app, then reconnect the channel in Posta with that choice turned on. Or post without comments."
       },
       {
         "problem": "Posta cannot post an image",
@@ -589,7 +589,7 @@
     "limits": [
       "This is Posta's default way to connect Instagram. In the Meta app we tested on 2026-12-10, the Instagram use case offered only \"API setup with Unified login\" and \"API setup with Facebook login\": no Instagram login and no Instagram App ID or secret.",
       "You can: Publish photos, videos (as Reels), carousels (up to 20 items) and Stories to your Instagram professional account from Posta.",
-      "You can: Add text comments under your post, such as a first comment, if you turn on \"Also post thread replies as comments\" when you connect: each reply in a Posta thread becomes a comment. It needs one more permission in your app.",
+      "You can: Add text comments under your post, such as a first comment, if you turn on \"Comments: post and reply\" when you connect: each reply in a Posta thread becomes a comment. The same choice lets Posta answer comments automatically. It needs one more permission in your app.",
       "You can: Post up to 100 times in 24 hours. That is Instagram's limit for posts made through its API.",
       "You can't: Post without a storage bucket (online file storage Instagram can fetch from). Instagram only takes photos and videos from a public web address, and photos only as JPEG. Set up a bucket first: see storage-bucket.md.",
       "You can't: Count on the public seeing your posts. Your app stays unpublished (Meta's development mode). Our test post appeared on the account, but we have not yet checked whether people without a role on the app see it.",
@@ -633,7 +633,7 @@
         "link": null
       },
       {
-        "title": "Only if you turn on \"Also post thread replies as comments\" in Posta: on the same Permissions and features page, click Add next to instagram_manage_comments too.",
+        "title": "Only if you turn on \"Comments: post and reply\" in Posta: on the same Permissions and features page, click Add next to instagram_manage_comments too.",
         "body": "Posta uses it to post comments under your post, such as a first comment. Leave this step out if you won't post comments: Posta then does not ask for it.",
         "link": null,
         "option": "comments"
@@ -714,7 +714,7 @@
       },
       {
         "problem": "Facebook shows \"Invalid Scopes\" followed by a permission name when you sign in",
-        "fix": "That permission is not added to your app. Go back to the Permissions and features step, click Add next to the permission Facebook named, then sign in again. If you turned on \"Also post thread replies as comments\" and Facebook names instagram_manage_comments, add it or turn the choice off."
+        "fix": "That permission is not added to your app. Go back to the Permissions and features step, click Add next to the permission Facebook named, then sign in again. If you turned on \"Comments: post and reply\" and Facebook names instagram_manage_comments, add it or turn the choice off."
       },
       {
         "problem": "Facebook says the address is not allowed",
@@ -730,7 +730,7 @@
       },
       {
         "problem": "Posta refuses a first comment and names instagram_manage_comments",
-        "fix": "The channel was connected without comments. Add instagram_manage_comments (the comments step), then reconnect the channel with \"Also post thread replies as comments\" turned on. Posts without comments still work."
+        "fix": "The channel was connected without comments. Add instagram_manage_comments (the comments step), then reconnect the channel with \"Comments: post and reply\" turned on. Posts without comments still work."
       },
       {
         "problem": "Posta says you have no permission to manage the Page",

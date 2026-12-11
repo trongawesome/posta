@@ -161,7 +161,7 @@
   },
   "coreMsg.image_unreadable": "이미지를 읽을 수 없습니다: {error}",
   "coreMsg.instagram_comment_empty": "댓글이 비어 있습니다",
-  "coreMsg.instagram_comment_permission": "첫 댓글에는 {permission} 권한이 필요한데, 이 채널은 그 권한 없이 연결되었습니다. Meta 앱의 Instagram 사용 사례에 권한을 추가한 다음, 채널 메뉴에서 “Also post thread replies as comments”를 켜고 채널을 다시 연결하거나 답글을 삭제하세요",
+  "coreMsg.instagram_comment_permission": "첫 댓글에는 {permission} 권한이 필요한데, 이 채널은 그 권한 없이 연결되었습니다. Meta 앱의 Instagram 사용 사례에 권한을 추가한 다음, 채널 메뉴에서 “Comments: post and reply”를 켜고 채널을 다시 연결하거나 답글을 삭제하세요",
   "coreMsg.instagram_comment_text": "첫 댓글에는 텍스트만 넣을 수 있습니다. 사진이나 동영상은 게시물로 옮기세요",
   "coreMsg.instagram_file_type": "Instagram은 사진(JPEG, 또는 JPEG로 변환되는 PNG, GIF, WebP)과 MP4 동영상을 받으며 {mime}은(는) 받지 않습니다",
   "coreMsg.instagram_needs_media": "Instagram 게시물에는 사진이나 동영상이 하나 이상 필요합니다",
@@ -279,7 +279,7 @@
   "coreMsg.publish_at_past": "publishAt이 과거 시간입니다",
   "coreMsg.rate_limited_or_server_error": "요청 한도 초과 또는 서버 오류(HTTP {status})",
   "coreMsg.rate_limited_publish": "{detail}. 아무것도 게시되지 않았습니다. 나중에 다시 시도하세요",
-  "coreMsg.replies_need_comment_permission": "스레드 답글은 댓글로 게시되는데, 이 채널은 댓글 권한 없이 연결되었습니다. 채널 메뉴에서 “Also post thread replies as comments”를 켜고 다시 연결하거나 답글을 삭제하세요",
+  "coreMsg.replies_need_comment_permission": "스레드 답글은 댓글로 게시되는데, 이 채널은 댓글 권한 없이 연결되었습니다. 채널 메뉴에서 “Comments: post and reply”를 켜고 다시 연결하거나 답글을 삭제하세요",
   "coreMsg.replies_too_long": "{platform} 스레드 답글은 최대 {max}자까지 쓸 수 있습니다(이 답글은 {count}자)",
   "coreMsg.replies_too_long_hint": "{platform} 스레드 답글은 최대 {max}자까지 쓸 수 있습니다(이 답글은 {count}자). {hint}",
   "coreMsg.reply_parent_no_address": "답글을 달 게시물에 플랫폼 주소가 없습니다",
@@ -378,6 +378,13 @@
   "sidebar.nextOn": "다음 게시물: {when}",
   "firstRun.title": "첫 번째 채널 추가",
   "firstRun.intro": "Posta는 이 컴퓨터에서 게시물을 예약하고 보냅니다. 따로 만들 계정은 없습니다. 소셜 계정을 연결하면 바로 글을 쓸 수 있습니다.",
+  "firstRun.ai.optional": "Optional",
+  "firstRun.ai.title": "Pick the AI that writes for you",
+  "firstRun.ai.intro": "Posta can help you write posts with an AI you already have on this computer. Pick one of the ones it found, or skip this for now.",
+  "firstRun.ai.continue": "Continue",
+  "firstRun.ai.skip": "Skip for now",
+  "firstRun.ai.later": "You can change this later in Settings → AI.",
+  "firstRun.ai.signInUnknown": "Posta couldn’t tell whether you are signed in. You can test it later in Settings → AI.",
   "firstRun.quick": {
     "other": "{names}은(는) 2분 정도면 됩니다."
   },
@@ -705,6 +712,8 @@
   "channels.setup.connectTitle": "{platform} 연결",
   "channels.setup.howToConnect": "{platform} 연결 방법",
   "channels.setup.methodChoiceNote": "Meta는 두 가지 설정 방식을 제공합니다. Meta 앱에 표시되는 방식을 선택하세요. 잘 모르겠다면 첫 번째부터 시작하세요.",
+  "channels.setup.methodOther": "My Instagram isn’t linked to a Facebook Page",
+  "channels.setup.methodBack": "Connect through a Facebook Page instead",
   "channels.toast.reconnected": "{name} 다시 연결됨",
   "channels.toast.accountsAdded": {
     "other": "{platform} 계정 {count}개 추가됨"

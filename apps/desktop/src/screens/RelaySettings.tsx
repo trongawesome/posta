@@ -210,7 +210,7 @@ function RelayRunning({ status, onStatus }: { status: RelayStatus; onStatus: (s:
         <Button onClick={() => void run("check")} busy={busy === "check"}>
           {t("relay.check")}
         </Button>
-        <Button onClick={() => void run("update")} busy={busy === "update"}>
+        <Button onClick={() => void run("update")} busy={busy === "update"} disabled={!status.updateAvailable}>
           {t("relay.update")}
         </Button>
       </div>

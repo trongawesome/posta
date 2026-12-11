@@ -211,10 +211,12 @@ export function ChannelRepliesDialog({ channel, onClose }: { channel: Channel; o
               {activity.map((a) => (
                 <li key={a.id} className="flex flex-col gap-1 px-3 py-2 text-[12px]">
                   <div className="flex items-center gap-2">
-                    <span className="truncate font-medium">{a.author ? `@${a.author}` : t("channelReplies.someone")}</span>
-                    {a.commentedAt && <span className="text-muted tabular-nums">{formatDate(new Date(a.commentedAt), "MMM d, HH:mm")}</span>}
+                    <span className="min-w-0 truncate font-medium" title={a.author ? `@${a.author}` : undefined}>
+                      {a.author ? `@${a.author}` : t("channelReplies.someone")}
+                    </span>
+                    {a.commentedAt && <span className="shrink-0 whitespace-nowrap text-muted tabular-nums">{formatDate(new Date(a.commentedAt), "MMM d, HH:mm")}</span>}
                     <span className="flex-1" />
-                    <span className={`font-medium ${STATE_COLOR[a.state] ?? "text-muted"}`} title={a.message ? coreMessage(a.message, a.messageCoded) : undefined}>
+                    <span className={`shrink-0 font-medium ${STATE_COLOR[a.state] ?? "text-muted"}`} title={a.message ? coreMessage(a.message, a.messageCoded) : undefined}>
                       {STATE_TEXT[a.state] ? t(STATE_TEXT[a.state]) : a.state}
                     </span>
                     {a.mediaUrl && (
@@ -223,8 +225,8 @@ export function ChannelRepliesDialog({ channel, onClose }: { channel: Channel; o
                       </button>
                     )}
                   </div>
-                  {a.commentText && <p className="line-clamp-2 text-ink-soft">{a.commentText}</p>}
-                  <p className="line-clamp-2 text-muted">
+                  {a.commentText && <p className="line-clamp-2 [overflow-wrap:anywhere] text-ink-soft">{a.commentText}</p>}
+                  <p className="line-clamp-2 [overflow-wrap:anywhere] text-muted">
                     {t("channelReplies.replied")} {a.reply}
                   </p>
                   {a.message && a.state !== "done" && <p className="text-muted">{coreMessage(a.message, a.messageCoded)}</p>}

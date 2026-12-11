@@ -125,8 +125,8 @@ const OPTIONAL_SCOPES: Record<string, NonNullable<ProviderInfo["oauth"]>["option
   facebook: [
     {
       key: "comments",
-      label: "Also post thread replies as comments",
-      hint: "Thread replies become comments from the Page. Add pages_manage_engagement and pages_read_user_content to your app first, or Facebook refuses the sign-in.",
+      label: "Comments: post and reply",
+      hint: "Lets Posta post follow-up comments from the Page under your posts, such as the replies in a thread. Add pages_manage_engagement and pages_read_user_content to your app first, or Facebook refuses the sign-in.",
       scopes: ["pages_manage_engagement", "pages_read_user_content"],
     },
     {
@@ -139,8 +139,8 @@ const OPTIONAL_SCOPES: Record<string, NonNullable<ProviderInfo["oauth"]>["option
   instagram: [
     {
       key: "comments",
-      label: "Also post thread replies as comments",
-      hint: "Thread replies become comments under your post, such as a first comment. Add instagram_business_manage_comments to your app first.",
+      label: "Comments: post and reply",
+      hint: "Lets Posta post follow-up comments under your posts, such as a first comment or the replies in a thread, and answer comments automatically. Add instagram_business_manage_comments to your app first.",
       scopes: ["instagram_business_manage_comments"],
     },
     {
@@ -153,8 +153,8 @@ const OPTIONAL_SCOPES: Record<string, NonNullable<ProviderInfo["oauth"]>["option
   "instagram-facebook": [
     {
       key: "comments",
-      label: "Also post thread replies as comments",
-      hint: "Thread replies become comments under your post, such as a first comment. Add instagram_manage_comments to your Meta app's Instagram use case first, or Facebook refuses the sign-in.",
+      label: "Comments: post and reply",
+      hint: "Lets Posta post follow-up comments under your posts, such as a first comment or the replies in a thread, and answer comments automatically. Add instagram_manage_comments to your Meta app's Instagram use case first, or Facebook refuses the sign-in.",
       scopes: ["instagram_manage_comments"],
     },
     {
@@ -588,13 +588,34 @@ const infoOf = (provider: string) => providers.find((p) => p.id === provider);
 
 /** Where a scheduled root post is sent from (the core's plan_send_from, with
  *  facebook.rs platform_scheduling_for: stories and AI-labelled posts stay here). */
+// The relay (0.19). `?relay=on` starts with one set up, `?relay=update` with
+// an older one (an update is available), `?relay=problem` with one that
+// reported a problem.
+const relayScene = typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("relay") : null;
+const RELAY_VERSION = 2;
+let relay: { url: string; account: string; at: string; version: number } | null = relayScene
+  ? {
+      url: "https://posta-relay.posta-1a2b.workers.dev",
+      account: "Maya’s Cloudflare account with a fairly long name",
+      at: new Date(Date.now() - (relayScene === "problem" ? 3 * 86_400_000 : 4 * 60_000)).toISOString(),
+      version: relayScene === "update" ? 1 : RELAY_VERSION,
+    }
+  : null;
+let relayProblem: string | null =
+  relayScene === "problem" ? "The relay could not reach Instagram for the last 3 days: the platform answered 500 Internal Server Error each time. Posts held by the relay are still waiting." : null;
+let relayAuto = true;
+/** The platforms whose threads and text posts a relay can send in the mock, as in the core. */
+const RELAYABLE = new Set(["x", "bluesky", "mastodon"]);
+
 function planSendFrom(provider: string, publishAt: string | null | undefined, hasThread: boolean, settings: unknown = {}): SendFrom {
   const s = (settings ?? {}) as Record<string, unknown>;
   const flagged = (v: unknown) => v === true || v === "true";
   const keptHere = provider === "facebook" && (s.post_type === "story" || flagged(s.made_with_ai));
   const ps = keptHere ? null : infoOf(provider)?.platformScheduling;
-  if (!publishAt || !ps || hasThread) return "this_computer";
-  return new Date(publishAt).getTime() - Date.now() >= ps.minLeadMinutes * 60_000 ? "platform" : "this_computer";
+  // A set-up relay takes scheduled posts of the platforms it can send (see RELAYABLE).
+  const here: SendFrom = publishAt && relay && relayAuto && RELAYABLE.has(provider) ? "relay" : "this_computer";
+  if (!publishAt || !ps || hasThread) return here;
+  return new Date(publishAt).getTime() - Date.now() >= ps.minLeadMinutes * 60_000 ? "platform" : here;
 }
 
 // ---------------------------------------------------------------- posts
@@ -1091,9 +1112,7 @@ function settleSession(s: MockSession) {
 let bucket: BucketConfig | null = null;
 
 // The relay (0.19): set up with any token except one containing "wrong".
-let relay: { url: string; account: string; at: string; version: number } | null = null;
-let relayAuto = true;
-const RELAY_VERSION = 1;
+// Its state is declared with planSendFrom, which reads it while seeding.
 const relayStatusNow = (): RelayStatus => ({
   setUp: !!relay,
   url: relay?.url ?? null,
@@ -1104,15 +1123,13 @@ const relayStatusNow = (): RelayStatus => ({
   accountName: relay?.account ?? null,
   bucket: relay && bucket?.endpoint.includes("r2.cloudflarestorage.com") ? bucket.bucket : null,
   lastContact: relay?.at ?? null,
-  lastProblem: null,
+  lastProblem: relay ? relayProblem : null,
   postsHeld: posts.filter((p) => p.sendFrom === "relay" && p.relayState).length,
   relay: null,
   nextRun: null,
   dailyRequestsEstimate: 4320,
   freeRequestsPerDay: 100000,
 });
-/** The platforms whose threads and text posts a relay can send in the mock, as in the core. */
-const RELAYABLE = new Set(["x", "bluesky", "mastodon"]);
 
 function checkBucket(c: BucketConfig) {
   if (c.endpoint.trim() && !/^https?:\/\//.test(c.endpoint.trim())) throw new PostaError("invalid", "The endpoint should be a web address starting with https://");
@@ -1947,6 +1964,7 @@ export const mock = {
     await delay(800);
     if (!relay) return { ok: false, reached: false, selfTest: false, problem: "no relay is set up", status: relayStatusNow() };
     relay = { ...relay, at: new Date().toISOString() };
+    relayProblem = null;
     return { ok: true, reached: true, selfTest: true, problem: null, status: relayStatusNow() };
   },
 

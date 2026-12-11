@@ -623,7 +623,7 @@ messages! {
     FieldTooLong { field: String, max: usize } = "field_too_long" => "{field} can be at most {max} characters";
     PostEmpty = "post_empty" => "the post is empty";
     AltTooLong { max: usize } = "alt_too_long" => "alt text can be at most {max} characters";
-    RepliesNeedCommentPermission = "replies_need_comment_permission" => "thread replies are posted as comments, and this channel was connected without permission to comment. Reconnect it in Channels with \"Also post thread replies as comments\" turned on, or remove the replies";
+    RepliesNeedCommentPermission = "replies_need_comment_permission" => "thread replies are posted as comments, and this channel was connected without permission to comment. Reconnect it in Channels with \"Comments: post and reply\" turned on, or remove the replies";
     // X
     XLengthHint = "x_length_hint" => "X counts links as 23 and some characters as 2. If your account has X Premium, turn on \"Verified account\" to allow up to 4,000";
     XEmpty = "x_empty" => "add some text or media: X does not accept an empty post";
@@ -666,7 +666,7 @@ messages! {
     InstagramTrialReelOneVideo = "instagram_trial_reel_one_video" => "a Trial Reel can only have one video";
     InstagramTrialReelVideo = "instagram_trial_reel_video" => "a Trial Reel must be a video";
     InstagramFileType { mime: String } = "instagram_file_type" => "Instagram takes photos (JPEG, or PNG, GIF and WebP converted to JPEG) and MP4 videos, not {mime}";
-    InstagramCommentPermission { permission: String } = "instagram_comment_permission" => "first comments need the {permission} permission, which this channel was connected without. Add it to your Meta app's Instagram use case, then reconnect the channel in Channels with \"Also post thread replies as comments\" turned on, or remove the replies";
+    InstagramCommentPermission { permission: String } = "instagram_comment_permission" => "first comments need the {permission} permission, which this channel was connected without. Add it to your Meta app's Instagram use case, then reconnect the channel in Channels with \"Comments: post and reply\" turned on, or remove the replies";
     // Threads, Bluesky, Mastodon
     ThreadsNeedsText = "threads_needs_text" => "a Threads post without photos or videos needs text";
     ThreadsTooManyItems { max: usize, count: usize } = "threads_too_many_items" => "Threads takes at most {max} photos or videos in one post (this one has {count})";

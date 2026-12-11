@@ -8,7 +8,7 @@ Tested live on 2026-12-10 with an unpublished app: sign-in, choosing the Instagr
 
 - Publish photos, videos (as Reels), carousels (up to 20 items) and Stories to your Instagram professional account from Posta.
 - Invite up to 3 collaborators, post a Reel as a Trial Reel, or mark a post as made with AI, from the post's Instagram settings. No extra permissions are needed.
-- Add text comments under your post, such as a first comment, if you turn on "Also post thread replies as comments" when you connect: each reply in a Posta thread becomes a comment. It needs one more permission in your app.
+- Add text comments under your post, such as a first comment, if you turn on "Comments: post and reply" when you connect: each reply in a Posta thread becomes a comment. The same choice lets Posta answer comments automatically. It needs one more permission in your app.
 - Post up to 100 times in 24 hours. That is Instagram's limit for posts made through its API.
 
 ## What you won't
@@ -44,7 +44,7 @@ You will use a developer app: a registration that lets Posta post for you. It li
 3. Add the Instagram use case. In an existing app, click **Add use case** on the Dashboard. In a new app, it is the use case list you see next. Choose **Manage messaging and content on Instagram**, then follow the screens to the dashboard. <!-- unverified label: the use case name is from Meta's mapping table; the "Add use case" button is not confirmed -->
 4. In the left menu, open the Instagram use case. It lists **API setup with Unified login** and **API setup with Facebook login**. You don't need to open either one, and you don't need **Add more to this use case** (it only offers Webhooks).
 5. In the Instagram use case, open **Permissions and features**. Click **Add** next to `instagram_basic` and `instagram_content_publish`. Some may already be added. <!-- unverified label: the name of the Add button -->
-6. Only if you turn on "Also post thread replies as comments" in Posta: on the same **Permissions and features** page, click **Add** next to `instagram_manage_comments` too. Posta uses it to post comments under your post, such as a first comment. Leave this step out if you won't post comments: Posta then does not ask for it.
+6. Only if you turn on "Comments: post and reply" in Posta: on the same **Permissions and features** page, click **Add** next to `instagram_manage_comments` too. Posta uses it to post comments under your post, such as a first comment. Leave this step out if you won't post comments: Posta then does not ask for it.
 7. Only if you turn on **Also read statistics (Analytics)** in Posta: on the same **Permissions and features** page, click **Add** next to `instagram_manage_insights` too. Posta uses it to read the account's reach, views and interactions, and the statistics of each post, on the Analytics screen. Leave this step out if you won't use Analytics: Posta then does not ask for it, and Facebook won't refuse the sign-in over it.
 8. Check that `pages_show_list` and `pages_read_engagement` are added. If you set up Facebook Pages in Posta with this app, they already are, under the Page use case. If not, add them the same way. You don't need `pages_read_user_content` for Instagram.
 9. Check that every permission in the steps before says it is added. Meta refuses the whole sign-in ("Invalid Scopes") if Posta asks for one that is missing.
@@ -67,7 +67,7 @@ The labels on Meta's screens change. Look for the words below rather than an exa
 
 ### Optional: comments
 
-For **Also post thread replies as comments** (CLI: `--option comments`). Posta posts each reply in a thread as a comment under your post, such as a first comment. Needs `instagram_manage_comments`.
+For **Comments: post and reply** (CLI: `--option comments`). Posta posts each reply in a thread as a comment under your post, such as a first comment. Needs `instagram_manage_comments`.
 
 1. On developers.facebook.com, open the app you use with Posta.
 2. Open the use case named "Manage messaging and content on Instagram" (look in the left menu, or under Use cases on the dashboard). *Unverified: the use case's name; in the app we tested, the menu called it the Instagram use case.*
@@ -109,7 +109,7 @@ These are the same values as for Facebook Pages. Do not use an Instagram App ID:
 | Facebook says the address is not allowed | The address in Valid OAuth Redirect URIs differs from Posta's. Copy `{{redirect_uri}}` from Posta again and paste it exactly. |
 | Posta says none of your Pages has an Instagram account linked, and Business integrations already shows both ticked | Link your Instagram professional account to the Page, then sign in again. A personal Instagram account cannot be linked this way: switch it to professional first. |
 | Posta says a permission is missing | Go back to the **Permissions and features** step and check that every permission is added, then sign in again and approve every permission. |
-| Posta refuses a first comment and names `instagram_manage_comments` | The channel was connected without comments. Add `instagram_manage_comments` (the comments step), then reconnect the channel with "Also post thread replies as comments" turned on. Posts without comments still work. |
+| Posta refuses a first comment and names `instagram_manage_comments` | The channel was connected without comments. Add `instagram_manage_comments` (the comments step), then reconnect the channel with "Comments: post and reply" turned on. Posts without comments still work. |
 | Posta says you have no permission to manage the Page | Ask a Page admin to give your Facebook account full access to the Page, then reconnect. |
 | Posta cannot post an image | Check your storage bucket in Posta. The image must be reachable at a public address. |
 | Posta asks you to reconnect after about two months | Facebook sign-ins last about 60 days. Reconnect the channel from Posta's Channels screen. |

@@ -161,7 +161,7 @@
   },
   "coreMsg.image_unreadable": "không đọc được ảnh: {error}",
   "coreMsg.instagram_comment_empty": "bình luận đang trống",
-  "coreMsg.instagram_comment_permission": "bình luận đầu tiên cần quyền {permission}, nhưng kênh này được kết nối mà không có quyền đó. Hãy thêm quyền vào trường hợp sử dụng Instagram của ứng dụng Meta của bạn, rồi kết nối lại kênh trong mục Kênh với “Also post thread replies as comments” được bật, hoặc xóa các trả lời",
+  "coreMsg.instagram_comment_permission": "bình luận đầu tiên cần quyền {permission}, nhưng kênh này được kết nối mà không có quyền đó. Hãy thêm quyền vào trường hợp sử dụng Instagram của ứng dụng Meta của bạn, rồi kết nối lại kênh trong mục Kênh với “Comments: post and reply” được bật, hoặc xóa các trả lời",
   "coreMsg.instagram_comment_text": "bình luận đầu tiên chỉ có thể là văn bản; hãy chuyển ảnh hoặc video vào bài đăng",
   "coreMsg.instagram_file_type": "Instagram nhận ảnh (JPEG, hoặc PNG, GIF và WebP được chuyển sang JPEG) và video MP4, không nhận {mime}",
   "coreMsg.instagram_needs_media": "Bài đăng Instagram cần ít nhất một ảnh hoặc video",
@@ -279,7 +279,7 @@
   "coreMsg.publish_at_past": "publishAt nằm trong quá khứ",
   "coreMsg.rate_limited_or_server_error": "Bị giới hạn yêu cầu hoặc lỗi máy chủ (HTTP {status})",
   "coreMsg.rate_limited_publish": "{detail}. Chưa có gì được đăng; hãy thử lại sau",
-  "coreMsg.replies_need_comment_permission": "các trả lời trong chuỗi được đăng dưới dạng bình luận, nhưng kênh này được kết nối mà không có quyền bình luận. Hãy kết nối lại kênh trong mục Kênh với “Also post thread replies as comments” được bật, hoặc xóa các trả lời",
+  "coreMsg.replies_need_comment_permission": "các trả lời trong chuỗi được đăng dưới dạng bình luận, nhưng kênh này được kết nối mà không có quyền bình luận. Hãy kết nối lại kênh trong mục Kênh với “Comments: post and reply” được bật, hoặc xóa các trả lời",
   "coreMsg.replies_too_long": "Trả lời trong chuỗi trên {platform} tối đa {max} ký tự (trả lời này có {count})",
   "coreMsg.replies_too_long_hint": "Trả lời trong chuỗi trên {platform} tối đa {max} ký tự (trả lời này có {count}). {hint}",
   "coreMsg.reply_parent_no_address": "Bài đăng được trả lời không có địa chỉ trên nền tảng",
@@ -378,6 +378,13 @@
   "sidebar.nextOn": "Bài tiếp theo {when}",
   "firstRun.title": "Thêm kênh đầu tiên",
   "firstRun.intro": "Posta lên lịch và gửi bài đăng từ máy tính này. Không cần tạo tài khoản: chỉ cần kết nối một tài khoản mạng xã hội là bạn có thể bắt đầu viết.",
+  "firstRun.ai.optional": "Optional",
+  "firstRun.ai.title": "Pick the AI that writes for you",
+  "firstRun.ai.intro": "Posta can help you write posts with an AI you already have on this computer. Pick one of the ones it found, or skip this for now.",
+  "firstRun.ai.continue": "Continue",
+  "firstRun.ai.skip": "Skip for now",
+  "firstRun.ai.later": "You can change this later in Settings → AI.",
+  "firstRun.ai.signInUnknown": "Posta couldn’t tell whether you are signed in. You can test it later in Settings → AI.",
   "firstRun.quick": {
     "other": "{names} mất khoảng hai phút."
   },
@@ -705,6 +712,8 @@
   "channels.setup.connectTitle": "Kết nối {platform}",
   "channels.setup.howToConnect": "Cách kết nối {platform}",
   "channels.setup.methodChoiceNote": "Meta có hai cách thiết lập. Hãy chọn cách mà ứng dụng Meta của bạn hiển thị. Nếu không chắc, hãy bắt đầu với cách đầu tiên.",
+  "channels.setup.methodOther": "My Instagram isn’t linked to a Facebook Page",
+  "channels.setup.methodBack": "Connect through a Facebook Page instead",
   "channels.toast.reconnected": "Đã kết nối lại {name}",
   "channels.toast.accountsAdded": {
     "other": "Đã thêm {count} tài khoản {platform}"

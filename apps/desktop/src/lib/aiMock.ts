@@ -258,11 +258,19 @@ export interface AiMockDeps {
   importMedia: (path: string, mime: string, size: number) => Promise<Media>;
 }
 
+/**
+ * What the preview "finds" on this computer: `?ai=none` finds nothing,
+ * `?ai=appleNotReady` finds the tools but Apple's model is still getting
+ * ready, `?ai=signedOut` finds Claude Code signed out. Default: everything.
+ */
+const aiScene = typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("ai") : null;
+
 export function makeAiMock(deps: AiMockDeps) {
   return {
     /** The browser preview "finds" Ollama with two models, and Apple Intelligence. */
     async detect_local_ai(): Promise<LocalDetection> {
       await delay(400);
+      if (aiScene === "none" || aiScene === "appleNotReady" || aiScene === "signedOut") return { servers: [] };
       return {
         servers: [
           {
@@ -282,6 +290,25 @@ export function makeAiMock(deps: AiMockDeps) {
     /** The browser preview "finds" Claude Code (signed in) and Codex (sign-in unknown). */
     async detect_ai_tools(): Promise<ToolDetection> {
       await delay(500);
+      if (aiScene === "none") return { tools: [], missing: ["Claude Code", "Codex", "Gemini CLI"] };
+      if (aiScene === "signedOut")
+        return {
+          tools: [
+            {
+              tool: "claude",
+              name: "Claude Code",
+              vendor: "Anthropic",
+              path: "/opt/homebrew/bin/claude",
+              place: "/opt/homebrew/bin",
+              version: "2.1.341",
+              signedIn: false,
+              account: null,
+              plan: null,
+              usage: null,
+            },
+          ],
+          missing: ["Codex", "Gemini CLI"],
+        };
       return {
         tools: [
           {
@@ -315,6 +342,8 @@ export function makeAiMock(deps: AiMockDeps) {
 
     async apple_ai_status(): Promise<AppleStatus> {
       await delay(150);
+      if (aiScene === "none" || aiScene === "signedOut") return { available: false, reason: "notInBuild", message: null, contextSize: null };
+      if (aiScene === "appleNotReady") return { available: false, reason: "modelNotReady", message: null, contextSize: null };
       return { available: true, reason: null, message: null, contextSize: 4096 };
     },
 

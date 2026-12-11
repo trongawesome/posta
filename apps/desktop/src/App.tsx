@@ -7,7 +7,7 @@ import { Analytics } from "./screens/Analytics";
 import { Calendar, type ComposerRequest } from "./screens/Calendar";
 import { ChannelSetup, Channels } from "./screens/Channels";
 import { Composer } from "./screens/Composer";
-import { FirstRun } from "./screens/FirstRun";
+import { FirstRun, FirstRunAi, useAiStep } from "./screens/FirstRun";
 import { Media } from "./screens/Media";
 import { Settings } from "./screens/Settings";
 import { WorkspaceSwitchHost } from "./components/WorkspaceSwitcher";
@@ -20,6 +20,7 @@ function Shell() {
   const { channels, loadError, reloadChannels } = useStore();
   const [channelFilter, setChannelFilter] = useState<string | null>(null);
   const [composer, setComposer] = useState<ComposerRequest | null>(null);
+  const aiStep = useAiStep(channels ? channels.length : null);
 
   // Drop the filter if its channel was removed.
   useEffect(() => {
@@ -32,7 +33,10 @@ function Shell() {
       const t = e.target as HTMLElement;
       if (e.key.toLowerCase() !== "n" || e.metaKey || e.ctrlKey || e.altKey || composer) return;
       if (t.closest("input, textarea, select, [contenteditable]")) return;
-      if (channels?.length) setComposer({});
+      if (!channels?.length) return;
+      // Otherwise the "n" lands in the new post's text box.
+      e.preventDefault();
+      setComposer({});
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -64,6 +68,8 @@ function Shell() {
     );
   } else if (channels.length === 0 && (route.name === "calendar" || route.name === "media")) {
     main = <FirstRun />;
+  } else if (aiStep.show && route.name === "calendar") {
+    main = <FirstRunAi onDone={aiStep.finish} />;
   } else {
     switch (route.name) {
       case "calendar":
