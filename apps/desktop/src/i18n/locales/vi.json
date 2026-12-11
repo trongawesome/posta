@@ -2078,5 +2078,6 @@
   "assistant.removeAttachment": "Bỏ {name}",
   "assistant.openInComposer": "Mở trong trình soạn",
   "assistant.openedInComposer": "Đã mở trong trình soạn. Hoàn thiện và lưu ở đó.",
-  "assistant.openAgain": "Mở lại"
+  "assistant.openAgain": "Mở lại",
+  "assistant.guide": "Trợ lý làm được gì?"
 }

@@ -2141,5 +2141,6 @@
   "assistant.removeAttachment": "{name} সরান",
   "assistant.openInComposer": "এডিটরে খুলুন",
   "assistant.openedInComposer": "এডিটরে খোলা হয়েছে। সেখানে শেষ করে সংরক্ষণ করুন।",
-  "assistant.openAgain": "আবার খুলুন"
+  "assistant.openAgain": "আবার খুলুন",
+  "assistant.guide": "এটি কী কী করতে পারে?"
 }

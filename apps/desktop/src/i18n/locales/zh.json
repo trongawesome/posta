@@ -2078,5 +2078,6 @@
   "assistant.removeAttachment": "移除 {name}",
   "assistant.openInComposer": "在编辑器中打开",
   "assistant.openedInComposer": "已在编辑器中打开，请在那里完成并保存。",
-  "assistant.openAgain": "再次打开"
+  "assistant.openAgain": "再次打开",
+  "assistant.guide": "它能做什么？"
 }

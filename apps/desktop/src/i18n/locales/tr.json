@@ -2141,5 +2141,6 @@
   "assistant.removeAttachment": "{name} öğesini kaldır",
   "assistant.openInComposer": "Düzenleyicide aç",
   "assistant.openedInComposer": "Düzenleyicide açıldı. Orada bitirip kaydet.",
-  "assistant.openAgain": "Yeniden aç"
+  "assistant.openAgain": "Yeniden aç",
+  "assistant.guide": "Neler yapabilir?"
 }

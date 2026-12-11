@@ -2267,5 +2267,6 @@
   "assistant.removeAttachment": "Убрать {name}",
   "assistant.openInComposer": "Открыть в редакторе",
   "assistant.openedInComposer": "Открыто в редакторе. Доработайте и сохраните там.",
-  "assistant.openAgain": "Открыть снова"
+  "assistant.openAgain": "Открыть снова",
+  "assistant.guide": "Что он умеет?"
 }

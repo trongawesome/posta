@@ -2078,5 +2078,6 @@
   "assistant.removeAttachment": "{name} を削除",
   "assistant.openInComposer": "エディタで開く",
   "assistant.openedInComposer": "エディタで開きました。そこで仕上げて保存してください。",
-  "assistant.openAgain": "もう一度開く"
+  "assistant.openAgain": "もう一度開く",
+  "assistant.guide": "できること"
 }

@@ -2204,5 +2204,6 @@
   "assistant.removeAttachment": "הסרת {name}",
   "assistant.openInComposer": "פתיחה בעורך",
   "assistant.openedInComposer": "נפתח בעורך. סיימו ושמרו שם.",
-  "assistant.openAgain": "פתיחה שוב"
+  "assistant.openAgain": "פתיחה שוב",
+  "assistant.guide": "מה הוא יכול לעשות?"
 }

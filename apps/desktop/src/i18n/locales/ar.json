@@ -2393,5 +2393,6 @@
   "assistant.removeAttachment": "إزالة {name}",
   "assistant.openInComposer": "فتح في المحرّر",
   "assistant.openedInComposer": "فُتح في المحرّر. أكمله واحفظه هناك.",
-  "assistant.openAgain": "فتح مجددًا"
+  "assistant.openAgain": "فتح مجددًا",
+  "assistant.guide": "ماذا يستطيع أن يفعل؟"
 }

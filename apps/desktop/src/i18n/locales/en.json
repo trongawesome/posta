@@ -2140,5 +2140,6 @@
   "assistant.removeAttachment": "Remove {name}",
   "assistant.openInComposer": "Open in composer",
   "assistant.openedInComposer": "Opened in the composer. Finish and save it there.",
-  "assistant.openAgain": "Open again"
+  "assistant.openAgain": "Open again",
+  "assistant.guide": "What can it do?"
 }

@@ -2078,5 +2078,6 @@
   "assistant.removeAttachment": "{name} 제거",
   "assistant.openInComposer": "편집기에서 열기",
   "assistant.openedInComposer": "편집기에서 열었습니다. 거기서 마무리하고 저장하세요.",
-  "assistant.openAgain": "다시 열기"
+  "assistant.openAgain": "다시 열기",
+  "assistant.guide": "무엇을 할 수 있나요?"
 }

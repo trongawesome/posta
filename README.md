@@ -2,7 +2,7 @@
 
 Posta is a desktop app for writing social media posts and scheduling them to be published later. It runs on your own computer for a single person: your posts, media and account sign-ins stay on your machine, and there is no Posta account or server.
 
-Posta also has a command-line program (`posta`) and an MCP server (`posta-mcp`) so that AI assistants such as Claude Code, Codex and Cursor can draft and schedule posts for you.
+Posta also has a command-line program (`posta`) and an MCP server (`posta-mcp`) so that AI assistants such as Claude Code, Codex and Cursor can draft and schedule posts for you. Inside the app, an assistant chat does the same with the AI you choose (a signed-in Claude Code, Codex or Gemini CLI, a model on your computer, or your own key); every change waits for you to click Apply. All of Posta's AI features are described in [docs/AI.md](docs/AI.md).
 
 ## Status
 
@@ -163,25 +163,7 @@ Every command accepts `--json` for machine-readable output and `--data-dir <fold
 
 `posta-mcp` is a [Model Context Protocol](https://modelcontextprotocol.io) server that talks to the assistant over standard input and output. It works on the same data as the desktop app. The assistant can draft, check, schedule, edit, reschedule and delete posts; it never publishes by itself. Posts are only sent while the desktop app or `posta daemon` is running, and tool results say when neither is.
 
-Tools:
-
-| Tool | What it does |
-|---|---|
-| `list_channels` | Connected channels, each platform's rules (character limit and how it counts, text format, threads, media, storage bucket, per-post settings) and the current time in your timezone |
-| `list_platforms` | Every supported platform and whether you have a channel on it |
-| `get_setting_options` | Valid choices for a per-post setting that depends on the account (for example TikTok privacy) |
-| `validate_post` | Checks a post without saving it: every problem per channel, character counts, and whether it is sent from this computer or by the platform |
-| `create_post` | Creates a draft or scheduled post on several channels, with per-channel text and settings, media and a thread of replies with delays |
-| `list_posts` | Posts in a time window, filtered by status or channel, with short previews and pages |
-| `get_post` | One post in full, with its thread, the publish attempt log and what to do next |
-| `update_post` | Edits or reschedules a post that has not been published, or retries a failed one |
-| `delete_post` | Deletes a post and its thread |
-| `import_media`, `list_media` | Adds a file from your computer to the media library; lists the library |
-| `scheduler_status` | Whether the app or daemon is running, the next post and late posts |
-| `list_posts_needing_attention` | Late, failed and needs-review posts |
-| `resolve_late_post` | Sends a late post now or turns it back into a draft |
-| `relay_status`, `relay_setup_guide`, `relay_check` | Publishing while your computer is off: the relay's state, the setup steps to coach you through, and a health check |
-| `relay_update`, `relay_remove` | Updates or removes the relay in your Cloudflare account (always confirmed first) |
+It has 47 tools: channels and platform rules, checking, creating, editing, copying and deleting posts, finding and fixing failed or late posts, recurring posts, media (import, download, make pictures with your own image AI), statistics, your library, automation rules and the relay. The full list, with which ones need confirmation, is in [docs/guides/mcp.md](docs/guides/mcp.md). The desktop app runs the same server for its own assistant ([docs/guides/assistant.md](docs/guides/assistant.md)).
 
 Rules the server enforces:
 

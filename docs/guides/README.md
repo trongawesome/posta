@@ -17,6 +17,16 @@ The guides were written from each platform's official documentation on 2026-12-1
 | Relay (publish while your computer is off) | [relay.md](relay.md) | A few minutes | Free on Cloudflare's free plan | X text posts and threads, Bluesky text posts and threads, Mastodon threads, sent from your own Cloudflare account while your computer is off | Pictures and video, recurring posts, and LinkedIn, Threads, Instagram and TikTok posts (they stay on your computer) |
 | Storage bucket (Cloudflare R2) | [storage-bucket.md](storage-bucket.md) | Varies | Free tier: 10 GB-month storage, 1 million Class A and 10 million Class B operations a month; usage above is billed | Images for Instagram; photos and videos for Threads; photos for TikTok | Needs an R2 subscription in your Cloudflare account |
 
+## AI
+
+| Topic | Guide |
+|---|---|
+| Everything AI in Posta (writing tools, pictures, assistant, MCP) | [../AI.md](../AI.md) |
+| The assistant: chat with your own AI, every tool and real examples | [assistant.md](assistant.md) |
+| Use Posta from Claude Code, Codex, Cursor or Claude Desktop (MCP), all 47 tools | [mcp.md](mcp.md) |
+| Your own AI key (Anthropic, OpenAI and others), pictures | [ai-key.md](ai-key.md) |
+| A model on your computer (Ollama, LM Studio, Apple Intelligence) | [ai-local.md](ai-local.md) |
+
 "Connect with Posta" will connect these platforms in one click, without a developer app. It is coming later and will be part of the paid service.
 
 ## For the app

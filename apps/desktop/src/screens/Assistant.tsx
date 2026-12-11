@@ -174,6 +174,9 @@ export function Assistant({ onCompose }: { onCompose: (r: ComposerRequest) => vo
 
 // ---------------------------------------------------------------- conversation
 
+/** Everything the assistant can do, with examples (docs/guides/assistant.md). */
+const GUIDE_URL = "https://github.com/trongawesome/posta/blob/HEAD/docs/guides/assistant.md";
+
 const SUGGESTIONS = ["assistant.suggest.week", "assistant.suggest.draft", "assistant.suggest.failed", "assistant.suggest.best"] as const;
 
 function Conversation({
@@ -452,7 +455,12 @@ function Conversation({
             </button>
           )}
         </form>
-        <p className="mx-auto mt-2 max-w-[720px] text-center text-[11px] leading-[16px] text-faint">{t("assistant.footnote")}</p>
+        <p className="mx-auto mt-2 max-w-[720px] text-center text-[11px] leading-[16px] text-faint">
+          {t("assistant.footnote")}{" "}
+          <a href={GUIDE_URL} target="_blank" rel="noreferrer" className="underline underline-offset-2 hover:text-ink">
+            {t("assistant.guide")}
+          </a>
+        </p>
       </div>
     </section>
   );

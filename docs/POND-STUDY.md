@@ -120,6 +120,10 @@ round send button. Pond has light and dark screenshots of each in
 - `posta-mcp`: about 40 tools (posts, channels, media, library, plugs, relay,
   replies, workspaces) for external agents.
 
+### Status (2026-12-11)
+
+Built: the shared tool registry (posta-mcp as a library, run in-process by `crates/posta-agent`), the agent loop with JSON replies for every provider, proposal cards with Apply / Open in composer / Dismiss, the Assistant page, attachments, picture generation (`generate_image`), and conversations kept in the workspace. Not yet: web research tools, routines, one-click MCP install. User docs: [AI.md](AI.md), [guides/assistant.md](guides/assistant.md), [guides/mcp.md](guides/mcp.md).
+
 ### What to build (in this order)
 
 1. **Shared tool registry in `posta-core`.** Move the MCP tool definitions into
