@@ -621,6 +621,7 @@
   "analytics.permissionAdd": "Добавьте {permissions} в своё приложение разработчика {platform}.",
   "analytics.permissionAnd": " и ",
   "analytics.permissionReconnect": "Переподключите канал, включив {choice}.",
+  "analytics.permissionNotOffered": "Если {permission} нет в списке разрешений вашего приложения, {platform} не предлагает его вашему приложению. Публикация работает как прежде; статистика для этого канала останется выключенной.",
   "analytics.theStatisticsChoice": "параметр статистики",
   "analytics.checkAgain": "Проверить снова",
   "analytics.readAgain": "Получить данные с платформы заново",

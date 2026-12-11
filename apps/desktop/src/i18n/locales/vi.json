@@ -567,6 +567,7 @@
   "analytics.permissionAdd": "Thêm {permissions} vào ứng dụng nhà phát triển {platform} của bạn.",
   "analytics.permissionAnd": " và ",
   "analytics.permissionReconnect": "Kết nối lại kênh với {choice} được bật.",
+  "analytics.permissionNotOffered": "Nếu {permission} không có trong danh sách quyền của ứng dụng, {platform} không cung cấp quyền này cho ứng dụng của bạn. Đăng bài vẫn hoạt động bình thường; chỉ thống kê của kênh này tạm tắt.",
   "analytics.theStatisticsChoice": "tùy chọn thống kê",
   "analytics.checkAgain": "Kiểm tra lại",
   "analytics.readAgain": "Đọc lại từ nền tảng",

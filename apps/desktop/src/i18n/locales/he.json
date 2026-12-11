@@ -603,6 +603,7 @@
   "analytics.permissionAdd": "יש להוסיף את {permissions} לאפליקציית המפתחים שלך ב-{platform}.",
   "analytics.permissionAnd": " ו-",
   "analytics.permissionReconnect": "יש לחבר מחדש את הערוץ כש{choice} מופעלת.",
+  "analytics.permissionNotOffered": "אם {permission} לא מופיעה ברשימת ההרשאות של האפליקציה שלכם, {platform} לא מציעה אותה לאפליקציה שלכם. הפרסום ממשיך לעבוד; הסטטיסטיקות נשארות כבויות לערוץ הזה.",
   "analytics.theStatisticsChoice": "אפשרות הנתונים",
   "analytics.checkAgain": "בדיקה חוזרת",
   "analytics.readAgain": "קריאה חוזרת מהפלטפורמה",

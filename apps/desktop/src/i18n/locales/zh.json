@@ -567,6 +567,7 @@
   "analytics.permissionAdd": "在你的 {platform} 开发者应用中添加 {permissions}。",
   "analytics.permissionAnd": "和",
   "analytics.permissionReconnect": "开启{choice}后重新连接频道。",
+  "analytics.permissionNotOffered": "如果你的应用权限列表里没有 {permission}，说明 {platform} 没有向你的应用开放它。发帖照常可用，只是这个频道的统计保持关闭。",
   "analytics.theStatisticsChoice": "“统计数据”选项",
   "analytics.checkAgain": "再次检查",
   "analytics.readAgain": "从平台重新读取",

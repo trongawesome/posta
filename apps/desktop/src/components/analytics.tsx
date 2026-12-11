@@ -292,6 +292,7 @@ export function StatusPanel({
           <li>{tr("analytics.permissionReconnect", { choice: <span className="font-medium">{permission.label || t("analytics.theStatisticsChoice")}</span> })}</li>
         </ol>
       )}
+      {permission && <p className="mt-3 text-[12px] text-muted">{t("analytics.permissionNotOffered", { platform, permission: permission.permissions.join(t("analytics.permissionAnd")) })}</p>}
       <div className="mt-5 flex gap-2">
         <Button variant="primary" onClick={reconnect}>
           {t("analytics.reconnectChannel")}

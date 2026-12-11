@@ -657,6 +657,7 @@
   "analytics.permissionAdd": "أضف {permissions} إلى تطبيق المطوّر الخاص بك على {platform}.",
   "analytics.permissionAnd": " و",
   "analytics.permissionReconnect": "أعد ربط القناة مع تفعيل {choice}.",
+  "analytics.permissionNotOffered": "إذا لم يكن {permission} في قائمة أذونات تطبيقك، فإن {platform} لا يتيحه لتطبيقك. النشر يعمل كالمعتاد، وتبقى الإحصاءات متوقفة لهذه القناة.",
   "analytics.theStatisticsChoice": "خيار الإحصاءات",
   "analytics.checkAgain": "التحقق مرة أخرى",
   "analytics.readAgain": "القراءة مرة أخرى من المنصة",

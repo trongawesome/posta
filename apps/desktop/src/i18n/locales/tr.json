@@ -585,6 +585,7 @@
   "analytics.permissionAdd": "{platform} geliştirici uygulamanıza {permissions} ekleyin.",
   "analytics.permissionAnd": " ve ",
   "analytics.permissionReconnect": "Kanalı {choice} açık olarak yeniden bağlayın.",
+  "analytics.permissionNotOffered": "{permission} uygulamanın izin listesinde yoksa {platform} bu izni uygulamana sunmuyor demektir. Paylaşım yine çalışır; bu kanalın istatistikleri kapalı kalır.",
   "analytics.theStatisticsChoice": "istatistik seçeneği",
   "analytics.checkAgain": "Tekrar kontrol et",
   "analytics.readAgain": "Platformdan tekrar oku",

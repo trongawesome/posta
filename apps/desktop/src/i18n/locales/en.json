@@ -584,6 +584,7 @@
   "analytics.permissionAdd": "Add {permissions} to your {platform} developer app.",
   "analytics.permissionAnd": " and ",
   "analytics.permissionReconnect": "Reconnect the channel with {choice} turned on.",
+  "analytics.permissionNotOffered": "If {permission} isn’t in your app’s list of permissions, {platform} doesn’t offer it to your app. Posting still works; statistics stay off for this channel.",
   "analytics.theStatisticsChoice": "the statistics choice",
   "analytics.checkAgain": "Check again",
   "analytics.readAgain": "Read again from the platform",

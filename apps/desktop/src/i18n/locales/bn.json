@@ -585,6 +585,7 @@
   "analytics.permissionAdd": "আপনার {platform} ডেভেলপার অ্যাপে {permissions} যোগ করুন।",
   "analytics.permissionAnd": " এবং ",
   "analytics.permissionReconnect": "{choice} চালু রেখে চ্যানেলে আবার সংযোগ করুন।",
+  "analytics.permissionNotOffered": "আপনার অ্যাপের অনুমতির তালিকায় {permission} না থাকলে {platform} আপনার অ্যাপকে এটি দেয় না। পোস্ট করা আগের মতোই চলবে; এই চ্যানেলের পরিসংখ্যান বন্ধ থাকবে।",
   "analytics.theStatisticsChoice": "পরিসংখ্যানের বিকল্পটি",
   "analytics.checkAgain": "আবার দেখুন",
   "analytics.readAgain": "প্ল্যাটফর্ম থেকে আবার পড়ুন",

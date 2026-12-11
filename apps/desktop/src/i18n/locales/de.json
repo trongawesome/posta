@@ -585,6 +585,7 @@
   "analytics.permissionAdd": "Fügen Sie {permissions} zu Ihrer {platform}-Entwickler-App hinzu.",
   "analytics.permissionAnd": " und ",
   "analytics.permissionReconnect": "Verbinden Sie den Kanal neu und aktivieren Sie dabei {choice}.",
+  "analytics.permissionNotOffered": "Steht {permission} nicht in der Berechtigungsliste deiner App, bietet {platform} sie deiner App nicht an. Posten funktioniert weiter; Statistiken bleiben für diesen Kanal aus.",
   "analytics.theStatisticsChoice": "die Option für Statistiken",
   "analytics.checkAgain": "Erneut prüfen",
   "analytics.readAgain": "Erneut von der Plattform abrufen",

@@ -567,6 +567,7 @@
   "analytics.permissionAdd": "{platform} 개발자 앱에 {permissions}을(를) 추가하세요.",
   "analytics.permissionAnd": " 및 ",
   "analytics.permissionReconnect": "{choice}을(를) 켠 상태로 채널을 다시 연결하세요.",
+  "analytics.permissionNotOffered": "앱의 권한 목록에 {permission}이(가) 없다면 {platform}이(가) 앱에 이 권한을 제공하지 않는 것입니다. 게시는 계속 됩니다. 이 채널의 통계만 꺼진 상태로 남습니다.",
   "analytics.theStatisticsChoice": "통계 옵션",
   "analytics.checkAgain": "다시 확인",
   "analytics.readAgain": "플랫폼에서 다시 읽기",

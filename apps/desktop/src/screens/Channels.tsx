@@ -1016,7 +1016,7 @@ function OwnKeys({
               session={stage.session}
               onCancel={cancel}
               onResult={(r) => void handleResult(stage.session, r)}
-              chosen={choicesOf(stage.chosen)}
+              chosen={choicesOf(stage.chosen.filter((k) => !granted.includes(k)))}
               onWithout={(keys) => void connectWithout(keys)}
               onShowHow={(keys) => void showHow(keys)}
             />
@@ -1375,9 +1375,6 @@ function PortalLink({ meta }: { meta: ReturnType<typeof platformMeta> }) {
   );
 }
 
-/** How long a sign-in with choices may wait before Posta asks whether the platform refused a permission. */
-const SCOPE_TROUBLE_AFTER_MS = 20_000;
-
 function Waiting({
   info,
   session,
@@ -1396,15 +1393,10 @@ function Waiting({
   onWithout?: (keys: string[]) => void;
   onShowHow?: (keys: string[]) => void;
 }) {
-  // Still waiting after a while with choices: Facebook may be showing
-  // "Invalid Scopes" on its own page, which never comes back to Posta.
-  const [slow, setSlow] = useState(false);
-  useEffect(() => {
-    setSlow(false);
-    if (!chosen.length) return;
-    const id = setTimeout(() => setSlow(true), SCOPE_TROUBLE_AFTER_MS);
-    return () => clearTimeout(id);
-  }, [session.id, chosen.length]);
+  // Asking for a permission the platform hasn't granted before: Facebook
+  // may show "Invalid Scopes" on its own page, which never comes back to
+  // Posta, so the way out is shown from the start rather than after a wait.
+  const slow = chosen.length > 0;
   const [pasting, setPasting] = useState(false);
   const [url, setUrl] = useState("");
   const [busy, setBusy] = useState(false);

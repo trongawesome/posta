@@ -567,6 +567,7 @@
   "analytics.permissionAdd": "{platform}の開発者アプリに{permissions}を追加してください。",
   "analytics.permissionAnd": "と",
   "analytics.permissionReconnect": "{choice}をオンにしてチャンネルを再接続してください。",
+  "analytics.permissionNotOffered": "アプリの権限リストに {permission} がない場合、{platform} はあなたのアプリにその権限を提供していません。投稿はこれまでどおりできます。このチャンネルの統計はオフのままです。",
   "analytics.theStatisticsChoice": "統計のオプション",
   "analytics.checkAgain": "再確認",
   "analytics.readAgain": "プラットフォームから再取得",

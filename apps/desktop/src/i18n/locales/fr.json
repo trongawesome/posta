@@ -603,6 +603,7 @@
   "analytics.permissionAdd": "Ajoutez {permissions} à votre application de développeur {platform}.",
   "analytics.permissionAnd": " et ",
   "analytics.permissionReconnect": "Reconnectez le canal avec {choice} activée.",
+  "analytics.permissionNotOffered": "Si {permission} n’est pas dans la liste des autorisations de votre app, {platform} ne la propose pas à votre app. La publication fonctionne toujours ; les statistiques restent désactivées pour ce canal.",
   "analytics.theStatisticsChoice": "l’option des statistiques",
   "analytics.checkAgain": "Vérifier à nouveau",
   "analytics.readAgain": "Relire depuis la plateforme",
