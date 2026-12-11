@@ -15,12 +15,13 @@ Seven platforms have code in Posta:
 | X | Your own X developer app, then sign in |
 | LinkedIn | Your own LinkedIn developer app, then sign in |
 | Facebook Pages | Your own Meta developer app, then sign in and choose Pages |
-| Instagram | Your own Meta developer app, then sign in and choose accounts. Photos need a storage bucket |
+| Instagram | Your own Meta developer app, then sign in and choose accounts: through a Facebook Page, or without one (Unified login). Photos need a storage bucket |
+| Threads | Your own Meta developer app, then sign in. Photos and videos need a storage bucket |
 | TikTok | Your own TikTok developer app, then sign in. Photos need a storage bucket |
 | Bluesky | Your handle and an app password |
 | Mastodon | Your server's address and an access token |
 
-All seven are tested only against stand-in servers that imitate each platform's documented API. None has been verified against the live service yet, so expect problems the first time you use one for real. Per-platform state, limits and what is still missing are in [`docs/PLATFORM-STATUS.md`](docs/PLATFORM-STATUS.md). Step-by-step setup for each platform is in [`docs/guides/`](docs/guides/).
+Every platform is tested against stand-in servers that imitate its documented API. Facebook Pages, Instagram, Threads and LinkedIn have also published real posts from real accounts (by hand, December 2026); X, TikTok, Bluesky and Mastodon haven't been tried live yet, so expect problems the first time you use one of those. A one-page summary of what's built and tested is in [`docs/STATUS.md`](docs/STATUS.md). Per-platform state, limits and what is still missing are in [`docs/PLATFORM-STATUS.md`](docs/PLATFORM-STATUS.md). Step-by-step setup for each platform is in [`docs/guides/`](docs/guides/).
 
 Other things to know:
 

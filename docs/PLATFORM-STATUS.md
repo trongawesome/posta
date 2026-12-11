@@ -1,6 +1,6 @@
 # Platform status
 
-What Posta's core does for each of the five priority platforms (and Threads), what the tests prove, and what is still unproven. Written 2026-12-10.
+What Posta's core does for each of the five priority platforms (and Threads), what the tests prove, and what is still unproven. Written 2026-12-10, live results updated 2026-12-11. One-page summary: [STATUS.md](STATUS.md).
 
 "Stand-in server" means a local `wiremock` server that answers like the platform, as the platform's docs and Postiz's provider describe it. No test talks to a real platform. Every row under "Implemented" is covered by a test against a stand-in server unless the row says otherwise; the test file is `crates/posta-core/tests/<platform>.rs`.
 
@@ -18,6 +18,15 @@ Run against the real platforms on 2026-12-10, with unpublished developer apps ow
 | Instagram (through Facebook) | Sign-in with the main Meta App ID and secret, after the fix below for an empty Page list. The Instagram account listed and connected. An image post published to the real account. | Video (Reels), carousels, Stories and first comments. Whether people without a role on the app see the posts. The 59-day reconnect. |
 | Threads | Sign-in through the hosted sign-in page. Text post. Reply chain (each post took about 25 seconds because of the 20-second readiness check). Image post through an R2 storage bucket with 15-minute signed links, so Meta accepts presigned addresses. | Video and carousels. Whether people without a role on the app see the posts. |
 | LinkedIn | Sign-in through the hosted sign-in page. Text post with a link (LinkedIn showed it as a short `lnkd.in` link, with no preview card; audience public). Image post. | Link preview cards (an article card for a link post). Mentions. Video, several images, thread replies as comments. |
+
+Added on 2026-12-11 (owner's accounts, same setup):
+
+| Platform | Confirmed on the live platform | Still open |
+|---|---|---|
+| Facebook Pages | A second Page connected. Six posts published in total, including a scheduled one at 16:00. Reconnect with "Also read statistics" stopped on Facebook's "Invalid Scopes: read_insights": the test app's use case doesn't offer `read_insights` (the waiting screen now offers "Connect without statistics" at once). | Statistics. |
+| Instagram, Unified login (`instagram-unified`) | Sign-in with the Meta App ID, secret and a configuration ID; Meta's business login; three Instagram accounts listed from `/me/assigned_instagram_accounts` and connected, with no Facebook Page. Connecting one already connected through Facebook made a duplicate channel, now fixed (one channel per account across methods). | Any post; the token's lifetime; whether `/me/permissions` answers for this token. |
+| Threads | A second account connected (tester invitation accepted, browser switched to that account). Eight posts published in total, four with media, one with a reply chain. | Video, carousels, statistics. |
+| Instagram, through Facebook | Comment replies: the media list with nested comments and `POST /{ig-comment-id}/replies`. | As above. |
 
 Found during the test:
 
