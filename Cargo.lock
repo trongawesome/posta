@@ -3729,6 +3729,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "posta-agent"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "chrono",
+ "posta-core",
+ "posta-mcp",
+ "rmcp",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+]
+
+[[package]]
 name = "posta-cli"
 version = "0.1.0"
 dependencies = [
@@ -3788,6 +3803,7 @@ name = "posta-desktop"
 version = "0.1.0"
 dependencies = [
  "chrono",
+ "posta-agent",
  "posta-core",
  "reqwest",
  "serde",
@@ -4234,6 +4250,7 @@ dependencies = [
  "sha2 0.11.3",
  "thiserror 2.0.21",
  "tokio",
+ "tokio-stream",
  "tokio-util",
  "tracing",
  "unicode-general-category",
@@ -5596,6 +5613,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c9cc2678c2cdd569ef8215e2afd7954ada2ae20b4fdd2c5fe6139a3b02d105db"
 dependencies = [
  "rustls",
+ "tokio",
+]
+
+[[package]]
+name = "tokio-stream"
+version = "0.1.19"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a3d06f0b082ba57c26b79407372e57cf2a1e28124f78e9479fe80322cf53420b"
+dependencies = [
+ "futures-core",
+ "pin-project-lite",
  "tokio",
 ]
 

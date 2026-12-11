@@ -4,10 +4,7 @@
 //! opens the same data directory as the desktop app and never runs the
 //! scheduler loop itself.
 
-mod config;
-mod server;
-mod time;
-mod view;
+use posta_mcp::{config, server};
 
 use std::process::ExitCode;
 

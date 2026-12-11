@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/posta-core", "crates/posta-cli", "crates/posta-mcp", "crates/posta-text", "apps/desktop/src-tauri"]
+members = ["crates/posta-core", "crates/posta-cli", "crates/posta-mcp", "crates/posta-agent", "crates/posta-text", "apps/desktop/src-tauri"]
 
 [workspace.package]
 version = "0.1.0"

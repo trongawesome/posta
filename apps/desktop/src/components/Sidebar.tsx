@@ -2,7 +2,7 @@
 // grey window, and the page on a white sheet beside them. The calendar's
 // sheet starts with a pane listing the channels (a filter).
 
-import { ChartLine, CalendarDays, Image, Plus, Settings, TriangleAlert, AtSign } from "lucide-react";
+import { ChartLine, CalendarDays, Image, Plus, Settings, Sparkles, TriangleAlert, AtSign } from "lucide-react";
 import { t } from "../i18n";
 import { formatDate } from "../i18n/format";
 import { isTodayZoned, isTomorrowZoned, zoned } from "../lib/zone";
@@ -75,6 +75,7 @@ export function Rail({ route, onCalendar }: { route: Route; onCalendar: () => vo
       </div>
       <RailItem href={routeHref({ name: "calendar" })} active={route.name === "calendar"} label={t("nav.calendar")} icon={<CalendarDays size={18} />} onClick={onCalendar} />
       <RailItem href={routeHref({ name: "media" })} active={route.name === "media"} label={t("nav.media")} icon={<Image size={18} />} />
+      <RailItem href={routeHref({ name: "assistant" })} active={route.name === "assistant"} label={t("nav.assistant")} icon={<Sparkles size={18} />} />
       <RailItem href={routeHref({ name: "analytics" })} active={route.name === "analytics"} label={t("nav.analytics")} icon={<ChartLine size={18} />} />
       <RailItem href={routeHref({ name: "channels" })} active={channelsActive} label={reconnect ? `${t("nav.channels")}: ${t("sidebar.needsReconnecting")}` : t("nav.channels")} icon={<AtSign size={18} />} dot={reconnect} />
       <div className="flex-1" />

@@ -79,7 +79,7 @@ fn jobs() -> &'static Mutex<HashMap<String, tokio::task::AbortHandle>> {
 
 /// Runs `work` as a task that `ai_cancel {jobId}` can stop. A stopped
 /// request answers with the code `ai_cancelled`.
-async fn cancellable<T: Send + 'static>(
+pub(crate) async fn cancellable<T: Send + 'static>(
     job_id: Option<String>,
     work: impl std::future::Future<Output = CmdResult<T>> + Send + 'static,
 ) -> CmdResult<T> {

@@ -9,6 +9,7 @@ import { ChannelSetup, Channels } from "./screens/Channels";
 import { Composer } from "./screens/Composer";
 import { FirstRun, FirstRunAi, useAiStep } from "./screens/FirstRun";
 import { Media } from "./screens/Media";
+import { Assistant } from "./screens/Assistant";
 import { Settings } from "./screens/Settings";
 import { WorkspaceSwitchHost } from "./components/WorkspaceSwitcher";
 import { SchedulerBanner } from "./components/SchedulerBanner";
@@ -77,6 +78,9 @@ function Shell() {
         break;
       case "media":
         main = <Media />;
+        break;
+      case "assistant":
+        main = <Assistant onOpenPost={(postId) => setComposer({ postId })} />;
         break;
       case "channels":
         main = <Channels />;

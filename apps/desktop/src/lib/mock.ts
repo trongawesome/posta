@@ -70,6 +70,7 @@ import type {
 } from "./types";
 import { nextSlot, repeatProblem, upcomingSlots } from "./repeat";
 import { makeAiMock } from "./aiMock";
+import { makeAgentMock } from "./agentMock";
 import { makeAutomationMock } from "./automationMock";
 
 const uuid = () => crypto.randomUUID();
@@ -1385,6 +1386,8 @@ function analyticsGate(ch: Channel): Pick<ChannelAnalytics, "status" | "reason" 
 }
 
 export const mock = {
+  // The assistant (./agentMock.ts): a scripted turn.
+  ...makeAgentMock({ channels: () => channels.filter((c) => !c.disabled) }),
   // AI writing (./aiMock.ts): canned answers.
   ...makeAiMock({
     channel: (id) => channels.find((c) => c.id === id),

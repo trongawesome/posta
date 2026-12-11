@@ -6,6 +6,7 @@
 import { convertFileSrc, invoke, isTauri } from "@tauri-apps/api/core";
 import { PostaError } from "./errors";
 import { mock, onMockChange } from "./mock";
+import { onMockAgentProgress } from "./agentMock";
 import { appMock } from "./mockApp";
 import type {
   AppCredentialStatus,
@@ -66,6 +67,7 @@ import type {
 } from "./types";
 import type { EmailSettings, NotificationSettings, OpenTarget, Theme, TimeZoneSetting } from "./types";
 
+import type { AgentApplied, AgentInfo, AgentItem, AgentProgress } from "./agentTypes";
 import type { AiDraft, AiGenerate, AiImageRequest, AiRewrite, AiSettings, AiSettingsInput, AiSplit, AiTestResult, AiThread, AppleStatus, ImageAiInput, LocalDetection, ToolDetection } from "./aiTypes";
 
 export { PostaError, errorCode } from "./errors";
@@ -691,6 +693,33 @@ export const aiGenerate = (request: AiGenerate, jobId?: string): Promise<AiDraft
 export const aiSplit = (request: AiSplit, jobId?: string): Promise<AiThread> => call("ai_split", { request, jobId: jobId ?? null });
 export const aiImage = (request: AiImageRequest): Promise<Media> => call("ai_image", { request });
 export const aiCancel = (jobId: string): Promise<boolean> => call("ai_cancel", { jobId });
+// ---------------------------------------------------------------- assistant (posta-agent)
+
+/** Which AI the assistant uses (the one in Settings → AI), or why it can't start. */
+export const agentInfo = (): Promise<AgentInfo> => call("agent_info");
+/** One turn: `history` ends with the person's message. Returns the new items; `aiCancel(jobId)` stops it. */
+export const agentTurn = (history: AgentItem[], language: string, jobId: string): Promise<AgentItem[]> =>
+  call("agent_turn", { history, language, jobId });
+/** Runs a change the person applied. */
+export const agentApply = (name: string, args: Record<string, unknown>): Promise<AgentApplied> => call("agent_apply", { name, arguments: args });
+
+/** What the turn `jobId` is doing while it runs. Returns an unsubscribe function. */
+export function onAgentProgress(cb: (jobId: string, progress: AgentProgress) => void): () => void {
+  if (!inTauri) return onMockAgentProgress(cb);
+  let unlisten: (() => void) | undefined;
+  let cancelled = false;
+  import("@tauri-apps/api/event").then(({ listen }) =>
+    listen<{ jobId: string; progress: AgentProgress }>("agent-progress", (e) => cb(e.payload.jobId, e.payload.progress)).then((u) => {
+      if (cancelled) u();
+      else unlisten = u;
+    }),
+  );
+  return () => {
+    cancelled = true;
+    unlisten?.();
+  };
+}
+
 /** Looks for model apps on this computer (127.0.0.1 and ::1, their usual ports only; no text sent). */
 export const detectLocalAi = (): Promise<LocalDetection> => call("detect_local_ai");
 export const appleAiStatus = (): Promise<AppleStatus> => call("apple_ai_status");

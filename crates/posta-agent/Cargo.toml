@@ -1,0 +1,21 @@
+[package]
+name = "posta-agent"
+version.workspace = true
+edition = "2024"
+license.workspace = true
+publish = false
+description = "Posta's in-app assistant: the user's own AI, Posta's MCP tools, changes only after the user applies them"
+
+[dependencies]
+posta-core = { workspace = true }
+posta-mcp = { path = "../posta-mcp" }
+rmcp = { version = "3.13", features = ["client", "server", "transport-async-rw"] }
+async-trait = "0.1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+chrono = { version = "0.4", features = ["serde"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "io-util"] }
+
+[dev-dependencies]
+tempfile = "3"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "io-util"] }

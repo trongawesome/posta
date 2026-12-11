@@ -1718,6 +1718,20 @@ impl Posta {
         })
     }
 
+    /// One answer from the AI chosen in Settings → AI, for the assistant
+    /// (`posta-agent`), which writes its own instructions and conversation.
+    pub async fn ai_complete(&self, system: &str, user: &str) -> Result<String> {
+        let m = self.text_model(None)?;
+        m.complete(system, user).await
+    }
+
+    /// Which AI answers: the service's name and the model, for the
+    /// assistant's header ("Claude Code", "sonnet").
+    pub fn ai_label(&self) -> Result<(String, String)> {
+        let m = self.text_model(None)?;
+        Ok((m.service(), m.model().to_string()))
+    }
+
     /// The writing assistant: the text rewritten as asked. Changes nothing
     /// in Posta; the app shows the answer next to the original.
     pub async fn ai_rewrite(&self, r: AiRewrite) -> Result<String> {

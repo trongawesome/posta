@@ -1,5 +1,6 @@
 //! Posta desktop app: a thin Tauri shell over `posta-core`.
 
+pub mod agent_commands;
 pub mod ai_commands;
 pub mod app_commands;
 pub mod automation_commands;
@@ -135,6 +136,7 @@ pub fn run() {
 
             create_tray(app.handle())?;
 
+            app.manage(agent_commands::AgentState::new(dir.clone()));
             app.manage(posta);
             app.manage(runners);
             app.manage(Background {
@@ -234,6 +236,9 @@ pub fn run() {
             ai_commands::detect_local_ai,
             ai_commands::apple_ai_status,
             ai_commands::ai_cancel,
+            agent_commands::agent_info,
+            agent_commands::agent_turn,
+            agent_commands::agent_apply,
             ai_commands::detect_ai_tools,
             app_commands::time_zone,
             app_commands::set_time_zone,

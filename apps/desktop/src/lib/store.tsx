@@ -131,6 +131,7 @@ export function useStore() {
 export type Route =
   | { name: "calendar" }
   | { name: "media" }
+  | { name: "assistant" }
   | { name: "channels" }
   | { name: "analytics"; channel?: string; post?: string }
   /** `options`: sign-in choices to turn on at the start (`OAuthInfo.optionalScopes` keys). */
@@ -145,6 +146,8 @@ export function parseHash(hash: string): Route {
   switch (parts[0]) {
     case "media":
       return { name: "media" };
+    case "assistant":
+      return { name: "assistant" };
     case "analytics":
       return { name: "analytics", channel: parts[1], post: parts[2] === "post" ? parts[3] : undefined };
     case "channels":
@@ -172,6 +175,8 @@ export function routeHref(r: Route): string {
       return "#/calendar";
     case "media":
       return "#/media";
+    case "assistant":
+      return "#/assistant";
     case "channels":
       return "#/channels";
     case "analytics":

@@ -4,6 +4,7 @@
 // To see the error messages, use a key containing "wrong" (wrong key),
 // "credit" (no credit) or "busy" (rate limit), or the model "claude-nope".
 
+import { stopMockTurn } from "./agentMock";
 import { PostaError } from "./errors";
 import type { Channel, Media, ProviderInfo } from "./types";
 import type {
@@ -347,8 +348,8 @@ export function makeAiMock(deps: AiMockDeps) {
       return { available: true, reason: null, message: null, contextSize: 4096 };
     },
 
-    async ai_cancel(_args: { jobId: string }): Promise<boolean> {
-      void _args;
+    async ai_cancel(args: { jobId: string }): Promise<boolean> {
+      stopMockTurn(args.jobId);
       return true;
     },
 

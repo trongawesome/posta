@@ -6,6 +6,10 @@ license.workspace = true
 publish = false
 description = "Model Context Protocol server (stdio) for Posta"
 
+[lib]
+name = "posta_mcp"
+path = "src/lib.rs"
+
 [[bin]]
 name = "posta-mcp"
 path = "src/main.rs"
