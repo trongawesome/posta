@@ -38,7 +38,7 @@ function platform(routes) {
     if (!answer) throw new Error(`no route for ${u.pathname}`);
     if (answer.throw) throw new Error(answer.throw);
     if (answer.hang) return new Promise(() => {});
-    return new Response(JSON.stringify(answer.json ?? {}), { status: answer.status ?? 200 });
+    return new Response(answer.empty ? null : JSON.stringify(answer.json ?? {}), { status: answer.status ?? 200, headers: answer.headers });
   };
   return calls;
 }
@@ -1514,4 +1514,130 @@ test("chunked uploads: only in version 4, with chunks that match the file and th
   delete noSize.media[0].size;
   assert.match((await call("/v1/hold", { plan: noSize })).json.reason, /do not match the file/);
   assert.equal((await call("/v1/hold", { plan: chunkedPlan("f", 1050, 200) })).json.result, "held");
+});
+
+// ------------------------------------------------- values from headers (6)
+
+const URN = "urn:li:share:7001";
+
+/** LinkedIn's shape: the post's id only in `x-restli-id`, and a thread reply
+ * a comment on it, the id percent-encoded in the address. */
+function linkedinPlan(id, more = {}) {
+  const post = {
+    name: "post",
+    effect: "publish",
+    request: { method: "POST", url: "https://p.test/rest/posts", headers: [["Authorization", "Bearer {{auth.accessToken}}"]], body: { kind: "json", value: { commentary: "hi" } } },
+    extractHeaders: { id: { header: "x-restli-id" }, idUri: { header: "x-restli-id", uri: true } },
+  };
+  const comment = {
+    name: "comment",
+    effect: "publish",
+    request: { method: "POST", url: "https://p.test/rest/socialActions/{{s0.idUri}}/comments", headers: [], body: { kind: "json", value: { object: "{{s0.id}}" } } },
+    extract: { id: "/commentUrn" },
+  };
+  const p = plan(id, [{ steps: [post] }, { steps: [comment] }], more);
+  p.segments[0].release = { id: "{{v.id}}", url: "https://p.test/feed/update/{{v.id}}", meta: null };
+  return p;
+}
+
+function linkedin(postAnswer) {
+  return platform({
+    "/rest/posts": postAnswer ?? { status: 201, empty: true, headers: { "x-restli-id": URN } },
+    [`/rest/socialActions/${encodeURIComponent(URN)}/comments`]: { status: 201, json: { commentUrn: "urn:li:comment:9" } },
+  });
+}
+
+test("headers: the post's id is read from x-restli-id and the comment goes on it", async () => {
+  const { call, relay } = setup();
+  const calls = linkedin();
+  await call("/v1/hold", { plan: linkedinPlan("l") });
+  now = T0;
+  await relay.run();
+  assert.deepEqual(calls.map((c) => c.path), ["/rest/posts", "/rest/socialActions/urn%3Ali%3Ashare%3A7001/comments"]);
+  assert.equal(JSON.parse(calls[1].body).object, URN);
+  const r = await results(call);
+  assert.equal(r.plans[0].state, "done");
+  assert.deepEqual(r.plans[0].segments.map((s) => s.release.id), [URN, "urn:li:comment:9"]);
+  assert.equal(r.plans[0].segments[0].release.url, `https://p.test/feed/update/${URN}`);
+});
+
+test("headers: a post accepted without its id header is unknown and never sent again", async () => {
+  for (const answer of [{ status: 201, empty: true }, { status: 201, empty: true, headers: { "x-restli-id": "" } }]) {
+    const { call, relay } = setup();
+    const calls = linkedin(answer);
+    await call("/v1/hold", { plan: linkedinPlan("l") });
+    now = T0;
+    await relay.run();
+    now += 61_000;
+    await relay.run();
+    assert.equal(calls.length, 1, "the post once, no comment");
+    const r = await results(call);
+    assert.equal(r.plans[0].state, "unknown");
+    assert.match(JSON.stringify(r.plans[0]), /x-restli-id/);
+  }
+});
+
+test("headers: a crash at every storage write sends the post at most once and the comment on its id", async () => {
+  for (let n = 1; ; n++) {
+    const { call, relay, storage, restart } = setup();
+    const calls = linkedin();
+    await call("/v1/hold", { plan: linkedinPlan("l") });
+    now = T0;
+    storage.failPutAfter = storage.puts + n;
+    let crashed = true;
+    await relay.run().then(
+      () => (crashed = false),
+      () => {},
+    );
+    storage.failPutAfter = null;
+    const p = await runUntilFinal(restart(), call, "l");
+    const posts = calls.filter((c) => c.path === "/rest/posts").length;
+    const comments = calls.filter((c) => c.path.endsWith("/comments")).length;
+    assert.ok(posts <= 1 && comments <= 1, `at most once each (crash after ${n} writes)`);
+    if (p.state === "done") {
+      assert.equal(posts, 1);
+      assert.equal(comments, 1);
+      assert.deepEqual(p.segments.map((s) => s.release.id), [URN, "urn:li:comment:9"]);
+    } else {
+      // Only a crash while a creating request was out.
+      assert.equal(p.state, "unknown", `crash after ${n} writes`);
+    }
+    if (!crashed) break;
+  }
+});
+
+test("headers: double cron tick at every storage operation: one post, one comment", async () => {
+  for (let n = 0; ; n++) {
+    const { call, relay, storage } = setup();
+    const calls = linkedin();
+    await call("/v1/hold", { plan: linkedinPlan("l") });
+    now = T0;
+    const first = relay.run();
+    const { stopped, release } = pauseAt(storage, n, first);
+    const reached = await stopped;
+    const others = Promise.all([relay.run(), relay.alarm()]);
+    release();
+    await Promise.all([first, others]);
+    assert.deepEqual(
+      calls.map((c) => c.path),
+      ["/rest/posts", "/rest/socialActions/urn%3Ali%3Ashare%3A7001/comments"],
+      `stopped at operation ${n}`,
+    );
+    assert.equal((await results(call)).plans[0].state, "done");
+    if (!reached) break;
+  }
+});
+
+test("headers: only in version 6, with plain header names, never on an upload", async () => {
+  const { call } = setup();
+  const old = linkedinPlan("a");
+  old.v = 5;
+  assert.match((await call("/v1/hold", { plan: old })).json.reason, /bad header values/);
+  const bad = linkedinPlan("b");
+  bad.segments[0].steps[0].extractHeaders.id.header = "x restli";
+  assert.match((await call("/v1/hold", { plan: bad })).json.reason, /bad header values/);
+  const none = linkedinPlan("c");
+  none.segments[0].steps[0].extractHeaders = [];
+  assert.match((await call("/v1/hold", { plan: none })).json.reason, /bad header values/);
+  assert.equal((await call("/v1/hold", { plan: linkedinPlan("d") })).json.result, "held");
 });

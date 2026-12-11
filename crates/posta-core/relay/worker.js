@@ -8,7 +8,7 @@
 //
 // Licence: AGPL-3.0-only, as the rest of Posta.
 
-export const VERSION = 5;
+export const VERSION = 6;
 
 /** Subrequests one run may send (the free plan allows 50 per invocation). */
 export const RUN_BUDGET = 40;
@@ -1547,8 +1547,11 @@ export class PostaRelay {
         let answer      = null;
         let status = 0;
         let refreshed = false;
+        // The answer's headers (version 6: `extractHeaders`).
+        let headers      = null;
         for (let attempt = 0; ; attempt++) {
           const got = await this.send(built, budget);
+          headers = got.headers || null;
           if (step.effect === "upload") {
             // No answer, a 5xx, a 429: sent again at the next run (see
             // `classifyUpload`).
@@ -1678,6 +1681,18 @@ export class PostaRelay {
               return this.stop(r, s, { kind: "failed", error: { kind: "unexpected", message: `the answer had no ${name}` } }, save);
             }
             scope.vars[name] = v;
+          }
+          // Values LinkedIn gives only in a header (`x-restli-id`), version 6.
+          for (const [name, h] of Object.entries(step.extractHeaders || {})) {
+            const raw = headers && isOk ? headers.get((h       ).header) : null;
+            if (raw === undefined || raw === null || raw === "") {
+              if (step.optional) continue;
+              if (creating) {
+                return this.stop(r, s, { kind: "unknown", detail: `the answer had no ${(h       ).header} header` }, save);
+              }
+              return this.stop(r, s, { kind: "failed", error: { kind: "unexpected", message: `the answer had no ${(h       ).header} header` } }, save);
+            }
+            scope.vars[name] = (h       ).uri ? encodeURIComponent(raw) : raw;
           }
         }
         prog.stepState = null;
@@ -1893,7 +1908,7 @@ export class PostaRelay {
           async send(built     , budget     )               {
     budget.left--;
     budget.used++;
-    if (built.init.method === "NOOP") return { status: 200, text: "{}" };
+    if (built.init.method === "NOOP") return { status: 200, text: "{}", headers: new Headers() };
     const ctl = new AbortController();
     const timer      = setTimeout(() => ctl.abort(), built.streamed ? MEDIA_FETCH_TIMEOUT_MS : FETCH_TIMEOUT_MS);
     // Under Node (tests) a request that never answers must not keep the
@@ -1907,7 +1922,7 @@ export class PostaRelay {
       } catch (e     ) {
         if (resp.status >= 200 && resp.status < 300) return { thrown: `unreadable answer: ${e.message || e}` };
       }
-      return { status: resp.status, text };
+      return { status: resp.status, text, headers: resp.headers };
     } catch (e     ) {
       return { thrown: String((e && e.message) || e) };
     } finally {
@@ -2591,6 +2606,14 @@ export function checkPlan(plan     )                {
         if (!m || !chunkRanges(m.size, st.chunks.size, st.chunks.count)) return "the chunks do not match the file";
         const within = st.chunks.withinSeconds;
         if (!Number.isInteger(within) || within * 1000 <= MEDIA_FETCH_TIMEOUT_MS) return "a chunked upload needs the time its address lasts";
+      }
+      if (st.extractHeaders !== undefined && st.extractHeaders !== null) {
+        // Version 6: values read from the answer's headers.
+        if (plan.v < 6 || typeof st.extractHeaders !== "object" || Array.isArray(st.extractHeaders)) return "bad header values";
+        for (const h of Object.values(st.extractHeaders)) {
+          if (!h || typeof (h       ).header !== "string" || !/^[A-Za-z0-9-]+$/.test((h       ).header)) return "bad header values";
+        }
+        if (st.effect === "upload") return "an upload reads no headers";
       }
       if (st.poll && (st.poll.runs || 0) > MAX_POLL_RUNS) return "too many polling runs";
       if (st.poll && st.poll.runs > 1 && st.effect !== "safe") return "only safe steps may poll over several runs";

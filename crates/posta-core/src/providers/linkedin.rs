@@ -14,6 +14,7 @@
 //! | image | `POST /rest/images?action=initializeUpload`, one `PUT` of the bytes to `uploadUrl` |
 //! | video | `POST /rest/videos?action=initializeUpload`, one `PUT` per `uploadInstructions` byte range (ETag kept), `POST /rest/videos?action=finalizeUpload`, then `GET /rest/videos/{urn}` until `AVAILABLE` |
 //! | post | `POST /rest/posts` -> `201`, post URN in `x-restli-id` |
+//! | relay (0.25) | text posts and their thread replies (comments) only; the plan reads `x-restli-id` (plan version 6) |
 //! | thread reply | `POST /rest/socialActions/{post urn}/comments` |
 //! | PDF carousel (0.15) | the images drawn on PDF pages; `POST /rest/documents?action=initializeUpload`, one `PUT` with `Content-Type: application/pdf`; `content.media {title, id}` (Postiz linkedin.provider.ts:88-112, 304-475, 538-591, 697-711, 853-887; not run live) |
 //! | link card (0.13) | the page's Open Graph tags read through `links::preview`; the picture uploaded as an image; `content.article {source, title, description?, thumbnail?}` (Posts API, "Article Post Creation", checked 2026-12-10). Postiz has no cards |
@@ -650,14 +651,123 @@ impl Provider for Linkedin {
         }
     }
 
-    /// Not relayed (docs/CONTRACT.md, "What is relayed"): LinkedIn names a
-    /// new post only in the `x-restli-id` response header, which a plan
-    /// can't read, and nothing lets a resend be recognised.
+    /// Relay plan (0.25): text posts, with mentions escaped as here, and a
+    /// thread's replies as comments on the first post. The post's id comes
+    /// only in the `x-restli-id` header (plan version 6). LinkedIn has no
+    /// way to recognise a resend, so the post is `publish`: an unclear
+    /// answer is unknown and never sent again. Left out, each with its
+    /// reason: pictures, video and documents (LinkedIn must finish an
+    /// upload first, and here Posta waits a check for that), and a first
+    /// post with a link (the preview card is read from the linked page
+    /// when the post is sent). The sign-in is static: LinkedIn's 60-day
+    /// token, renewed only here.
     fn relay_plan(
         &self,
-        _input: &crate::relay::plan::RelayInput,
+        input: &crate::relay::plan::RelayInput,
     ) -> Result<crate::relay::plan::RelayParts, String> {
-        Err(crate::messages::Msg::RelayLinkedIn.into())
+        use crate::relay::plan::*;
+        if input.posts.iter().any(|p| !p.media.is_empty()) {
+            return Err(crate::messages::Msg::RelayLinkedinMedia.into());
+        }
+        let first = input
+            .posts
+            .first()
+            .ok_or("a plan needs at least one post")?;
+        if crate::links::first_link(&first.content).is_some() {
+            return Err(crate::messages::Msg::RelayLinkedinLink.into());
+        }
+        for (i, p) in input.posts.iter().enumerate() {
+            let outgoing = OutgoingPost {
+                post_id: p.post_id.clone(),
+                content: p.content.clone(),
+                media: Vec::new(),
+                settings: p.settings.clone(),
+            };
+            self.validate(&outgoing, i > 0)?;
+        }
+        let person = person_id(input.secrets).map_err(|e| e.to_string())?;
+        let token = oauth::access_token(input.secrets).map_err(|e| e.to_string())?;
+        let mut parts = RelayParts::default();
+        parts.secrets.insert("accessToken".into(), token.to_string());
+        let rest = |url: String| {
+            Request::new("POST", url)
+                .bearer()
+                .header("LinkedIn-Version", API_VERSION)
+                .header("X-Restli-Protocol-Version", "2.0.0")
+        };
+        // The same answers as `classify` and `refresh_with` here.
+        let rules = |step: Step| {
+            let retry = |text: &str| ClassifyRule {
+                status: None,
+                contains: Some(text.into()),
+                class: ClassAs::Retry,
+                message: None,
+            };
+            step.classify(retry("Unable to obtain activity"))
+                .classify(retry("resource is forbidden"))
+                .classify(retry("Service Unavailable"))
+                .classify(ClassifyRule {
+                    status: Some(401),
+                    contains: None,
+                    class: ClassAs::Disconnect,
+                    message: Some(
+                        "LinkedIn sign-ins last 60 days and this one has ended. Reconnect LinkedIn in Posta to keep posting".into(),
+                    ),
+                })
+        };
+        let post = rules(
+            Step::new(
+                "post",
+                StepEffect::Publish,
+                rest(format!("{}/rest/posts", self.api))
+                    .json(post_payload(&person, &first.content, &[])),
+            )
+            .extract_header("id", "x-restli-id", false)
+            .extract_header("idUri", "x-restli-id", true),
+        );
+        parts.segments.push(Segment {
+            post_id: first.post_id.clone(),
+            delay_minutes: 0,
+            steps: vec![post],
+            release: ReleaseTemplate {
+                id: "{{v.id}}".into(),
+                url: "https://www.linkedin.com/feed/update/{{v.id}}".into(),
+                meta: Value::Null,
+                url_fallback: None,
+            },
+        });
+        for p in input.posts.iter().skip(1) {
+            // As `comment_with`: plain text, on the first post.
+            let comment = rules(
+                Step::new(
+                    "comment",
+                    StepEffect::Publish,
+                    rest(format!(
+                        "{}/rest/socialActions/{}/comments",
+                        self.api,
+                        seg_var(0, "idUri")
+                    ))
+                    .json(json!({
+                        "actor": person_urn(&person),
+                        "object": seg_var(0, "id"),
+                        "message": { "text": p.content },
+                    })),
+                )
+                .extract("id", "/commentUrn"),
+            );
+            parts.segments.push(Segment {
+                post_id: p.post_id.clone(),
+                delay_minutes: p.delay_minutes,
+                steps: vec![comment],
+                release: ReleaseTemplate {
+                    id: "{{v.id}}".into(),
+                    url: format!("https://www.linkedin.com/feed/update/{}", seg_var(0, "id")),
+                    meta: json!({ "object": seg_var(0, "id") }),
+                    url_fallback: None,
+                },
+            });
+        }
+        Ok(parts)
     }
 
     /// Postiz `maxConcurrentJob = 8` (linkedin.provider.ts:79).

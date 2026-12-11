@@ -768,6 +768,9 @@ messages! {
     RelayRepliesNotYet { platform: String } = "relay_replies_not_yet" => "your relay can't send {platform} threads yet";
     RelayMediaNeedsR2 = "relay_media_needs_r2" => "your relay sends pictures and video only from an R2 media bucket in the same Cloudflare account, bound to it when it was set up or updated, so this post needs your computer on";
     RelayMediaNeedsUpdate = "relay_media_needs_update" => "your relay needs an update to send pictures and video (Settings, Relay, Update relay)";
+    RelayNeedsUpdate { platform: String } = "relay_needs_update" => "your relay needs an update to send {platform} posts (Settings, Relay, Update relay)";
+    RelayLinkedinMedia = "relay_linkedin_media" => "your relay sends LinkedIn text posts but not pictures, video or documents yet (LinkedIn has to finish an upload before the post, which Posta waits for on your computer), so this post needs your computer on";
+    RelayLinkedinLink = "relay_linkedin_link" => "your relay can't make LinkedIn's link preview (Posta reads the linked page when it sends the post), so a LinkedIn post with a link needs your computer on";
     RelayMediaUploadFailed { detail: Detail } = "relay_media_upload_failed" => "the media could not be put in your bucket for the relay ({detail}), so this post stays on this computer";
     RelayMediaTooBig { platform: String, limit: String } = "relay_media_too_big" => "a file is larger than your relay can send to {platform} ({limit}), so this post needs your computer on";
     RelayVideoNotYet { platform: String } = "relay_video_not_yet" => "your relay sends pictures to {platform} but not video or animated GIFs yet, so this post needs your computer on";
@@ -777,6 +780,7 @@ messages! {
     /// say `relay_tiktok_photos`); kept so notes stored earlier are read.
     RelayTikTok = "relay_tiktok" =>"your relay can't upload to TikTok yet (TikTok fetches videos only from a domain verified with TikTok, which the relay's address is not), so TikTok posts need your computer on";
     RelayTikTokPhotos = "relay_tiktok_photos" => "your relay can't send TikTok photo posts (TikTok takes photos only from a web address on a domain verified with TikTok, which the relay's address is not), so this post needs your computer on. TikTok videos can go to the relay";
+    /// No longer given since 0.25 (LinkedIn text posts go to the relay); kept so stored notes still read.
     RelayLinkedIn = "relay_linkedin" => "your relay can't send LinkedIn posts yet (LinkedIn names a new post only in a response header your relay can't read yet), so LinkedIn posts need your computer on";
     RelayHeldByPlatform { platform: String } = "relay_held_by_platform" => "{platform} holds this post itself until its time";
     RelaySignInRunsOut { platform: String } = "relay_sign_in_runs_out" => "the {platform} sign-in runs out before this post's time; Posta hands it to your relay once the sign-in is renewed";

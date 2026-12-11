@@ -1389,3 +1389,116 @@ fn pdf_pages_take_the_largest_image_and_center_the_rest() {
     let off: usize = first[..10].parse().unwrap();
     assert!(pdf[off..].starts_with(b"1 0 obj"));
 }
+
+// --------------------------------------------------------------- the relay
+
+/// End to end (0.25): a LinkedIn thread compiled here, held by the real
+/// relay Worker under Node and sent to this fake LinkedIn while the
+/// computer is off: the post's id read from `x-restli-id`, the reply a
+/// comment on it. Skipped, with a note, without Node 18 or later.
+#[tokio::test]
+async fn a_linkedin_thread_goes_out_from_the_real_worker() {
+    use base64::Engine;
+    use common::worker::{control, node_ok, start};
+    if !node_ok() {
+        eprintln!("note: Node 18 or later is not installed; the relay end-to-end test is skipped");
+        return;
+    }
+    let b64 = |b: &[u8]| base64::engine::general_purpose::STANDARD.encode(b);
+    let (auth, data) = (b64(&[5u8; 32]), b64(&[6u8; 32]));
+    let w = start(&auth, &data);
+    let e = Env::new().await;
+    let ch = e.connect().await;
+    e.posta.relay_attach(&w.url, &auth, &data).await.unwrap();
+    let set_time = |t: chrono::DateTime<chrono::Utc>| {
+        e.clock.set(t);
+        control(&w, "/__time", json!({ "ms": t.timestamp_millis() }))
+    };
+    set_time(t0()).await;
+    let at = t0() + D::hours(1);
+    let posts = e
+        .posta
+        .create_post(NewPost {
+            channel_ids: vec![ch.id.clone()],
+            content: "Hello (world) #posta".into(),
+            thread: vec![ThreadItem {
+                content: "a comment (plain)".into(),
+                delay_minutes: Some(2),
+                ..Default::default()
+            }],
+            publish_at: Some(at),
+            mode: PostMode::Schedule,
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    // A relay older than version 6 can't read the post's id: it says so.
+    e.posta.relay_set_deployed_version(5).unwrap();
+    let (from, why) = e.posta.relay_route(&posts[0].id).await.unwrap();
+    assert_eq!(from, SendFrom::ThisComputer);
+    assert_eq!(
+        why.as_deref(),
+        Some("your relay needs an update to send LinkedIn posts (Settings, Relay, Update relay)")
+    );
+    e.posta
+        .relay_set_deployed_version(relay::RELAY_VERSION)
+        .unwrap();
+    let r = e.posta.relay_sync().await.unwrap();
+    assert_eq!(r.handed, 1, "{r:?}");
+
+    // The computer is off. At its time the post; the comment waits its two
+    // minutes, then two cron runs at once send it once.
+    set_time(at + D::seconds(30)).await;
+    control(&w, "/__run", json!({})).await;
+    assert_eq!(e.li.requests_to("POST", "/rest/posts").await.len(), 1);
+    set_time(at + D::minutes(3)).await;
+    control(&w, "/__run", json!({})).await;
+    control(&w, "/__run", json!({})).await;
+    let sent = e.li.requests_to("POST", "/rest/posts").await;
+    assert_eq!(sent.len(), 1);
+    let token = e.secrets(&ch.id)["accessToken"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    assert_create_post(
+        &sent[0],
+        &token,
+        &expected_post("Hello \\(world\\) \\#posta", None),
+    );
+    let comments: Vec<Request> =
+        e.li.api_requests()
+            .await
+            .into_iter()
+            .filter(|r| r.url.path().ends_with("/comments"))
+            .collect();
+    assert_eq!(comments.len(), 1);
+    assert_eq!(
+        comments[0].url.path(),
+        "/rest/socialActions/urn%3Ali%3Ashare%3A1/comments"
+    );
+    assert_rest_headers(&comments[0], &token);
+    assert_eq!(
+        body(&comments[0]),
+        json!({
+            "actor": format!("urn:li:person:{PERSON}"),
+            "object": "urn:li:share:1",
+            "message": {"text": "a comment (plain)"},
+        })
+    );
+
+    // The computer is back: the results come home, nothing is sent again.
+    let r = e.posta.relay_sync().await.unwrap();
+    assert_eq!(r.results, 2, "{r:?}");
+    let first = e.post(&posts[0].id).await;
+    assert_eq!(first.status, PostStatus::Published);
+    assert_eq!(
+        first.release_url.as_deref(),
+        Some("https://www.linkedin.com/feed/update/urn:li:share:1")
+    );
+    assert_eq!(first.send_from, SendFrom::Relay);
+    let reply = e.post(&posts[1].id).await;
+    assert_eq!(reply.status, PostStatus::Published);
+    e.posta.tick().await.unwrap();
+    e.checks(3).await;
+    assert_eq!(e.li.requests_to("POST", "/rest/posts").await.len(), 1);
+}

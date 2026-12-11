@@ -369,6 +369,12 @@ impl Posta {
         // A plan newer than the deployed relay reads (a TikTok upload needs
         // version 3) waits for "Update relay".
         if plan.v > PLAN_VERSION && plan.v > self.relay_deployed_version() {
+            if plan.v >= crate::relay::plan::PLAN_VERSION_HEADERS {
+                return Err(Msg::RelayNeedsUpdate {
+                    platform: p.info().name,
+                }
+                .to_string());
+            }
             return Err(Msg::RelayMediaNeedsUpdate.to_string());
         }
         Ok(Compiled {

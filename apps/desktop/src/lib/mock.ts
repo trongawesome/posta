@@ -607,7 +607,8 @@ let relayProblem: string | null =
   relayScene === "problem" ? "The relay could not reach Instagram for the last 3 days: the platform answered 500 Internal Server Error each time. Posts held by the relay are still waiting." : null;
 let relayAuto = true;
 /** The platforms whose threads and text posts a relay can send in the mock, as in the core. */
-const RELAYABLE = new Set(["x", "bluesky", "mastodon"]);
+// LinkedIn: text posts and their comments (0.25).
+const RELAYABLE = new Set(["x", "bluesky", "mastodon", "linkedin"]);
 
 function planSendFrom(provider: string, publishAt: string | null | undefined, hasThread: boolean, settings: unknown = {}): SendFrom {
   const s = (settings ?? {}) as Record<string, unknown>;
@@ -2027,6 +2028,12 @@ export const mock = {
     const ch = channels.find((c) => c.id === p.channelId);
     const name = ch ? (infoOf(ch.provider)?.name ?? ch.provider) : "";
     if (ch && !RELAYABLE.has(ch.provider)) return { sendFrom: "this_computer", reason: `your relay can't send ${name} posts yet` };
+    if (p.media.length && ch?.provider === "linkedin") {
+      return { sendFrom: "this_computer", reason: "your relay sends LinkedIn text posts but not pictures, video or documents yet (LinkedIn has to finish an upload before the post, which Posta waits for on your computer), so this post needs your computer on" };
+    }
+    if (ch?.provider === "linkedin" && /https?:\/\//.test(p.content)) {
+      return { sendFrom: "this_computer", reason: "your relay can't make LinkedIn's link preview (Posta reads the linked page when it sends the post), so a LinkedIn post with a link needs your computer on" };
+    }
     if (p.media.length) return { sendFrom: "this_computer", reason: `your relay can't send ${name} posts with pictures or video yet` };
     return { sendFrom: "this_computer", reason: p.relayNote ?? null };
   },

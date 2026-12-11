@@ -42,6 +42,11 @@ pub const PLAN_VERSION_UPLOAD: u32 = 3;
 /// `chunk.first`, `chunk.last`; addition 0.22). Only a relay of version 4
 /// or later reads it.
 pub const PLAN_VERSION_CHUNKS: u32 = 4;
+/// The version of a plan that reads values from an answer's headers
+/// (`Step::extract_headers`; LinkedIn names a new post only in
+/// `x-restli-id`; addition 0.25). Only a relay of version 6 or later reads
+/// it (version 5 added comment replies, not plans).
+pub const PLAN_VERSION_HEADERS: u32 = 6;
 
 /// One post and its thread on one channel.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -166,6 +171,21 @@ pub struct Step {
     /// An `upload` whose file goes in chunks, one request each (version 4).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub chunks: Option<Chunks>,
+    /// `var` -> a header of a successful answer (version 6). Missing after a
+    /// creating step: unknown, as for `extract`.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub extract_headers: BTreeMap<String, HeaderValue>,
+}
+
+/// A value read from an answer's header (version 6).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct HeaderValue {
+    /// The header's name (letters, digits and `-`).
+    pub header: String,
+    /// Kept percent-encoded like `encodeURIComponent`, for use in an
+    /// address.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub uri: bool,
 }
 
 /// A file sent in chunks (version 4): `count` chunks of `size` bytes, the
@@ -340,7 +360,20 @@ impl Step {
             poll: None,
             classify: Vec::new(),
             chunks: None,
+            extract_headers: BTreeMap::new(),
         }
+    }
+    /// Reads `var` from the answer's `header` (version 6); `uri` keeps it
+    /// percent-encoded for an address.
+    pub fn extract_header(mut self, var: &str, header: &str, uri: bool) -> Self {
+        self.extract_headers.insert(
+            var.into(),
+            HeaderValue {
+                header: header.into(),
+                uri,
+            },
+        );
+        self
     }
     pub fn extract(mut self, var: &str, pointer: &str) -> Self {
         self.extract.insert(var.into(), pointer.into());
@@ -498,8 +531,16 @@ fn is_var_url(url: &str) -> bool {
 /// The plan language version a plan needs: 2 when it uses anything added
 /// in 0.20 (media, polling over runs, `present`, a fallback address), 3
 /// when it pushes a file to an upload address (0.21), 4 when it pushes one
-/// in chunks (0.22).
+/// in chunks (0.22), 6 when a step reads an answer's header (0.25).
 pub fn needed_version(plan: &Plan) -> u32 {
+    if plan
+        .segments
+        .iter()
+        .flat_map(|s| &s.steps)
+        .any(|s| !s.extract_headers.is_empty())
+    {
+        return PLAN_VERSION_HEADERS;
+    }
     let chunked = plan
         .segments
         .iter()
@@ -550,6 +591,16 @@ pub fn check(plan: &Plan) -> Result<(), String> {
         return Err("a plan with media needs the relay's address".into());
     }
     for step in plan.segments.iter().flat_map(|s| &s.steps) {
+        let bad_header = step.extract_headers.values().any(|h| {
+            h.header.is_empty()
+                || !h
+                    .header
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || c == '-')
+        });
+        if bad_header || (!step.extract_headers.is_empty() && step.effect == StepEffect::Upload) {
+            return Err(format!("step {} reads a header it can't", step.name));
+        }
         if let Some(p) = &step.poll
             && (p.runs > 30 || (p.runs > 1 && step.effect != StepEffect::Safe))
         {

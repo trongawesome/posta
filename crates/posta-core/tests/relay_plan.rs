@@ -844,3 +844,88 @@ async fn mastodon_holds_a_single_scheduled_post_with_scheduled_at() {
     let got = p.get_post(&posts[0].id).await.unwrap();
     assert_eq!(got.status, PostStatus::Published);
 }
+
+#[test]
+fn linkedin_text_posts_read_their_id_from_a_header_and_replies_are_comments() {
+    use posta_core::providers::linkedin::Linkedin;
+    let li =
+        Linkedin::new(HttpClient::default()).with_urls("https://api.li.test", "https://li.test");
+    let s = secrets(json!({"accessToken": "tok", "personId": "abc"}));
+    let plan = full(
+        li.relay_plan(&input(
+            vec![
+                post("a", "Hi @[Org](urn:li:organization:1) (yes)", 0),
+                post("b", "more (x)", 4),
+            ],
+            &s,
+        ))
+        .unwrap(),
+    );
+    check(&plan).unwrap();
+    assert_eq!(plan.v, PLAN_VERSION_HEADERS);
+    assert!(matches!(plan.auth, Auth::Static));
+    let first = &plan.segments[0].steps[0];
+    assert_eq!(first.effect, StepEffect::Publish);
+    assert_eq!(first.request.url, "https://api.li.test/rest/posts");
+    assert!(first.request.headers.contains(&(
+        "LinkedIn-Version".into(),
+        providers::linkedin::API_VERSION.into()
+    )));
+    let Body::Json { value } = &first.request.body else {
+        panic!()
+    };
+    // The same body as a post from this computer: mentions kept, the rest escaped.
+    assert_eq!(
+        *value,
+        providers::linkedin::post_payload("abc", "Hi @[Org](urn:li:organization:1) (yes)", &[])
+    );
+    assert_eq!(first.extract_headers["id"].header, "x-restli-id");
+    assert!(first.extract_headers["idUri"].uri);
+    let reply = &plan.segments[1];
+    assert_eq!(reply.delay_minutes, 4);
+    assert_eq!(
+        reply.steps[0].request.url,
+        "https://api.li.test/rest/socialActions/{{s0.idUri}}/comments"
+    );
+    let Body::Json { value } = &reply.steps[0].request.body else {
+        panic!()
+    };
+    assert_eq!(value["object"], "{{s0.id}}");
+    assert_eq!(
+        value["message"]["text"], "more (x)",
+        "comments are not escaped"
+    );
+    assert_eq!(
+        plan.segments[0].release.url,
+        "https://www.linkedin.com/feed/update/{{v.id}}"
+    );
+}
+
+#[test]
+fn linkedin_media_and_links_stay_on_this_computer_with_their_reason() {
+    use posta_core::providers::linkedin::Linkedin;
+    let li = Linkedin::new(HttpClient::default());
+    let s = secrets(json!({"accessToken": "tok", "personId": "abc"}));
+    for mimes in [&["image/jpeg"][..], &["video/mp4"]] {
+        let e = li
+            .relay_plan(&input(vec![with_media(post("a", "pic", 0), mimes)], &s))
+            .unwrap_err();
+        assert_eq!(e, messages::Msg::RelayLinkedinMedia.to_string());
+    }
+    let e = li
+        .relay_plan(&input(vec![post("a", "read https://example.com/x", 0)], &s))
+        .unwrap_err();
+    assert_eq!(e, messages::Msg::RelayLinkedinLink.to_string());
+    // A link in a reply is plain text in a comment, as from this computer.
+    li.relay_plan(&input(
+        vec![post("a", "one", 0), post("b", "see https://example.com", 0)],
+        &s,
+    ))
+    .unwrap();
+    // A sign-in without a member id can't be sent anywhere.
+    let s = secrets(json!({"accessToken": "tok"}));
+    assert!(
+        li.relay_plan(&input(vec![post("a", "one", 0)], &s))
+            .is_err()
+    );
+}
