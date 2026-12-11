@@ -218,6 +218,15 @@ impl E {
             fake.hosts(),
             BOUNCE,
         )));
+        // The other Instagram methods, so the same account connected through
+        // one of them is recognised.
+        registry.register(Arc::new(
+            posta_core::providers::instagram_facebook::InstagramFacebook::new(
+                HttpClient::new(Arc::new(RecordingSleeper::new())),
+                fake.hosts(),
+                BOUNCE,
+            ),
+        ));
         let posta = Posta::open_with(
             dir.path(),
             PostaOptions {
@@ -481,4 +490,55 @@ fn listed_as_a_third_way_to_connect_instagram() {
             .iter()
             .any(|f| f.key == "config_id" && f.required)
     );
+}
+
+#[tokio::test]
+async fn the_same_account_through_another_method_stays_one_channel() {
+    let e = E::new().await;
+    // Connected through Facebook earlier, with a post.
+    {
+        let c = posta_core::db::open(&e.dir.path().join("posta.db")).unwrap();
+        c.execute(
+            "INSERT INTO channels (id, provider, external_id, name, username, created_at) \
+             VALUES ('old', 'instagram-facebook', ?1, 'Maya Makes', 'maya.makes', '2026-01-01T00:00:00Z')",
+            [IG],
+        )
+        .unwrap();
+    }
+    let draft = e
+        .posta
+        .create_post(NewPost {
+            channel_ids: vec!["old".into()],
+            content: "kept".into(),
+            mode: PostMode::Draft,
+            ..Default::default()
+        })
+        .await
+        .unwrap()
+        .remove(0);
+
+    let ch = e.connect().await;
+    // The existing channel, switched to Unified login, with its post.
+    assert_eq!(ch.id, "old");
+    assert_eq!(ch.provider, "instagram-unified");
+    let all = e.posta.channels().await.unwrap();
+    assert_eq!(
+        all.iter().filter(|c| c.name == "Maya Makes").count(),
+        1,
+        "{all:?}"
+    );
+    assert_eq!(e.posta.get_post(&draft.id).await.unwrap().channel_id, "old");
+    assert_eq!(e.secrets("old")["accessToken"], json!(SUAT));
+
+    // A different account still makes its own channel.
+    let other = match e.sign_in().await.unwrap() {
+        ConnectOutcome::ChooseAccount { session_id, .. } => e
+            .posta
+            .choose_accounts(&session_id, vec![IG2.into()])
+            .await
+            .unwrap()
+            .remove(0),
+        other => panic!("{other:?}"),
+    };
+    assert_ne!(other.id, "old");
 }

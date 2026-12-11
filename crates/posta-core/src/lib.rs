@@ -457,24 +457,41 @@ impl Posta {
     ) -> Result<Channel> {
         let a = connected.account;
         let now = ts(self.now());
+        // Other ways to connect the same platform (Instagram's methods share
+        // one account id): the same account through another method is the
+        // same channel, switched to this method, keeping its posts.
+        let siblings = self.same_platform_providers(provider);
         let id = self.db(|c| {
             // One write transaction: two programs adding the same account
             // at once make one channel.
             let tx = crate::db::write_tx(c)?;
             let c: &Connection = &tx;
-            let existing: Option<String> = c
+            let mut existing: Option<String> = c
                 .query_row(
                     "SELECT id FROM channels WHERE provider = ?1 AND external_id = ?2",
                     params![provider, a.external_id],
                     |r| r.get(0),
                 )
                 .optional()?;
+            for other in &siblings {
+                if existing.is_some() {
+                    break;
+                }
+                existing = c
+                    .query_row(
+                        "SELECT id FROM channels WHERE provider = ?1 AND external_id = ?2 \
+                         ORDER BY created_at LIMIT 1",
+                        params![other, a.external_id],
+                        |r| r.get(0),
+                    )
+                    .optional()?;
+            }
             let id = match existing {
                 Some(id) => {
                     c.execute(
-                        "UPDATE channels SET name = ?2, username = ?3, avatar_url = ?4, \
-                         needs_reconnect = 0 WHERE id = ?1",
-                        params![id, a.name, a.username, a.avatar_url],
+                        "UPDATE channels SET provider = ?2, name = ?3, username = ?4, \
+                         avatar_url = ?5, needs_reconnect = 0 WHERE id = ?1",
+                        params![id, provider, a.name, a.username, a.avatar_url],
                     )?;
                     id
                 }
@@ -504,6 +521,28 @@ impl Posta {
         self.forget_analytics(&id);
         self.changed();
         self.get_channel(&id).await
+    }
+
+    /// The other providers that connect the same platform as `provider`
+    /// (`ConnectionMethod.group`), such as Instagram's three methods.
+    fn same_platform_providers(&self, provider: &str) -> Vec<String> {
+        let group = |id: &str| {
+            self.inner
+                .registry
+                .get(id)
+                .and_then(|p| p.connection_method())
+                .map(|m| m.group)
+        };
+        let Some(mine) = group(provider) else {
+            return Vec::new();
+        };
+        self.inner
+            .registry
+            .all()
+            .filter(|p| p.connection_method().map(|m| m.group) == Some(mine.clone()))
+            .map(|p| p.info().id)
+            .filter(|id| id != provider)
+            .collect()
     }
 
     /// Removes the channel, its credentials and all its posts. Where the
