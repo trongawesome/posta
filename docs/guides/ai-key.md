@@ -58,7 +58,7 @@ Choose **OpenAI or another service** in Settings → AI to use any service that 
 
 ## Pictures
 
-Anthropic doesn't make pictures. To make pictures in the composer, fill in the **Pictures** section of Settings → AI with a service that has an OpenAI-compatible image endpoint, such as OpenAI (address `https://api.openai.com/v1`, model `gpt-image-1`). Each picture is charged by that service; see its pricing page. Pictures are added to your media library.
+Anthropic doesn't make pictures. To make pictures in the composer, fill in the **Pictures** section of Settings → AI with a service that has an OpenAI-compatible image endpoint, such as OpenAI (address `https://api.openai.com/v1`, model `gpt-image-2`; OpenAI asks you to verify your organization before its image models appear). Each picture is charged by that service; see its pricing page. Pictures are added to your media library.
 
 ## Troubleshooting
 

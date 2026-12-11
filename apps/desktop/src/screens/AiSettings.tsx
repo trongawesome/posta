@@ -727,7 +727,7 @@ function ImageForm({ saved, onSaved }: { saved: AiSettings; onSaved: (s: AiSetti
       }}
     >
       <TextField label={t("ai.address")} value={baseUrl} onChange={change(setBaseUrl)} placeholder="https://api.openai.com/v1" /* i18n-ignore: sample value */ />
-      <TextField label={t("ai.pictureModel")} value={model} onChange={change(setModel)} placeholder="gpt-image-1" hint={t("ai.modelNameHint")} /* i18n-ignore: sample value */ />
+      <TextField label={t("ai.pictureModel")} value={model} onChange={change(setModel)} placeholder="gpt-image-2" hint={t("ai.modelNameHint")} /* i18n-ignore: sample value */ />
       <TextField
         label={t("ai.apiKey")}
         kind="password"
