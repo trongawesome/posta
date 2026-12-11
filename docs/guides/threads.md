@@ -13,7 +13,7 @@
 
 - Post photos or videos without a storage bucket (online file storage Threads can fetch from). Threads only takes media from a public web address. Set up a bucket first: see [storage-bucket.md](storage-bucket.md).
 - Count on the public seeing your posts. Your app stays unreviewed (Meta's test state). Meta says an unapproved app can "only post on behalf of Threads testers on your app"; it does not say whether those posts are public.
-- Post when your computer is off. Threads has no way to hold a post until later, so Posta sends it at the scheduled time from your computer.
+- Post when your computer is off, unless you set up Posta Relay (Settings → Computer off). Threads has no way to hold a post until later, so otherwise Posta sends it at the scheduled time from your computer.
 - Put more than 5 links in one post, or add polls, topic tags, link previews or location tags.
 
 If you would rather skip this setup, "Connect with Posta" will connect Threads in one click, with no bucket needed. It is coming later and will be part of the paid service.

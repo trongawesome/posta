@@ -15,7 +15,7 @@ Tested live on 2026-12-10 with an unpublished app: sign-in, choosing the Instagr
 
 - Post without a storage bucket (online file storage Instagram can fetch from). Instagram only takes photos and videos from a public web address, and photos only as JPEG. Set up a bucket first: see [storage-bucket.md](storage-bucket.md).
 - Count on the public seeing your posts. Your app stays unpublished (Meta's development mode). Our test post appeared on the account, but we have not yet checked whether people without a role on the app see it.
-- Post when your computer is off. Instagram has no way to hold a post until later, so Posta sends it at the scheduled time from your computer.
+- Post when your computer is off, unless you set up Posta Relay (Settings → Computer off). Instagram has no way to hold a post until later, so otherwise Posta sends it at the scheduled time from your computer.
 - Stay signed in for more than about 60 days. Facebook sign-ins can't be renewed automatically. Posta asks you to reconnect when it ends.
 - Add shopping tags or music.
 

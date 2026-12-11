@@ -13,7 +13,7 @@
 
 - Post images without a storage bucket (online file storage Instagram can fetch from). Instagram only takes images from a public web address, and only JPEG. Set up a bucket first: see [storage-bucket.md](storage-bucket.md).
 - Count on the public seeing your posts. Your app stays in development mode (Meta's unreviewed test state). Meta does not say whether posts from an unreviewed app are public. Meta also says Instagram "requires successful completion of the App Review process before your app can access live data."
-- Post when your computer is off. Instagram has no way to hold a post until later, so Posta sends it at the scheduled time from your computer.
+- Post when your computer is off, unless you set up Posta Relay (Settings → Computer off). Instagram has no way to hold a post until later, so otherwise Posta sends it at the scheduled time from your computer.
 - Add shopping tags, filters or music.
 
 If you would rather skip this setup, "Connect with Posta" will connect Instagram in one click, with no bucket needed. It is coming later and will be part of the paid service.

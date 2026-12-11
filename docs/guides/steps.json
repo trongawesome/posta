@@ -6,7 +6,7 @@
       "You can: Posts up to 280 characters, counted the way X counts them (links count as 23). With X Premium, up to 4,000: turn on \"Verified account (X Premium)\" in the post's X settings. Posta also allows 4,000 when X reports your account as verified at sign-in. The first post's setting applies to the whole thread.",
       "You can: Repost or reply to your post by itself once it has the number of likes you choose (channel menu, \"Repost or reply after likes\"), and have another X account you connected repost it. Each likes check is a paid read, so Posta checks a post at most 3 times, 6 hours apart, while it is open.",
       "You can't: Post for free. X charges for every post. Its pricing page lists $0.015 for each post and $0.200 for each post that contains a link. You buy credits (prepaid API balance) in advance.",
-      "You can't: Post when your computer is off. X has no way to hold a post until later, so Posta sends it at the scheduled time from your computer.",
+      "You can't: Post when your computer is off, unless you set up Posta Relay (Settings → Computer off). X has no way to hold a post until later, so otherwise Posta sends it at the scheduled time from your computer.",
       "You can't: Read statistics for free. The Analytics screen reads your recent posts and their counts from X, and X charges reads from your credits too. Posta reads once when you open a channel or post and keeps the answer for an hour. A channel's figures read every post you published in the chosen period, so a 90-day view of a busy account reads the most.",
       "If you would rather skip this setup, \"Connect with Posta\" will connect X in one click. It is coming later and will be part of the paid service."
     ],
@@ -433,7 +433,7 @@
       "You can: Post up to 100 times in 24 hours. That is Instagram's limit for posts made through its API.",
       "You can't: Post images without a storage bucket (online file storage Instagram can fetch from). Instagram only takes images from a public web address, and only JPEG. Set up a bucket first: see storage-bucket.md.",
       "You can't: Count on the public seeing your posts. Your app stays in development mode (Meta's unreviewed test state). Meta does not say whether posts from an unreviewed app are public. Meta also says Instagram \"requires successful completion of the App Review process before your app can access live data.\"",
-      "You can't: Post when your computer is off. Instagram has no way to hold a post until later, so Posta sends it at the scheduled time from your computer.",
+      "You can't: Post when your computer is off, unless you set up Posta Relay (Settings → Computer off). Instagram has no way to hold a post until later, so otherwise Posta sends it at the scheduled time from your computer.",
       "You can't: Add shopping tags or filters.",
       "If you would rather skip this setup, \"Connect with Posta\" will connect Instagram in one click, with no bucket needed. It is coming later and will be part of the paid service."
     ],
@@ -593,7 +593,7 @@
       "You can: Post up to 100 times in 24 hours. That is Instagram's limit for posts made through its API.",
       "You can't: Post without a storage bucket (online file storage Instagram can fetch from). Instagram only takes photos and videos from a public web address, and photos only as JPEG. Set up a bucket first: see storage-bucket.md.",
       "You can't: Count on the public seeing your posts. Your app stays unpublished (Meta's development mode). Our test post appeared on the account, but we have not yet checked whether people without a role on the app see it.",
-      "You can't: Post when your computer is off. Instagram has no way to hold a post until later, so Posta sends it at the scheduled time from your computer.",
+      "You can't: Post when your computer is off, unless you set up Posta Relay (Settings → Computer off). Instagram has no way to hold a post until later, so otherwise Posta sends it at the scheduled time from your computer.",
       "You can't: Stay signed in for more than about 60 days. Facebook sign-ins can't be renewed automatically. Posta asks you to reconnect when it ends.",
       "You can't: Add shopping tags, collaborators or music.",
       "If you would rather skip this setup, \"Connect with Posta\" will connect Instagram in one click, with no bucket needed. It is coming later and will be part of the paid service."
@@ -764,7 +764,7 @@
       "You can: Reply to your post by itself once it has the number of likes you choose (channel menu, \"Repost or reply after likes\"). Reading likes needs the statistics choice when you connect.",
       "You can't: Post photos or videos without a storage bucket (online file storage Threads can fetch from). Threads only takes media from a public web address. Set up a bucket first: see storage-bucket.md.",
       "You can't: Count on the public seeing your posts. Your app stays unreviewed (Meta's test state). Meta says an unapproved app can \"only post on behalf of Threads testers on your app\"; it does not say whether those posts are public.",
-      "You can't: Post when your computer is off. Threads has no way to hold a post until later, so Posta sends it at the scheduled time from your computer.",
+      "You can't: Post when your computer is off, unless you set up Posta Relay (Settings → Computer off). Threads has no way to hold a post until later, so otherwise Posta sends it at the scheduled time from your computer.",
       "You can't: Put more than 5 links in one post, or add polls, topic tags, link previews or location tags.",
       "If you would rather skip this setup, \"Connect with Posta\" will connect Threads in one click, with no bucket needed. It is coming later and will be part of the paid service."
     ],
@@ -902,7 +902,7 @@
       "You can't: Publish public posts. An app TikTok has not audited can only post as \"only me\". Your whole account must also be set to private when Posta posts. To make a post public afterwards, switch your account to public, then set each post's privacy to \"Everyone\".",
       "You can't: Post photos without a storage bucket on a verified address. TikTok downloads each photo from a web address you have proven you own, so photo posts need a storage bucket in Posta (see storage-bucket.md) whose address you verify with TikTok (step 14). Posta refuses to schedule a photo post until a bucket is connected. Videos need neither.",
       "You can't: Add music from TikTok's library, or edit or delete a post after it is up.",
-      "You can't: Post when your computer is off. TikTok has no way to hold a post until later, so Posta sends it at the scheduled time from your computer.",
+      "You can't: Post when your computer is off, unless you set up Posta Relay (Settings → Computer off). TikTok has no way to hold a post until later, so otherwise Posta sends it at the scheduled time from your computer.",
       "You can't: Post many times a day. TikTok limits each account to a number of posts a day, typically around 15.",
       "If you would rather skip this setup, \"Connect with Posta\" will post publicly to TikTok with an app TikTok has audited. It is coming later and will be part of the paid service."
     ],

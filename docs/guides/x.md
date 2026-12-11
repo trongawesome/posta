@@ -10,7 +10,7 @@
 ## What you won't
 
 - Post for free. X charges for every post. Its pricing page lists $0.015 for each post and $0.200 for each post that contains a link. You buy credits (prepaid API balance) in advance.
-- Post when your computer is off. X has no way to hold a post until later, so Posta sends it at the scheduled time from your computer.
+- Post when your computer is off, unless you set up Posta Relay (Settings → Computer off). X has no way to hold a post until later, so otherwise Posta sends it at the scheduled time from your computer.
 - Read statistics for free. The Analytics screen reads your recent posts and their counts from X, and X charges reads from your credits too. Posta reads once when you open a channel or post and keeps the answer for an hour. A channel's figures read every post you published in the chosen period, so a 90-day view of a busy account reads the most. <!-- unverified: X's price per read -->
 
 If you would rather skip this setup, "Connect with Posta" will connect X in one click. It is coming later and will be part of the paid service.

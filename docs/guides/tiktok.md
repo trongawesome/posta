@@ -11,7 +11,7 @@
 - Publish public posts. An app TikTok has not audited can only post as "only me". Your whole account must also be set to private when Posta posts. To make a post public afterwards, switch your account to public, then set each post's privacy to "Everyone".
 - Post photos without a storage bucket on a verified address. TikTok downloads each photo from a web address you have proven you own, so photo posts need a storage bucket in Posta (see [storage-bucket.md](storage-bucket.md)) whose address you verify with TikTok (step 14). Posta refuses to schedule a photo post until a bucket is connected. Videos need neither.
 - Add music from TikTok's library, or edit or delete a post after it is up.
-- Post when your computer is off. TikTok has no way to hold a post until later, so Posta sends it at the scheduled time from your computer.
+- Post when your computer is off, unless you set up Posta Relay (Settings → Computer off). TikTok has no way to hold a post until later, so otherwise Posta sends it at the scheduled time from your computer.
 - Post many times a day. TikTok limits each account to a number of posts a day, typically around 15.
 
 If you would rather skip this setup, "Connect with Posta" will post publicly to TikTok with an app TikTok has audited. It is coming later and will be part of the paid service.
