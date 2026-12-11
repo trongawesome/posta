@@ -388,6 +388,7 @@ async fn every_tool_over_stdio() {
             "scheduler_status",
             "search_mentions",
             "set_channel_group",
+            "set_comment_replies_at_relay",
             "set_post_tags",
             "set_time_slots",
             "stop_recurring_post",
@@ -1637,6 +1638,22 @@ async fn comment_reply_tools() {
         .await;
     let v: Value = serde_json::from_str(&text).unwrap();
     assert_eq!(v["rules"], json!([]));
+    // Answering at the relay needs confirming too; this channel's platform
+    // has no comment replies, so the core refuses it.
+    let (text, _) = c
+        .refused(
+            "set_comment_replies_at_relay",
+            json!({ "channelId": s.alice, "on": true }),
+        )
+        .await;
+    assert!(text.contains("Cloudflare account"), "{text}");
+    let text = c
+        .confirmed_fail(
+            "set_comment_replies_at_relay",
+            json!({ "channelId": s.alice, "on": true }),
+        )
+        .await;
+    assert!(text.contains("can't reply to comments"), "{text}");
     c.stop().await;
 }
 

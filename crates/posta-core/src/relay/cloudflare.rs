@@ -37,6 +37,11 @@ pub const CRON: &str = "* * * * *";
 const COMPATIBILITY_DATE: &str = "2025-09-01";
 /// The free plan's Durable Object requests per day.
 pub const FREE_REQUESTS_PER_DAY: u64 = 100_000;
+/// The free plan's Durable Object rows written per day.
+pub const FREE_ROWS_WRITTEN_PER_DAY: u64 = 100_000;
+/// Rows a comment check writes at the relay (its claim, the seen comments
+/// and the record).
+const ROWS_PER_REPLY_CHECK: u64 = 3;
 /// Requests to the relay a held file is counted for in the daily estimate.
 const MEDIA_FETCHES_PER_FILE: u64 = 5;
 
@@ -122,6 +127,15 @@ pub struct RelayStatus {
     /// About how many of the free plan's daily requests it uses.
     pub daily_requests_estimate: u64,
     pub free_requests_per_day: u64,
+    /// Channels whose comments the relay answers (0.24).
+    pub reply_channels: u64,
+    /// Their comment checks a day (one read each, inside the cron runs:
+    /// subrequests of a run, not requests of the day).
+    pub reply_checks_per_day: u64,
+    /// About how many storage rows the relay writes a day, and the free
+    /// plan's daily allowance.
+    pub daily_rows_written_estimate: u64,
+    pub free_rows_written_per_day: u64,
 }
 
 /// What `relay_check` found.
@@ -651,6 +665,16 @@ impl Posta {
             .as_ref()
             .and_then(|d| d["version"].as_u64())
             .map(|v| v as u32);
+        let reply_channels: i64 = self.db(|c| {
+            Ok(c.query_row(
+                "SELECT COUNT(*) FROM reply_relay WHERE answerer <> 'desktop'",
+                [],
+                |r| r.get(0),
+            )?)
+        })?;
+        let reply_channels = reply_channels.max(0) as u64;
+        let checks =
+            reply_channels * (24 * 60 / crate::comment_replies::CHECK_EVERY_MINUTES) as u64;
         Ok(RelayStatus {
             set_up: ep.is_some(),
             url: ep.map(|e| e.url),
@@ -680,6 +704,12 @@ impl Posta {
             // requests of the day.
             daily_requests_estimate: 24 * 60 * 3 + MEDIA_FETCHES_PER_FILE * files.max(0) as u64,
             free_requests_per_day: FREE_REQUESTS_PER_DAY,
+            reply_channels,
+            reply_checks_per_day: checks,
+            // A record a cron run, the nonce of each of this computer's
+            // calls (two a minute), and the comment checks.
+            daily_rows_written_estimate: 24 * 60 * 3 + ROWS_PER_REPLY_CHECK * checks,
+            free_rows_written_per_day: FREE_ROWS_WRITTEN_PER_DAY,
         })
     }
 

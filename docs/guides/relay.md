@@ -18,6 +18,7 @@ Your relay runs in your own free Cloudflare account, not on a Posta server, and 
   - Pictures and video need your media hosting to be the R2 bucket the relay is connected to (see "Pictures and videos" below).
 - See, for each post, where it is sent from: "This computer", "Your relay" or "Held by Facebook" (or Mastodon), and why a post stays on this computer.
 - Edit, move or delete a post the relay holds. Posta takes it back first.
+- Answer Instagram comments while your computer is off: in a channel's **Reply to comments automatically**, turn on **Also answer while this computer is off**. The relay then checks that channel's comments every 5 minutes and answers them with the same rules and limits as Posta on your computer, and what it answered shows in Posta after it next syncs. Only one of them answers a channel at a time, and no comment is answered twice. Your relay needs to be updated to this version first: Settings offers **Update relay**.
 
 ## What you won't
 
@@ -25,11 +26,12 @@ Your relay runs in your own free Cloudflare account, not on a Posta server, and 
 - Make a TikTok app that is not yet approved by TikTok post publicly. Until TikTok approves your app, it posts only to private accounts, seen only by you, whether the relay or your computer sends the post. TikTok's refusal is shown on the post.
 - Send pictures or video through the relay from a bucket other than the connected R2 bucket.
 - Change a post while the relay is sending it, or while Posta can't reach the relay. Posta refuses the change instead of risking a post going out twice. Try again in a minute.
+- Change a channel's reply rules while Posta can't reach the relay that answers its comments. Try again when you're online.
 - Keep your posts private from Cloudflare or from anyone who can sign in to your Cloudflare account: they can read the relay's secrets.
 
 ## What it costs
 
-Nothing on Cloudflare's free plan. The relay wakes once a minute (1,440 times a day) and Posta talks to it about once a minute while it runs, a few thousand of the 100,000 requests a day the free plan allows. Each picture or video the relay holds adds a few requests when the platform fetches it. Waiting for Instagram, Threads or Mastodon to finish a video happens inside the relay's minute runs and adds no requests. It stores a few kilobytes per post. Files stay in your R2 bucket only until the post is out, well inside R2's free 10 GB, and R2 doesn't charge for downloads.
+Nothing on Cloudflare's free plan. The relay wakes once a minute (1,440 times a day) and Posta talks to it about once a minute while it runs, a few thousand of the 100,000 requests a day the free plan allows. Each picture or video the relay holds adds a few requests when the platform fetches it. Waiting for Instagram, Threads or Mastodon to finish a video happens inside the relay's minute runs and adds no requests. Answering comments adds no requests either: each check runs inside a minute run. It does add storage writes, about 900 a day per channel (the free plan allows 100,000), so about 80 channels at most; Settings shows the estimate. It stores a few kilobytes per post. Files stay in your R2 bucket only until the post is out, well inside R2's free 10 GB, and R2 doesn't charge for downloads.
 
 ## Before you start
 
@@ -68,6 +70,7 @@ If your media hosting is another kind of bucket, or you changed it after setting
 
 - A Worker named `posta-relay` (its code is in Posta's source, `crates/posta-core/relay/worker.ts`), with its own storage (a Durable Object), woken by a schedule every minute.
 - Two secrets made by Posta: one to check that requests come from your Posta, one to encrypt what it stores.
+- For each channel whose comments it answers: the channel's sign-in and reply rules (encrypted), the IDs of comments it has seen in the last few days, and the replies it made (the comment, its author and the reply, encrypted) until Posta collects them. Turning **Also answer while this computer is off** off, removing the channel or removing the relay deletes them. The relay never renews the sign-in: Posta on your computer does, and passes the new one on.
 - Its address, `posta-relay.<your subdomain>.workers.dev`. If your account has no workers.dev subdomain, Posta makes one named `posta-` and eight letters and numbers.
 
 The token stays in your computer's keychain. Posta uses it only to set up, update, check and remove the relay, and never sends it to the relay.
@@ -76,7 +79,7 @@ The token stays in your computer's keychain. Posta uses it only to set up, updat
 
 - **Check relay**: Posta reaches the relay, runs the test again, and brings results home.
 - **Update relay**: when a new Posta carries a new relay version, Settings says so. Updating keeps the posts it holds.
-- **Remove relay**: Posta first takes back every post the relay holds, then deletes the relay and everything it stored. Those posts are then sent from your computer.
+- **Remove relay**: Posta first takes back every post and every channel's comment replies the relay holds, then deletes the relay and everything it stored. Those posts are then sent from your computer.
 
 ## If something goes wrong
 

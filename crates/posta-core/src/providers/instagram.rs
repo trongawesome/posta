@@ -869,6 +869,69 @@ pub(crate) fn parse_media_comments(
         .collect()
 }
 
+/// The relay's comment watch for either sign-in route (Comment replies at
+/// the relay, 0.24): the same read and reply as [`IgGraph::media_comments`]
+/// and [`IgGraph::reply`], and [`comment_error`]'s codes as tables.
+pub(crate) fn relay_watch(
+    base: &str,
+    token_in: TokenIn,
+    secrets: &Secrets,
+    token: &str,
+) -> std::result::Result<super::RelayWatch, String> {
+    let ig_user = secrets
+        .get(USER_ID)
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    if ig_user.is_empty() {
+        return Err(crate::messages::Msg::ChannelNeedsReconnect.into());
+    }
+    let username = secrets
+        .get(USERNAME)
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let query: Vec<Value> = comments_query(&crate::comment_replies::CommentWindow::default())
+        .into_iter()
+        .map(|(k, v)| json!([k, v]))
+        .collect();
+    let place = match token_in {
+        TokenIn::Bearer => "bearer",
+        TokenIn::Query => "query",
+    };
+    let token_expires_at = secrets
+        .get(TOKEN_EXPIRES_AT)
+        .or_else(|| secrets.get("expiresAt"))
+        .and_then(parse_time);
+    Ok(super::RelayWatch {
+        watch: json!({
+            "v": 1,
+            "read": { "url": format!("{base}/{ig_user}/media"), "query": query, "token": place },
+            "reply": {
+                "url": format!("{base}/{{commentId}}/replies"),
+                "method": "POST",
+                "token": place,
+                "messageParam": "message",
+            },
+            "ownId": ig_user,
+            "ownUsername": username,
+            "errors": {
+                "unclearTexts": ["An unknown error occurred"],
+                "blocked": [368],
+                "blockedSub": [2207051],
+                "rate": [4, 17, 32, 613, 80002],
+                "token": 190,
+                "tokenExpiredSub": [463],
+                "tokenExpiredText": "session has expired",
+                "permission": [10],
+                "permissionRange": [200, 299],
+                "gone": [[100, 33]],
+            },
+            "auth": { "kind": "static" },
+        }),
+        token: token.to_string(),
+        token_expires_at,
+    })
+}
+
 /// A Graph API error on a comments read or a reply, in Posta's terms.
 /// Codes from Meta's pages (read 2026-12-11): rate limiting 4, 17, 32, 613
 /// and the Instagram business use case limit 80002; 190 an invalid or
@@ -1412,6 +1475,19 @@ impl Provider for Instagram {
             .map_err(crate::comment_replies::CommentError::from)?
             .reply(comment_id, text)
             .await
+    }
+
+    fn relay_watch(&self, secrets: &Secrets) -> Option<Result<super::RelayWatch, String>> {
+        let token = match oauth::access_token(secrets) {
+            Ok(t) => t.to_string(),
+            Err(e) => return Some(Err(e.to_string())),
+        };
+        Some(relay_watch(
+            &format!("{}/{GRAPH_VERSION}", self.graph_base),
+            TokenIn::Bearer,
+            secrets,
+            &token,
+        ))
     }
 
     fn relay_plan(

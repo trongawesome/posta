@@ -84,7 +84,7 @@ These cannot be done by an app on one computer. They are not built, and there is
 |---|---|---|
 | Teams, roles, approvals | Several people cannot share one local database | Shared workspace (*proposal*) |
 | Preview links for a client to comment on | Needs a public address | Hosted preview pages (*proposal*) |
-| Automatic replies to comments on Facebook and Instagram | Instagram: free, while Posta is open (keyword rules; Posta reads new comments every 5 minutes, no public address needed). With the computer off: planned through the person's own relay. Facebook: not yet (not tested against a real Page) | Not needed for Instagram while Posta is open |
+| Automatic replies to comments on Facebook and Instagram | Instagram: free, while Posta is open (keyword rules; Posta reads new comments every 5 minutes, no public address needed), and with the computer off through the person's own relay when they turn it on for a channel (0.24; the channel's sign-in and rules are then kept, encrypted, in their Cloudflare account). Facebook: not yet (not tested against a real Page) | Not needed for Instagram |
 
 A comment inbox is deliberately not planned.
 

@@ -50,6 +50,8 @@ export interface ReplyActivity {
   replyId?: string;
   createdAt: string;
   updatedAt: string;
+  /** "relay" when the relay answered it (0.24). */
+  via?: string | null;
 }
 
 export interface ReplyQuery {
@@ -97,6 +99,24 @@ export interface ReplyStatus {
   checkedAt?: string;
   nextCheckAt?: string;
   limits: ReplyLimits;
+  /** Answering at the relay (0.24); absent on platforms without replies. */
+  relay?: ReplyRelay | null;
+}
+
+/** "Also answer while this computer is off" for one channel (0.24). */
+export interface ReplyRelay {
+  channelId: string;
+  /** The switch is on. */
+  wanted: boolean;
+  /** Who answers now: this computer, the relay, or being handed over. */
+  answerer: "desktop" | "handing" | "relay";
+  /** The switch can be turned on; when not, `reason` says why. */
+  available: boolean;
+  reason?: string;
+  reasonCoded?: Coded | null;
+  /** The last problem handing over or taking back. */
+  message?: string;
+  messageCoded?: Coded | null;
 }
 
 export interface ReplyRun {

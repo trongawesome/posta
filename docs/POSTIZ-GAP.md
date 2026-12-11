@@ -77,7 +77,7 @@ Version 1 scope, decided 2026-12-10: everything that works locally or with a key
 |---|---|---|---|
 | Auto-repost or auto-reply past a like threshold | Done | Medium | X (repost, reply), Bluesky (repost, reply), Threads (reply). Polls while Posta runs: up to 3 checks per post, 6 hours apart; at most once per post. LinkedIn company pages left out (Posta has no LinkedIn Page channel) |
 | Other accounts comment on or repost your post | Done | Medium | X (repost), LinkedIn (repost, comment); delay 0 to 24 hours; at most once per account; cancelled if the post is deleted or not published |
-| Keyword auto-replies to Instagram comments | Done | Medium | Instagram, both sign-in methods; public replies only, no private messages. Rules per channel (keywords, reply, on/off; first matching rule wins). Reads the latest 10 posts and their newest comments every 5 minutes while Posta runs, so no public address is needed; never answers comments from before a rule, the account's own comments or replies; one reply per comment, ever; at most 20 replies an hour and 100 a day per account. Needs the "comments" sign-in choice. Facebook Pages: not yet. Tested against stand-in servers; the read and the reply were tried by hand on a real account (2026-12-11) |
+| Keyword auto-replies to Instagram comments | Done | Medium | Instagram, both sign-in methods; public replies only, no private messages. Rules per channel (keywords, reply, on/off; first matching rule wins). Reads the latest 10 posts and their newest comments every 5 minutes while Posta runs, so no public address is needed; never answers comments from before a rule, the account's own comments or replies; one reply per comment, ever; at most 20 replies an hour and 100 a day per account. Needs the "comments" sign-in choice. Facebook Pages: not yet. 0.24: also while the computer is off, per channel by choice, through the person's own relay (same rules, limits and matching, one answerer at a time, results come home at the next sync). Tested against stand-in servers and the relay Worker under Node; the read and the reply were tried by hand on a real account (2026-12-11) |
 | Auto-post from RSS | Done | Medium | RSS and Atom; drafts or next free slot; never twice; at most 5 per check |
 | Outgoing webhooks on publish | Done | Small | Published, failed, needs attention; optional signing; retries; delivery log |
 | Local HTTP API | Done | Medium | Loopback only, off by default; docs/HTTP-API.md |
@@ -122,7 +122,7 @@ All **Cloud**.
 |---|---|
 | Teams, roles and invites | Several people cannot share one local database |
 | "Share with a client" preview links with comments | Needs a public address |
-| Private messages to people who comment | Meta delivers messages to a public address. Keyword replies to Instagram comments are done without one (above): Posta reads the comments while it runs |
+| Private messages to people who comment | Meta delivers messages to a public address. Keyword replies to Instagram comments are done without one (above): Posta, or the person's relay, reads the comments every 5 minutes |
 | Posting while the computer is off | Partly solved without one in 0.19: the platform holds the schedule (Facebook, single Mastodon posts), or the person's own relay in their Cloudflare account sends it (see above). Other posts still need the computer on |
 | Billing | |
 | Third-party apps signing in to Posta, HubSpot | |

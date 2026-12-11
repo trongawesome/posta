@@ -676,6 +676,24 @@ impl Provider for InstagramFacebook {
             .await
     }
 
+    /// The Page token answers comments (as [`Self::reply_to_comment`]); it
+    /// can't be renewed, so the relay never renews anything here.
+    fn relay_watch(
+        &self,
+        secrets: &Secrets,
+    ) -> Option<Result<super::RelayWatch, String>> {
+        let token = match oauth::access_token(secrets) {
+            Ok(t) => t.to_string(),
+            Err(e) => return Some(Err(e.to_string())),
+        };
+        Some(instagram::relay_watch(
+            &format!("{}/{GRAPH_VERSION}", self.hosts.graph),
+            TokenIn::Query,
+            secrets,
+            &token,
+        ))
+    }
+
     fn relay_plan(
         &self,
         input: &crate::relay::plan::RelayInput,

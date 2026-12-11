@@ -344,6 +344,17 @@ pub fn is_provisional(meta: &Value) -> bool {
     meta.get(PROVISIONAL).and_then(Value::as_bool) == Some(true)
 }
 
+/// A comment watch for the relay ([`Provider::relay_watch`]).
+#[derive(Debug, Clone, PartialEq)]
+pub struct RelayWatch {
+    /// The `watch` object the relay interprets (no secret in it).
+    pub watch: Value,
+    /// The token both requests use.
+    pub token: String,
+    /// When the token runs out, if known.
+    pub token_expires_at: Option<DateTime<Utc>>,
+}
+
 /// A platform's time stamp: RFC 3339 (`2026-06-01T12:00:00.000Z`), Graph
 /// API's `2026-06-01T12:00:00+0000`, or Unix seconds (a number or digits).
 pub(crate) fn parse_time(v: &Value) -> Option<DateTime<Utc>> {
@@ -1137,6 +1148,15 @@ pub trait Provider: Send + Sync {
         Err(crate::comment_replies::CommentError::Refused(
             "Posta can't reply to comments on this platform".into(),
         ))
+    }
+
+    /// What the relay needs to answer this account's comments while the
+    /// computer is off (Comment replies at the relay, 0.24): the read and
+    /// reply requests and the error codes, as a `watch` (version 1), with
+    /// the token that goes with it. `None`: not at the relay. Must not touch
+    /// the network.
+    fn relay_watch(&self, _secrets: &Secrets) -> Option<std::result::Result<RelayWatch, String>> {
+        None
     }
 
     // ------------------------------------------------- the account's posts

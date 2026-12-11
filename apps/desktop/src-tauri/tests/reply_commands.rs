@@ -62,7 +62,9 @@ async fn reply_commands() {
     .await
     .unwrap();
     assert_eq!(s.state, "unsupported");
-    let e = ops::remove_reply_rule(&posta, IdArgs { id: "nope".into() }).unwrap_err();
+    let e = ops::remove_reply_rule(&posta, IdArgs { id: "nope".into() })
+        .await
+        .unwrap_err();
     assert!(e.message.contains("Could not find"), "{}", e.message);
     let r = ops::run_replies(&posta).await.unwrap();
     assert_eq!((r.checked, r.sent), (0, 0));

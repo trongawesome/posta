@@ -56,21 +56,43 @@ export class FakeStorage {
       await g.released;
     }
   }
+  /** `get(key)`, or `get([keys])` (at most 128) for a Map of those found. */
   async get(k) {
+    if (Array.isArray(k)) {
+      if (k.length > 128) throw new Error("get: more than 128 keys");
+      await this.gate("get", k.join(","));
+      const out = new Map();
+      for (const x of k) if (this.map.has(x)) out.set(x, structuredClone(this.map.get(x)));
+      return out;
+    }
     await this.gate("get", k);
     const v = this.map.get(k);
     return v === undefined ? undefined : structuredClone(v);
   }
+  /** `put(key, value)`, or `put({key: value, ...})` (at most 128, all or
+   * none: one put as far as `failPutAfter` goes). */
   async put(k, v) {
-    await this.gate("put", k);
+    const entries = typeof k === "string" ? [[k, v]] : Object.entries(k);
+    if (entries.length > 128) throw new Error("put: more than 128 entries");
+    await this.gate("put", entries.map(([x]) => x).join(","));
     this.puts++;
     if (this.failPutAfter !== null && this.puts > this.failPutAfter) {
       throw new Error("storage stopped (simulated crash)");
     }
-    this.map.set(k, structuredClone(v));
-    this.log.push([k, structuredClone(v)]);
+    for (const [x, y] of entries) {
+      this.map.set(x, structuredClone(y));
+      this.log.push([x, structuredClone(y)]);
+    }
   }
+  /** `delete(key)`, or `delete([keys])` (at most 128) for the count. */
   async delete(k) {
+    if (Array.isArray(k)) {
+      if (k.length > 128) throw new Error("delete: more than 128 keys");
+      await this.gate("delete", k.join(","));
+      let n = 0;
+      for (const x of k) if (this.map.delete(x)) n++;
+      return n;
+    }
     await this.gate("delete", k);
     return this.map.delete(k);
   }

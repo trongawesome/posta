@@ -201,6 +201,11 @@ function RelayRunning({ status, onStatus }: { status: RelayStatus; onStatus: (s:
         <Row label={t("relay.postsHeld")}>{formatNumber(status.postsHeld)}</Row>
         <Row label={t("relay.nextRun")}>{status.nextRun ? formatDate(new Date(status.nextRun), "EEE d MMM, HH:mm") : t("relay.nothingWaiting")}</Row>
         <Row label={t("relay.usage")}>{t("relay.usageValue", { requests: formatNumber(status.dailyRequestsEstimate), free: formatNumber(status.freeRequestsPerDay), percent })}</Row>
+        {!!status.replyChannels && (
+          <Row label={t("relay.replies")}>
+            {t("relay.repliesValue", { channels: formatNumber(status.replyChannels), checks: formatNumber(status.replyChecksPerDay ?? 0), rows: formatNumber(status.dailyRowsWrittenEstimate ?? 0), free: formatNumber(status.freeRowsWrittenPerDay ?? 100000) })}
+          </Row>
+        )}
         {status.accountName && <Row label={t("relay.account")}>{status.accountName}</Row>}
         <Row label={t("relay.media")}>{status.bucket ? t("relay.mediaBucket", { bucket: status.bucket }) : t("relay.mediaNone")}</Row>
       </dl>
