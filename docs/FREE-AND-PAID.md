@@ -1,0 +1,103 @@
+# Free limits, and what a paid service would solve
+
+Posta is free and runs on the person's own computer with their own keys. That choice has costs. This page lists each limit a free user meets, what they can do about it today, and what a paid Posta service would do instead.
+
+Status of this page (2026-12-11): the free column describes what is built. The paid column is a plan: nothing in it is built, priced or promised. Items marked *proposal* have not been decided by the owner.
+
+## The short version
+
+| A free user has to… | With a paid service |
+|---|---|
+| Create their own developer app on each big platform | Click "Connect with Posta" and sign in |
+| Live with what platforms allow an unreviewed app to do | Use Posta's reviewed apps, with full features |
+| Set up their own storage bucket for some media | Nothing to set up |
+| Keep the computer awake, or set up their own Cloudflare relay | Posts go out from Posta's servers |
+| Work alone | Share with a team or a client |
+
+## 1. Connecting a channel
+
+| Platform | Free today | Limit | Paid |
+|---|---|---|---|
+| Bluesky, Mastodon | Sign in or paste a token | None | Same |
+| X | Own developer app | X charges the person per post (about $0.015, more with a link; see `PLATFORM-RULES.md`) | Posta's app. Who pays X's charge is a pricing decision |
+| LinkedIn | Own developer app | Personal profiles only; company pages need LinkedIn's approval of the app | Posta's approved app, company pages included |
+| Facebook Pages | Own Meta app | An app Meta has not reviewed works only for people who have a role in it. Statistics and comments need extra permissions added by hand | Posta's reviewed app |
+| Instagram | Own Meta app, two possible setups | Same as Facebook. Needs a professional account | Posta's reviewed app |
+| Threads | Own Meta app | Same as Facebook | Posta's reviewed app |
+| TikTok | Own developer app | Until TikTok audits the app: posts are private only, and only a handful of accounts a day can use it | Posta's audited app: public posts |
+
+What we would have to do: pass Meta's, TikTok's and LinkedIn's app reviews and run a sign-in service that keeps Posta's app secrets off users' computers. The reviews are the longest wait in the whole plan.
+
+## 2. Media that a platform fetches from a web address
+
+Instagram, Threads and TikTok photo posts do not accept an upload: the platform downloads the file from a public address.
+
+| | Free today | Paid |
+|---|---|---|
+| Instagram and Threads pictures and video | The person sets up their own storage bucket (Cloudflare R2 has a free tier; guide: `guides/storage-bucket.md`). Posta uploads, posts, deletes | Posta's media relay holds the file for minutes, then deletes it |
+| TikTok photo posts | The address must be on a domain the person has verified with TikTok. In practice unavailable | Posta's verified domain |
+
+## 3. Posting while the computer is off
+
+Most platforms have no scheduling of their own, so something must be awake at the posting time.
+
+**Free today, three ways:**
+
+1. **The platform holds the post.** Facebook, and single Mastodon posts. Nothing to set up.
+2. **The computer is awake.** If it was asleep, a post less than 10 minutes late (a setting) goes out on waking. Anything later is marked late and waits for the person to choose.
+3. **Posta Relay**: a small program Posta installs in the person's own free Cloudflare account (guide: `guides/relay.md`).
+
+**Limits of the relay:**
+
+| Limit | Detail |
+|---|---|
+| Setup | A Cloudflare account and one pasted key. Media also needs an R2 bucket in that account |
+| LinkedIn | Not sent by the relay |
+| TikTok | Videos only, up to 64 MB (larger videos: being built). No photo posts |
+| X and Bluesky | Text and pictures. No video |
+| Instagram | No stories with several items, no chosen cover picture |
+| Repeating posts | Stay on the computer |
+| Posts due in under 3 minutes | Stay on the computer |
+| Cloudflare's free plan | Daily caps on requests and storage. Generous for one person, but they are Cloudflare's to change |
+| Editing | A post must be taken back from the relay before it can be changed |
+| Proof | Never yet run against real Cloudflare or a real platform (see `CONTRACT.md`) |
+
+**Paid:** cloud send. Every post type on every platform goes out from Posta's servers, with nothing to set up.
+
+The cost to the user is privacy: with cloud send, the post and the channel's sign-in sit on Posta's server until it is published. The free app never holds them anywhere but the person's computer (and their own Cloudflare account, if they use the relay). The app must say this plainly where the choice is made.
+
+## 4. AI writing
+
+| | Free today | Limit | Paid (*proposal*) |
+|---|---|---|---|
+| Own API key | Works | The person pays the AI company | |
+| Local model (Ollama, LM Studio, Apple's model) | Works, nothing leaves the computer | Needs a capable computer; quality varies | |
+| Signed-in tools (Claude Code, Codex) | Works with the person's own subscription | Whether the vendors' terms allow this for a product like Posta is not confirmed in writing | |
+| | | | AI included in the plan, no key and no setup |
+
+## 5. Things that need a server at all
+
+These cannot be done by an app on one computer. They are not built, and there is no free workaround.
+
+| Feature | Why | Paid |
+|---|---|---|
+| Teams, roles, approvals | Several people cannot share one local database | Shared workspace (*proposal*) |
+| Preview links for a client to comment on | Needs a public address | Hosted preview pages (*proposal*) |
+| Automatic replies to comments on Facebook and Instagram | Meta delivers comments only to a public address | Hosted receiver (*proposal*) |
+
+A comment inbox is deliberately not planned.
+
+## What the paid service is made of
+
+1. **Connect with Posta**: sign-in through Posta's reviewed apps.
+2. **Media relay**: short-lived public links, on a domain verified with TikTok.
+3. **Cloud send**: scheduled posts published from Posta's servers.
+
+Items 4 and 5 above (included AI, teams, client links, auto-replies) are possible additions, not decided.
+
+## Open decisions
+
+- Price and shape of the plan (one plan, or connect-only and cloud-send as separate steps).
+- Whether X's per-post charge is included or passed on.
+- Whether free users of the relay and paid cloud send can be mixed per channel.
+- When to start the platform reviews: they need a working app to record, and take the longest.
