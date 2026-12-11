@@ -7,7 +7,7 @@ import { dirname, join } from "node:path";
 import test, { beforeEach } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import worker, { MEDIA_LINK_TTL_MS, PostaRelay, RUN_BUDGET, VERSION, hooks, mediaLink } from "../worker.js";
+import worker, { MEDIA_LINK_TTL_MS, PostaRelay, RUN_BUDGET, RUN_UPLOAD_BYTES, VERSION, chunkRanges, hooks, mediaLink } from "../worker.js";
 import { FakeBucket, FakeStorage, randomKey, replyOk, signedHeaders, tick } from "./fakes.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -887,6 +887,8 @@ function tiktokPlan(id = "t", more = {}) {
     poll: { until: { pointer: "/data/status", in: ["PUBLISH_COMPLETE"] }, failIf: { pointer: "/data/status", in: ["FAILED"] }, failDetail: "/data/fail_reason", attempts: 2, waitSeconds: 5, runs: more.runs ?? 30, runWaitSeconds: 60 },
   };
   const p = plan(id, [{ steps: [init, upload, status] }], {
+    // A version 3 plan (one PUT): a version 4 relay still runs it.
+    v: 3,
     media: [{ key: `posta/relay/${id}/0.mp4`, mime: "video/mp4", size: VIDEO_BYTES.length }],
     mediaBase: "https://relay.test",
     ...more.plan,
@@ -1145,4 +1147,371 @@ test("upload steps: only in version 3, after the step that opened them, before a
   old.v = 2;
   assert.equal((await call("/v1/hold", { plan: old })).json.result, "refused", "a version 2 plan has no upload steps");
   assert.equal((await call("/v1/hold", { plan: tiktokPlan("d") })).json.result, "held");
+});
+
+// ------------------------------------------ TikTok in chunks (version 4)
+//
+// A video over what one PUT may carry goes in chunks (providers/tiktok.rs
+// `relay_plan`): init declares video_size, chunk_size and
+// total_chunk_count; each chunk is one PUT of a range read from the bucket.
+// Chunk sizes here are tiny (the relay takes the numbers from the plan; the
+// core picks TikTok's sizes).
+
+/** A version 4 plan for a video of `size` bytes in chunks of `chunkSize`. */
+function chunkedPlan(id, size, chunkSize, more = {}) {
+  const p = tiktokPlan(id, more);
+  p.v = 4;
+  const count = Math.floor(size / chunkSize);
+  p.media = [{ key: `posta/relay/${id}/0.mp4`, mime: "video/mp4", size }];
+  p.segments[0].steps[0].request.body.value.source_info = { source: "FILE_UPLOAD", video_size: "{{media.0.size}}", chunk_size: chunkSize, total_chunk_count: count };
+  const up = p.segments[0].steps[1];
+  up.request.headers = [["Content-Range", "bytes {{chunk.first}}-{{chunk.last}}/{{media.0.size}}"]];
+  up.chunks = { size: chunkSize, count, withinSeconds: 3600 };
+  return p;
+}
+
+/** TikTok's upload_url as its media transfer guide describes it: chunks in
+ * order, 206 for a chunk taken, 201 once the last is in (then TikTok starts
+ * posting), 416 when Content-Range does not start where its progress is.
+ * `faults[n]` changes the n-th PUT (from 1): `{status}` or `{throw}`
+ * answered without taking the chunk; `{status, taken: true}` or
+ * `{throw, taken: true}` the chunk taken but the answer lost or bad;
+ * `{hang: true}` (with `taken` optionally) the instance stops mid-chunk.
+ * The status says PUBLISH_COMPLETE once all bytes are in, PROCESSING_UPLOAD
+ * before. */
+function tiktokChunks(total, { faults = {}, statuses = [], init } = {}) {
+  const taken = [];
+  const sent = [];
+  let have = 0;
+  let completions = 0;
+  let puts = 0;
+  const calls = platform({
+    "/v2/post/publish/video/init/": init ?? (() => ({ json: { data: { publish_id: "v_pub_file~1", upload_url: "https://up.test/upload/1?sig=abc" }, error: { code: "ok" } } })),
+    "/upload/1": async (req) => {
+      const f = faults[++puts];
+      const m = /^bytes (\d+)-(\d+)\/(\d+)$/.exec(req.headers["Content-Range"]);
+      const first = Number(m[1]);
+      sent.push({ range: req.headers["Content-Range"], streamed: typeof req.body?.getReader === "function" });
+      if (f && !f.taken) return f;
+      const bytes = new Uint8Array(await new Response(req.body).arrayBuffer());
+      if (completions || first !== have || Number(m[3]) !== total || bytes.length !== Number(m[2]) - first + 1) {
+        return f && f.hang ? f : { status: 416 };
+      }
+      taken.push(bytes);
+      have += bytes.length;
+      if (have === total) completions++;
+      return f ?? { status: have === total ? 201 : 206 };
+    },
+    "/v2/post/publish/status/fetch/": () => statuses.shift() ?? { json: { data: { status: have === total ? "PUBLISH_COMPLETE" : "PROCESSING_UPLOAD" }, error: { code: "ok" } } },
+  });
+  const count = (p) => calls.filter((c) => c.path === p).length;
+  return {
+    calls,
+    sent,
+    received: () => new Uint8Array(Buffer.concat(taken.map((b) => Buffer.from(b)))),
+    completions: () => completions,
+    inits: () => count("/v2/post/publish/video/init/"),
+    puts: () => count("/upload/1"),
+    checks: () => count("/v2/post/publish/status/fetch/"),
+  };
+}
+
+function chunkSetup(id, size) {
+  const bytes = bytesOf(size);
+  const bucket = new FakeBucket({ [`posta/relay/${id}/0.mp4`]: { bytes, type: "video/mp4" } });
+  return { bytes, bucket, ...setup({ MEDIA: bucket }) };
+}
+
+/** Runs a minute apart until the plan is final (at most `n` runs). */
+async function runUntilFinal(relay, call, id, n = 12) {
+  for (let i = 0; i < n; i++) {
+    const st = (await results(call)).states[id];
+    if (["done", "failed", "unknown", "late"].includes(st)) break;
+    await relay.run();
+    now += 61_000;
+  }
+  return (await results(call)).plans.find((p) => p.planId === id);
+}
+
+test("chunk ranges: floor(size / chunk) chunks, the remainder in the last one", () => {
+  // Exact multiple: equal chunks.
+  assert.deepEqual(chunkRanges(1000, 200, 5), [[0, 200], [200, 400], [400, 600], [600, 800], [800, 1000]]);
+  // A remainder smaller than a chunk is merged into the last chunk
+  // (TikTok's example: 50,000,123 bytes, 10,000,000 a chunk, 5 chunks).
+  assert.deepEqual(chunkRanges(1199, 200, 5).at(-1), [800, 1199]);
+  assert.deepEqual(chunkRanges(50_000_123, 10_000_000, 5).at(-1), [40_000_000, 50_000_123]);
+  // One chunk: the whole file.
+  assert.deepEqual(chunkRanges(4_194_304, 4_194_304, 1), [[0, 4_194_304]]);
+  // Numbers that do not agree are refused.
+  assert.equal(chunkRanges(1199, 200, 6), null);
+  assert.equal(chunkRanges(1000, 200, 4), null);
+  assert.equal(chunkRanges(100, 200, 1), null);
+  assert.equal(chunkRanges(1000, 0, 5), null);
+  assert.equal(chunkRanges(undefined, 200, 5), null);
+});
+
+test("TikTok in chunks: init declares them, each chunk one ranged PUT from the bucket, in order", async () => {
+  for (const [size, chunk] of [[1000, 200], [1199, 200], [1050, 200]]) {
+    const { call, relay, bucket, bytes } = chunkSetup("c", size);
+    const t = tiktokChunks(size);
+    assert.equal((await call("/v1/hold", { plan: chunkedPlan("c", size, chunk) })).json.result, "held");
+    now = T0;
+    await relay.run();
+    const init = JSON.parse(t.calls[0].body);
+    const count = Math.floor(size / chunk);
+    assert.deepEqual(init.source_info, { source: "FILE_UPLOAD", video_size: size, chunk_size: chunk, total_chunk_count: count });
+    const ranges = chunkRanges(size, chunk, count);
+    assert.deepEqual(t.sent.map((x) => x.range), ranges.map(([a, b]) => `bytes ${a}-${b - 1}/${size}`), `${size}/${chunk}`);
+    assert.ok(t.sent.every((x) => x.streamed), "each chunk is a stream from the bucket");
+    const reads = bucket.calls.filter((c) => c[0] === "get").map((c) => c[2]);
+    assert.deepEqual(reads, ranges.map(([a, b]) => ({ offset: a, length: b - a })), "only each chunk's bytes are read");
+    assert.deepEqual(t.received(), bytes);
+    assert.equal(t.completions(), 1);
+    const r = await results(call);
+    assert.equal(r.plans[0].state, "done");
+    assert.equal(r.plans[0].segments[0].release.id, "v_pub_file~1");
+    assert.equal(t.inits(), 1);
+  }
+});
+
+test("TikTok in chunks: a crash at every storage write resumes at the right chunk and never inits again", async () => {
+  const size = 1050;
+  // Crashes after a chunk was taken but before that was written: the chunk
+  // goes again, TikTok answers 416, and the next one follows.
+  let sentAgain = 0;
+  for (let n = 1; ; n++) {
+    const { call, relay, storage, restart, bytes } = chunkSetup("c", size);
+    const t = tiktokChunks(size);
+    await call("/v1/hold", { plan: chunkedPlan("c", size, 200) });
+    now = T0;
+    storage.failPutAfter = storage.puts + n;
+    let crashed = true;
+    await relay.run().then(
+      () => (crashed = false),
+      () => {},
+    );
+    storage.failPutAfter = null;
+    const p = await runUntilFinal(restart(), call, "c");
+    assert.ok(t.inits() <= 1, `one init at most (crash after ${n} writes)`);
+    if (p.state === "unknown") {
+      // Only a crash while init itself was out: nothing was uploaded.
+      assert.equal(t.puts(), 0, `crash after ${n} writes`);
+    } else {
+      assert.equal(p.state, "done", `crash after ${n} writes`);
+      assert.deepEqual(t.received(), bytes, `every byte once, in order (crash after ${n} writes)`);
+      assert.equal(t.completions(), 1);
+      if (t.puts() > 5) sentAgain++;
+    }
+    if (!crashed) break;
+  }
+  assert.ok(sentAgain > 0, "some crash fell between a chunk taken and its record");
+});
+
+test("TikTok in chunks: a crash mid-chunk sends that chunk again; if it had arrived, the next one goes", async () => {
+  for (const fault of [{ hang: true }, { hang: true, taken: true }]) {
+    const size = 1050;
+    const { call, relay, restart, bytes } = chunkSetup("c", size);
+    const t = tiktokChunks(size, { faults: { 3: fault } });
+    await call("/v1/hold", { plan: chunkedPlan("c", size, 200) });
+    now = T0;
+    relay.run(); // stops for good during the third chunk
+    await t.calls.arrived(4);
+    const p = await runUntilFinal(restart(), call, "c");
+    assert.equal(p.state, "done", JSON.stringify(fault));
+    assert.deepEqual(t.received(), bytes);
+    assert.equal(t.inits(), 1);
+    // The third chunk again (416 when it had arrived), then the rest.
+    const ranges = t.sent.map((x) => x.range);
+    assert.equal(ranges[3], ranges[2], "the chunk cut off is sent again");
+    assert.equal(ranges.length, 6);
+  }
+});
+
+test("TikTok in chunks: double cron tick at every storage operation: one init, each chunk once", async () => {
+  const size = 1050;
+  for (let n = 0; ; n++) {
+    const { call, relay, storage, bytes } = chunkSetup("c", size);
+    const t = tiktokChunks(size);
+    await call("/v1/hold", { plan: chunkedPlan("c", size, 200) });
+    now = T0;
+    const first = relay.run();
+    const { stopped, release } = pauseAt(storage, n, first);
+    const reached = await stopped;
+    const others = Promise.all([relay.run(), relay.alarm()]);
+    release();
+    await Promise.all([first, others]);
+    assert.equal(t.inits(), 1, `one init, stopped at operation ${n}`);
+    assert.equal(t.puts(), 5, `each chunk once, stopped at operation ${n}`);
+    assert.deepEqual(t.received(), bytes);
+    assert.equal((await results(call)).plans[0].state, "done");
+    if (!reached) break;
+  }
+});
+
+test("TikTok in chunks: a chunk answering 5xx, 429 or nothing goes again at a later run", async () => {
+  for (const fault of [{ status: 502 }, { status: 429 }, { throw: "connection reset" }, { status: 503, taken: true }, { throw: "reset", taken: true }]) {
+    const size = 1050;
+    const { call, relay, bytes } = chunkSetup("c", size);
+    const t = tiktokChunks(size, { faults: { 2: fault } });
+    await call("/v1/hold", { plan: chunkedPlan("c", size, 200) });
+    now = T0;
+    await relay.run();
+    assert.equal(t.puts(), 2, `waits for a later run (${JSON.stringify(fault)})`);
+    assert.equal((await results(call)).states.c, "waiting");
+    const p = await runUntilFinal(relay, call, "c");
+    assert.equal(p.state, "done", JSON.stringify(fault));
+    assert.deepEqual(t.received(), bytes, JSON.stringify(fault));
+    assert.equal(t.inits(), 1);
+    // A chunk that had arrived is answered 416 when sent again, never
+    // taken twice; the next one goes after it.
+    assert.equal(t.sent.length, 6);
+  }
+});
+
+test("TikTok in chunks: a middle chunk not taken after three sends fails the post; nothing was published", async () => {
+  const size = 1050;
+  const { call, relay } = chunkSetup("c", size);
+  const t = tiktokChunks(size, { faults: { 2: { status: 502 }, 3: { status: 502 }, 4: { status: 502 } } });
+  await call("/v1/hold", { plan: chunkedPlan("c", size, 200) });
+  now = T0;
+  const p = await runUntilFinal(relay, call, "c");
+  assert.equal(p.state, "failed");
+  assert.match(p.segments[0].error.message, /not taken after 3 tries.*nothing was published/);
+  assert.equal(t.puts(), 4);
+  assert.equal(t.checks(), 0, "no status: the final chunk never went");
+  assert.equal(t.completions(), 0);
+});
+
+test("TikTok in chunks: the final chunk unclear three times is settled by TikTok's status", async () => {
+  const size = 1050;
+  for (const taken of [true, false]) {
+    const { call, relay } = chunkSetup("c", size);
+    // Chunks 1-4, then the final chunk (5th PUT) three times.
+    const t = tiktokChunks(size, { faults: { 5: { status: 502, taken }, 6: { status: 502 }, 7: { status: 502 } } });
+    await call("/v1/hold", { plan: chunkedPlan("c", size, 200, { runs: 3 }) });
+    now = T0;
+    const p = await runUntilFinal(relay, call, "c");
+    assert.ok(t.checks() >= 1, "the status settles it");
+    // Taken: TikTok says it is posted. Not taken: TikTok keeps saying it
+    // is uploading; as far as the relay can tell the post may be live, so
+    // it is unknown, never sent again.
+    assert.equal(p.state, taken ? "done" : "unknown", `taken: ${taken}`);
+    assert.equal(t.inits(), 1);
+  }
+});
+
+test("TikTok in chunks: a chunk refused at its first send fails the post, and nothing more is sent", async () => {
+  for (const [status, why] of [[400, /refused \(HTTP 400\)/], [403, /expired/], [404, /no longer knows/], [416, /did not match/]]) {
+    const size = 1050;
+    const { call, relay } = chunkSetup("c", size);
+    const t = tiktokChunks(size, { faults: { 3: { status } } });
+    await call("/v1/hold", { plan: chunkedPlan("c", size, 200) });
+    now = T0;
+    const p = await runUntilFinal(relay, call, "c");
+    assert.equal(p.state, "failed", String(status));
+    assert.match(p.segments[0].error.message, why);
+    assert.match(p.segments[0].error.message, /nothing was published/);
+    assert.equal(t.puts(), 3);
+    assert.equal(t.checks(), 0);
+    assert.equal(t.inits(), 1);
+  }
+});
+
+test("TikTok in chunks: a 416 on the chunk after one sent again fails: TikTok's count is elsewhere", async () => {
+  const size = 1050;
+  const { call, relay } = chunkSetup("c", size);
+  // Chunk 2 unclear; sent again: 416; chunk 3 then also 416.
+  const t = tiktokChunks(size, { faults: { 2: { status: 502 }, 3: { status: 416 }, 4: { status: 416 } } });
+  await call("/v1/hold", { plan: chunkedPlan("c", size, 200) });
+  now = T0;
+  const p = await runUntilFinal(relay, call, "c");
+  assert.equal(p.state, "failed");
+  assert.match(p.segments[0].error.message, /nothing was published/);
+  assert.deepEqual(t.sent.map((x) => x.range), ["bytes 0-199/1050", "bytes 200-399/1050", "bytes 200-399/1050", "bytes 400-599/1050"]);
+  assert.equal(t.checks(), 0);
+});
+
+test("TikTok in chunks: no chunk starts once the upload address may have run out", async () => {
+  {
+    // A middle chunk waiting to go again when the hour is nearly over:
+    // nothing more is sent; nothing was published.
+    const size = 1050;
+    const { call, relay } = chunkSetup("c", size);
+    const t = tiktokChunks(size, { faults: { 2: { status: 503 } } });
+    await call("/v1/hold", { plan: chunkedPlan("c", size, 200) });
+    now = T0;
+    await relay.run();
+    now = T0 + 3600_000 - 299_000;
+    await relay.run();
+    const p = (await results(call)).plans[0];
+    assert.equal(p.state, "failed");
+    assert.match(p.segments[0].error.message, /upload address ran out \(it lasts 60 minutes\).*nothing was published/);
+    assert.equal(t.puts(), 2);
+    assert.equal(t.checks(), 0);
+  }
+  {
+    // The final chunk went out and its answer was lost: past the hour it
+    // is not sent again; TikTok's status settles it.
+    const size = 1050;
+    const { call, relay } = chunkSetup("c", size);
+    const t = tiktokChunks(size, { faults: { 5: { throw: "reset", taken: true } } });
+    await call("/v1/hold", { plan: chunkedPlan("c", size, 200) });
+    now = T0;
+    await relay.run();
+    now = T0 + 3600_000;
+    await relay.run();
+    assert.equal(t.puts(), 5);
+    assert.equal((await results(call)).plans[0].state, "done", "TikTok had it all");
+  }
+});
+
+test("TikTok in chunks: a run sends what its budget and byte limit allow; the next goes on at once", async () => {
+  {
+    // 25 chunks need 50 subrequests: more than one run's budget.
+    const size = 2500;
+    const { call, relay, storage, bytes } = chunkSetup("c", size);
+    const t = tiktokChunks(size);
+    await call("/v1/hold", { plan: chunkedPlan("c", size, 100) });
+    now = T0;
+    await relay.run();
+    assert.ok(t.puts() < 25 && t.puts() > 10, String(t.puts()));
+    assert.equal((await results(call)).states.c, "waiting");
+    assert.ok(storage.alarm <= now + 1000, "the alarm comes back at once");
+    const p = await runUntilFinal(relay, call, "c");
+    assert.equal(p.state, "done");
+    assert.deepEqual(t.received(), bytes);
+    assert.equal(t.inits(), 1);
+  }
+  {
+    // Bytes: a run stops before a chunk that would take it past
+    // RUN_UPLOAD_BYTES (at least one chunk goes in every run).
+    const chunk = 20_000_000;
+    const size = RUN_UPLOAD_BYTES + 6_000_000; // 3 chunks, the last 30 MB
+    const { call, relay } = chunkSetup("c", size);
+    const t = tiktokChunks(size);
+    await call("/v1/hold", { plan: chunkedPlan("c", size, chunk) });
+    now = T0;
+    await relay.run();
+    assert.equal(t.puts(), 2, "40 MB in the first run; the last 30 MB would pass the limit");
+    await relay.run();
+    assert.equal(t.puts(), 3);
+    assert.equal((await results(call)).plans[0].state, "done");
+  }
+});
+
+test("chunked uploads: only in version 4, with chunks that match the file and the time the address lasts", async () => {
+  const { call } = chunkSetup("a", 1050);
+  const old = chunkedPlan("a", 1050, 200);
+  old.v = 3;
+  assert.match((await call("/v1/hold", { plan: old })).json.reason, /version 4/);
+  const wrong = chunkedPlan("b", 1050, 200);
+  wrong.segments[0].steps[1].chunks.count = 6;
+  assert.match((await call("/v1/hold", { plan: wrong })).json.reason, /do not match the file/);
+  const noTime = chunkedPlan("d", 1050, 200);
+  delete noTime.segments[0].steps[1].chunks.withinSeconds;
+  assert.match((await call("/v1/hold", { plan: noTime })).json.reason, /time its address lasts/);
+  const noSize = chunkedPlan("e", 1050, 200);
+  delete noSize.media[0].size;
+  assert.match((await call("/v1/hold", { plan: noSize })).json.reason, /do not match the file/);
+  assert.equal((await call("/v1/hold", { plan: chunkedPlan("f", 1050, 200) })).json.result, "held");
 });

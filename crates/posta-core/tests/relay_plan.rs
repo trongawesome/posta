@@ -472,7 +472,7 @@ fn tiktok_video(settings: Value, size: u64) -> RelayPost {
 
 #[test]
 fn tiktok_video_inits_once_uploads_from_the_bucket_then_polls_under_a_lease() {
-    use posta_core::providers::tiktok::{RELAY_MAX_VIDEO, TikTok};
+    use posta_core::providers::tiktok::{RELAY_MAX_VIDEO, RELAY_SINGLE_PUT, TikTok};
     let tk = TikTok::with_base(
         HttpClient::default(),
         "https://tt.test",
@@ -583,15 +583,73 @@ fn tiktok_video_inits_once_uploads_from_the_bucket_then_polls_under_a_lease() {
         [json!("SEND_TO_USER_INBOX")]
     );
 
-    // Exactly 64 MB goes; one byte more stays here, with the reason.
-    let ok = tk.relay_plan(&input(
-        vec![tiktok_video(
-            json!({"privacy_level": "SELF_ONLY"}),
-            RELAY_MAX_VIDEO,
-        )],
-        &s,
-    ));
-    assert!(ok.is_ok());
+    // Exactly 64,000,000 bytes goes in one PUT (version 3, so a version 3
+    // relay still sends it); above that in chunks (version 4).
+    let one = |size: u64| {
+        let parts = tk
+            .relay_plan(&input(
+                vec![tiktok_video(json!({"privacy_level": "SELF_ONLY"}), size)],
+                &s,
+            ))
+            .unwrap();
+        let mut plan = full(parts);
+        plan.media[0].size = Some(size);
+        plan
+    };
+    let plan = one(RELAY_SINGLE_PUT);
+    check(&plan).unwrap();
+    assert_eq!(plan.v, PLAN_VERSION_UPLOAD);
+    assert_eq!(plan.segments[0].steps[1].chunks, None);
+    for size in [RELAY_SINGLE_PUT + 1, 104_857_601, RELAY_MAX_VIDEO] {
+        let plan = one(size);
+        check(&plan).unwrap();
+        assert_eq!(
+            plan.v, PLAN_VERSION_CHUNKS,
+            "only a relay of version 4 reads it"
+        );
+        let steps = &plan.segments[0].steps;
+        let c = steps[1].chunks.as_ref().unwrap();
+        // TikTok's rules, in either reading of "MB": each chunk at least
+        // 5 MB and at most 64 MB, the last (with the rest) at most 128 MB,
+        // floor(size / chunk) chunks, 1,000 at most, more than one above
+        // 64 MB; all within the upload address's hour.
+        assert!(c.size >= 5 * 1024 * 1024 && c.size <= 64_000_000, "{c:?}");
+        assert_eq!(c.count, size / c.size);
+        assert!(c.count >= 2 && c.count <= 1000, "{c:?}");
+        assert!(size - (c.count - 1) * c.size <= 128_000_000);
+        assert_eq!(c.within_seconds, 3600);
+        let Body::Json { value } = &steps[0].request.body else {
+            panic!()
+        };
+        assert_eq!(
+            value["source_info"],
+            json!({"source": "FILE_UPLOAD", "video_size": "{{media.0.size}}",
+                   "chunk_size": c.size, "total_chunk_count": c.count})
+        );
+        assert_eq!(
+            steps[1].request.headers,
+            [(
+                "Content-Range".to_string(),
+                "bytes {{chunk.first}}-{{chunk.last}}/{{media.0.size}}".to_string()
+            )]
+        );
+        assert_eq!(steps[1].request.body, Body::Media { index: 0 });
+        assert_eq!(steps[1].effect, StepEffect::Upload);
+        assert!(steps[2].poll.is_some(), "the status settles an unclear end");
+    }
+    // The plan is checked against its file before it leaves.
+    let mut plan = one(RELAY_SINGLE_PUT + 1);
+    plan.media[0].size = Some(RELAY_SINGLE_PUT * 2);
+    assert!(check(&plan).unwrap_err().contains("do not match"));
+    plan.media[0].size = None;
+    assert!(check(&plan).is_err(), "a chunked file needs its size");
+    let mut plan = one(RELAY_SINGLE_PUT);
+    plan.segments[0].steps[1].request.headers[0].1 =
+        "bytes {{chunk.first}}-{{chunk.last}}/{{media.0.size}}".into();
+    plan.v = needed_version(&plan);
+    assert!(check(&plan).unwrap_err().contains("not sent in chunks"));
+
+    // Up to 1 GB goes; one byte more stays here, with the reason.
     let e = tk
         .relay_plan(&input(
             vec![tiktok_video(
@@ -605,7 +663,7 @@ fn tiktok_video_inits_once_uploads_from_the_bucket_then_polls_under_a_lease() {
         posta_core::messages::recognise(&e).unwrap().code,
         "relay_media_too_big"
     );
-    assert!(e.contains("TikTok") && e.contains("64 MB"), "{e}");
+    assert!(e.contains("TikTok") && e.contains("1 GB"), "{e}");
 }
 
 #[test]

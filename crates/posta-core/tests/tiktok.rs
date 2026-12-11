@@ -50,6 +50,8 @@ struct St {
     status_queue: VecDeque<(u16, Value)>,
     /// Status answers for the next chunk PUTs, before the normal one.
     upload_queue: VecDeque<u16>,
+    /// Bytes taken per upload address, in order.
+    received: HashMap<String, Vec<u8>>,
     creator: Value,
     /// creator_info answers HTTP 200 with this error code.
     creator_error: Option<String>,
@@ -114,6 +116,7 @@ impl Fake {
             init_queue: VecDeque::new(),
             status_queue: VecDeque::new(),
             upload_queue: VecDeque::new(),
+            received: HashMap::new(),
             creator: json!({
                 "creator_avatar_url": "https://p16.example/avatar.jpg",
                 "creator_username": USERNAME,
@@ -262,18 +265,30 @@ impl Fake {
             .mount(&server)
             .await;
 
-        // The upload_url (media transfer guide: 206 until the last chunk, then 201).
+        // The upload_url (media transfer guide: chunks in order, 206 until
+        // the last chunk, then 201; 416 when Content-Range does not start
+        // where the upload stands).
         let s = st.clone();
         Mock::given(method("PUT"))
             .and(path_regex(r"^/upload/\d+$"))
             .respond_with(move |req: &Request| {
-                if let Some(code) = s.lock().unwrap().upload_queue.pop_front() {
+                let mut s = s.lock().unwrap();
+                if let Some(code) = s.upload_queue.pop_front() {
                     return ResponseTemplate::new(code);
                 }
                 let range = header(req, "content-range");
                 let (span, total) = range.trim_start_matches("bytes ").split_once('/').unwrap();
-                let end: u64 = span.split_once('-').unwrap().1.parse().unwrap();
+                let (first, end) = span.split_once('-').unwrap();
+                let (first, end): (u64, u64) = (first.parse().unwrap(), end.parse().unwrap());
                 let total: u64 = total.parse().unwrap();
+                let got = s.received.entry(req.url.path().to_string()).or_default();
+                if first != got.len() as u64
+                    || got.len() as u64 == total
+                    || req.body.len() as u64 != end - first + 1
+                {
+                    return ResponseTemplate::new(416);
+                }
+                got.extend_from_slice(&req.body);
                 ResponseTemplate::new(if end + 1 == total { 201 } else { 206 })
             })
             .mount(&server)
@@ -1633,6 +1648,118 @@ async fn a_video_goes_out_from_the_real_relay_while_the_computer_is_off() {
         t.post(&p.id).await.release_url.as_deref(),
         Some(format!("https://www.tiktok.com/@{USERNAME}/video/{POST_ID}").as_str())
     );
+    assert_eq!(
+        t.fake.requests("/v2/post/publish/video/init/").await.len(),
+        1,
+        "never sent again here"
+    );
+}
+
+/// End to end with the real relay Worker, a video in chunks (version 4):
+/// chunk sizes made small for the test (`with_chunk_limits`; the relay
+/// takes the numbers from the plan), so a 3,000-byte file goes as seven
+/// chunks, the last carrying the remainder. A relay of version 3 keeps it
+/// here; the current one inits once, sends each chunk once in order as a
+/// range of the bucket object, and the result comes home. Skipped, with a
+/// note, without Node 18 or later.
+#[tokio::test]
+async fn a_video_in_chunks_goes_out_from_the_real_relay_while_the_computer_is_off() {
+    use base64::Engine;
+    use common::worker::{
+        WorkerBucket, bucket_keys, control, node_ok, r2_bucket, start, worker_time,
+    };
+    if !node_ok() {
+        eprintln!("note: Node 18 or later is not installed; the relay end-to-end test is skipped");
+        return;
+    }
+    let b64 = |b: &[u8]| base64::engine::general_purpose::STANDARD.encode(b);
+    let (auth, data) = (b64(&[21u8; 32]), b64(&[22u8; 32]));
+    let w = start(&auth, &data);
+    let t = T::with(|p| p.with_chunk_limits(1000, 400)).await;
+    let ch = t.connect().await;
+    t.posta.set_media_bucket(r2_bucket()).await.unwrap();
+    t.posta
+        .set_media_host(Some(Arc::new(WorkerBucket { url: w.url.clone() })));
+    t.posta.relay_attach(&w.url, &auth, &data).await.unwrap();
+    worker_time(&w, t0()).await;
+
+    let file = mp4(t.dir.path(), "long.mp4", 3000);
+    let bytes = std::fs::read(&file).unwrap();
+    let m = t.media(file).await;
+    let at = t0() + D::hours(1);
+    let mut np = t.new_post(
+        &ch.id,
+        "in chunks",
+        vec![m],
+        json!({"privacy_level": "SELF_ONLY", "content_posting_method": "DIRECT_POST"}),
+    );
+    np.mode = PostMode::Schedule;
+    np.publish_at = Some(at);
+    let p = t.posta.create_post(np).await.unwrap().remove(0);
+
+    // A relay of version 3 sends one PUT only: the post stays here and says
+    // the relay needs an update.
+    t.posta
+        .relay_record_old_deploy_for_tests(Some("posta-media"), 3)
+        .unwrap();
+    let (from, why) = t.posta.relay_route(&p.id).await.unwrap();
+    assert_eq!(from, SendFrom::ThisComputer);
+    assert_eq!(
+        messages::recognise(&why.unwrap()).unwrap().code,
+        "relay_media_needs_update"
+    );
+    t.posta
+        .relay_record_deploy_for_tests(Some("posta-media"))
+        .unwrap();
+    assert_eq!(t.posta.relay_route(&p.id).await.unwrap().1, None);
+    let r = t.posta.relay_sync().await.unwrap();
+    assert_eq!(r.handed, 1, "{r:?}");
+    assert_eq!(bucket_keys(&w).await.len(), 1);
+
+    // The computer is off. At its time, two cron runs at once.
+    t.clock.set(at + D::seconds(30));
+    worker_time(&w, at + D::seconds(30)).await;
+    control(&w, "/__run", json!({})).await;
+    control(&w, "/__run", json!({})).await;
+    let init = t.fake.requests("/v2/post/publish/video/init/").await;
+    assert_eq!(init.len(), 1, "one init");
+    assert_eq!(
+        body(&init[0])["source_info"],
+        json!({"source": "FILE_UPLOAD", "video_size": 3000, "chunk_size": 400, "total_chunk_count": 7})
+    );
+    let up = t.fake.requests("/upload/*").await;
+    let ranges: Vec<String> = up.iter().map(|r| header(r, "content-range")).collect();
+    assert_eq!(
+        ranges,
+        [
+            "bytes 0-399/3000",
+            "bytes 400-799/3000",
+            "bytes 800-1199/3000",
+            "bytes 1200-1599/3000",
+            "bytes 1600-1999/3000",
+            "bytes 2000-2399/3000",
+            "bytes 2400-2999/3000",
+        ],
+        "each chunk once, in order; the last carries the remainder"
+    );
+    assert!(up.iter().all(|r| r.method.as_str() == "PUT"));
+    assert!(up.iter().all(|r| header(r, "content-type") == "video/mp4"));
+    let sent: Vec<u8> = up.iter().flat_map(|r| r.body.clone()).collect();
+    assert_eq!(sent, bytes);
+    assert_eq!(
+        t.fake.st.lock().unwrap().received.values().next().unwrap(),
+        &bytes,
+        "TikTok has the whole file"
+    );
+    assert!(
+        bucket_keys(&w).await.is_empty(),
+        "the relay deleted the video"
+    );
+
+    // The computer is back: the result comes home.
+    let r = t.posta.relay_sync().await.unwrap();
+    assert_eq!(r.results, 1, "{r:?}");
+    assert_eq!(t.post(&p.id).await.status, PostStatus::Published);
     assert_eq!(
         t.fake.requests("/v2/post/publish/video/init/").await.len(),
         1,
