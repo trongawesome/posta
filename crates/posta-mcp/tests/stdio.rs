@@ -377,6 +377,7 @@ async fn every_tool_over_stdio() {
             "list_workspaces",
             "mark_post_not_sent",
             "relay_check",
+            "relay_forget",
             "relay_remove",
             "relay_setup_guide",
             "relay_status",
@@ -1778,5 +1779,8 @@ async fn relay_tools() {
     assert!(err.contains("relay is set up"), "{err}");
     let (why, _) = c.refused("relay_remove", json!({})).await;
     assert!(why.contains("deletes the relay"), "{why}");
+    let (why, _) = c.refused("relay_forget", json!({})).await;
+    assert!(why.contains("WITHOUT the relay confirming"), "{why}");
+    assert!(why.contains("go out twice"), "{why}");
     c.stop().await;
 }

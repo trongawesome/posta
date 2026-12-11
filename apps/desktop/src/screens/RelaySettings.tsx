@@ -150,9 +150,12 @@ function useBucket(): { bucket: string | null } {
 
 function RelayRunning({ status, onStatus }: { status: RelayStatus; onStatus: (s: RelayStatus) => void }) {
   const toast = useToast();
-  const [busy, setBusy] = useState<"check" | "update" | "remove" | null>(null);
+  const [busy, setBusy] = useState<"check" | "update" | "remove" | "forget" | null>(null);
   const [note, setNote] = useState<{ ok: boolean; message: string } | null>(null);
   const [confirmRemove, setConfirmRemove] = useState(false);
+  // "Forget this relay" is offered only once removing it the normal way failed.
+  const [removeFailed, setRemoveFailed] = useState(false);
+  const [confirmForget, setConfirmForget] = useState(false);
 
   const run = async (what: "check" | "update" | "remove") => {
     setBusy(what);
@@ -171,6 +174,24 @@ function RelayRunning({ status, onStatus }: { status: RelayStatus; onStatus: (s:
         onStatus(await api.relayStatus());
         toast(t("relay.removedToast"));
       }
+    } catch (e) {
+      if (what === "remove") setRemoveFailed(true);
+      setNote({ ok: false, message: errorText(e) });
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const forget = async () => {
+    setBusy("forget");
+    setNote(null);
+    try {
+      const f = await api.relayForget();
+      setConfirmForget(false);
+      onStatus(await api.relayStatus());
+      if (f.removed) toast(t("relay.forgetRemoved"));
+      else toast(t("relay.forgetDone", { scheduled: formatNumber(f.scheduled), review: formatNumber(f.needsReview) }));
+      if (!f.removed && !f.workerDeleted) setNote({ ok: false, message: t("relay.forgetWorkerLeft") });
     } catch (e) {
       setNote({ ok: false, message: errorText(e) });
     } finally {
@@ -234,6 +255,26 @@ function RelayRunning({ status, onStatus }: { status: RelayStatus; onStatus: (s:
           <p className="text-[12px] text-ink" role="status">
             {t("relay.removeExplains")}
           </p>
+        )}
+        {removeFailed && (
+          <div className="mt-2 flex flex-col gap-2">
+            <p className="text-[12px] text-muted">{t("relay.forgetOffer")}</p>
+            <div className="flex items-center gap-2">
+              <Button variant={confirmForget ? "danger" : "ghost"} busy={busy === "forget"} onClick={() => (confirmForget ? void forget() : setConfirmForget(true))}>
+                {confirmForget ? t("relay.forgetConfirm") : t("relay.forget")}
+              </Button>
+              {confirmForget && (
+                <Button variant="ghost" onClick={() => setConfirmForget(false)}>
+                  {t("relay.keep")}
+                </Button>
+              )}
+            </div>
+            {confirmForget && (
+              <p className="text-[12px] text-ink" role="status">
+                {t("relay.forgetExplains")}
+              </p>
+            )}
+          </div>
         )}
       </div>
     </div>

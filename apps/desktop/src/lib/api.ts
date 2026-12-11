@@ -40,6 +40,7 @@ import type {
   PostStatus,
   PlatformPostList,
   RelayCheck,
+  RelayForget,
   RelayRoute,
   RelaySetupGuide,
   RelayStatus,
@@ -280,6 +281,8 @@ export const relayUpdate = (): Promise<RelayStatus> => call("relay_update");
 export const relayCheck = (): Promise<RelayCheck> => call("relay_check");
 /** Takes every post back, then deletes the relay and its storage. */
 export const relayRemove = (): Promise<void> => call("relay_remove");
+/** "Forget this relay": everything comes back without the relay confirming. */
+export const relayForget = (): Promise<RelayForget> => call("relay_forget");
 /** "Use the relay when possible". */
 export const setRelayAuto = (on: boolean): Promise<void> => call("set_relay_auto", { on });
 /** Where a saved post is sent from and why. */

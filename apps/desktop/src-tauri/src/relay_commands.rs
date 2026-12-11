@@ -3,7 +3,7 @@
 //! the work in [`ops`]. The Cloudflare token goes from the form to the core,
 //! which keeps it in the OS keychain; no command returns it.
 
-use posta_core::relay::{RelayCheck, RelayStatus, SetupGuide};
+use posta_core::relay::{RelayCheck, RelayForget, RelayStatus, SetupGuide};
 use posta_core::{Posta, SendFrom};
 use serde::{Deserialize, Serialize};
 use tauri::State;
@@ -62,6 +62,10 @@ pub mod ops {
         p.relay_remove().await.map_err(message)
     }
 
+    pub async fn relay_forget(p: &Posta) -> CmdResult<RelayForget> {
+        p.relay_forget().await.map_err(message)
+    }
+
     pub async fn set_relay_auto(p: &Posta, a: RelayAutoArgs) -> CmdResult<()> {
         p.set_relay_auto(a.on).await.map_err(message)
     }
@@ -108,6 +112,13 @@ pub async fn relay_check(posta: State<'_, Posta>, args: NoArgs) -> CmdResult<Rel
 pub async fn relay_remove(posta: State<'_, Posta>, args: NoArgs) -> CmdResult<()> {
     let _ = args;
     ops::relay_remove(&posta).await
+}
+
+/// "Forget this relay": the app asks first (Settings → Computer off).
+#[tauri::command]
+pub async fn relay_forget(posta: State<'_, Posta>, args: NoArgs) -> CmdResult<RelayForget> {
+    let _ = args;
+    ops::relay_forget(&posta).await
 }
 
 #[tauri::command]

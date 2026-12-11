@@ -1202,3 +1202,67 @@ async fn an_unconfirmed_hand_over_answers_nowhere_and_changes_wait_for_the_relay
     // Turning the channel off needs the relay to give it back first.
     assert!(e.posta.set_channel_disabled(&ch.id, true).await.is_err());
 }
+
+/// "Forget this relay" while a channel's replies are at a relay that can't
+/// be reached: this computer answers again, without the relay confirming,
+/// primed again (comments made meanwhile, which the relay may have
+/// answered, are never answered here); new comments are answered once; the
+/// rules can change and the channel can be turned off again.
+#[tokio::test]
+async fn forgetting_the_relay_gives_the_channel_back_primed_again() {
+    let e = Env::new().await;
+    let ch = e.instagram().await;
+    e.fake.post("m1", e.now() - Duration::days(1));
+    let rule = e.rule(&ch, &["price"], "Sent you the price!").await;
+    e.run_and_wait().await;
+    let gone = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", gone.local_addr().unwrap());
+    drop(gone);
+    use base64::Engine;
+    let k = base64::engine::general_purpose::STANDARD.encode([1u8; 32]);
+    e.posta.relay_attach(&url, &k, &k).await.unwrap();
+    e.posta
+        .relay_set_deployed_version(relay::RELAY_VERSION)
+        .unwrap();
+    let r = e.posta.set_reply_relay(&ch.id, true).await.unwrap();
+    assert_eq!(r.answerer, "handing", "{r:?}");
+    // Made while the relay may have been answering.
+    e.fake.comment("m1", "c-meanwhile", "ann", "price", e.now());
+
+    let f = e.posta.relay_forget().await.unwrap();
+    assert!(!f.removed);
+    assert_eq!(f.reply_channels, 1, "{f:?}");
+    let r = e.posta.reply_relay(&ch.id).await.unwrap();
+    assert_eq!((r.answerer.as_str(), r.wanted), ("desktop", false));
+    assert!(!e.posta.relay_status().await.unwrap().set_up);
+
+    // The first check here marks what exists seen and answers none of it.
+    e.advance_min(CHECK_EVERY);
+    e.run().await;
+    assert!(e.fake.reply_posts().is_empty());
+    // A new comment is answered, once.
+    e.fake.comment("m1", "c-new", "bob", "price?", e.now());
+    for _ in 0..2 {
+        e.advance_min(CHECK_EVERY);
+        e.run().await;
+    }
+    let paths: Vec<String> = e
+        .fake
+        .reply_posts()
+        .iter()
+        .map(|p| p.path.clone())
+        .collect();
+    assert_eq!(paths, ["/v27.0/c-new/replies"]);
+    // Rules change here again; the channel can be turned off.
+    e.posta
+        .save_reply_rule(ReplyRuleInput {
+            id: Some(rule.id.clone()),
+            channel_id: ch.id.clone(),
+            keywords: vec!["cost".into()],
+            reply: "x".into(),
+            enabled: Some(true),
+        })
+        .await
+        .unwrap();
+    e.posta.set_channel_disabled(&ch.id, true).await.unwrap();
+}

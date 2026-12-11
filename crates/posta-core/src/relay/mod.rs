@@ -7,7 +7,7 @@ pub mod plan;
 pub mod replies;
 pub mod sync;
 
-pub use cloudflare::{RelayCheck, RelayStatus, SetupGuide, setup_guide, token_url};
+pub use cloudflare::{RelayCheck, RelayForget, RelayStatus, SetupGuide, setup_guide, token_url};
 pub use replies::ReplyRelay;
 pub use sync::SyncReport;
 

@@ -149,6 +149,28 @@ pub struct RelayCheck {
     pub status: RelayStatus,
 }
 
+/// What "Forget this relay" did (`relay_forget`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RelayForget {
+    /// The relay answered and was removed the normal way: nothing forced.
+    pub removed: bool,
+    /// Why the normal removal did not work, when it was tried.
+    pub problem: Option<String>,
+    /// The Worker was deleted from the Cloudflare account, so it sends
+    /// nothing more. When false it may still be running.
+    pub worker_deleted: bool,
+    /// Posts back here as scheduled (their time is more than an hour away).
+    pub scheduled: usize,
+    /// Posts back here needing review (their time had passed or was within
+    /// the hour: the relay may have sent them).
+    pub needs_review: usize,
+    /// Channels whose comment replies this computer answers again.
+    pub reply_channels: usize,
+    /// Replies the relay had and never reported finished: unknown.
+    pub replies_unknown: usize,
+}
+
 struct Cf {
     http: reqwest::Client,
     api: String,
@@ -610,6 +632,11 @@ impl Posta {
         cf.delete(&account).await?;
         self.inner.secrets.delete(RELAY_KEY)?;
         self.inner.secrets.delete(CF_KEY)?;
+        self.relay_clear_settings()
+    }
+
+    /// Forgets the relay's settings once it is gone (removed or forgotten).
+    fn relay_clear_settings(&self) -> Result<()> {
         self.db(|c| {
             let tx = db::write_tx(c)?;
             for k in [
@@ -630,6 +657,68 @@ impl Posta {
         })?;
         self.changed();
         Ok(())
+    }
+
+    /// "Forget this relay": the way out when the relay can't be reached
+    /// (the Worker deleted in Cloudflare's dashboard, the key revoked, the
+    /// account lost) or the person insists. The normal removal is tried
+    /// first; when it works nothing is forced. Otherwise Posta deletes the
+    /// Worker if Cloudflare still lets it (so it can't send what it holds),
+    /// stops talking to the relay, and takes every held post and reply
+    /// channel back **without the relay confirming**
+    /// ([`Posta::relay_force_back`]: a post whose time has passed or comes
+    /// within the hour needs review, a later one is scheduled here again;
+    /// if the relay is in fact still running, it may still send what it
+    /// holds, and a post could go out twice).
+    pub async fn relay_forget(&self) -> Result<RelayForget> {
+        let mut out = RelayForget::default();
+        if self.relay_endpoint().is_some() && self.relay_cf().is_ok() {
+            match self.relay_remove().await {
+                Ok(()) => {
+                    out.removed = true;
+                    out.worker_deleted = true;
+                    return Ok(out);
+                }
+                Err(e) => out.problem = Some(e.to_string()),
+            }
+        }
+        if let Ok((cf, account)) = self.relay_cf()
+            && !account.is_empty()
+        {
+            match cf.delete(&account).await {
+                Ok(()) => out.worker_deleted = true,
+                Err(e) => tracing::warn!("forgetting the relay: the Worker was not deleted: {e}"),
+            }
+        }
+        let forced = {
+            let _relay = self.relay_locks().await;
+            // From here on Posta does not talk to the relay.
+            self.inner.secrets.delete(RELAY_KEY)?;
+            self.inner.secrets.delete(CF_KEY)?;
+            let forced = self.relay_force_back()?;
+            self.relay_clear_settings()?;
+            forced
+        };
+        // The relay's copies of the files (best effort; a relay still
+        // running then can't send them either).
+        let ids: Vec<String> = forced
+            .scheduled
+            .iter()
+            .chain(&forced.needs_review)
+            .cloned()
+            .collect();
+        self.relay_drop_media(&ids).await;
+        out.scheduled = forced.scheduled.len();
+        out.needs_review = forced.needs_review.len();
+        out.reply_channels = forced.reply_channels.len();
+        out.replies_unknown = forced.replies_unknown;
+        tracing::warn!(
+            "relay forgotten: {} post(s) scheduled here again, {} need review, {} reply channel(s) back",
+            out.scheduled,
+            out.needs_review,
+            out.reply_channels
+        );
+        Ok(out)
     }
 
     /// The relay as Posta last saw it (no network).

@@ -268,6 +268,7 @@ pub fn run() {
             relay_commands::relay_update,
             relay_commands::relay_check,
             relay_commands::relay_remove,
+            relay_commands::relay_forget,
             relay_commands::set_relay_auto,
             relay_commands::relay_route,
             calendar_commands::move_post,

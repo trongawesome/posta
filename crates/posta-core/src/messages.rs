@@ -797,6 +797,9 @@ messages! {
     CloudflareManyAccounts { names: String } = "cloudflare_many_accounts" => "this token can use several Cloudflare accounts; choose one: {names}";
     CloudflareFailed { detail: Detail } = "cloudflare_failed" => "Cloudflare refused a step of the setup ({detail})";
     RelayStillRunning { count: usize } = "relay_still_running" => "{count} posts are being sent by your relay right now. Try removing it again in a few minutes";
+    RelayForgotten = "relay_forgotten" => "your relay held it and was forgotten before it reported back; if that relay is still running, it may have sent it or may still send it";
+    RelayForgottenBack = "relay_forgotten_back" => "your relay was forgotten, so this post is sent from this computer; if that relay is still running somewhere, it may send it too";
+    RelayForgottenReply = "relay_forgotten_reply" => "your relay was forgotten before it reported this reply";
     // ------------------------------------------------------------ browser sign-in (connect.rs)
     SignInCancelled = "sign_in_cancelled" => "the sign-in was cancelled";
     SignInTimedOut = "sign_in_timed_out" => "the sign-in timed out. Start again, or paste the address the browser ended on";

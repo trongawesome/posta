@@ -37,6 +37,15 @@ pub enum RelayCmd {
         #[arg(long)]
         yes: bool,
     },
+    /// When the relay can't be reached (deleted in Cloudflare, key revoked,
+    /// account lost): stop using it and take every post and reply channel
+    /// back here without it confirming. Tries the normal removal first.
+    Forget {
+        /// Required: if the relay is still running it may still send what
+        /// it holds, so a post could go out twice.
+        #[arg(long)]
+        yes: bool,
+    },
     /// "Use the relay when possible": on or off.
     Auto {
         #[arg(value_parser = ["on", "off"])]
@@ -45,6 +54,9 @@ pub enum RelayCmd {
     /// Where a post is sent from, and why.
     Route { post_id: String },
 }
+
+/// What forgetting means, said before it is done.
+pub const FORGET_EXPLAINS: &str = "Forgetting stops Posta from talking to the relay and takes every post and comment-reply channel it holds back to this computer WITHOUT the relay confirming. If the relay is in fact still running, it may still send what it holds, and a post could go out twice. Posts whose time has passed or is within the next hour come back as needing review; later ones are scheduled here again. Posta tries the normal removal first and deletes the relay from Cloudflare if it still can.";
 
 fn status_lines(s: &RelayStatus) -> String {
     if !s.set_up {
@@ -176,9 +188,40 @@ pub async fn run(posta: &Posta, out: &Out, cmd: RelayCmd) -> Result<()> {
                     "this takes back every post the relay holds and deletes the relay from your Cloudflare account; run again with --yes"
                 );
             }
-            posta.relay_remove().await?;
+            if let Err(e) = posta.relay_remove().await {
+                bail!(
+                    "{e}\nIf the relay can't be reached any more (deleted in Cloudflare, key revoked, account lost), `posta relay forget --yes` takes everything back without it; read `posta relay forget` first."
+                );
+            }
             out.print(&serde_json::json!({"removed": true}), || {
                 "Your relay is removed. Its posts are sent from this computer again.".into()
+            })
+        }
+        RelayCmd::Forget { yes } => {
+            if !yes {
+                bail!("{FORGET_EXPLAINS} Run again with --yes");
+            }
+            let f = posta.relay_forget().await?;
+            out.print(&f, || {
+                if f.removed {
+                    return "Your relay answered and was removed the normal way. Its posts are sent from this computer again.".into();
+                }
+                let mut l = vec![format!(
+                    "Posta forgot your relay. {} post(s) are scheduled on this computer again; {} need review (their time had passed or was within the hour: check the account before sending them).",
+                    f.scheduled, f.needs_review
+                )];
+                if f.reply_channels > 0 {
+                    l.push(format!(
+                        "{} channel(s) answer comments from this computer again, starting with new comments only.",
+                        f.reply_channels
+                    ));
+                }
+                l.push(if f.worker_deleted {
+                    "The relay was deleted from your Cloudflare account.".into()
+                } else {
+                    "Posta could not delete the relay from your Cloudflare account. If it still runs there, delete the Worker posta-relay in Cloudflare's dashboard: it may still send what it held.".into()
+                });
+                l.join("\n")
             })
         }
         RelayCmd::Auto { state } => {

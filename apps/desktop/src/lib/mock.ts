@@ -48,6 +48,7 @@ import type {
   PostStatus,
   ProviderInfo,
   RelayCheck,
+  RelayForget,
   RelayRoute,
   RelaySetupGuide,
   RelayStatus,
@@ -592,13 +593,14 @@ const infoOf = (provider: string) => providers.find((p) => p.id === provider);
 // an older one (an update is available), `?relay=problem` with one that
 // reported a problem.
 const relayScene = typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("relay") : null;
-const RELAY_VERSION = 2;
+// The real Worker's version (read from relay/worker.ts by vite.config.ts).
+const RELAY_VERSION = __POSTA_RELAY_VERSION__;
 let relay: { url: string; account: string; at: string; version: number } | null = relayScene
   ? {
       url: "https://posta-relay.posta-1a2b.workers.dev",
       account: "Maya’s Cloudflare account with a fairly long name",
       at: new Date(Date.now() - (relayScene === "problem" ? 3 * 86_400_000 : 4 * 60_000)).toISOString(),
-      version: relayScene === "update" ? 1 : RELAY_VERSION,
+      version: relayScene === "update" ? RELAY_VERSION - 1 : RELAY_VERSION,
     }
   : null;
 let relayProblem: string | null =
@@ -1970,6 +1972,10 @@ export const mock = {
 
   async relay_remove(): Promise<void> {
     await delay(800);
+    // `?relay=problem`: the relay can't be reached, so "Forget this relay" is offered.
+    if (relayScene === "problem" && relay) {
+      throw new PostaError("invalid", "your relay holds this post and Posta couldn't reach it. Check the internet connection and try again", { code: "relay_unreachable_change", params: {} });
+    }
     for (const p of posts) {
       if (p.sendFrom === "relay") {
         p.sendFrom = "this_computer";
@@ -1979,6 +1985,30 @@ export const mock = {
     relay = null;
     relayAuto = true;
     changed();
+  },
+
+  async relay_forget(): Promise<RelayForget> {
+    await delay(800);
+    const out: RelayForget = { removed: false, problem: "couldn't reach the relay", workerDeleted: false, scheduled: 0, needsReview: 0, replyChannels: 0, repliesUnknown: 0 };
+    const soon = Date.now() + 3_600_000;
+    for (const p of posts) {
+      if (p.sendFrom !== "relay") continue;
+      p.sendFrom = "this_computer";
+      p.relayState = null;
+      if (!p.publishAt || Date.parse(p.publishAt) <= soon) {
+        p.status = "needs_review";
+        p.error = "This post was sent to its channel, but Posta couldn't confirm it was published. Check the account before posting again, to avoid a duplicate. (your relay held it and was forgotten before it reported back; if that relay is still running, it may have sent it or may still send it)";
+        out.needsReview++;
+      } else {
+        p.relayNote = "your relay was forgotten, so this post is sent from this computer; if that relay is still running somewhere, it may send it too";
+        out.scheduled++;
+      }
+    }
+    relay = null;
+    relayProblem = null;
+    relayAuto = true;
+    changed();
+    return out;
   },
 
   async set_relay_auto(args: { on: boolean }): Promise<void> {

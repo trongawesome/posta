@@ -80,6 +80,11 @@ The token stays in your computer's keychain. Posta uses it only to set up, updat
 - **Check relay**: Posta reaches the relay, runs the test again, and brings results home.
 - **Update relay**: when a new Posta carries a new relay version, Settings says so. Updating keeps the posts it holds.
 - **Remove relay**: Posta first takes back every post and every channel's comment replies the relay holds, then deletes the relay and everything it stored. Those posts are then sent from your computer.
+- **Forget this relay**: for when the relay can't be reached any more, for example because it was deleted in Cloudflare's dashboard, its key was revoked or the Cloudflare account is gone. Settings offers it after **Remove relay** fails (also `posta relay forget --yes`). Posta tries the normal removal first. If that fails, it stops talking to the relay and takes every post and comment-reply channel back to your computer **without the relay confirming**. If the relay is in fact still running, it may still send what it holds, so a post could go out twice. To limit that:
+  - Posts whose time has passed or is within the next hour come back as **needs review**: check the account, then mark them published or send them.
+  - Later posts are scheduled on your computer again, with a note that the relay may send them too.
+  - Channels whose comments the relay answered are answered by your computer again, starting with new comments only: comments made meanwhile are never answered here, since the relay may have answered them. Replies the relay had not reported come back as unclear.
+  - Posta also deletes the relay from your Cloudflare account if its token still works. If it can't, delete the Worker `posta-relay` in Cloudflare's dashboard yourself.
 
 ## If something goes wrong
 
@@ -89,6 +94,7 @@ The token stays in your computer's keychain. Posta uses it only to set up, updat
 | "this Cloudflare token is missing a permission Posta needs" | Create a new token with Posta's button, which fills in the permissions. |
 | "your relay is deployed but did not pass its test" | A new relay's address can take a minute to come up. Choose **Check relay** in a minute. |
 | "Posta couldn't reach it" when you edit a post | Your computer is offline or Cloudflare is unreachable. Try again when you are online. |
+| **Remove relay** fails with "Posta couldn't reach it", and the relay is gone for good | Choose **Forget this relay** (see above). Read what it says first: a post due within the hour comes back for review. |
 | "your relay has started sending this post" | Wait for it to finish: the result shows in a minute or two. |
 | "your relay sends pictures and video only from an R2 media bucket…" | Set your media hosting to an R2 bucket in the same Cloudflare account, then choose **Update relay**. |
 | "your relay needs an update to send pictures and video" | Choose **Update relay**. A relay set up before TikTok videos could go to it, or before TikTok videos over 64 MB could, also needs this. |
@@ -101,7 +107,7 @@ The token stays in your computer's keychain. Posta uses it only to set up, updat
 
 ## For assistants
 
-An AI assistant connected to Posta (`posta-mcp`) can explain these steps (`relay_setup_guide`), read the relay's state (`relay_status`) and run the check (`relay_check`). Updating and removing need your confirmation. The assistant never sees the Cloudflare token: you paste it into Posta yourself, or run `posta relay setup --token-from-stdin` in your own terminal.
+An AI assistant connected to Posta (`posta-mcp`) can explain these steps (`relay_setup_guide`), read the relay's state (`relay_status`) and run the check (`relay_check`). Updating, removing and forgetting the relay (`relay_forget`, only after removing failed) need your confirmation. The assistant never sees the Cloudflare token: you paste it into Posta yourself, or run `posta relay setup --token-from-stdin` in your own terminal.
 
 ## Sources
 

@@ -275,6 +275,19 @@ export interface RelayStatus {
 }
 
 /** What relay_check found. */
+/** What "Forget this relay" did. */
+export interface RelayForget {
+  /** The relay answered and was removed the normal way: nothing was forced. */
+  removed: boolean;
+  problem?: string | null;
+  /** The Worker was deleted from the Cloudflare account. */
+  workerDeleted: boolean;
+  scheduled: number;
+  needsReview: number;
+  replyChannels: number;
+  repliesUnknown: number;
+}
+
 export interface RelayCheck {
   ok: boolean;
   reached: boolean;

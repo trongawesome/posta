@@ -151,6 +151,46 @@ impl PostaServer {
             Err(e) => tool_error(core_message(&e)),
         }
     }
+
+    /// "Forget this relay": the way out when the relay can't be reached any
+    /// more (deleted in Cloudflare's dashboard, key revoked, account lost).
+    /// Posta tries the normal removal first; if that fails it stops talking
+    /// to the relay and takes every held post and comment-reply channel
+    /// back WITHOUT the relay confirming. If the relay is in fact still
+    /// running, it may still send what it holds and a post could go out
+    /// twice: posts whose time has passed or is within the next hour come
+    /// back needing review, later ones are scheduled on the computer again.
+    /// Offer it only after `relay_remove` failed, or when the user insists.
+    /// Always needs the user's confirmation.
+    #[tool(annotations(
+        title = "Forget relay",
+        read_only_hint = false,
+        destructive_hint = true,
+        idempotent_hint = false,
+        open_world_hint = true
+    ))]
+    async fn relay_forget(&self, Parameters(args): Parameters<RelayChangeArgs>) -> ToolResult {
+        let held = self
+            .posta
+            .relay_status()
+            .await
+            .map(|s| s.posts_held)
+            .unwrap_or(0);
+        if let Some(refusal) = self.confirmation(
+            "relay_forget",
+            &args,
+            args.confirmation_token.as_deref(),
+            Some(format!(
+                "Posta stops talking to the relay and takes the {held} post(s) and the comment-reply channels it holds back WITHOUT the relay confirming; if the relay is still running it may still send them, so a post could go out twice (posts due within the hour or already due come back needing review)"
+            )),
+        ) {
+            return refusal;
+        }
+        match self.posta.relay_forget().await {
+            Ok(f) => json_result(&f),
+            Err(e) => tool_error(core_message(&e)),
+        }
+    }
 }
 
 pub(super) fn router() -> ToolRouter<PostaServer> {

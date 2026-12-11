@@ -51,6 +51,20 @@ pub const SYNC_INTERVAL: std::time::Duration = std::time::Duration::from_secs(60
 /// Lock name for the relay (an in-process and a file lock).
 const LOCK: &str = "relay";
 
+/// "Forget this relay": a held post whose time has passed or comes within
+/// this many minutes comes back `needs_review` (the relay may be sending
+/// it), a later one comes back scheduled.
+pub const FORGET_REVIEW_MINUTES: i64 = 60;
+
+/// What [`Posta::relay_force_back`] brought back.
+#[derive(Debug, Default)]
+pub(crate) struct Forced {
+    pub scheduled: Vec<String>,
+    pub needs_review: Vec<String>,
+    pub reply_channels: Vec<String>,
+    pub replies_unknown: usize,
+}
+
 /// What a sync did.
 #[derive(Debug, Default, Clone, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -1143,6 +1157,127 @@ impl Posta {
             }
         }
         Ok(report)
+    }
+
+    /// "Forget this relay", the part on this computer: every post the relay
+    /// holds and every channel whose comments it answers come back here
+    /// **without the relay confirming** (it could not be reached, or the
+    /// person insisted). The relay may still be running and send what it
+    /// holds, so publish-at-most-once can no longer be promised for those
+    /// posts: a plan whose time has passed or comes within
+    /// [`FORGET_REVIEW_MINUTES`] comes back `needs_review` (never sent here
+    /// by itself), a later one comes back scheduled with a note that says
+    /// the relay may send it too. Sign-in leases come back as they are
+    /// (the tokens last brought home). Reply channels come back to this
+    /// computer primed again (the next check marks every comment seen and
+    /// answers none), and their replies the relay knew of and had not
+    /// reported finished are `unknown`, never sent here. The caller holds
+    /// the relay lock and has already deleted the relay's keys.
+    pub(crate) fn relay_force_back(&self) -> Result<Forced> {
+        let now_t = self.now();
+        let now = ts(now_t);
+        let soon = now_t + Duration::minutes(FORGET_REVIEW_MINUTES);
+        let review_detail = Msg::RelayForgotten.to_string();
+        let back_note = Msg::RelayForgottenBack.to_string();
+        let reply_msg = Msg::PlugUnconfirmed {
+            detail: Msg::RelayForgottenReply.to_string().into(),
+        }
+        .to_string();
+        let forced = self.db(|c| {
+            let tx = db::write_tx(c)?;
+            let rows: Vec<(String, Option<String>, Option<String>, String)> = {
+                let mut st = tx.prepare(
+                    "SELECT p.id, p.relay_plan, p.publish_at, ch.name FROM posts p \
+                     JOIN channels ch ON ch.id = p.channel_id WHERE p.handed_off = 2",
+                )?;
+                st.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?
+                    .collect::<rusqlite::Result<_>>()?
+            };
+            // A plan goes at its first post's time: the earliest of its
+            // posts (a post without a plan stands alone).
+            let mut first: HashMap<String, Option<DateTime<Utc>>> = HashMap::new();
+            for (id, plan, at, _) in &rows {
+                let key = plan.clone().unwrap_or_else(|| id.clone());
+                let at = at
+                    .as_deref()
+                    .and_then(|s| DateTime::parse_from_rfc3339(s).ok())
+                    .map(|d| d.with_timezone(&Utc));
+                let e = first.entry(key).or_insert(at);
+                *e = match (*e, at) {
+                    (Some(a), Some(b)) => Some(a.min(b)),
+                    _ => None,
+                };
+            }
+            let mut out = Forced::default();
+            for (id, plan, _, channel) in &rows {
+                let key = plan.clone().unwrap_or_else(|| id.clone());
+                let review = first[&key].is_none_or(|t| t <= soon);
+                if review {
+                    tx.execute(
+                        "UPDATE posts SET status = 'needs_review', error = ?2, handed_off = 0, \
+                         relay_state = NULL, relay_plan = NULL, relay_handed_at = NULL, \
+                         send_from = 'this_computer', relay_note = NULL, claim_owner = NULL, \
+                         updated_at = ?3 WHERE id = ?1",
+                        params![id, needs_review_message(channel, &review_detail), now],
+                    )?;
+                    out.needs_review.push(id.clone());
+                } else {
+                    tx.execute(
+                        "UPDATE posts SET handed_off = 0, relay_state = NULL, relay_plan = NULL, \
+                         relay_handed_at = NULL, send_from = 'this_computer', relay_note = ?2, \
+                         updated_at = ?3 WHERE id = ?1",
+                        params![id, back_note, now],
+                    )?;
+                    out.scheduled.push(id.clone());
+                }
+            }
+            tx.execute(
+                "UPDATE relay_leases SET owner = 'desktop', updated_at = ?1 WHERE owner = 'relay'",
+                params![now],
+            )?;
+            let channels: Vec<String> = {
+                let mut st =
+                    tx.prepare("SELECT channel_id FROM reply_relay WHERE answerer <> 'desktop'")?;
+                st.query_map([], |r| r.get(0))?
+                    .collect::<rusqlite::Result<_>>()?
+            };
+            for ch in &channels {
+                // Not confirmed by the relay: whatever it had (and replies
+                // a hold may have carried) is unknown, never sent here.
+                out.replies_unknown += tx.execute(
+                    "UPDATE reply_jobs SET state = 'unknown', message = ?2, next_at = NULL, \
+                     updated_at = ?3 WHERE channel_id = ?1 AND state IN ('waiting', 'sending')",
+                    params![ch, reply_msg, now],
+                )?;
+                crate::comment_replies::ensure_channel_row(&tx, ch, &now)?;
+                // Primed again: the next check marks every comment seen and
+                // answers none (the relay may have answered some already).
+                tx.execute(
+                    "UPDATE reply_channels SET primed_at = NULL, next_check_at = NULL, \
+                     updated_at = ?2 WHERE channel_id = ?1",
+                    params![ch, now],
+                )?;
+            }
+            out.replies_unknown += tx.execute(
+                "UPDATE reply_jobs SET state = 'unknown', message = ?1, next_at = NULL, \
+                 updated_at = ?2 WHERE via = 'relay' AND state IN ('waiting', 'sending')",
+                params![reply_msg, now],
+            )?;
+            tx.execute(
+                "UPDATE reply_relay SET answerer = 'desktop', wanted = 0, rules_hash = NULL, \
+                 token_fp = NULL, message = NULL, updated_at = ?1",
+                params![now],
+            )?;
+            out.reply_channels = channels;
+            tx.commit()?;
+            Ok(out)
+        })?;
+        self.changed();
+        self.inner.notify.notify_one();
+        for id in &forced.needs_review {
+            self.post_event(id, WebhookEvent::PostNeedsAttention);
+        }
+        Ok(forced)
     }
 
     /// Brings results home and nothing else (before the relay is removed).

@@ -26,6 +26,8 @@ struct CfState {
     schedules: Vec<Value>,
     enabled: Vec<Value>,
     deletes: Vec<String>,
+    /// The token was revoked: every call is refused.
+    revoked: bool,
     /// "METHOD path authorization" of every request.
     requests: Vec<String>,
 }
@@ -84,7 +86,7 @@ impl FakeCf {
                 let method = req.method.to_string();
                 let mut s = st.lock().unwrap();
                 s.requests.push(format!("{method} {path} {auth}"));
-                if auth != format!("Bearer {TOKEN}") {
+                if auth != format!("Bearer {TOKEN}") || s.revoked {
                     return fail(401, 1000, "Invalid API Token");
                 }
                 let script = "/accounts/acc1/workers/scripts/posta-relay";
@@ -361,6 +363,166 @@ async fn removing_takes_the_posts_back_then_deletes_it() {
     t.e.clock.set(common::t0() + Duration::hours(2));
     t.e.posta.tick().await.unwrap();
     assert_eq!(t.e.platform.posts().len(), 1);
+}
+
+/// A two-post thread on `ch` at `at`.
+async fn thread(t: &Env, ch: &Channel, at: chrono::DateTime<chrono::Utc>) -> Vec<Post> {
+    t.e.posta
+        .create_post(NewPost {
+            channel_ids: vec![ch.id.clone()],
+            content: format!("first {at}"),
+            thread: vec![ThreadItem {
+                content: "second".into(),
+                ..Default::default()
+            }],
+            per_channel: [(
+                ch.id.clone(),
+                ChannelOverride {
+                    content: None,
+                    settings: Some(json!({"visibility": "public"})),
+                },
+            )]
+            .into(),
+            publish_at: Some(at),
+            mode: PostMode::Schedule,
+            ..Default::default()
+        })
+        .await
+        .unwrap()
+}
+
+/// The relay's address where nothing answers any more (the Worker was
+/// deleted in Cloudflare's dashboard), same keys.
+async fn relay_gone(t: &Env) {
+    let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", closed.local_addr().unwrap());
+    drop(closed);
+    let k = base64::engine::general_purpose::STANDARD.encode(t.relay.key());
+    let d = base64::engine::general_purpose::STANDARD.encode([1u8; 32]);
+    t.e.posta.relay_attach(&url, &k, &d).await.unwrap();
+}
+
+#[tokio::test]
+async fn forgetting_a_reachable_relay_removes_it_the_normal_way() {
+    let t = env().await;
+    let ch = t.e.connect().await;
+    t.connect(TOKEN, None).await.unwrap();
+    let posts = thread(&t, &ch, common::t0() + Duration::minutes(30)).await;
+    t.e.posta.relay_sync().await.unwrap();
+    let f = t.e.posta.relay_forget().await.unwrap();
+    assert!(f.removed && f.worker_deleted, "{f:?}");
+    assert_eq!((f.needs_review, f.scheduled), (0, 0), "nothing forced");
+    // Taken back with the relay's answer: still scheduled, even within the hour.
+    let p = t.e.posta.get_post(&posts[0].id).await.unwrap();
+    assert_eq!(
+        (p.status, p.send_from, p.relay_state),
+        (PostStatus::Scheduled, SendFrom::ThisComputer, None)
+    );
+    assert!(t.relay.s().lease_takes >= 1);
+}
+
+#[tokio::test]
+async fn forgetting_a_relay_that_is_gone_takes_everything_back_without_it() {
+    let t = env().await;
+    let ch = t.e.connect().await;
+    t.connect(TOKEN, None).await.unwrap();
+    // Within the hour, more than an hour away.
+    let soon = thread(&t, &ch, common::t0() + Duration::minutes(50)).await;
+    let later = thread(&t, &ch, common::t0() + Duration::minutes(70)).await;
+    assert_eq!(t.e.posta.relay_sync().await.unwrap().handed, 2);
+    relay_gone(&t).await;
+    // Without the relay nothing can be taken back.
+    let e = t.e.posta.relay_remove().await.unwrap_err();
+    assert!(e.to_string().contains("couldn't reach it"), "{e}");
+    assert!(t.e.posta.delete_post(&later[0].id).await.is_err());
+    assert!(t.cf.s().deletes.is_empty());
+
+    let f = t.e.posta.relay_forget().await.unwrap();
+    assert!(!f.removed, "{f:?}");
+    assert!(f.problem.as_deref().unwrap().contains("couldn't reach it"));
+    // Cloudflare still lets Posta delete the Worker: it sends nothing more.
+    assert!(f.worker_deleted);
+    assert_eq!(t.cf.s().deletes, ["force=true"]);
+    assert_eq!((f.needs_review, f.scheduled), (2, 2), "{f:?}");
+    for p in &soon {
+        let p = t.e.posta.get_post(&p.id).await.unwrap();
+        assert_eq!(p.status, PostStatus::NeedsReview);
+        assert_eq!((p.send_from, p.relay_state), (SendFrom::ThisComputer, None));
+        assert!(p.error.unwrap().contains("was forgotten"));
+    }
+    for p in &later {
+        let p = t.e.posta.get_post(&p.id).await.unwrap();
+        assert_eq!(p.status, PostStatus::Scheduled);
+        assert_eq!((p.send_from, p.relay_state), (SendFrom::ThisComputer, None));
+        assert!(p.relay_note.unwrap().contains("may send it too"));
+    }
+    // The sign-in is renewed here again; the relay is gone from Posta.
+    let st = t.e.posta.relay_status().await.unwrap();
+    assert!(!st.set_up);
+    assert_eq!(st.posts_held, 0);
+    // The later thread can be changed now; the one under review is never
+    // sent by itself.
+    t.e.posta
+        .update_post(
+            &later[0].id,
+            PostPatch {
+                content: Some("changed".into()),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+    t.e.clock.set(common::t0() + Duration::minutes(71));
+    t.e.posta.tick().await.unwrap();
+    let sent: Vec<String> =
+        t.e.platform
+            .posts()
+            .iter()
+            .map(|p| p.body["text"].as_str().unwrap_or_default().to_string())
+            .collect();
+    assert_eq!(
+        sent.first().map(String::as_str),
+        Some("changed"),
+        "{sent:?}"
+    );
+    assert!(!sent.iter().any(|x| x.starts_with("first")), "{sent:?}");
+    assert_eq!(
+        t.e.posta.get_post(&soon[0].id).await.unwrap().status,
+        PostStatus::NeedsReview
+    );
+}
+
+#[tokio::test]
+async fn forgetting_when_the_relay_is_sending_and_cloudflare_refuses() {
+    let t = env().await;
+    let ch = t.e.connect().await;
+    t.connect(TOKEN, None).await.unwrap();
+    let late = thread(&t, &ch, common::t0() + Duration::hours(3)).await;
+    t.e.posta.relay_sync().await.unwrap();
+    // The relay says it started; the person insists.
+    t.relay.s().started = true;
+    t.e.posta.relay_remove().await.unwrap_err();
+    // The Cloudflare token was revoked meanwhile.
+    t.cf.s().revoked = true;
+    let f = t.e.posta.relay_forget().await.unwrap();
+    assert!(!f.removed && !f.worker_deleted, "{f:?}");
+    assert!(
+        f.problem.as_deref().unwrap().contains("being sent"),
+        "{f:?}"
+    );
+    // Its time is hours away, but forgetting never confirms it: scheduled
+    // here, with the note that the relay may send it too.
+    assert_eq!((f.needs_review, f.scheduled), (0, 2), "{f:?}");
+    let p = t.e.posta.get_post(&late[0].id).await.unwrap();
+    assert_eq!(
+        (p.status, p.send_from),
+        (PostStatus::Scheduled, SendFrom::ThisComputer)
+    );
+    assert!(!t.e.posta.relay_status().await.unwrap().set_up);
+    // Nothing is sent to the relay after that.
+    let takes = t.relay.s().lease_takes;
+    t.e.posta.relay_sync().await.unwrap();
+    assert_eq!(t.relay.s().lease_takes, takes);
 }
 
 #[test]
