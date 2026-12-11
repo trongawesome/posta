@@ -2264,5 +2264,8 @@
   "assistant.applied": "Применено",
   "assistant.attach": "Прикрепить фото или видео",
   "assistant.attached": "Прикреплённые файлы",
-  "assistant.removeAttachment": "Убрать {name}"
+  "assistant.removeAttachment": "Убрать {name}",
+  "assistant.openInComposer": "Открыть в редакторе",
+  "assistant.openedInComposer": "Открыто в редакторе. Доработайте и сохраните там.",
+  "assistant.openAgain": "Открыть снова"
 }

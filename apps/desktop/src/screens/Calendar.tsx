@@ -21,7 +21,7 @@ import {
 import { Check, ChevronDown, ChevronLeft, ChevronRight, Plus, RadioTower, Repeat2, Search, Tag as TagIcon, X } from "lucide-react";
 import * as api from "../lib/api";
 import { useStore } from "../lib/store";
-import type { Channel, Post, PostStatus, Tag } from "../lib/types";
+import type { Channel, Post, PostStatus, SetPost, Tag } from "../lib/types";
 import { SlotChip, type FreeSlot } from "../components/ChannelOrg";
 import { PlatformMark } from "../lib/platforms";
 import { Button, ErrorNote, IconButton, MediaThumb, statusLabel, Segmented, StatusDot, useToast } from "../components/ui";
@@ -45,6 +45,8 @@ export interface ComposerRequest {
   setId?: string;
   /** Channels to start with (a time slot's channels). */
   channelIds?: string[];
+  /** A new post filled in from this (the assistant's "Open in composer"). */
+  draft?: SetPost;
 }
 
 /** A short month name ("Dec"); the interface language's own outside English. */

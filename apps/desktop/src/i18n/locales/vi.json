@@ -2075,5 +2075,8 @@
   "assistant.applied": "Đã áp dụng",
   "assistant.attach": "Đính kèm ảnh hoặc video",
   "assistant.attached": "Tệp đính kèm",
-  "assistant.removeAttachment": "Bỏ {name}"
+  "assistant.removeAttachment": "Bỏ {name}",
+  "assistant.openInComposer": "Mở trong trình soạn",
+  "assistant.openedInComposer": "Đã mở trong trình soạn. Hoàn thiện và lưu ở đó.",
+  "assistant.openAgain": "Mở lại"
 }

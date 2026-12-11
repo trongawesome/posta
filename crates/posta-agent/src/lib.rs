@@ -78,6 +78,8 @@ pub enum ProposalStatus {
     Applied,
     Failed,
     Dismissed,
+    /// The person opened it in Posta's post editor to finish it there.
+    Opened,
 }
 
 /// What a turn is doing, for the app to show while it waits.
@@ -605,6 +607,9 @@ fn render_item(item: &Item) -> String {
                 ProposalStatus::Applied => "applied by the user",
                 ProposalStatus::Failed => "applied by the user, but it failed",
                 ProposalStatus::Dismissed => "dismissed by the user",
+                ProposalStatus::Opened => {
+                    "opened in Posta's post editor by the user, to finish and save there (not saved by this card)"
+                }
             };
             let mut s = format!("CARD {name} {arguments} ({summary}): {status}");
             if let Some(r) = result {

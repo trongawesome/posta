@@ -2201,5 +2201,8 @@
   "assistant.applied": "Applicato",
   "assistant.attach": "Allega foto o video",
   "assistant.attached": "File allegati",
-  "assistant.removeAttachment": "Rimuovi {name}"
+  "assistant.removeAttachment": "Rimuovi {name}",
+  "assistant.openInComposer": "Apri nell’editor",
+  "assistant.openedInComposer": "Aperto nell’editor. Completalo e salvalo lì.",
+  "assistant.openAgain": "Apri di nuovo"
 }

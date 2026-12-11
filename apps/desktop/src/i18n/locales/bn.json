@@ -2138,5 +2138,8 @@
   "assistant.applied": "প্রয়োগ করা হয়েছে",
   "assistant.attach": "ছবি বা ভিডিও যুক্ত করুন",
   "assistant.attached": "যুক্ত ফাইল",
-  "assistant.removeAttachment": "{name} সরান"
+  "assistant.removeAttachment": "{name} সরান",
+  "assistant.openInComposer": "এডিটরে খুলুন",
+  "assistant.openedInComposer": "এডিটরে খোলা হয়েছে। সেখানে শেষ করে সংরক্ষণ করুন।",
+  "assistant.openAgain": "আবার খুলুন"
 }

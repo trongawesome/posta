@@ -2137,5 +2137,8 @@
   "assistant.applied": "Applied",
   "assistant.attach": "Attach photos or videos",
   "assistant.attached": "Attached files",
-  "assistant.removeAttachment": "Remove {name}"
+  "assistant.removeAttachment": "Remove {name}",
+  "assistant.openInComposer": "Open in composer",
+  "assistant.openedInComposer": "Opened in the composer. Finish and save it there.",
+  "assistant.openAgain": "Open again"
 }

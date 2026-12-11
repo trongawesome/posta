@@ -80,7 +80,7 @@ function Shell() {
         main = <Media />;
         break;
       case "assistant":
-        main = <Assistant onOpenPost={(postId) => setComposer({ postId })} />;
+        main = <Assistant onCompose={setComposer} />;
         break;
       case "channels":
         main = <Channels />;

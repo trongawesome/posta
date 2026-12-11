@@ -7,7 +7,8 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { ArrowUp, Check, ChevronRight, CircleAlert, ExternalLink, Paperclip, Plus, Sparkles, Square, Trash2, X } from "lucide-react";
 import { Button, IconButton, MediaThumb, useToast } from "../components/ui";
 import { agentApply, agentInfo, agentTurn, aiCancel, onAgentProgress, pickAndImportMedia } from "../lib/api";
-import type { Media } from "../lib/types";
+import type { Media, SetPost } from "../lib/types";
+import type { ComposerRequest } from "./Calendar";
 import type { AgentInfo, AgentItem, AgentProgress, AgentThread } from "../lib/agentTypes";
 import { navigate, routeHref } from "../lib/store";
 import { useWorkspaces } from "../lib/workspaceApi";
@@ -47,7 +48,7 @@ function titleFrom(text: string) {
 
 // ---------------------------------------------------------------- screen
 
-export function Assistant({ onOpenPost }: { onOpenPost: (postId: string) => void }) {
+export function Assistant({ onCompose }: { onCompose: (r: ComposerRequest) => void }) {
   const workspaces = useWorkspaces();
   const workspace = workspaces?.find((w) => w.current)?.id ?? "default";
   const [threads, setThreads] = useState<AgentThread[]>(() => loadThreads(workspace));
@@ -137,7 +138,7 @@ export function Assistant({ onOpenPost }: { onOpenPost: (postId: string) => void
           ))}
         </div>
       </aside>
-      <Conversation key={view} thread={current} info={info} onCreate={create} onUpdate={update} onOpenPost={onOpenPost} />
+      <Conversation key={view} thread={current} info={info} onCreate={create} onUpdate={update} onCompose={onCompose} />
     </div>
   );
 }
@@ -151,13 +152,13 @@ function Conversation({
   info,
   onCreate,
   onUpdate,
-  onOpenPost,
+  onCompose,
 }: {
   thread: AgentThread | null;
   info: AgentInfo | null;
   onCreate: (firstText: string) => string;
   onUpdate: (id: string, change: (th: AgentThread) => AgentThread) => void;
-  onOpenPost: (postId: string) => void;
+  onCompose: (r: ComposerRequest) => void;
 }) {
   const toast = useToast();
   const [draft, setDraft] = useState("");
@@ -316,7 +317,15 @@ function Conversation({
           )}
 
           {items.map((it, i) => (
-            <ItemView key={i} item={it} applying={applying} onApply={apply} onDismiss={(p) => setProposal(p.id, { status: "dismissed" })} onOpenPost={onOpenPost} />
+            <ItemView
+              key={i}
+              item={it}
+              applying={applying}
+              onApply={apply}
+              onDismiss={(p) => setProposal(p.id, { status: "dismissed" })}
+              onCompose={onCompose}
+              onOpened={(p) => setProposal(p.id, { status: "opened" })}
+            />
           ))}
 
           {status && (
@@ -414,13 +423,15 @@ function ItemView({
   applying,
   onApply,
   onDismiss,
-  onOpenPost,
+  onCompose,
+  onOpened,
 }: {
   item: AgentItem;
   applying: string | null;
   onApply: (p: Extract<AgentItem, { kind: "proposal" }>) => void;
   onDismiss: (p: Extract<AgentItem, { kind: "proposal" }>) => void;
-  onOpenPost: (postId: string) => void;
+  onCompose: (r: ComposerRequest) => void;
+  onOpened: (p: Extract<AgentItem, { kind: "proposal" }>) => void;
 }) {
   switch (item.kind) {
     case "user": {
@@ -442,7 +453,14 @@ function ItemView({
     case "tool":
       return <ToolLine item={item} />;
     case "proposal":
-      return <ProposalCard item={item} busy={applying === item.id} onApply={() => onApply(item)} onDismiss={() => onDismiss(item)} onOpenPost={onOpenPost} />;
+      return <ProposalCard
+          item={item}
+          busy={applying === item.id}
+          onApply={() => onApply(item)}
+          onDismiss={() => onDismiss(item)}
+          onCompose={onCompose}
+          onOpened={() => onOpened(item)}
+        />;
   }
 }
 
@@ -465,16 +483,19 @@ function ProposalCard({
   busy,
   onApply,
   onDismiss,
-  onOpenPost,
+  onCompose,
+  onOpened,
 }: {
   item: Extract<AgentItem, { kind: "proposal" }>;
   busy: boolean;
   onApply: () => void;
   onDismiss: () => void;
-  onOpenPost: (postId: string) => void;
+  onCompose: (r: ComposerRequest) => void;
+  onOpened: () => void;
 }) {
   const [details, setDetails] = useState(false);
   const args = item.arguments;
+  const draft = item.name === "create_post" ? draftOf(args) : null;
   const content = typeof args.content === "string" ? args.content : null;
   const when = typeof args.publishAt === "string" ? args.publishAt : null;
   const postId = item.status === "applied" ? firstPostId(item.result) : null;
@@ -503,6 +524,18 @@ function ProposalCard({
             <Button variant="primary" size="sm" busy={busy} onClick={onApply}>
               {t("assistant.apply")}
             </Button>
+            {draft && (
+              <Button
+                size="sm"
+                disabled={busy}
+                onClick={() => {
+                  onCompose(draft);
+                  onOpened();
+                }}
+              >
+                {t("assistant.openInComposer")}
+              </Button>
+            )}
             <Button variant="ghost" size="sm" disabled={busy} onClick={onDismiss}>
               {t("assistant.dismiss")}
             </Button>
@@ -514,7 +547,7 @@ function ProposalCard({
             <Check size={14} className="text-st-published" />
             <span className="text-[12px] text-ink-soft">{t("assistant.done")}</span>
             {postId && (
-              <button type="button" onClick={() => onOpenPost(postId)} className="ms-auto inline-flex items-center gap-1 text-[12px] text-accent-ink hover:underline">
+              <button type="button" onClick={() => onCompose({ postId })} className="ms-auto inline-flex items-center gap-1 text-[12px] text-accent-ink hover:underline">
                 {t("assistant.openPost")}
                 <ExternalLink size={12} />
               </button>
@@ -531,6 +564,17 @@ function ProposalCard({
           </div>
         )}
         {item.status === "dismissed" && <span className="text-[12px] text-faint">{t("assistant.dismissed")}</span>}
+        {item.status === "opened" && (
+          <>
+            <span className="text-[12px] text-faint">{t("assistant.openedInComposer")}</span>
+            {draft && (
+              <button type="button" onClick={() => onCompose(draft)} className="ms-auto inline-flex items-center gap-1 text-[12px] text-accent-ink hover:underline">
+                {t("assistant.openAgain")}
+                <ExternalLink size={12} />
+              </button>
+            )}
+          </>
+        )}
       </div>
     </div>
   );
@@ -557,6 +601,24 @@ function splitAttached(text: string): [string, string[]] {
     .map((l) => /file: (.*?), (image|video)/.exec(l)?.[1])
     .filter((x): x is string => !!x);
   return [text.slice(0, i), files];
+}
+
+/** A create_post proposal as the post editor's starting point: channels, text, media, thread, time. */
+function draftOf(args: Record<string, unknown>): ComposerRequest | null {
+  const channelIds = Array.isArray(args.channelIds) ? args.channelIds.filter((x): x is string => typeof x === "string") : [];
+  const content = typeof args.content === "string" ? args.content : "";
+  if (!channelIds.length && !content) return null;
+  const ids = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
+  const thread = Array.isArray(args.thread)
+    ? args.thread
+        .filter((x): x is Record<string, unknown> => !!x && typeof x === "object")
+        .map((x) => ({ content: typeof x.content === "string" ? x.content : "", delayMinutes: typeof x.delayMinutes === "number" ? x.delayMinutes : 0, media: ids(x.mediaIds) }))
+    : undefined;
+  const perChannel =
+    args.perChannel && typeof args.perChannel === "object" ? (args.perChannel as SetPost["perChannel"]) : undefined;
+  const draft: SetPost = { channelIds, content, media: ids(args.mediaIds), thread, perChannel, tags: ids(args.tags) };
+  const at = typeof args.publishAt === "string" ? new Date(args.publishAt) : undefined;
+  return { draft, channelIds, at: at && !isNaN(at.getTime()) ? at : undefined };
 }
 
 function firstPostId(result?: string): string | null {

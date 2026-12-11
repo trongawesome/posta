@@ -160,7 +160,7 @@ export function Composer({ request, onClose, onOpen }: { request: ComposerReques
 
   // A new post starts with the signature set to be added on its own (Postiz's auto-add).
   useEffect(() => {
-    if (editing || autoSigned.current || request.setId) return;
+    if (editing || autoSigned.current || request.setId || request.draft) return;
     autoSigned.current = true;
     api
       .listSignatures()
@@ -223,6 +223,15 @@ export function Composer({ request, onClose, onOpen }: { request: ComposerReques
       .catch(() => {});
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [request.setId]);
+
+  // A draft from the assistant: filled in like a saved set.
+  useEffect(() => {
+    const d = request.draft;
+    if (!d) return;
+    const now = new Date().toISOString();
+    loadSet({ id: "", name: "", createdAt: now, updatedAt: now, post: { ...d, content: toEditorHtml(d.content) } });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // Setting fields per provider, as each provider supplies them.
   const fields = useProviderSettings(selectedChannels.map((c) => c.provider));

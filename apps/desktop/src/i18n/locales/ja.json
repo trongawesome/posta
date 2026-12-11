@@ -2075,5 +2075,8 @@
   "assistant.applied": "適用しました",
   "assistant.attach": "写真や動画を添付",
   "assistant.attached": "添付したファイル",
-  "assistant.removeAttachment": "{name} を削除"
+  "assistant.removeAttachment": "{name} を削除",
+  "assistant.openInComposer": "エディタで開く",
+  "assistant.openedInComposer": "エディタで開きました。そこで仕上げて保存してください。",
+  "assistant.openAgain": "もう一度開く"
 }

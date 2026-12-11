@@ -2138,5 +2138,8 @@
   "assistant.applied": "Uygulandı",
   "assistant.attach": "Fotoğraf veya video ekle",
   "assistant.attached": "Eklenen dosyalar",
-  "assistant.removeAttachment": "{name} öğesini kaldır"
+  "assistant.removeAttachment": "{name} öğesini kaldır",
+  "assistant.openInComposer": "Düzenleyicide aç",
+  "assistant.openedInComposer": "Düzenleyicide açıldı. Orada bitirip kaydet.",
+  "assistant.openAgain": "Yeniden aç"
 }

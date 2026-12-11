@@ -2390,5 +2390,8 @@
   "assistant.applied": "تم التطبيق",
   "assistant.attach": "إرفاق صور أو فيديوهات",
   "assistant.attached": "الملفات المرفقة",
-  "assistant.removeAttachment": "إزالة {name}"
+  "assistant.removeAttachment": "إزالة {name}",
+  "assistant.openInComposer": "فتح في المحرّر",
+  "assistant.openedInComposer": "فُتح في المحرّر. أكمله واحفظه هناك.",
+  "assistant.openAgain": "فتح مجددًا"
 }

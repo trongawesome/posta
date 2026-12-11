@@ -2138,5 +2138,8 @@
   "assistant.applied": "Übernommen",
   "assistant.attach": "Fotos oder Videos anhängen",
   "assistant.attached": "Angehängte Dateien",
-  "assistant.removeAttachment": "{name} entfernen"
+  "assistant.removeAttachment": "{name} entfernen",
+  "assistant.openInComposer": "Im Editor öffnen",
+  "assistant.openedInComposer": "Im Editor geöffnet. Dort fertigstellen und speichern.",
+  "assistant.openAgain": "Erneut öffnen"
 }

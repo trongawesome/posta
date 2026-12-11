@@ -18,7 +18,7 @@ export type AgentItem =
       result?: string;
     };
 
-export type ProposalStatus = "pending" | "applied" | "failed" | "dismissed";
+export type ProposalStatus = "pending" | "applied" | "failed" | "dismissed" | "opened";
 
 export type AgentProgress =
   | { kind: "thinking"; step: number }
