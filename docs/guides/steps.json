@@ -266,7 +266,7 @@
       "You can: Add comments under your post, if you turn on \"Comments: post and reply\" when you connect: each reply in a Posta thread becomes a comment from the Page, with text and at most one photo. It needs two more permissions in your app.",
       "You can: Let Facebook hold a scheduled post, from 10 minutes to 30 days ahead, so it goes out even when your computer is off.",
       "You can't: Reach the public straight away. Your app stays in development mode (Meta's unreviewed test state). Meta says that anything created in development mode \"can only be seen by role users\": people with a role on your app. Your posts may be visible only to you until Meta reviews your app. Review needs Meta's App Review and Business Verification.",
-      "You can't: Post to a personal Facebook profile. Meta only allows posting to Pages.",
+      "You can't: Post to a personal Facebook profile. No app can: Meta removed posting to profiles in 2018 and posting to Groups in 2024, so its API only posts to Pages (Postiz, Buffer and others have the same limit). Instead: make a Page for yourself (a public figure or creator Page) and connect it; or let Posta post to your Page and tap Share on that post to put it on your profile; or let Instagram share your Instagram posts to Facebook (Meta's Accounts Center setting, not every account type).",
       "If you would rather skip this setup, \"Connect with Posta\" will connect Facebook in one click with an app Meta has already reviewed. It is coming later and will be part of the paid service."
     ],
     "before": [

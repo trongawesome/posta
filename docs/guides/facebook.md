@@ -10,7 +10,10 @@
 ## What you won't
 
 - Reach the public straight away. Your app stays in development mode (Meta's unreviewed test state). Meta says that anything created in development mode "can only be seen by role users": people with a role on your app. Your posts may be visible only to you until Meta reviews your app. Review needs Meta's App Review and Business Verification.
-- Post to a personal Facebook profile. Meta only allows posting to Pages.
+- Post to a personal Facebook profile. No app can: Meta removed posting to profiles (the `publish_actions` permission) in 2018 and posting to Groups in 2024, so its API only posts to Pages. Postiz, Buffer and Hootsuite have the same limit. Instead:
+  - Make a Facebook Page for yourself (a public figure or creator Page) and connect that.
+  - Let Posta post to your Page, then tap **Share** on that post in Facebook to put it on your profile.
+  - Link your Instagram and Facebook in Meta's Accounts Center and let Instagram share your posts to Facebook. That's Meta's setting, not Posta's, and it isn't available for every account type.
 
 If you would rather skip this setup, "Connect with Posta" will connect Facebook in one click with an app Meta has already reviewed. It is coming later and will be part of the paid service.
 
