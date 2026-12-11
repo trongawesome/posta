@@ -68,12 +68,13 @@ The cost to the user is privacy: with cloud send, the post and the channel's sig
 
 ## 4. AI writing
 
-| | Free today | Limit | Paid (*proposal*) |
-|---|---|---|---|
-| Own API key | Works | The person pays the AI company | |
-| Local model (Ollama, LM Studio, Apple's model) | Works, nothing leaves the computer | Needs a capable computer; quality varies | |
-| Signed-in tools (Claude Code, Codex) | Works with the person's own subscription | Whether the vendors' terms allow this for a product like Posta is not confirmed in writing | |
-| | | | AI included in the plan, no key and no setup |
+AI is never part of a paid plan. People always use their own AI (owner's decision, 2026-12-11), so there is no free limit here that a paid service would lift.
+
+| Way | Free today | Limit |
+|---|---|---|
+| Local model (Ollama, LM Studio, Apple's model) | Works, nothing leaves the computer | Needs a capable computer; quality varies |
+| Signed-in tools (Claude Code, Codex) | Works with the person's own subscription | Whether the vendors' terms allow this for a product like Posta is not confirmed in writing |
+| Own API key | Works | The person pays the AI company |
 
 ## 5. Things that need a server at all
 
@@ -93,7 +94,7 @@ A comment inbox is deliberately not planned.
 2. **Media relay**: short-lived public links, on a domain verified with TikTok.
 3. **Cloud send**: scheduled posts published from Posta's servers.
 
-Items 4 and 5 above (included AI, teams, client links, auto-replies) are possible additions, not decided.
+The items in section 5 (teams, client links, auto-replies) are possible additions, not decided. AI is not part of the paid service.
 
 ## Open decisions
 
