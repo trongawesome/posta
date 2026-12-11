@@ -263,6 +263,7 @@ impl Agent {
             new.push(item);
         };
 
+        let mut held: Option<String> = None;
         for step in 1..=MAX_STEPS {
             progress(Progress::Thinking { step });
             let all: Vec<Item> = history.iter().chain(new.iter()).cloned().collect();
@@ -362,25 +363,34 @@ impl Agent {
             }
 
             let text = reply.text.trim().to_string();
-            if !text.is_empty() {
-                push(&mut new, Item::Assistant { text });
-            }
-            // Done when the AI wrote to the person or proposed changes, or
-            // has nothing more to look at.
-            if proposed || !ran_read {
-                if !new
-                    .iter()
-                    .any(|i| matches!(i, Item::Assistant { .. } | Item::Proposal { .. }))
-                {
-                    push(
-                        &mut new,
-                        Item::Assistant {
-                            text: "I didn't get an answer from the AI. Try asking again.".into(),
-                        },
-                    );
+            // Still looking things up: words written now ("apply it below")
+            // may run ahead of what the AI ends up doing, so they wait. They
+            // are shown only if the AI ends with nothing to say.
+            if ran_read && !proposed {
+                if !text.is_empty() {
+                    held = Some(text);
                 }
-                return Ok(new);
+                continue;
             }
+            match (text.is_empty(), held.take()) {
+                (false, _) => push(&mut new, Item::Assistant { text }),
+                (true, Some(h)) if !proposed => push(&mut new, Item::Assistant { text: h }),
+                _ => {}
+            }
+            // Done: the AI wrote to the person, proposed changes, or has
+            // nothing more to look at.
+            if !new
+                .iter()
+                .any(|i| matches!(i, Item::Assistant { .. } | Item::Proposal { .. }))
+            {
+                push(
+                    &mut new,
+                    Item::Assistant {
+                        text: "I didn't get an answer from the AI. Try asking again.".into(),
+                    },
+                );
+            }
+            return Ok(new);
         }
         push(
             &mut new,
@@ -437,6 +447,7 @@ Reply with exactly one JSON object and nothing else:
 - Never pass confirmationToken: Apply is the user's confirmation.
 - Before you call a [change] tool for the first time, or when you're unsure of its parameters, call describe_tool for it.
 - If no tool is needed, answer in text with an empty toolCalls list.
+- When the user agrees to a change you described ("yes", "do it") and there is no CARD for it yet, propose it now with the [change] tool. Never answer that you can't act: the [change] tools are how you act.
 
 HOW TO WORK
 - Look before you act: list channels, posts or media to get real ids. Never invent ids.

@@ -275,3 +275,45 @@ async fn instructions_leave_room_for_the_conversation() {
     );
     assert!(n < 24_000, "{n}");
 }
+
+#[tokio::test]
+async fn words_written_while_looking_wait_for_the_end() {
+    let dir = tempfile::tempdir().unwrap();
+    let (posta, _) = setup(dir.path()).await;
+    let agent = agent(&posta).await;
+    // Words with a read call are held; the final answer replaces them.
+    let brain = Script::new(vec![
+        Box::new(|_, _| {
+            r#"{"text":"Apply the card below.","toolCalls":[{"name":"list_channels"}]}"#.into()
+        }),
+        Box::new(|_, _| r#"{"text":"You have one channel, Shop.","toolCalls":[]}"#.into()),
+    ]);
+    let new = agent
+        .turn(&brain, &[Item::User { text: "hi".into() }], "", &|_| {})
+        .await
+        .unwrap();
+    let texts: Vec<&str> = new
+        .iter()
+        .filter_map(|i| match i {
+            Item::Assistant { text } => Some(text.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(texts, ["You have one channel, Shop."], "{new:?}");
+
+    // With nothing said at the end, the held words are shown.
+    let brain = Script::new(vec![
+        Box::new(|_, _| {
+            r#"{"text":"Looking at your channels.","toolCalls":[{"name":"list_channels"}]}"#.into()
+        }),
+        Box::new(|_, _| r#"{"text":"","toolCalls":[]}"#.into()),
+    ]);
+    let new = agent
+        .turn(&brain, &[Item::User { text: "hi".into() }], "", &|_| {})
+        .await
+        .unwrap();
+    assert!(
+        matches!(new.last(), Some(Item::Assistant { text }) if text == "Looking at your channels."),
+        "{new:?}"
+    );
+}
