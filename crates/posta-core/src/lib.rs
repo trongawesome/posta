@@ -12,6 +12,7 @@ pub mod automation;
 pub mod calendar;
 pub mod channel_org;
 pub mod clock;
+pub mod comment_replies;
 pub mod confirm;
 pub mod connect;
 pub mod db;
@@ -68,6 +69,11 @@ pub use automation::{
 };
 pub use channel_org::{Customer, DEFAULT_TIME_SLOTS};
 pub use clock::{Clock, MockClock, RecordingSleeper, Sleeper, SystemClock, TokioSleeper};
+pub use comment_replies::{
+    CommentError, CommentReplyCaps, CommentWindow, PlatformReplies, RemoteComment, RemoteMedia,
+    ReplyActivity, ReplyLimits, ReplyQuery, ReplyRule, ReplyRuleInput, ReplyRun, ReplyState,
+    ReplyStatus, ReplySupport,
+};
 pub use email::{EmailSettings, MailSender, SmtpSecurity};
 pub use error::{Error, Result};
 pub use links::{

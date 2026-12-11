@@ -458,6 +458,12 @@ impl Posta {
             let this = self.clone();
             tokio::spawn(async move { this.run_plugs(std::future::pending::<()>()).await })
         };
+        // Comments are checked and answered while the scheduler runs
+        // (`comment_replies`).
+        let replies = {
+            let this = self.clone();
+            tokio::spawn(async move { this.run_replies(std::future::pending::<()>()).await })
+        };
         // The relay (when one is set up) is talked to every minute: results
         // come home, posts it can send are handed over (`relay::sync`).
         let relay = {
@@ -494,6 +500,7 @@ impl Posta {
         }
         feeds.abort();
         plugs.abort();
+        replies.abort();
         relay.abort();
         // Let sends in progress finish so they are not left unconfirmed.
         let _ = tokio::time::timeout(Duration::from_secs(30), async {

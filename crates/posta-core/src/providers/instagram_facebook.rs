@@ -633,6 +633,49 @@ impl Provider for InstagramFacebook {
         self.publisher(secrets)?.recent_media(limit).await
     }
 
+    /// Comment replies (Additions 0.22) on graph.facebook.com with the Page
+    /// token (Meta's Comment Moderation page: "Facebook Page token"), with
+    /// `instagram_manage_comments` (the `comments` choice). Proven live by
+    /// the owner on 2026-12-11: the media list with nested comments and
+    /// `POST /{ig-comment-id}/replies`.
+    fn comment_replies(&self) -> Option<crate::comment_replies::CommentReplyCaps> {
+        Some(crate::comment_replies::CommentReplyCaps {
+            permission: COMMENT_SCOPE.into(),
+            option: COMMENTS_OPTION.into(),
+        })
+    }
+
+    async fn recent_comments(
+        &self,
+        _ctx: &ProviderContext,
+        secrets: &Secrets,
+        window: &crate::comment_replies::CommentWindow,
+    ) -> Result<Vec<crate::comment_replies::RemoteMedia>, crate::comment_replies::CommentError>
+    {
+        let own = secrets
+            .get(USERNAME)
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string();
+        self.publisher(secrets)
+            .map_err(crate::comment_replies::CommentError::from)?
+            .media_comments(window, &own)
+            .await
+    }
+
+    async fn reply_to_comment(
+        &self,
+        _ctx: &ProviderContext,
+        secrets: &Secrets,
+        comment_id: &str,
+        text: &str,
+    ) -> Result<String, crate::comment_replies::CommentError> {
+        self.publisher(secrets)
+            .map_err(crate::comment_replies::CommentError::from)?
+            .reply(comment_id, text)
+            .await
+    }
+
     fn relay_plan(
         &self,
         input: &crate::relay::plan::RelayInput,

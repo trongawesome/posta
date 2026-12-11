@@ -703,6 +703,224 @@ impl IgGraph<'_> {
     }
 }
 
+// ------------------------------------------------------- comment replies
+
+/// A request's address and query.
+type UrlQuery = (String, Vec<(&'static str, String)>);
+
+/// Comment replies (Additions 0.22), shared by both sign-in routes. Meta's
+/// pages read 2026-12-11: IG Comment (`from`, `parent_id`, `timestamp`,
+/// `username`, `text`), IG Media comments ("Returns a maximum of 50 comments
+/// per query", newest first, top-level only unless `replies` is expanded),
+/// IG Comment replies (`POST /{ig-comment-id}/replies?message=`, "Replies can
+/// only be made to top-level comments"), Comment Moderation (both hosts:
+/// graph.instagram.com with `instagram_business_manage_comments`,
+/// graph.facebook.com with `instagram_manage_comments`).
+impl IgGraph<'_> {
+    /// Where the latest posts and their comments are read: one request.
+    pub(crate) fn comments_request(
+        &self,
+        window: &crate::comment_replies::CommentWindow,
+    ) -> Result<UrlQuery, crate::comment_replies::CommentError> {
+        let user = self
+            .user()
+            .map_err(|e| crate::comment_replies::CommentError::Disconnected(e.to_string()))?;
+        Ok((self.url(&format!("{user}/media")), comments_query(window)))
+    }
+
+    /// The latest posts with their newest top-level comments (Effect::Safe).
+    pub(crate) async fn media_comments(
+        &self,
+        window: &crate::comment_replies::CommentWindow,
+        own_username: &str,
+    ) -> Result<Vec<crate::comment_replies::RemoteMedia>, crate::comment_replies::CommentError> {
+        use crate::comment_replies::CommentError;
+        let (url, query) = self.comments_request(window)?;
+        let token = self.publish_token.clone();
+        let token_in = self.token_in;
+        let resp = self
+            .http
+            .send_once_effect(Effect::Safe, |c| {
+                let b = c.get(&url).query(&query);
+                match token_in {
+                    TokenIn::Bearer => b.bearer_auth(&token),
+                    TokenIn::Query => b.query(&[("access_token", token.as_str())]),
+                }
+            })
+            .await
+            .map_err(|e| CommentError::Retry(e.to_string()))?;
+        let body = resp.text();
+        if !(200..300).contains(&resp.status) {
+            return Err(comment_error(resp.status, &body, false));
+        }
+        let v: Value = serde_json::from_str(&body).map_err(|e| {
+            CommentError::Retry(format!("Instagram's answer could not be read ({e})"))
+        })?;
+        Ok(parse_media_comments(&v, &self.ig_user, own_username))
+    }
+
+    /// A public reply to a top-level comment (`Effect::Publish`: sent once).
+    pub(crate) async fn reply(
+        &self,
+        comment_id: &str,
+        text: &str,
+    ) -> Result<String, crate::comment_replies::CommentError> {
+        use crate::comment_replies::CommentError;
+        let url = self.url(&format!("{comment_id}/replies"));
+        let token = self.publish_token.clone();
+        let token_in = self.token_in;
+        // `message` in the query, as tried by hand against the real API.
+        let message = text.to_string();
+        let resp = self
+            .http
+            .send_once_effect(Effect::Publish, |c| {
+                let b = c.post(&url).query(&[("message", message.as_str())]);
+                match token_in {
+                    TokenIn::Bearer => b.bearer_auth(&token),
+                    TokenIn::Query => b.query(&[("access_token", token.as_str())]),
+                }
+            })
+            .await
+            .map_err(|e| match e {
+                ProviderError::Retryable(m) => CommentError::Retry(m),
+                other => CommentError::Unknown(other.to_string()),
+            })?;
+        let text = resp.text();
+        if !(200..300).contains(&resp.status) {
+            return Err(comment_error(resp.status, &text, true));
+        }
+        serde_json::from_str::<Value>(&text)
+            .ok()
+            .and_then(|v| v["id"].as_str().map(String::from))
+            .ok_or_else(|| {
+                CommentError::Unknown(
+                    "Instagram accepted the reply but returned no id".into(),
+                )
+            })
+    }
+}
+
+/// The query of the comments read: the latest `max_posts` posts with their
+/// permalink and time, and each post's newest `comments_per_post` comments
+/// (field expansion; the comments edge is top-level only and newest first).
+pub(crate) fn comments_query(
+    window: &crate::comment_replies::CommentWindow,
+) -> Vec<(&'static str, String)> {
+    vec![
+        (
+            "fields",
+            format!(
+                "id,permalink,timestamp,comments.limit({}){{id,text,timestamp,username,from,parent_id}}",
+                window.comments_per_post.clamp(1, 50)
+            ),
+        ),
+        ("limit", window.max_posts.clamp(1, 25).to_string()),
+    ]
+}
+
+/// Reads the media list with nested comments. A comment is the account's
+/// own when `from.id` is the account or its username is the account's.
+pub(crate) fn parse_media_comments(
+    v: &Value,
+    ig_user: &str,
+    own_username: &str,
+) -> Vec<crate::comment_replies::RemoteMedia> {
+    use crate::comment_replies::{RemoteComment, RemoteMedia};
+    let list = |v: &Value| -> Vec<Value> { v["data"].as_array().cloned().unwrap_or_default() };
+    list(v)
+        .iter()
+        .filter_map(|m| {
+            let id = m["id"].as_str()?.to_string();
+            let comments = list(&m["comments"])
+                .iter()
+                .filter_map(|c| {
+                    let id = c["id"].as_str()?.to_string();
+                    let author = c["username"]
+                        .as_str()
+                        .or_else(|| c["from"]["username"].as_str())
+                        .map(String::from);
+                    let author_id = c["from"]["id"].as_str().map(String::from);
+                    let own = (!ig_user.is_empty() && author_id.as_deref() == Some(ig_user))
+                        || (!own_username.is_empty()
+                            && author
+                                .as_deref()
+                                .is_some_and(|a| a.eq_ignore_ascii_case(own_username)));
+                    Some(RemoteComment {
+                        id,
+                        text: c["text"].as_str().unwrap_or_default().to_string(),
+                        author,
+                        author_id,
+                        created_at: parse_time(&c["timestamp"]),
+                        parent_id: c["parent_id"]
+                            .as_str()
+                            .filter(|s| !s.is_empty())
+                            .map(String::from),
+                        own,
+                    })
+                })
+                .collect();
+            Some(RemoteMedia {
+                id,
+                url: m["permalink"].as_str().unwrap_or_default().to_string(),
+                created_at: parse_time(&m["timestamp"]),
+                comments,
+            })
+        })
+        .collect()
+}
+
+/// A Graph API error on a comments read or a reply, in Posta's terms.
+/// Codes from Meta's pages (read 2026-12-11): rate limiting 4, 17, 32, 613
+/// and the Instagram business use case limit 80002; 190 an invalid or
+/// expired token (subcode 463: expired); 10 and 200-299 permissions; 368
+/// and 2207051 activity restricted ("We restrict certain activity to
+/// protect our community"). `publish`: the request was a reply, so a 5xx
+/// or an "unknown error" answer may have posted it.
+pub fn comment_error(status: u16, body: &str, publish: bool) -> crate::comment_replies::CommentError {
+    use crate::comment_replies::CommentError as E;
+    let v: Value = serde_json::from_str(body).unwrap_or(Value::Null);
+    let code = v["error"]["code"].as_i64();
+    let sub = v["error"]["error_subcode"].as_i64();
+    let msg = meta_message(body);
+    let unclear = body.contains("An unknown error occurred")
+        || v["error"]["is_transient"].as_bool() == Some(true);
+    if status >= 500 || unclear {
+        return if publish {
+            E::Unknown(format!("Instagram answered {status}: {msg}"))
+        } else {
+            E::Retry(format!("Instagram answered {status}: {msg}"))
+        };
+    }
+    // Code 4 with subcode 2207051 is "restricted activity" (spam), not a
+    // rate limit: a longer pause.
+    if matches!(code, Some(368)) || matches!(sub, Some(2207051)) {
+        return E::Blocked(msg);
+    }
+    if status == 429 || matches!(code, Some(4 | 17 | 32 | 613 | 80002)) {
+        return E::RateLimited(msg);
+    }
+    if code == Some(190) {
+        return if sub == Some(463) || msg.to_lowercase().contains("session has expired") {
+            E::SignIn
+        } else {
+            E::Disconnected(msg)
+        };
+    }
+    if status == 401 {
+        return E::SignIn;
+    }
+    if matches!(code, Some(10)) || matches!(code, Some(c) if (200..300).contains(&c)) || status == 403 {
+        return E::Permission(msg);
+    }
+    // "Unsupported post request. Object with ID ... does not exist, cannot
+    // be loaded due to missing permissions, or does not support this
+    // operation" (code 100, subcode 33): a deleted or hidden comment.
+    if code == Some(100) && sub == Some(33) {
+        return E::Gone(msg);
+    }
+    E::Refused(msg)
+}
+
 /// Instagram's API can change only whether comments are allowed on a
 /// published post, never its caption.
 pub(crate) fn no_live_edit() -> LiveEditInfo {
@@ -1158,6 +1376,42 @@ impl Provider for Instagram {
         limit: usize,
     ) -> Result<Vec<RemotePost>, ProviderError> {
         self.publisher(secrets)?.recent_media(limit).await
+    }
+
+    /// Comment replies (Additions 0.22) on graph.instagram.com, with
+    /// `instagram_business_manage_comments` (the `comments` choice).
+    fn comment_replies(&self) -> Option<crate::comment_replies::CommentReplyCaps> {
+        Some(crate::comment_replies::CommentReplyCaps {
+            permission: COMMENT_PERMISSION.into(),
+            option: COMMENTS_OPTION.into(),
+        })
+    }
+
+    async fn recent_comments(
+        &self,
+        _ctx: &ProviderContext,
+        secrets: &Secrets,
+        window: &crate::comment_replies::CommentWindow,
+    ) -> Result<Vec<crate::comment_replies::RemoteMedia>, crate::comment_replies::CommentError>
+    {
+        let own = secrets.get(USERNAME).and_then(Value::as_str).unwrap_or_default().to_string();
+        self.publisher(secrets)
+            .map_err(crate::comment_replies::CommentError::from)?
+            .media_comments(window, &own)
+            .await
+    }
+
+    async fn reply_to_comment(
+        &self,
+        _ctx: &ProviderContext,
+        secrets: &Secrets,
+        comment_id: &str,
+        text: &str,
+    ) -> Result<String, crate::comment_replies::CommentError> {
+        self.publisher(secrets)
+            .map_err(crate::comment_replies::CommentError::from)?
+            .reply(comment_id, text)
+            .await
     }
 
     fn relay_plan(

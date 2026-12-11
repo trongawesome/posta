@@ -43,7 +43,7 @@ time back in their own timezone.
 save a draft (mode \"draft\"), which never publishes.
 - A call that publishes now or within 15 minutes, changes a post about to go out, sends \
 again a failed, needs_review or late post, deletes anything, or creates or changes something \
-that posts by itself (a recurring post, a plug rule) is refused the first time with a \
+that posts by itself (a recurring post, a plug rule, a comment reply rule) is refused the first time with a \
 confirmationToken and nothing is done. Show the user exactly what will happen; only after \
 they agree, call again with the same arguments plus that confirmationToken (once, within 5 \
 minutes). This cannot prove the user agreed: it makes the step a second, deliberate call. \
@@ -106,6 +106,7 @@ macro_rules! check {
 mod automation;
 mod plugs;
 mod relay;
+mod replies;
 mod workspaces;
 
 fn opt_time(field: &str, s: Option<&str>) -> Result<Option<DateTime<Utc>>, String> {
@@ -778,6 +779,7 @@ impl PostaServer {
                 + automation::router()
                 + workspaces::router()
                 + plugs::router()
+                + replies::router()
                 + relay::router(),
             confirmations: Arc::new(Confirmations::default()),
             imports: Arc::new(imports),

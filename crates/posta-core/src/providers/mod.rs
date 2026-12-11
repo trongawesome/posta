@@ -1099,6 +1099,46 @@ pub trait Provider: Send + Sync {
         ))
     }
 
+    // ------------------------------------------------- comment replies
+
+    /// Whether Posta can answer comments on this account's posts with
+    /// keyword rules, and the permission that needs (Additions 0.22,
+    /// `comment_replies`). Default: no. Only for a platform whose API
+    /// documents reading comments and replying to one.
+    fn comment_replies(&self) -> Option<crate::comment_replies::CommentReplyCaps> {
+        None
+    }
+
+    /// The account's latest posts with their newest top-level comments, in
+    /// one read where the platform allows it (posts not made with Posta
+    /// too). Reads only. Default: not supported.
+    async fn recent_comments(
+        &self,
+        _ctx: &ProviderContext,
+        _secrets: &Secrets,
+        _window: &crate::comment_replies::CommentWindow,
+    ) -> Result<Vec<crate::comment_replies::RemoteMedia>, crate::comment_replies::CommentError>
+    {
+        Err(crate::comment_replies::CommentError::Refused(
+            "Posta can't read comments on this platform".into(),
+        ))
+    }
+
+    /// Posts `text` as a public reply to the comment `comment_id` and
+    /// returns the reply's id. Sent once: an unclear outcome is
+    /// `CommentError::Unknown`, never sent again. Default: not supported.
+    async fn reply_to_comment(
+        &self,
+        _ctx: &ProviderContext,
+        _secrets: &Secrets,
+        _comment_id: &str,
+        _text: &str,
+    ) -> Result<String, crate::comment_replies::CommentError> {
+        Err(crate::comment_replies::CommentError::Refused(
+            "Posta can't reply to comments on this platform".into(),
+        ))
+    }
+
     // ------------------------------------------------- the account's posts
 
     /// Whether Posta can list this account's recent posts
