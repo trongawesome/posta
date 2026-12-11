@@ -754,6 +754,136 @@
       }
     ]
   },
+  "instagram-unified": {
+    "limits": [
+      "Meta's recommended way for new apps, and the only one without a Facebook Page: newer Meta apps no longer offer \"API setup with Instagram login\". Written from Meta's documentation on 2026-12-11; not yet tested with a real account.",
+      "You can: Publish photos, videos (as Reels), carousels (up to 20 items) and Stories to your Instagram professional account, with no Facebook Page.",
+      "You can: Post first comments and answer comments automatically, when your configuration includes instagram_manage_comments (Meta's default configuration does).",
+      "You can: Post up to 100 times in 24 hours. That is Instagram's limit for posts made through its API.",
+      "You can't: Post without a storage bucket (online file storage Instagram can fetch from). Set one up first: see storage-bucket.md.",
+      "You can't: Count on the public seeing your posts before Meta reviews your app. A new configuration gives Standard Access: it works for accounts of people with a role on your app.",
+      "You can't: Post when your computer is off, unless you set up Posta Relay (Settings → Computer off).",
+      "You can't: Stay connected after the sign-in ends. Its lifetime is set in your configuration; when it ends, or the app is removed from your business portfolio, Posta asks you to reconnect.",
+      "If you would rather skip this setup, \"Connect with Posta\" will connect Instagram in one click. It is coming later and will be part of the paid service."
+    ],
+    "before": [
+      "You will use a developer app: a registration that lets Posta post for you, in your own Meta developer account. It must belong to a business portfolio.",
+      "An Instagram professional account (Business or Creator). A personal account will not work.",
+      "A business portfolio (free, at business.facebook.com) that owns your Meta app and has your Instagram account in it. No Facebook Page is needed.",
+      "A Facebook account, to sign in to Meta for Developers.",
+      "A storage bucket connected in Posta. See storage-bucket.md.",
+      "Posta open on this screen, so you can copy the address it shows you."
+    ],
+    "steps": [
+      {
+        "title": "Go to developers.facebook.com/apps and sign in with Facebook.",
+        "body": "",
+        "link": "https://developers.facebook.com/apps/"
+      },
+      {
+        "title": "Create an app, or open the one you use with Posta.",
+        "body": "For a new app: click Create app, enter a name such as Posta for <your name> and your email, choose the use case Manage messaging and content on Instagram, and connect your business portfolio when asked. The Unified login setup only appears for apps owned by a business portfolio.",
+        "link": null
+      },
+      {
+        "title": "Open the use case Manage messaging and content on Instagram and click Customize.",
+        "body": "In the left menu, or under Use cases on the dashboard.",
+        "link": null
+      },
+      {
+        "title": "Choose API setup with Unified login.",
+        "body": "If you don't see it, the app isn't owned by a business portfolio, or still uses plain Facebook Login: connect it to your business portfolio, or create a new app.",
+        "link": null
+      },
+      {
+        "title": "Under Configure your app, choose Create new configuration.",
+        "body": "Or pick an existing configuration marked Instagram Login Compatible, so you can sign in with Instagram.",
+        "link": null
+      },
+      {
+        "title": "Check the configuration's permissions.",
+        "body": "Open its preview and use Edit permissions so it includes instagram_basic and instagram_content_publish. Meta's default also has instagram_manage_comments (comments). Add instagram_manage_insights if you want statistics in Posta's Analytics. Then choose Use this configuration.",
+        "link": null
+      },
+      {
+        "title": "Copy the configuration ID.",
+        "body": "It is shown on the configuration (and in the Login URL as config_id=...).",
+        "link": null
+      },
+      {
+        "title": "Under Redirect URL, paste {{redirect_uri}} and click Save.",
+        "body": "Paste it exactly as Posta shows it, with the slash at the end.",
+        "link": null
+      },
+      {
+        "title": "In the left menu, open App settings, then Basic. Copy the App ID, then click Show next to App secret and copy it.",
+        "body": "These are the Meta App ID and secret, the same as for Facebook Pages. Not an Instagram App ID.",
+        "link": null
+      },
+      {
+        "title": "In Posta, paste the App ID, App secret and configuration ID.",
+        "body": "",
+        "link": null
+      },
+      {
+        "title": "Click Sign in with Facebook.",
+        "body": "Meta's business login opens in your browser. Choose to continue with Instagram (or Facebook), pick your business portfolio and your Instagram account, and approve.",
+        "link": null
+      },
+      {
+        "title": "Back in Posta, choose your Instagram account.",
+        "body": "",
+        "link": null
+      }
+    ],
+    "fields": [
+      {
+        "key": "client_id",
+        "platformLabel": "App ID",
+        "help": "The App ID from App settings, Basic."
+      },
+      {
+        "key": "client_secret",
+        "platformLabel": "App secret",
+        "help": "The App secret from App settings, Basic. Keep it private."
+      },
+      {
+        "key": "config_id",
+        "platformLabel": "Configuration ID",
+        "help": "The ID of the configuration you made in API setup with Unified login."
+      }
+    ],
+    "troubleshooting": [
+      {
+        "problem": "There is no API setup with Unified login in the Instagram use case",
+        "fix": "Meta shows it only for apps owned by a business portfolio that use Facebook Login for Business. Connect the app to your business portfolio (App settings, Basic), or create a new app with the use case Manage messaging and content on Instagram."
+      },
+      {
+        "problem": "Meta says the redirect address is not allowed",
+        "fix": "The configuration's Redirect URL differs from Posta's. Copy {{redirect_uri}} from Posta again and paste it exactly."
+      },
+      {
+        "problem": "Posta says Meta shared no Instagram account",
+        "fix": "Sign in again and pick your Instagram account on Meta's screen. It must be a Business or Creator account, in the business portfolio you approve."
+      },
+      {
+        "problem": "Posta says the sign-in didn't grant a permission",
+        "fix": "Open your configuration, use Edit permissions to add the permission Posta named, save, then sign in again."
+      },
+      {
+        "problem": "Posta asks you to reconnect",
+        "fix": "The sign-in ended (its lifetime is set in your configuration) or the app was removed from your business portfolio. Reconnect the channel from Posta's Channels screen."
+      },
+      {
+        "problem": "Analytics says statistics need one more permission",
+        "fix": "Add instagram_manage_insights to your configuration (Edit permissions), then reconnect the channel."
+      },
+      {
+        "problem": "Posta cannot post an image",
+        "fix": "Check your storage bucket in Posta. The image must be JPEG and reachable at a public address."
+      }
+    ]
+  },
   "threads": {
     "limits": [
       "You can: Publish text posts, photos, videos and carousels (up to 20 items) to your Threads profile from Posta.",

@@ -1170,7 +1170,7 @@ impl Provider for Instagram {
         Some(ConnectionMethod {
             group: ID.into(),
             label: "Through Instagram".into(),
-            description: "Only if your Meta app's Instagram use case shows \"API setup with Instagram login\". Uses the Instagram App ID and Instagram app secret. No Facebook Page needed.".into(),
+            description: "Older Meta apps only: Meta no longer offers \"API setup with Instagram login\" to newer apps (use Unified login there). Uses the Instagram App ID and Instagram app secret. No Facebook Page needed.".into(),
             rank: 2,
         })
     }

@@ -133,6 +133,14 @@ pub fn media_support() -> Vec<MediaSupport> {
             "Alt text goes with pictures, not stories. A video cover is used for Reels and carousel videos.",
         ),
         s(
+            "instagram-unified",
+            true,
+            Some(crate::providers::instagram::MAX_ALT),
+            true,
+            true,
+            "Alt text goes with pictures, not stories. A video cover is used for Reels and carousel videos.",
+        ),
+        s(
             "threads",
             true,
             Some(crate::providers::threads::MAX_ALT),

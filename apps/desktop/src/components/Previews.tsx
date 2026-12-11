@@ -68,6 +68,7 @@ function PreviewFor(props: PreviewProps) {
       return <FacebookPreview {...props} />;
     case "instagram":
     case "instagram-facebook":
+    case "instagram-unified":
       return <InstagramPreview {...props} />;
     case "tiktok":
       return <TikTokPreview {...props} />;

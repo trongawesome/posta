@@ -52,6 +52,7 @@ providers! {
     linkedin,
     instagram,
     instagram_facebook,
+    instagram_unified,
     threads,
     mastodon,
     facebook,
@@ -755,6 +756,13 @@ pub trait Provider: Send + Sync {
     /// are then the app credentials (keys `client_id`, `client_secret`).
     fn oauth(&self) -> Option<OAuthSpec> {
         None
+    }
+
+    /// Sign-in URL parameters that come from the app's own fields (Meta's
+    /// `config_id` for Facebook Login for Business). Added to
+    /// `extra_auth_params` before [`Provider::authorize_url`]. Default none.
+    fn app_auth_params(&self, _app: &AppCredentials) -> Vec<(String, String)> {
+        Vec::new()
     }
 
     /// The URL the browser opens (Postiz `generateAuthUrl`). The default

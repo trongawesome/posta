@@ -166,3 +166,16 @@ Added 2026-12-10 (CONTRACT.md "Additions 0.18"). **Not run against any real plat
 | TikTok | Only with the sign-in choice "analytics" (`video.list`) | No | |
 
 TikTok posts sent to the inbox, or published before TikTok gives them a public id, keep a provisional id; Posta asks TikTok's publish status again at growing intervals (2 minutes up to a day, about 4 days in all) and stores the public address when it appears, or stops. Private posts (only me, friends) never get one. **Needs a real account**: what the status answers once the person posts an inbox draft.
+
+## Instagram through Unified login (`instagram-unified`)
+
+Added 2026-12-11, after Meta's page said "API setup with Instagram login is not available for newer apps". Provider `instagram-unified` (`src/providers/instagram_unified.rs`), written from Meta's Unified login pages (not in Postiz). The UI shows it as the third Instagram method, "Through Instagram (Unified login)"; guide: [guides/instagram-unified.md](guides/instagram-unified.md).
+
+| | |
+|---|---|
+| Sign-in | Facebook Login for Business: `dialog/oauth` with `config_id` and no `scope`; one code exchange with the Meta App ID and secret, giving a business integration system user token (no long-lived exchange, no refresh) |
+| Accounts | `/me/assigned_instagram_accounts`, then the chosen account's details; no Facebook Page involved |
+| Publishing, comments, statistics, relay | Shared with `instagram-facebook` (`IgGraph`, `IgInsights`, `IgRelay`), one token for everything |
+| Permissions | From the configuration; checked with `/me/permissions` when that answers |
+| Covered by stand-in tests | Sign-in URL, code exchange, accounts, choosing, an image post, errors (`tests/instagram_unified.rs`, 7 tests) |
+| Not yet verified live | Everything: the dashboard labels, whether `/me/permissions` answers for a system user token, the token's lifetime and renewal |

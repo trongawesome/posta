@@ -120,7 +120,7 @@ let savedSignInPage: string | null = (() => {
 const signInPage = (): string | null => (savedSignInPage === null ? DEFAULT_SIGN_IN_PAGE : savedSignInPage || null);
 
 /** Platforms that refuse http:// redirects and go through Posta's sign-in page (the core's RedirectStyle::Bounce). */
-const SIGN_IN_PAGE_PLATFORMS = ["linkedin", "facebook", "instagram", "instagram-facebook", "threads"];
+const SIGN_IN_PAGE_PLATFORMS = ["linkedin", "facebook", "instagram", "instagram-facebook", "instagram-unified", "threads"];
 
 /** The core's `optionalScopes` (facebook.rs, instagram.rs and instagram_facebook.rs `oauth()`). */
 const OPTIONAL_SCOPES: Record<string, NonNullable<ProviderInfo["oauth"]>["optionalScopes"]> = {
@@ -200,7 +200,7 @@ function metaSteps(useCase: string, permissions: string[]): string[] {
 // The core's `app`, `steps` and `guideAnchor` of each choice.
 for (const [provider, options] of Object.entries(OPTIONAL_SCOPES)) {
   for (const o of options ?? []) {
-    const file = provider === "facebook" ? "facebook.md" : provider === "instagram" ? "instagram.md" : provider === "instagram-facebook" ? "instagram-facebook.md" : `${provider}.md`;
+    const file = provider === "facebook" ? "facebook.md" : provider === "instagram" ? "instagram.md" : provider === "instagram-facebook" ? "instagram-facebook.md" : provider === "instagram-unified" ? "instagram-unified.md" : `${provider}.md`;
     o.guideAnchor = `${file}#${o.key === "comments" ? "optional-comments" : "optional-statistics"}`;
     if (provider === "tiktok") {
       o.app = "TikTok app";
@@ -395,7 +395,7 @@ const providers: ProviderInfo[] = [
     connectionMethod: {
       group: "instagram",
       label: "Through Instagram",
-      description: 'Only if your Meta app\'s Instagram use case shows "API setup with Instagram login". Uses the Instagram App ID and Instagram app secret. No Facebook Page needed.',
+      description: 'Older Meta apps only: Meta no longer offers "API setup with Instagram login" to newer apps (use Unified login there). Uses the Instagram App ID and Instagram app secret. No Facebook Page needed.',
       rank: 2,
     },
   }),
@@ -417,6 +417,27 @@ const providers: ProviderInfo[] = [
       description:
         'Works with most Meta apps today: the Instagram use case shows "API setup with Facebook login". Uses your Meta App ID and App secret, the same as for Facebook Pages. The Instagram account must be linked to a Facebook Page you manage.',
       rank: 1,
+    },
+    sharesAppWith: "facebook",
+  }),
+  // Instagram through Unified login (core provider `instagram-unified`): no Facebook Page, a configuration ID.
+  base({
+    id: "instagram-unified",
+    name: "Instagram",
+    authKind: "oauth",
+    maxLength: 2200,
+    supportsThreads: true,
+    supportsMedia: true,
+    fields: [...app("App ID", "App secret"), { key: "config_id", label: "Configuration ID", kind: "text", hint: null, defaultValue: null, required: true }],
+    accountSelection: true,
+    needsMediaHost: true,
+    settingsFields: INSTAGRAM_SETTINGS,
+    connectionMethod: {
+      group: "instagram",
+      label: "Through Instagram (Unified login)",
+      description:
+        'No Facebook Page needed. Meta\'s recommended setup for new apps: the Instagram use case shows "API setup with Unified login". Uses your Meta App ID and App secret, and a configuration ID. The app must belong to a business portfolio.',
+      rank: 3,
     },
     sharesAppWith: "facebook",
   }),

@@ -114,7 +114,7 @@ const META: Record<string, PlatformKeys> = {
 };
 
 /** Providers that are another way to connect the same platform (ProviderInfo.connectionMethod.group) look like it. */
-const SAME_AS: Record<string, string> = { "instagram-facebook": "instagram" };
+const SAME_AS: Record<string, string> = { "instagram-facebook": "instagram", "instagram-unified": "instagram" };
 
 /** The platform a provider belongs to, for its look: `instagram-facebook` is Instagram. */
 export function platformOf(id: string): string {

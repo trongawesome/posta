@@ -330,6 +330,8 @@ impl Posta {
         let challenge = verifier
             .as_deref()
             .and_then(|v| oauth::code_challenge(spec.pkce, v));
+        let mut spec = spec;
+        spec.extra_auth_params.extend(p.app_auth_params(&app));
         let auth_url = p.authorize_url(
             &spec,
             &AuthorizeRequest {

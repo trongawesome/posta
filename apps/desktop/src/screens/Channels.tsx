@@ -325,6 +325,33 @@ function useMethodInUse(methods: ProviderInfo[], channels: Channel[]): string | 
 function MethodChoice({ name, methods, chosen, onChoose }: { name: string; methods: ProviderInfo[]; chosen: string; onChoose: (id: string) => void }) {
   const first = methods[0];
   const current = methods.find((m) => m.id === chosen) ?? first;
+  // Two ways: the chosen one, and a link to the other. More: a list to pick from.
+  if (methods.length > 2)
+    return (
+      <div className="mx-auto max-w-[980px] px-6 pt-8">
+        <h2 className="mb-2 font-medium">{t("channels.setup.howToConnect", { platform: name })}</h2>
+        <div role="radiogroup" aria-label={t("channels.setup.howToConnect", { platform: name })} className="flex flex-col gap-2">
+          {methods.map((m) => (
+            <button
+              key={m.id}
+              type="button"
+              role="radio"
+              aria-checked={m.id === current.id}
+              onClick={() => onChoose(m.id)}
+              className={`flex items-start gap-3 rounded-[10px] border px-4 py-3.5 text-start transition-colors ${m.id === current.id ? "border-accent bg-accent-tint/40" : "border-line hover:bg-subtle"}`}
+            >
+              <span className={`mt-[3px] flex h-4 w-4 shrink-0 items-center justify-center rounded-full border ${m.id === current.id ? "border-accent" : "border-line-strong"}`} aria-hidden>
+                {m.id === current.id && <span className="h-2 w-2 rounded-full bg-accent" />}
+              </span>
+              <span>
+                <span className="block font-medium">{m.connectionMethod?.label ?? m.name}</span>
+                {m.connectionMethod?.description && <span className="mt-0.5 block text-muted">{m.connectionMethod.description}</span>}
+              </span>
+            </button>
+          ))}
+        </div>
+      </div>
+    );
   const other = current.id === first.id ? methods[1] : first;
   return (
     <div className="mx-auto max-w-[980px] px-6 pt-8">
@@ -667,7 +694,7 @@ function ServerSignInSetup({ info, reconnecting }: { info: ProviderInfo; reconne
 const signInSite = (info: ProviderInfo) => (info.id === "facebook" || info.sharesAppWith === "facebook" ? "Facebook" : info.name);
 
 /** Who the keys and sign-in go to: Meta for its platforms. */
-const META = ["facebook", "instagram", "instagram-facebook", "threads"];
+const META = ["facebook", "instagram", "instagram-facebook", "instagram-unified", "threads"];
 const keysGoTo = (info: ProviderInfo) => (META.includes(info.id) ? "Meta" : info.name);
 
 /**
@@ -1350,7 +1377,7 @@ function ConnectWithPosta({ info }: { info: ProviderInfo }) {
           <span className="rounded-full border border-line-strong px-1.5 py-px text-[11px] font-medium text-muted">{t("channels.setup.paidComingSoon")}</span>
         </h2>
         <p className="mt-0.5 text-muted">
-          {t("channels.setup.connectWithPostaNote", { reviewer: ["facebook", "instagram", "threads"].includes(info.id) ? "Meta" : info.name })}
+          {t("channels.setup.connectWithPostaNote", { reviewer: META.includes(info.id) ? "Meta" : info.name })}
         </p>
       </div>
       <Button variant="primary" disabled title={t("channels.setup.notAvailableYet")}>
