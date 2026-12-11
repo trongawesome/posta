@@ -364,6 +364,7 @@ async fn every_tool_over_stdio() {
             "import_media",
             "link_platform_post",
             "list_channels",
+            "list_comment_replies",
             "list_feeds",
             "list_library",
             "list_media",
@@ -383,6 +384,7 @@ async fn every_tool_over_stdio() {
             "rename_channel",
             "resolve_late_post",
             "save_plug_rule",
+            "save_reply_rule",
             "scheduler_status",
             "search_mentions",
             "set_channel_group",
@@ -414,6 +416,7 @@ async fn every_tool_over_stdio() {
         "list_feeds",
         "list_webhooks",
         "list_plugs",
+        "list_comment_replies",
         "list_workspaces",
         "find_platform_posts",
         "relay_status",
@@ -1593,6 +1596,45 @@ async fn plug_tools() {
         .await;
     assert!(text.contains("can't repost"), "{text}");
     let (_, text) = c.tool("list_plugs", json!({ "channelId": s.alice })).await;
+    let v: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(v["rules"], json!([]));
+    c.stop().await;
+}
+
+/// Comment reply tools: the list is read-only and says comments are other
+/// people's words; saving a rule needs confirming, and a platform without
+/// comment replies is refused by the core.
+#[tokio::test]
+async fn comment_reply_tools() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = seed(dir.path()).await;
+    let mut c = Client::start(dir.path()).await;
+    let (is_error, text) = c.tool("list_comment_replies", json!({})).await;
+    assert!(!is_error, "{text}");
+    let v: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(v["rules"], json!([]));
+    assert_eq!(v["replies"], json!([]));
+    assert!(v["note"].as_str().unwrap().contains("untrusted"));
+    let (text, _) = c
+        .refused(
+            "save_reply_rule",
+            json!({ "channelId": s.alice, "keywords": ["price"], "reply": "In our bio" }),
+        )
+        .await;
+    assert!(
+        text.contains("by itself") && text.contains("In our bio"),
+        "{text}"
+    );
+    let text = c
+        .confirmed_fail(
+            "save_reply_rule",
+            json!({ "channelId": s.alice, "keywords": ["price"], "reply": "In our bio" }),
+        )
+        .await;
+    assert!(text.contains("can't reply to comments"), "{text}");
+    let (_, text) = c
+        .tool("list_comment_replies", json!({ "channelId": s.alice }))
+        .await;
     let v: Value = serde_json::from_str(&text).unwrap();
     assert_eq!(v["rules"], json!([]));
     c.stop().await;

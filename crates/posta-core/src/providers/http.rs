@@ -436,6 +436,46 @@ impl HttpClient {
     }
 }
 
+impl HttpClient {
+    /// One request with no retry, whatever the status, for a caller that
+    /// reads the answer itself (comment replies, addition 0.22). A transport
+    /// failure is classified by `effect` as in [`HttpClient::send`]: for a
+    /// request that creates something, a failure after the connection was
+    /// made is `Unknown` (it may have gone out); otherwise `Retryable`.
+    pub async fn send_once_effect<F>(
+        &self,
+        effect: Effect,
+        build: F,
+    ) -> Result<HttpResponse, ProviderError>
+    where
+        F: FnOnce(&reqwest::Client) -> reqwest::RequestBuilder,
+    {
+        let resp = build(&self.client)
+            .send()
+            .await
+            .map_err(|e| transport_error(&e, effect))?;
+        let status = resp.status().as_u16();
+        let headers = resp.headers().clone();
+        let body = match resp.bytes().await {
+            Ok(b) => b.to_vec(),
+            Err(e) if (200..300).contains(&status) && effect.publishes() => {
+                return Err(ProviderError::Unknown(
+                    Msg::AcceptedResponseUnreadable {
+                        error: e.to_string(),
+                    }
+                    .into(),
+                ));
+            }
+            Err(_) => Vec::new(),
+        };
+        Ok(HttpResponse {
+            status,
+            body,
+            headers,
+        })
+    }
+}
+
 /// A failed search answer (`status` not 2xx) in plain words. `platform` is
 /// the platform's name. 401 is `RefreshToken` so the core can renew the
 /// sign-in once; a rate limit and server trouble are `Retryable`.

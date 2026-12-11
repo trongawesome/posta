@@ -28,6 +28,7 @@ mod automation;
 mod org;
 mod plugs;
 mod relay;
+mod replies;
 mod settings;
 mod workspaces;
 
@@ -116,6 +117,9 @@ enum Cmd {
     /// Repost or reply after likes, and other accounts acting on posts.
     #[command(subcommand)]
     Plugs(plugs::PlugsCmd),
+    /// Answer Instagram comments that have certain words, while Posta runs.
+    #[command(subcommand)]
+    Replies(replies::RepliesCmd),
 }
 
 #[derive(Subcommand)]
@@ -1341,6 +1345,7 @@ async fn run(cli: Cli) -> Result<()> {
         Cmd::Webhooks(cmd) => automation::run_webhooks(&posta, &out, cmd).await?,
         Cmd::Workspaces(_) => unreachable!("handled above"),
         Cmd::Plugs(cmd) => plugs::run(&posta, &out, cmd).await?,
+        Cmd::Replies(cmd) => replies::run(&posta, &out, cmd).await?,
         Cmd::Daemon => {
             // One scheduler per workspace: refuse when the app or another
             // daemon already sends this workspace's posts.

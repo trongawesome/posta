@@ -13,6 +13,7 @@ import type { Channel } from "../lib/types";
 import { DEFAULT_TIME_SLOTS } from "../lib/mock";
 import { Avatar, Button, IconButton, Modal, ModalHeader, TextField, useToast } from "./ui";
 import { ChannelPlugsDialog, hasLikeRules, usePlugSupport } from "./ChannelPlugs";
+import { ChannelRepliesDialog, hasCommentReplies, useReplySupport } from "./ChannelReplies";
 import { errorText, t } from "../i18n";
 import { formatDate } from "../i18n/format";
 
@@ -38,7 +39,7 @@ const ITEM = "flex min-h-8 py-1.5 w-full items-center gap-2 rounded-[5px] px-2 t
 
 // ---------------------------------------------------------------- channel menu
 
-type Dialog = "rename" | "slots" | "group" | "plugs" | null;
+type Dialog = "rename" | "slots" | "group" | "plugs" | "replies" | null;
 
 /** The "…" menu of a channel row: rename, picture, time slots, group. */
 export function ChannelMenu({ channel }: { channel: Channel }) {
@@ -49,6 +50,7 @@ export function ChannelMenu({ channel }: { channel: Channel }) {
   const [error, setError] = useState<string | null>(null);
   const ref = useDismiss(open, () => setOpen(false));
   const plugSupport = usePlugSupport();
+  const replySupport = useReplySupport();
 
   const run = async (what: () => Promise<unknown>, done: string) => {
     setOpen(false);
@@ -71,6 +73,7 @@ export function ChannelMenu({ channel }: { channel: Channel }) {
     { label: t("channelOrg.menu.editTimeSlots"), onSelect: () => (setOpen(false), setDialog("slots")) },
     { label: channel.customerId ? t("channelOrg.menu.moveToGroup") : t("channelOrg.menu.addToGroup"), onSelect: () => (setOpen(false), setDialog("group")) },
     ...(hasLikeRules(plugSupport, channel.provider) ? [{ label: t("channelOrg.menu.plugs"), onSelect: () => (setOpen(false), setDialog("plugs")) }] : []),
+    ...(hasCommentReplies(replySupport, channel.provider) ? [{ label: t("channelOrg.menu.replies"), onSelect: () => (setOpen(false), setDialog("replies")) }] : []),
   ];
 
   return (
@@ -97,6 +100,7 @@ export function ChannelMenu({ channel }: { channel: Channel }) {
       {dialog === "slots" && <TimeSlotsDialog channel={channel} onClose={() => setDialog(null)} />}
       {dialog === "group" && <GroupDialog channel={channel} onClose={() => setDialog(null)} />}
       {dialog === "plugs" && <ChannelPlugsDialog channel={channel} onClose={() => setDialog(null)} />}
+      {dialog === "replies" && <ChannelRepliesDialog channel={channel} onClose={() => setDialog(null)} />}
     </div>
   );
 }

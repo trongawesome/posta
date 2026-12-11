@@ -583,6 +583,27 @@ messages! {
     ReplyStillProcessing = "reply_still_processing" => "the platform was still processing the reply";
     OwnPost = "own_post" => "An account can't act on its own post this way";
 
+    // ------------------------------------------------------------ comment replies (comment_replies.rs)
+    RepliesNotOnPlatform { platform: String } = "replies_not_on_platform" => "Posta can't reply to comments on {platform}";
+    ReplyRuleNeedsKeyword = "reply_rule_needs_keyword" => "add at least one keyword";
+    ReplyRuleTooManyKeywords { max: usize } = "reply_rule_too_many_keywords" => "a rule can have at most {max} keywords";
+    ReplyKeywordTooLong { max: usize } = "reply_keyword_too_long" => "a keyword can be at most {max} characters";
+    ReplyRuleNeedsText = "reply_rule_needs_text" => "write the reply";
+    ReplyTextTooLong { max: usize, count: usize } = "reply_text_too_long" => "a reply can be at most {max} characters (this one has {count})";
+    ReplyRulesFull { max: usize } = "reply_rules_full" => "a channel can have at most {max} reply rules";
+    ReplyRuleOtherChannel = "reply_rule_other_channel" => "this rule belongs to another channel";
+    RepliesNeedPermission { channel: String, permission: String } = "replies_need_permission" => "{channel} was connected without permission to manage comments ({permission}). Reconnect it with the comments choice ticked";
+    RepliesPermissionRefused { platform: String, detail: Detail } = "replies_permission_refused" => "{platform} did not let Posta read or answer comments. Reconnect the channel with the comments choice ticked ({detail})";
+    RepliesRateLimited { platform: String, minutes: i64 } = "replies_rate_limited" => "{platform} asked Posta to slow down. Posta tries again in {minutes} minutes";
+    RepliesBlocked { platform: String, hours: i64, detail: Detail } = "replies_blocked" => "{platform} limited this account's activity, so Posta stopped replying for {hours} hours ({detail})";
+    RepliesReadFailed { detail: Detail } = "replies_read_failed" => "Posta could not read the comments and tries again later ({detail})";
+    ReplyCommentGone { platform: String, detail: Detail } = "reply_comment_gone" => "{platform} would not take a reply to this comment; it may have been deleted or hidden ({detail})";
+    ReplyRefused { platform: String, detail: Detail } = "reply_refused" => "{platform} refused the reply ({detail})";
+    ReplyTooOld { hours: i64 } = "reply_too_old" => "The comment is more than {hours} hours old, so Posta did not reply";
+    RepliesHourCap { max: u32 } = "replies_hour_cap" => "Waiting: Posta sends at most {max} replies an hour from one account";
+    RepliesDayCap { max: u32 } = "replies_day_cap" => "Waiting: Posta sends at most {max} replies a day from one account";
+    ReplyWaitsForAccount = "reply_waits_for_account" => "Waiting until the account can reply again";
+
     // ------------------------------------------------------------ checking a post (composer)
     PickChannel = "pick_channel" => "pick at least one channel";
     NeedsPublishAt = "needs_publish_at" => "a scheduled post needs publishAt";

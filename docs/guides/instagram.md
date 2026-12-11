@@ -72,6 +72,12 @@ For **Also post thread replies as comments** (CLI: `--option comments`). Posta p
 4. Find `instagram_business_manage_comments` in that list and click **Add** next to it.
 5. Check that the list now shows it as added.
 
+#### Answering comments automatically
+
+The same choice also lets Posta answer comments by itself: in Posta, open the channel's **…** menu and choose **Reply to comments automatically**. You write rules (words to look for, and a reply); when someone comments with one of the words, Posta posts your reply under the comment, publicly. It needs `instagram_business_manage_comments` and this choice ticked, so if the channel was connected without it, add the permission as above and reconnect the channel with the choice ticked. The dialog has a **Reconnect** button for this.
+
+It works only while Posta is open: Posta looks at your latest 10 posts every 5 minutes. Comments made before a rule was turned on, your own comments, and replies to other comments are never answered, and each comment gets one reply at most. Posta sends at most 20 replies an hour and 100 a day from one account; the rest wait.
+
 ### Optional: statistics
 
 For **Also read statistics (Analytics)** (CLI: `--option analytics`). Posta reads the account's reach, views and interactions, and each post's statistics, on the Analytics screen. Needs `instagram_business_manage_insights`.
