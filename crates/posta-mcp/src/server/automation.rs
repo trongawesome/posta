@@ -24,6 +24,18 @@ pub struct MediaFromUrlArgs {
     pub url: String,
 }
 
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct GenerateImageArgs {
+    /// What the picture shows, in words (style, subject, colours, mood).
+    /// No text to draw in the image unless the user asked for it.
+    pub prompt: String,
+    /// "1024x1024" (square, the default), "1024x1536" (portrait, for
+    /// stories and Instagram) or "1536x1024" (landscape).
+    #[serde(default)]
+    pub size: Option<String>,
+}
+
 /// `https://hooks.example.com/abc/secret` -> `https://hooks.example.com`.
 fn site_only(url: &str) -> String {
     let Some((scheme, rest)) = url.split_once("://") else {
@@ -62,6 +74,38 @@ impl PostaServer {
         let m = match self
             .posta
             .upload_media_from_url(args.url.trim(), Reach::PublicOnly)
+            .await
+        {
+            Ok(m) => m,
+            Err(e) => return tool_error(core_message(&e)),
+        };
+        json_result(&json!({
+            "id": m.id,
+            "mime": m.mime,
+            "size": m.size,
+            "width": m.width,
+            "height": m.height,
+        }))
+    }
+
+    /// Make a picture with the image AI the user set up in Posta (Settings,
+    /// AI, Images: their own key) and add it to the media library; returns
+    /// the media id to pass in mediaIds. It uses the user's image credits
+    /// with that service. Fails with a sentence when no image AI is set up.
+    #[tool(annotations(
+        title = "Generate image",
+        read_only_hint = false,
+        destructive_hint = false,
+        idempotent_hint = false,
+        open_world_hint = true
+    ))]
+    async fn generate_image(&self, Parameters(args): Parameters<GenerateImageArgs>) -> ToolResult {
+        let m = match self
+            .posta
+            .ai_image(posta_core::AiImageRequest {
+                prompt: args.prompt,
+                size: args.size.filter(|s| !s.trim().is_empty()),
+            })
             .await
         {
             Ok(m) => m,

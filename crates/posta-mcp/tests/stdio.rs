@@ -357,6 +357,7 @@ async fn every_tool_over_stdio() {
             "edit_live_post",
             "find_free_slot",
             "find_platform_posts",
+            "generate_image",
             "get_channel_analytics",
             "get_post",
             "get_post_analytics",
@@ -443,6 +444,7 @@ async fn every_tool_over_stdio() {
         "rename_channel",
         "set_channel_group",
         "upload_media_from_url",
+        "generate_image",
     ] {
         let a = &find(&tools, name)["annotations"];
         assert_eq!(a["readOnlyHint"], false, "{name}");
@@ -1486,6 +1488,15 @@ async fn automation_tools() {
         )
         .await;
     assert!(err.contains("http"), "{err}");
+
+    // No image AI set up: a sentence saying so, and nothing added.
+    let err = c
+        .fail(
+            "generate_image",
+            json!({ "prompt": "a blue glaze test tile" }),
+        )
+        .await;
+    assert!(err.to_lowercase().contains("image"), "{err}");
     c.stop().await;
 }
 

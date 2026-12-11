@@ -365,6 +365,8 @@ Tauri commands added (in `automation_commands.rs`): `feeds {}`, `save_feed {feed
 
 MCP: new tools `upload_media_from_url {url}` (`PublicOnly`), `list_feeds` and `list_webhooks` (read-only; feed and webhook addresses shown as scheme and host only, secrets never; feed titles and problems as `untrustedTitle` / `untrustedProblem`). No tool changes feeds, webhooks or the local API, connects channels or shows a key.
 
+MCP (assistant work, 2026-12-11): `generate_image {prompt, size?}` calls `Posta::ai_image` with the image AI saved in Settings → AI and returns the new media id; it fails with the core's sentence when none is set up.
+
 CLI: `posta feeds list | add <url> --channel <id>… [--template T] [--schedule] [--every MIN] | check <id> | pause <id> | resume <id> | remove <id>`; `posta webhooks list | add <url> [--event published|failed|needs-attention]… [--channel <id>]… [--name N] [--secret-from-stdin] | test <id> | log <id> | remove <id>` (the secret also from `POSTA_WEBHOOK_SECRET`; never a flag, never printed); `posta media add-url <url> [--allow-local]`.
 
 Desktop: Settings → Automation (Feeds, Webhooks, Local API); Media → "From a web address".

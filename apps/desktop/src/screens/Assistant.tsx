@@ -6,7 +6,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ArrowUp, Check, ChevronRight, CircleAlert, ExternalLink, Paperclip, Plus, Sparkles, Square, Trash2, X } from "lucide-react";
 import { Button, IconButton, MediaThumb, useToast } from "../components/ui";
-import { agentApply, agentInfo, agentTurn, aiCancel, onAgentProgress, pickAndImportMedia } from "../lib/api";
+import { agentApply, agentInfo, agentTurn, aiCancel, listMedia, onAgentProgress, pickAndImportMedia } from "../lib/api";
 import type { Media, SetPost } from "../lib/types";
 import type { ComposerRequest } from "./Calendar";
 import type { AgentInfo, AgentItem, AgentProgress, AgentThread } from "../lib/agentTypes";
@@ -220,6 +220,11 @@ function Conversation({
     const userItem: AgentItem = { kind: "user", text: message };
     const history = [...items, userItem];
     onUpdate(threadId, (th) => ({ ...th, items: [...th.items, userItem], updatedAt: new Date().toISOString() }));
+    await run(threadId, history);
+  };
+
+  /** One turn on `history`: after a message, or to carry on once media the AI asked for exists. */
+  const run = async (threadId: string, history: AgentItem[]) => {
     const id = `agent-${Date.now()}`;
     received.current = 0;
     setJob({ id, threadId });
@@ -256,8 +261,16 @@ function Conversation({
     setApplying(p.id);
     try {
       const r = await agentApply(p.name, p.arguments);
-      setProposal(p.id, { status: r.ok ? "applied" : "failed", result: r.result });
+      const change = { status: r.ok ? "applied" : "failed", result: r.result } as const;
+      setProposal(p.id, change);
       if (r.ok) toast(t("assistant.applied"));
+      // New media the AI asked for: it carries on (to use it in a post)
+      // once nothing else waits for the person.
+      if (r.ok && thread && MEDIA_TOOLS.includes(p.name) && !job) {
+        const history = items.map((it) => (it.kind === "proposal" && it.id === p.id ? { ...it, ...change } : it));
+        const waiting = history.some((it) => it.kind === "proposal" && it.status === "pending");
+        if (!waiting) await run(thread.id, history);
+      }
     } catch (e) {
       setProposal(p.id, { status: "failed", result: errorText(e) });
     } finally {
@@ -496,9 +509,11 @@ function ProposalCard({
   const [details, setDetails] = useState(false);
   const args = item.arguments;
   const draft = item.name === "create_post" ? draftOf(args) : null;
-  const content = typeof args.content === "string" ? args.content : null;
+  const content = typeof args.content === "string" ? args.content : typeof args.prompt === "string" ? args.prompt : null;
   const when = typeof args.publishAt === "string" ? args.publishAt : null;
-  const postId = item.status === "applied" ? firstPostId(item.result) : null;
+  const postId = item.status === "applied" && !MEDIA_TOOLS.includes(item.name) ? firstPostId(item.result) : null;
+  const mediaId = item.status === "applied" && MEDIA_TOOLS.includes(item.name) ? firstPostId(item.result) : null;
+  const madeMedia = useMediaById(mediaId);
 
   return (
     <div className="overflow-hidden rounded-[12px] bg-elevated shadow-raised">
@@ -544,6 +559,7 @@ function ProposalCard({
         )}
         {item.status === "applied" && (
           <>
+            {madeMedia && <MediaThumb media={madeMedia} className="h-10 w-10 rounded-[6px] object-cover" />}
             <Check size={14} className="text-st-published" />
             <span className="text-[12px] text-ink-soft">{t("assistant.done")}</span>
             {postId && (
@@ -601,6 +617,25 @@ function splitAttached(text: string): [string, string[]] {
     .map((l) => /file: (.*?), (image|video)/.exec(l)?.[1])
     .filter((x): x is string => !!x);
   return [text.slice(0, i), files];
+}
+
+/** Tools that add media: once applied, the AI carries on to use it. */
+const MEDIA_TOOLS = ["generate_image", "import_media", "upload_media_from_url"];
+
+/** A media item by id, once it exists (for the picture a card made). */
+function useMediaById(id: string | null): Media | null {
+  const [m, setM] = useState<Media | null>(null);
+  useEffect(() => {
+    if (!id) return;
+    let live = true;
+    listMedia()
+      .then((all) => live && setM(all.find((x) => x.id === id) ?? null))
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [id]);
+  return m;
 }
 
 /** A create_post proposal as the post editor's starting point: channels, text, media, thread, time. */

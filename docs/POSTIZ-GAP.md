@@ -82,7 +82,7 @@ Version 1 scope, decided 2026-12-10: everything that works locally or with a key
 | Outgoing webhooks on publish | Done | Small | Published, failed, needs attention; optional signing; retries; delivery log |
 | Local HTTP API | Done | Medium | Loopback only, off by default; docs/HTTP-API.md |
 | Open Posta in a browser (local web access) | Later | Medium | User decision 2026-12-10: native app first |
-| More MCP tools (analytics, upload from URL, connect channel) | Done | Small | Analytics: `get_channel_analytics`, `get_post_analytics` (read only). Upload from URL: `upload_media_from_url`; also `list_feeds`, `list_webhooks`. Connecting channels stays in the app on purpose |
+| More MCP tools (analytics, upload from URL, connect channel) | Done | Small | Analytics: `get_channel_analytics`, `get_post_analytics` (read only). Upload from URL: `upload_media_from_url`; images: `generate_image` (the user's own image AI); also `list_feeds`, `list_webhooks`. Connecting channels stays in the app on purpose |
 | Upload media from a URL | Done | Small | App, CLI, MCP and HTTP API |
 | Media search by file name | Done | Small | Media page, CLI and MCP `list_media --search`; names are kept for files added from 0.9 on |
 
