@@ -2072,5 +2072,8 @@
   "assistant.openPost": "打开帖子",
   "assistant.tryAgain": "重试",
   "assistant.dismissed": "已忽略",
-  "assistant.applied": "已应用"
+  "assistant.applied": "已应用",
+  "assistant.attach": "添加照片或视频",
+  "assistant.attached": "已添加的文件",
+  "assistant.removeAttachment": "移除 {name}"
 }

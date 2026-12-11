@@ -82,7 +82,16 @@ async fn reads_at_once_and_proposes_changes() {
 
     let ch = channel.clone();
     let brain = Script::new(vec![
-        Box::new(|_, _| {
+        Box::new(|system, user| {
+            // The instructions, tools and time travel in the message itself.
+            assert_eq!(system, posta_agent::SYSTEM);
+            assert!(user.contains("- create_post [change]"), "{user}");
+            assert!(user.contains("USER: Post hello on Shop"), "{user}");
+            assert!(
+                user.trim_end()
+                    .ends_with("Now: test\nUse this date and time, not any other clock."),
+                "{user}"
+            );
             r#"{"text":"","toolCalls":[{"name":"list_channels","arguments":{}}]}"#.into()
         }),
         Box::new(move |_, user| {

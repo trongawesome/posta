@@ -2072,5 +2072,8 @@
   "assistant.openPost": "게시물 열기",
   "assistant.tryAgain": "다시 시도",
   "assistant.dismissed": "닫음",
-  "assistant.applied": "적용됨"
+  "assistant.applied": "적용됨",
+  "assistant.attach": "사진 또는 동영상 첨부",
+  "assistant.attached": "첨부한 파일",
+  "assistant.removeAttachment": "{name} 제거"
 }

@@ -2135,5 +2135,8 @@
   "assistant.openPost": "Gönderiyi aç",
   "assistant.tryAgain": "Tekrar dene",
   "assistant.dismissed": "Kapatıldı",
-  "assistant.applied": "Uygulandı"
+  "assistant.applied": "Uygulandı",
+  "assistant.attach": "Fotoğraf veya video ekle",
+  "assistant.attached": "Eklenen dosyalar",
+  "assistant.removeAttachment": "{name} öğesini kaldır"
 }

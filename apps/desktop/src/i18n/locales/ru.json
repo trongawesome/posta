@@ -2261,5 +2261,8 @@
   "assistant.openPost": "Открыть пост",
   "assistant.tryAgain": "Повторить",
   "assistant.dismissed": "Отклонено",
-  "assistant.applied": "Применено"
+  "assistant.applied": "Применено",
+  "assistant.attach": "Прикрепить фото или видео",
+  "assistant.attached": "Прикреплённые файлы",
+  "assistant.removeAttachment": "Убрать {name}"
 }

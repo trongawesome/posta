@@ -2135,5 +2135,8 @@
   "assistant.openPost": "পোস্ট খুলুন",
   "assistant.tryAgain": "আবার চেষ্টা করুন",
   "assistant.dismissed": "বাদ দেওয়া হয়েছে",
-  "assistant.applied": "প্রয়োগ করা হয়েছে"
+  "assistant.applied": "প্রয়োগ করা হয়েছে",
+  "assistant.attach": "ছবি বা ভিডিও যুক্ত করুন",
+  "assistant.attached": "যুক্ত ফাইল",
+  "assistant.removeAttachment": "{name} সরান"
 }

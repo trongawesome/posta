@@ -2072,5 +2072,8 @@
   "assistant.openPost": "投稿を開く",
   "assistant.tryAgain": "再試行",
   "assistant.dismissed": "閉じました",
-  "assistant.applied": "適用しました"
+  "assistant.applied": "適用しました",
+  "assistant.attach": "写真や動画を添付",
+  "assistant.attached": "添付したファイル",
+  "assistant.removeAttachment": "{name} を削除"
 }

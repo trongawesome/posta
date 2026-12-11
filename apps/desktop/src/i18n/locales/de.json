@@ -2135,5 +2135,8 @@
   "assistant.openPost": "Beitrag öffnen",
   "assistant.tryAgain": "Erneut versuchen",
   "assistant.dismissed": "Verworfen",
-  "assistant.applied": "Übernommen"
+  "assistant.applied": "Übernommen",
+  "assistant.attach": "Fotos oder Videos anhängen",
+  "assistant.attached": "Angehängte Dateien",
+  "assistant.removeAttachment": "{name} entfernen"
 }

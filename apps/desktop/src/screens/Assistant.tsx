@@ -4,9 +4,10 @@
 // click Apply. Conversations stay in this window's storage, per workspace.
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { ArrowUp, Check, ChevronRight, CircleAlert, ExternalLink, Plus, Sparkles, Square, Trash2, X } from "lucide-react";
-import { Button, IconButton, useToast } from "../components/ui";
-import { agentApply, agentInfo, agentTurn, aiCancel, onAgentProgress } from "../lib/api";
+import { ArrowUp, Check, ChevronRight, CircleAlert, ExternalLink, Paperclip, Plus, Sparkles, Square, Trash2, X } from "lucide-react";
+import { Button, IconButton, MediaThumb, useToast } from "../components/ui";
+import { agentApply, agentInfo, agentTurn, aiCancel, onAgentProgress, pickAndImportMedia } from "../lib/api";
+import type { Media } from "../lib/types";
 import type { AgentInfo, AgentItem, AgentProgress, AgentThread } from "../lib/agentTypes";
 import { navigate, routeHref } from "../lib/store";
 import { useWorkspaces } from "../lib/workspaceApi";
@@ -164,6 +165,9 @@ function Conversation({
   const [status, setStatus] = useState<AgentProgress | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [applying, setApplying] = useState<string | null>(null);
+  /** Files added with the paperclip: already in Posta's media, sent as ids. */
+  const [attached, setAttached] = useState<Media[]>([]);
+  const [attaching, setAttaching] = useState(false);
   /** Items of the running turn received as events, to fill in any missed. */
   const received = useRef(0);
   const scroller = useRef<HTMLDivElement>(null);
@@ -190,11 +194,27 @@ function Conversation({
     input.current?.focus();
   }, [thread?.id]);
 
+  const attach = async () => {
+    setAttaching(true);
+    setError(null);
+    try {
+      const added = await pickAndImportMedia();
+      setAttached((xs) => [...xs, ...added.filter((m) => !xs.some((x) => x.id === m.id))]);
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setAttaching(false);
+      input.current?.focus();
+    }
+  };
+
   const send = async (text: string) => {
-    const message = text.trim();
-    if (!message || job || !info?.ready) return;
+    const typed = text.trim();
+    if ((!typed && !attached.length) || job || !info?.ready) return;
+    const message = attached.length ? `${typed}${ATTACHED}${attached.map(mediaLine).join("\n")}` : typed;
     setError(null);
     setDraft("");
+    setAttached([]);
     const threadId = thread?.id ?? onCreate(message);
     const userItem: AgentItem = { kind: "user", text: message };
     const history = [...items, userItem];
@@ -319,13 +339,36 @@ function Conversation({
       </div>
 
       <div className="shrink-0 px-6 pb-5">
+        {attached.length > 0 && (
+          <ul aria-label={t("assistant.attached")} className="mx-auto mb-2 flex w-full max-w-[720px] flex-wrap gap-2">
+            {attached.map((m) => (
+              <li key={m.id} className="flex items-center gap-2 rounded-[10px] bg-elevated py-1 ps-1 pe-1.5 shadow-control">
+                <MediaThumb media={m} className="h-8 w-8 rounded-[6px] object-cover" />
+                <span className="max-w-[180px] truncate text-[12px]">{m.name || fileName(m.path)}</span>
+                <IconButton label={t("assistant.removeAttachment", { name: m.name || fileName(m.path) })} className="h-6 w-6" onClick={() => setAttached((xs) => xs.filter((x) => x.id !== m.id))}>
+                  <X size={13} />
+                </IconButton>
+              </li>
+            ))}
+          </ul>
+        )}
         <form
-          className="mx-auto flex w-full max-w-[720px] items-end gap-2 rounded-[22px] bg-elevated p-1.5 ps-4 shadow-control focus-within:shadow-[0_0_0_1px_var(--color-accent),0_0_0_4px_var(--color-accent-tint)]"
+          className="mx-auto flex w-full max-w-[720px] items-end gap-2 rounded-[22px] bg-elevated p-1.5 shadow-control focus-within:shadow-[0_0_0_1px_var(--color-accent),0_0_0_4px_var(--color-accent-tint)]"
           onSubmit={(e) => {
             e.preventDefault();
             void send(draft);
           }}
         >
+          <button
+            type="button"
+            onClick={() => void attach()}
+            disabled={!info?.ready || attaching}
+            aria-label={t("assistant.attach")}
+            title={t("assistant.attach")}
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-muted transition-colors hover:bg-hover hover:text-ink disabled:opacity-40"
+          >
+            <Paperclip size={16} />
+          </button>
           <textarea
             ref={input}
             value={draft}
@@ -349,7 +392,7 @@ function Conversation({
           ) : (
             <button
               type="submit"
-              disabled={!draft.trim() || !info?.ready}
+              disabled={(!draft.trim() && !attached.length) || !info?.ready}
               aria-label={t("assistant.send")}
               title={t("assistant.send")}
               className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-accent text-on-accent transition-colors hover:bg-accent-hover disabled:bg-ink-disabled"
@@ -380,12 +423,20 @@ function ItemView({
   onOpenPost: (postId: string) => void;
 }) {
   switch (item.kind) {
-    case "user":
+    case "user": {
+      const [said, files] = splitAttached(item.text);
       return (
-        <div className="flex justify-end">
-          <p className="max-w-[80%] whitespace-pre-wrap rounded-[18px] bg-accent px-3.5 py-2 text-on-accent">{item.text}</p>
+        <div className="flex flex-col items-end gap-1.5">
+          {said && <p className="max-w-[80%] whitespace-pre-wrap rounded-[18px] bg-accent px-3.5 py-2 text-on-accent">{said}</p>}
+          {files.length > 0 && (
+            <p className="inline-flex max-w-[80%] items-center gap-1.5 text-[12px] text-muted">
+              <Paperclip size={12} />
+              <span className="truncate">{files.join(", ")}</span>
+            </p>
+          )}
         </div>
       );
+    }
     case "assistant":
       return <div className="max-w-[92%] text-ink">{markdown(item.text)}</div>;
     case "tool":
@@ -483,6 +534,29 @@ function ProposalCard({
       </div>
     </div>
   );
+}
+
+/** Marks the files attached to a message, for the AI (ids to use) and the bubble (names to show). */
+const ATTACHED = "\n\nATTACHED MEDIA (already in Posta; use these ids in mediaIds):\n";
+
+const fileName = (path: string) => path.split(/[\\/]/).pop() ?? path;
+
+function mediaLine(m: Media) {
+  const kind = m.mime.startsWith("video/") ? "video" : "image";
+  const size = m.width && m.height ? `, ${m.width}x${m.height}` : "";
+  return `- id: ${m.id}, file: ${m.name || fileName(m.path)}, ${kind}${size}`;
+}
+
+/** A user message's own words, and the names of the files attached to it. */
+function splitAttached(text: string): [string, string[]] {
+  const i = text.indexOf(ATTACHED);
+  if (i < 0) return [text, []];
+  const files = text
+    .slice(i + ATTACHED.length)
+    .split("\n")
+    .map((l) => /file: (.*?), (image|video)/.exec(l)?.[1])
+    .filter((x): x is string => !!x);
+  return [text.slice(0, i), files];
 }
 
 function firstPostId(result?: string): string | null {

@@ -2072,5 +2072,8 @@
   "assistant.openPost": "Mở bài đăng",
   "assistant.tryAgain": "Thử lại",
   "assistant.dismissed": "Đã bỏ qua",
-  "assistant.applied": "Đã áp dụng"
+  "assistant.applied": "Đã áp dụng",
+  "assistant.attach": "Đính kèm ảnh hoặc video",
+  "assistant.attached": "Tệp đính kèm",
+  "assistant.removeAttachment": "Bỏ {name}"
 }

@@ -2198,5 +2198,8 @@
   "assistant.openPost": "פתיחת הפוסט",
   "assistant.tryAgain": "לנסות שוב",
   "assistant.dismissed": "בוטל",
-  "assistant.applied": "הוחל"
+  "assistant.applied": "הוחל",
+  "assistant.attach": "צירוף תמונות או סרטונים",
+  "assistant.attached": "קבצים מצורפים",
+  "assistant.removeAttachment": "הסרת {name}"
 }

@@ -2198,5 +2198,8 @@
   "assistant.openPost": "Abrir post",
   "assistant.tryAgain": "Tentar de novo",
   "assistant.dismissed": "Dispensado",
-  "assistant.applied": "Aplicado"
+  "assistant.applied": "Aplicado",
+  "assistant.attach": "Anexar fotos ou vídeos",
+  "assistant.attached": "Arquivos anexados",
+  "assistant.removeAttachment": "Remover {name}"
 }

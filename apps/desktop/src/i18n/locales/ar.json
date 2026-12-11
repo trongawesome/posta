@@ -2387,5 +2387,8 @@
   "assistant.openPost": "فتح المنشور",
   "assistant.tryAgain": "حاول مجددًا",
   "assistant.dismissed": "تم التجاهل",
-  "assistant.applied": "تم التطبيق"
+  "assistant.applied": "تم التطبيق",
+  "assistant.attach": "إرفاق صور أو فيديوهات",
+  "assistant.attached": "الملفات المرفقة",
+  "assistant.removeAttachment": "إزالة {name}"
 }
