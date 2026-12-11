@@ -7,7 +7,7 @@
 //
 // Licence: AGPL-3.0-only, as the rest of Posta.
 
-export const VERSION = 2;
+export const VERSION = 3;
 
 /** Subrequests one run may send (the free plan allows 50 per invocation). */
 export const RUN_BUDGET = 40;
@@ -26,6 +26,9 @@ const MAX_TRIES = 3;
 const RETRY_LATER_MS = 60_000;
 /** A request with no answer after this is given up (ms). */
 const FETCH_TIMEOUT_MS = 60_000;
+/** A request whose body is a file from the bucket (a video of up to 64 MB
+ * pushed to TikTok) gets longer; a run may last 15 minutes. */
+const MEDIA_FETCH_TIMEOUT_MS = 300_000;
 const FINISHED = ["done", "failed", "unknown", "late"];
 /** A media link the relay mints is valid this long (ms). Platforms that
  * fetch media (Instagram, Threads) do so while a container is processed,
@@ -288,13 +291,20 @@ function lookup(name: string, scope: any): any {
     if (typeof v !== "string") throw new TemplateError(`missing ${name}`);
     return v;
   }
-  let m = /^media\.(\d+)\.(url|size|mime)$/.exec(name);
+  let m = /^media\.(\d+)\.(url|size|mime|lastByte)$/.exec(name);
   if (m) {
     const i = Number(m[1]);
     if (m[2] === "url") {
       const u = (scope.mediaLinks || [])[i];
       if (typeof u !== "string") throw new TemplateError(`no link for media ${i}`);
       return u;
+    }
+    if (m[2] === "lastByte") {
+      // The last byte's offset, for a Content-Range of the whole file
+      // (version 3).
+      const size = ((scope.media || [])[i] || {}).size;
+      if (!Number.isInteger(size) || size < 1) throw new TemplateError(`no size for media ${i}`);
+      return size - 1;
     }
     const item = (scope.media || [])[i];
     if (!item || item[m[2]] === undefined || item[m[2]] === null) throw new TemplateError(`no ${m[2]} for media ${i}`);
@@ -338,6 +348,9 @@ export function fillJson(v: any, scope: any): any {
 
 async function buildRequest(req: any, scope: any, plan: any, env: any): Promise<any> {
   const url = fillText(req.url, scope);
+  // An address taken from an answer (TikTok's upload_url, version 3) is
+  // checked once it is known, as plain ones are when the plan is held.
+  if (req.method !== "NOOP" && !isSafeUrl(url)) throw new TemplateError("requests must use https");
   const headers: any = {};
   for (const [k, t] of req.headers || []) headers[k] = fillText(t, scope);
   const init: any = { method: req.method, headers };
@@ -377,8 +390,17 @@ async function buildRequest(req: any, scope: any, plan: any, env: any): Promise<
     }
     init.body = form;
   }
-  return { url, init };
+  return { url, init, streamed: body.kind === "media" };
 }
+
+/** https, or the local address tests use. */
+function isSafeUrl(url: string): boolean {
+  return /^https:\/\//.test(url) || /^http:\/\/127\.0\.0\.1[:/]/.test(url);
+}
+
+/** A request address that is exactly one value taken from an earlier
+ * answer (`{{v.upload_url}}`, version 3). */
+const VAR_URL = /^\{\{v\.[A-Za-z0-9_]+\}\}$/;
 
 async function mediaObject(plan: any, index: number, env: any): Promise<any> {
   const m = (plan.media || [])[index];
@@ -396,7 +418,33 @@ type Verdict =
   | { kind: "unknown"; detail: string }
   | { kind: "failed"; error: any }
   | { kind: "later"; detail: string }
-  | { kind: "refresh" };
+  | { kind: "refresh" }
+  /** An `upload` whose outcome the next step (the platform's status)
+   * settles. */
+  | { kind: "settle"; detail: string };
+
+/** An `upload` step (version 3): a file pushed to an upload that a
+ * creating step opened earlier in the segment (TikTok's `upload_url`). It
+ * creates nothing by itself and is tied to that step's id, so sending it
+ * again can't make a second post. A refusal of the first send fails the
+ * post (the upload never completed, so nothing is published); a refusal of
+ * a send made again (after a crash or a 5xx) may only mean the earlier one
+ * arrived, so the platform's status settles it. `null` status: no answer. */
+export function classifyUpload(step: any, status: number | null, text: string, resent: boolean): Verdict {
+  if (status === null) return { kind: "later", detail: text };
+  if ((status >= 200 && status < 300) || (step.accept || []).includes(status)) return { kind: "ok" };
+  if (status === 401) return { kind: "refresh" };
+  if (status === 429 || status >= 500) return { kind: "later", detail: `HTTP ${status}` };
+  if (resent) return { kind: "settle", detail: `HTTP ${status}` };
+  const why: any = {
+    403: "the upload address expired before the file was sent",
+    416: "the upload did not match what the platform expected",
+  };
+  return {
+    kind: "failed",
+    error: { kind: "platform", status, message: why[status] || `the upload was refused (HTTP ${status}): ${platformMessage(text)}` },
+  };
+}
 
 const RATE_TEXTS = ["rate_limit_exceeded", "Rate limit", "RateLimitExceeded"];
 
@@ -790,7 +838,13 @@ export class PostaRelay {
     this.inflight.add(lockId);
     try {
       for (const r of await this.plans()) {
-        if (r.channelId === ch && (r.state === "running" || this.inflight.has(r.id))) {
+        // Also a plan waiting on the platform after something creating
+        // was sent (a TikTok video being processed): it still needs the
+        // sign-in to learn how it ended.
+        if (
+          r.channelId === ch &&
+          (r.state === "running" || this.inflight.has(r.id) || (r.state === "waiting" && r.midway))
+        ) {
           return { result: "busy" };
         }
       }
@@ -902,7 +956,15 @@ export class PostaRelay {
       const s = await this.open(r.sealed);
       const { plan, prog } = s;
       const step = plan.segments[prog.seg] && plan.segments[prog.seg].steps[prog.step];
-      if (prog.stepState === "sending" && step && step.effect !== "safe") {
+      if (prog.stepState === "sending" && step && step.effect === "upload") {
+        // An upload cut off: sent again to the same upload address (it
+        // can't become a second post); a refusal then is settled by the
+        // platform's status.
+        prog.stepState = null;
+        prog.resent = true;
+        r.state = "waiting";
+        r.nextAt = hooks.now();
+      } else if (prog.stepState === "sending" && step && step.effect !== "safe") {
         this.finishSegments(plan, prog, "unknown", {
           kind: "unknown",
           detail: "the relay stopped while this post was being sent",
@@ -961,6 +1023,10 @@ export class PostaRelay {
     const now = hooks.now();
     const save = async (state: string) => {
       r.state = state;
+      // A post halfway: a creating step of it was sent and it is not
+      // finished (a TikTok video sent, its status not yet known).
+      const seg = plan.segments[prog.seg];
+      r.midway = !!seg && seg.steps.slice(0, prog.step).some((x: any) => x.effect !== "safe");
       r.sealed = await this.seal(s);
       await this.storage.put(key, r);
     };
@@ -991,8 +1057,15 @@ export class PostaRelay {
     if (plan.auth && plan.auth.kind === "lease") {
       lease = await this.storage.get(`lease:${plan.channelId}`);
       if (!lease || lease.taken) {
-        this.finishSegments(plan, prog, "failed", { kind: "lease_back" });
         r.runner = null;
+        if (r.midway) {
+          // Halfway (a TikTok video sent, its status not yet known): it
+          // must not come back to be sent again from the computer.
+          this.finishSegments(plan, prog, "unknown", { kind: "unknown", detail: "the sign-in was taken back while the platform was still working on this post" });
+          await save("unknown");
+          return;
+        }
+        this.finishSegments(plan, prog, "failed", { kind: "lease_back" });
         await save("failed");
         return;
       }
@@ -1045,6 +1118,24 @@ export class PostaRelay {
         let refreshed = false;
         for (let attempt = 0; ; attempt++) {
           const got = await this.send(built, budget);
+          if (step.effect === "upload") {
+            // No answer, a 5xx, a 429: sent again at the next run (see
+            // `classifyUpload`).
+            status = got.thrown ? 0 : got.status;
+            verdict = classifyUpload(step, got.thrown ? null : got.status, got.thrown || got.text, !!prog.resent);
+            if (verdict.kind === "refresh") {
+              if (lease && !refreshed) {
+                refreshed = true;
+                const v = await this.refresh(plan, lease, scope, budget);
+                if (v) return this.stop(r, s, v, save);
+                built = await buildRequest(step.request, scope, plan, this.env);
+                continue;
+              }
+              verdict = { kind: "failed", error: { kind: "disconnected", message: platformMessage(got.text || "") } };
+            }
+            answer = null;
+            break;
+          }
           if (got.thrown) {
             verdict = step.optional
               ? { kind: "ok" }
@@ -1087,7 +1178,10 @@ export class PostaRelay {
               const until = matches(answer, p.until);
               const fail = p.failIf && matches(answer, p.failIf);
               if (fail) {
-                verdict = { kind: "failed", error: { kind: "platform", message: `status ${JSON.stringify(pointer(answer, p.failIf.pointer))}` } };
+                // The platform says it failed: nothing was published.
+                const why = p.failDetail ? pointer(answer, p.failDetail) : undefined;
+                const message = `status ${JSON.stringify(pointer(answer, p.failIf.pointer))}${typeof why === "string" && why ? ` (${why})` : ""}`;
+                verdict = { kind: "failed", error: { kind: "platform", message, final: true } };
                 break;
               }
               if (!until) {
@@ -1119,6 +1213,25 @@ export class PostaRelay {
           break;
         }
         if (step.optional && verdict.kind !== "ok") verdict = { kind: "ok" };
+        if (step.effect === "upload" && verdict.kind === "later") {
+          if ((prog.tries || 0) + 1 < MAX_TRIES) {
+            prog.resent = true;
+            return this.stop(r, s, verdict, save);
+          }
+          // Out of tries: the bytes may have arrived all the same.
+          verdict = { kind: "settle", detail: verdict.detail };
+        }
+        if (verdict.kind === "settle") {
+          // Unclear whether the upload completed: the next step (the
+          // platform's status, polled) settles it. Nothing is sent again.
+          prog.stepState = null;
+          prog.tries = 0;
+          prog.pollRuns = 0;
+          prog.resent = false;
+          prog.step++;
+          await save("running");
+          continue;
+        }
         if (verdict.kind !== "ok") return this.stop(r, s, verdict, save);
         const isOk = status >= 200 && status < 300;
         // Values the step names. A creating step that succeeded without
@@ -1139,6 +1252,7 @@ export class PostaRelay {
         prog.stepState = null;
         prog.tries = 0;
         prog.pollRuns = 0;
+        prog.resent = false;
         prog.step++;
         if (step.doneIf && status === step.doneIf.status) segmentDone = true;
         await save("running");
@@ -1177,12 +1291,24 @@ export class PostaRelay {
   private async stop(r: any, s: any, v: Verdict, save: (state: string) => Promise<void>): Promise<void> {
     const { plan, prog } = s;
     r.runner = null;
+    // A safe step after a creating step of the same post (TikTok's status,
+    // after the video went up) that can't go on: the post may be live, so
+    // it is unknown, unless the platform itself said it failed.
+    const seg = plan.segments[prog.seg];
+    const cur = seg && seg.steps[prog.step];
+    const afterCreating =
+      !!cur && cur.effect === "safe" && seg.steps.slice(0, prog.step).some((x: any) => x.effect !== "safe");
     if (v.kind === "later") {
       prog.tries = (prog.tries || 0) + 1;
       prog.stepState = null;
       if (prog.tries < MAX_TRIES) {
         r.nextAt = hooks.now() + RETRY_LATER_MS;
         await save("waiting");
+        return;
+      }
+      if (afterCreating) {
+        this.finishSegments(plan, prog, "unknown", { kind: "unknown", detail: scrub(v.detail) });
+        await save("unknown");
         return;
       }
       this.finishSegments(plan, prog, "failed", { kind: "gave_up", detail: v.detail });
@@ -1196,6 +1322,13 @@ export class PostaRelay {
     }
     const error = v.kind === "failed" ? v.error : { kind: "platform", message: "refused" };
     if (error.message) error.message = scrub(error.message);
+    const final = !!error.final;
+    delete error.final;
+    if (afterCreating && !final) {
+      this.finishSegments(plan, prog, "unknown", { kind: "unknown", detail: error.message || error.kind });
+      await save("unknown");
+      return;
+    }
     this.finishSegments(plan, prog, "failed", error);
     await save("failed");
   }
@@ -1205,7 +1338,7 @@ export class PostaRelay {
     budget.used++;
     if (built.init.method === "NOOP") return { status: 200, text: "{}" };
     const ctl = new AbortController();
-    const timer: any = setTimeout(() => ctl.abort(), FETCH_TIMEOUT_MS);
+    const timer: any = setTimeout(() => ctl.abort(), built.streamed ? MEDIA_FETCH_TIMEOUT_MS : FETCH_TIMEOUT_MS);
     // Under Node (tests) a request that never answers must not keep the
     // process alive; Workers' timers have no `unref`.
     if (timer && typeof timer.unref === "function") timer.unref();
@@ -1290,12 +1423,23 @@ export function checkPlan(plan: any): string | null {
   if (!Array.isArray(plan.segments) || plan.segments.length === 0) return "no posts";
   for (const seg of plan.segments) {
     if (!Array.isArray(seg.steps) || seg.steps.length === 0) return "a post without steps";
-    for (const st of seg.steps) {
-      if (!["safe", "publish", "publish_dedup"].includes(st.effect)) return "bad effect";
+    for (const [i, st] of seg.steps.entries()) {
+      if (!["safe", "publish", "publish_dedup", "upload"].includes(st.effect)) return "bad effect";
       if (st.optional && st.effect !== "safe") return "only safe steps may be optional";
       if (!st.request || typeof st.request.url !== "string") return "bad request";
-      if (st.request.method !== "NOOP" && !/^https:\/\//.test(st.request.url) && !/^http:\/\/127\.0\.0\.1[:/]/.test(st.request.url)) {
+      // An address taken from an earlier answer is checked when it is
+      // filled in (version 3).
+      if (st.request.method !== "NOOP" && !isSafeUrl(st.request.url) && !(plan.v >= 3 && VAR_URL.test(st.request.url))) {
         return "requests must use https";
+      }
+      if (st.effect === "upload") {
+        if (plan.v < 3) return "bad effect";
+        // Only the platform's status can say how an unclear upload ended.
+        const next = seg.steps[i + 1];
+        if (st.poll || !next || !next.poll) return "an upload must be followed by a status that is polled";
+        if (!seg.steps.slice(0, i).some((x: any) => x.effect === "publish" || x.effect === "publish_dedup")) {
+          return "an upload must come after the step that opened it";
+        }
       }
       if (st.poll && (st.poll.runs || 0) > MAX_POLL_RUNS) return "too many polling runs";
       if (st.poll && st.poll.runs > 1 && st.effect !== "safe") return "only safe steps may poll over several runs";

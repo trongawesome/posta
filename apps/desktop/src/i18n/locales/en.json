@@ -1948,6 +1948,7 @@
   "coreMsg.relay_media_upload_failed": "the media could not be put in your bucket for the relay ({detail}), so this post stays on this computer",
   "coreMsg.relay_stories_one": "your relay sends an Instagram story with one picture or video; a story with several needs your computer on",
   "coreMsg.relay_tiktok": "your relay can't upload to TikTok yet (TikTok fetches videos only from a domain verified with TikTok, which the relay's address is not), so TikTok posts need your computer on",
+  "coreMsg.relay_tiktok_photos": "your relay can't send TikTok photo posts (TikTok takes photos only from a web address on a domain verified with TikTok, which the relay's address is not), so this post needs your computer on. TikTok videos can go to the relay",
   "coreMsg.relay_video_not_yet": "your relay sends pictures to {platform} but not video or animated GIFs yet, so this post needs your computer on",
   "settings.tab.relay": "Computer off",
   "composer.sendFrom.place.relay": "your relay",

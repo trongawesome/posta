@@ -462,17 +462,177 @@ fn threads_text_media_carousels_and_replies() {
     );
 }
 
+fn tiktok_video(settings: Value, size: u64) -> RelayPost {
+    let mut p = with_media(post("a", "my video", 0), &["video/mp4"]);
+    p.media[0].size = size;
+    p.media[0].thumbnail_ms = Some(1500);
+    p.settings = settings;
+    p
+}
+
 #[test]
-fn tiktok_stays_on_this_computer_with_its_reason() {
-    let tk = posta_core::providers::tiktok::TikTok::new(HttpClient::default());
-    let s = secrets(json!({"accessToken": "tok"}));
+fn tiktok_video_inits_once_uploads_from_the_bucket_then_polls_under_a_lease() {
+    use posta_core::providers::tiktok::{RELAY_MAX_VIDEO, TikTok};
+    let tk = TikTok::with_base(
+        HttpClient::default(),
+        "https://tt.test",
+        "https://auth.tt.test",
+    );
+    let s = secrets(json!({
+        "accessToken": "at", "refreshToken": "rt", "username": "ursula",
+        "app": {"client_id": "ck", "client_secret": "cs"}
+    }));
+    let settings = json!({"privacy_level": "SELF_ONLY", "comment": true});
+    let parts = tk
+        .relay_plan(&input(vec![tiktok_video(settings, 1_000_000)], &s))
+        .unwrap();
+    assert_eq!(parts.media.len(), 1);
+    assert!(parts.wait_minutes >= 30);
+    let plan = full(parts);
+    check(&plan).unwrap();
+    assert_eq!(
+        plan.v, PLAN_VERSION_UPLOAD,
+        "only a relay of version 3 reads it"
+    );
+    // The refresh token is never in the plan: the lease carries it (TikTok
+    // rotates refresh tokens, as X does).
+    let text = serde_json::to_string(&plan).unwrap();
+    assert!(!text.contains("\"rt\"") && !text.contains("\"at\""));
+    let Auth::Lease { refresh, map } = &plan.auth else {
+        panic!("TikTok needs a lease")
+    };
+    assert_eq!(refresh.url, "https://tt.test/v2/oauth/token/");
+    assert_eq!(map.refresh_token, "/refresh_token");
+    let Body::Form { fields } = &refresh.body else {
+        panic!()
+    };
+    assert!(fields.contains(&("client_key".into(), "{{secret.clientId}}".into())));
+    assert_eq!(plan.secrets.get("clientSecret").unwrap(), "cs");
+
+    let steps = &plan.segments[0].steps;
+    assert_eq!(names(steps), ["init", "upload", "status"]);
+    // Init: creating, sent once; its publish id and upload address are kept.
+    assert_eq!(steps[0].effect, StepEffect::Publish);
+    assert_eq!(
+        steps[0].request.url,
+        "https://tt.test/v2/post/publish/video/init/"
+    );
+    assert_eq!(steps[0].extract["publish_id"], "/data/publish_id");
+    assert_eq!(steps[0].extract["upload_url"], "/data/upload_url");
+    let Body::Json { value } = &steps[0].request.body else {
+        panic!()
+    };
+    assert_eq!(
+        value["source_info"],
+        json!({"source": "FILE_UPLOAD", "video_size": "{{media.0.size}}",
+               "chunk_size": "{{media.0.size}}", "total_chunk_count": 1})
+    );
+    assert_eq!(value["post_info"]["privacy_level"], "SELF_ONLY");
+    assert_eq!(value["post_info"]["title"], "my video");
+    assert_eq!(value["post_info"]["disable_comment"], false);
+    assert_eq!(value["post_info"]["video_cover_timestamp_ms"], 1500);
+    assert!(steps[0].classify.iter().any(|r| r.contains.as_deref()
+        == Some("unaudited_client_can_only_post_to_private_accounts")
+        && r.message.as_deref().is_some_and(|m| m.contains("private"))));
+    // One PUT of the whole file, from the bucket, to the address init gave.
+    assert_eq!(steps[1].effect, StepEffect::Upload);
+    assert_eq!(steps[1].request.method, "PUT");
+    assert_eq!(steps[1].request.url, "{{v.upload_url}}");
+    assert_eq!(
+        steps[1].request.headers,
+        [(
+            "Content-Range".to_string(),
+            "bytes 0-{{media.0.lastByte}}/{{media.0.size}}".to_string()
+        )]
+    );
+    assert_eq!(steps[1].request.body, Body::Media { index: 0 });
+    // The status, polled over runs; FAILED fails with TikTok's reason.
+    assert_eq!(steps[2].effect, StepEffect::Safe);
+    let poll = steps[2].poll.as_ref().unwrap();
+    assert_eq!(poll.runs, 30);
+    assert_eq!(poll.until.values, [json!("PUBLISH_COMPLETE")]);
+    assert_eq!(poll.fail_if.as_ref().unwrap().values, [json!("FAILED")]);
+    assert_eq!(poll.fail_detail.as_deref(), Some("/data/fail_reason"));
+    // Released as a local send stores it: provisional until TikTok names
+    // the public post.
+    let r = &plan.segments[0].release;
+    assert_eq!(r.id, "{{v.publish_id}}");
+    assert_eq!(r.url, "https://www.tiktok.com/@ursula");
+    assert_eq!(r.meta["provisional"], true);
+    assert_eq!(r.meta["publishId"], "{{v.publish_id}}");
+
+    // A draft for the inbox: its own endpoint and final status.
+    let parts = tk
+        .relay_plan(&input(
+            vec![tiktok_video(
+                json!({"content_posting_method": "UPLOAD"}),
+                1000,
+            )],
+            &s,
+        ))
+        .unwrap();
+    let plan = full(parts);
+    check(&plan).unwrap();
+    let steps = &plan.segments[0].steps;
+    assert_eq!(
+        steps[0].request.url,
+        "https://tt.test/v2/post/publish/inbox/video/init/"
+    );
+    assert_eq!(
+        steps[2].poll.as_ref().unwrap().until.values,
+        [json!("SEND_TO_USER_INBOX")]
+    );
+
+    // Exactly 64 MB goes; one byte more stays here, with the reason.
+    let ok = tk.relay_plan(&input(
+        vec![tiktok_video(
+            json!({"privacy_level": "SELF_ONLY"}),
+            RELAY_MAX_VIDEO,
+        )],
+        &s,
+    ));
+    assert!(ok.is_ok());
     let e = tk
         .relay_plan(&input(
-            vec![with_media(post("a", "v", 0), &["video/mp4"])],
+            vec![tiktok_video(
+                json!({"privacy_level": "SELF_ONLY"}),
+                RELAY_MAX_VIDEO + 1,
+            )],
             &s,
         ))
         .unwrap_err();
-    assert!(e.contains("TikTok"), "{e}");
+    assert_eq!(
+        posta_core::messages::recognise(&e).unwrap().code,
+        "relay_media_too_big"
+    );
+    assert!(e.contains("TikTok") && e.contains("64 MB"), "{e}");
+}
+
+#[test]
+fn tiktok_photos_and_videos_the_relay_cannot_send_stay_here_with_a_reason() {
+    let tk = posta_core::providers::tiktok::TikTok::new(HttpClient::default());
+    let s = secrets(json!({"app": {"client_id": "ck", "client_secret": "cs"}}));
+    let code = |e: String| posta_core::messages::recognise(&e).unwrap().code;
+    // Photos: TikTok takes them only from a verified domain.
+    let e = tk
+        .relay_plan(&input(
+            vec![with_media(post("a", "p", 0), &["image/jpeg", "image/png"])],
+            &s,
+        ))
+        .unwrap_err();
+    assert_eq!(code(e), "relay_tiktok_photos");
+    // A video without the bucket bound, or with an older relay.
+    let mut i = input(
+        vec![tiktok_video(json!({"privacy_level": "SELF_ONLY"}), 10)],
+        &s,
+    );
+    i.media = Err(posta_core::messages::Msg::RelayMediaNeedsR2.to_string());
+    assert_eq!(code(tk.relay_plan(&i).unwrap_err()), "relay_media_needs_r2");
+    // No audience chosen: refused here, as a local send would be.
+    let e = tk
+        .relay_plan(&input(vec![tiktok_video(json!({}), 10)], &s))
+        .unwrap_err();
+    assert!(e.contains("who can see"), "{e}");
 }
 
 #[test]

@@ -851,3 +851,298 @@ test("plans with media are refused outside their own folder or with a plain-http
   old.v = 1;
   assert.equal((await call("/v1/hold", { plan: old })).json.result, "held");
 });
+
+// ------------------------------------------------- TikTok (version 3)
+//
+// FILE_UPLOAD as the core compiles it (providers/tiktok.rs `relay_plan`):
+// init (creating: it opens the publish id), one PUT of the whole video
+// streamed from the bucket to the upload_url init returned, then the
+// publish status polled over runs.
+
+const VIDEO = "posta/relay/t/0.mp4";
+const VIDEO_BYTES = bytesOf(200_000);
+
+function tiktokPlan(id = "t", more = {}) {
+  const init = {
+    name: "init",
+    effect: "publish",
+    request: {
+      method: "POST",
+      url: "https://p.test/v2/post/publish/video/init/",
+      headers: [["Authorization", "Bearer {{auth.accessToken}}"]],
+      body: { kind: "json", value: { post_info: { privacy_level: "SELF_ONLY" }, source_info: { source: "FILE_UPLOAD", video_size: "{{media.0.size}}", chunk_size: "{{media.0.size}}", total_chunk_count: 1 } } },
+    },
+    extract: { publish_id: "/data/publish_id", upload_url: "/data/upload_url" },
+    classify: [{ contains: "unaudited_client_can_only_post_to_private_accounts", as: "bad", message: "set the account to private" }],
+  };
+  const upload = {
+    name: "upload",
+    effect: "upload",
+    request: { method: "PUT", url: "{{v.upload_url}}", headers: [["Content-Range", "bytes 0-{{media.0.lastByte}}/{{media.0.size}}"]], body: { kind: "media", index: 0 } },
+  };
+  const status = {
+    name: "status",
+    effect: "safe",
+    request: { method: "POST", url: "https://p.test/v2/post/publish/status/fetch/", headers: [["Authorization", "Bearer {{auth.accessToken}}"]], body: { kind: "json", value: { publish_id: "{{v.publish_id}}" } } },
+    poll: { until: { pointer: "/data/status", in: ["PUBLISH_COMPLETE"] }, failIf: { pointer: "/data/status", in: ["FAILED"] }, failDetail: "/data/fail_reason", attempts: 2, waitSeconds: 5, runs: more.runs ?? 30, runWaitSeconds: 60 },
+  };
+  const p = plan(id, [{ steps: [init, upload, status] }], {
+    media: [{ key: `posta/relay/${id}/0.mp4`, mime: "video/mp4", size: VIDEO_BYTES.length }],
+    mediaBase: "https://relay.test",
+    ...more.plan,
+  });
+  p.segments[0].release = { id: "{{v.publish_id}}", url: "https://www.tiktok.com/@ursula", meta: { publishId: "{{v.publish_id}}", provisional: true } };
+  return p;
+}
+
+/** A TikTok stand-in. `uploads` and `statuses` answer in turn (then 201 and
+ * PUBLISH_COMPLETE); an upload answer may be `{hang: true}` (the instance
+ * stops mid-upload). Each PUT's headers and bytes are kept. */
+function tiktok({ init, uploads = [], statuses = [] } = {}) {
+  const puts = [];
+  let n = 0;
+  const calls = platform({
+    "/v2/post/publish/video/init/": init ?? (() => ({ json: { data: { publish_id: `v_pub_file~${++n}`, upload_url: `https://up.test/upload/${n}?sig=abc` }, error: { code: "ok" } } })),
+    "/upload/1": async (req) => {
+      const a = uploads.shift() ?? { status: 201 };
+      if (a.hang) return a;
+      puts.push({ headers: req.headers, streamed: typeof req.body?.getReader === "function", bytes: new Uint8Array(await new Response(req.body).arrayBuffer()) });
+      return a;
+    },
+    "/v2/post/publish/status/fetch/": () => statuses.shift() ?? { json: { data: { status: "PUBLISH_COMPLETE" }, error: { code: "ok" } } },
+  });
+  const count = (p) => calls.filter((c) => c.path === p).length;
+  return { calls, puts, inits: () => count("/v2/post/publish/video/init/"), uploads: () => count("/upload/1"), checks: () => count("/v2/post/publish/status/fetch/") };
+}
+
+const processing = (status = "PROCESSING_UPLOAD") => ({ json: { data: { status }, error: { code: "ok" } } });
+
+function tiktokSetup() {
+  const bucket = new FakeBucket({ [VIDEO]: { bytes: VIDEO_BYTES, type: "video/mp4" } });
+  return { bucket, ...setup({ MEDIA: bucket }) };
+}
+
+test("TikTok: one init, the video streamed from the bucket in one PUT, the status polled over runs", async () => {
+  const { call, relay, bucket } = tiktokSetup();
+  const t = tiktok({ statuses: [processing(), processing(), processing("PUBLISH_COMPLETE")] });
+  await call("/v1/hold", { plan: tiktokPlan() });
+  now = T0;
+  await relay.run();
+  const init = JSON.parse(t.calls[0].body);
+  assert.deepEqual(init.source_info, { source: "FILE_UPLOAD", video_size: VIDEO_BYTES.length, chunk_size: VIDEO_BYTES.length, total_chunk_count: 1 });
+  assert.equal(t.puts.length, 1);
+  assert.equal(t.puts[0].headers["Content-Range"], `bytes 0-${VIDEO_BYTES.length - 1}/${VIDEO_BYTES.length}`);
+  assert.equal(t.puts[0].headers["content-type"], "video/mp4");
+  assert.ok(t.puts[0].streamed, "the body is a stream from the bucket, not a copy in memory");
+  assert.deepEqual(t.puts[0].bytes, VIDEO_BYTES);
+  assert.equal(t.calls[1].method, "PUT");
+  // Still processing after this run's two checks: it waits for a later run.
+  assert.equal(t.checks(), 2);
+  assert.equal((await results(call)).states.t, "waiting");
+  now += 61_000;
+  await relay.run();
+  const r = await results(call);
+  assert.equal(r.plans[0].state, "done");
+  assert.deepEqual(r.plans[0].segments[0].release, { id: "v_pub_file~1", url: "https://www.tiktok.com/@ursula", meta: { publishId: "v_pub_file~1", provisional: true } });
+  assert.equal(t.inits(), 1);
+  assert.equal(t.uploads(), 1);
+  assert.equal(bucket.objects[VIDEO], undefined, "the video leaves the bucket once the post is final");
+});
+
+test("TikTok: a crash after init resumes with the same publish id and never opens a second", async () => {
+  const { call, storage, relay, restart } = tiktokSetup();
+  const t = tiktok();
+  await call("/v1/hold", { plan: tiktokPlan() });
+  now = T0;
+  // Puts: claim, sending init, [done init] -> the storage stops after it.
+  storage.failPutAfter = storage.puts + 3;
+  await assert.rejects(relay.run());
+  storage.failPutAfter = null;
+  assert.equal(t.inits(), 1);
+  assert.equal(t.uploads(), 0);
+  const fresh = restart();
+  await fresh.run(); // recovers: init is done, the plan waits for the next run
+  await fresh.run();
+  assert.equal(t.inits(), 1, "init is never sent again");
+  assert.equal(t.uploads(), 1, "the upload goes to the address init returned");
+  assert.equal((await results(call)).plans[0].segments[0].release.id, "v_pub_file~1");
+});
+
+test("TikTok: a crash during init is unknown, and init is never sent again", async () => {
+  const { call, relay, restart } = tiktokSetup();
+  const t = tiktok({ init: { hang: true } });
+  await call("/v1/hold", { plan: tiktokPlan() });
+  now = T0;
+  relay.run(); // never finishes: the instance is gone mid-request
+  await t.calls.arrived(1);
+  const fresh = restart();
+  await fresh.run();
+  now += 3_600_000;
+  await fresh.run();
+  assert.equal(t.inits(), 1);
+  assert.equal(t.uploads(), 0);
+  assert.equal((await results(call)).plans[0].state, "unknown");
+});
+
+test("TikTok: a crash mid-upload sends the video again to the same address; init once", async () => {
+  for (const second of [{ status: 201 }, { status: 404, json: { error: { message: "no upload task" } } }]) {
+    // The second PUT is accepted, or refused because the first had all
+    // the bytes (then TikTok's status settles it).
+    const { call, relay, restart } = tiktokSetup();
+    const t = tiktok({ uploads: [{ hang: true }, second] });
+    await call("/v1/hold", { plan: tiktokPlan() });
+    now = T0;
+    relay.run(); // stops for good during the PUT
+    await t.calls.arrived(2);
+    const fresh = restart();
+    await fresh.run(); // recovers: the upload is to be sent again
+    await fresh.run();
+    assert.equal(t.inits(), 1, `init once (${second.status})`);
+    assert.equal(t.uploads(), 2, "the upload, once more");
+    assert.ok(t.calls.filter((c) => c.path === "/upload/1").every((c) => c.method === "PUT"));
+    const r = await results(call);
+    assert.equal(r.plans[0].state, "done", `published once (${second.status})`);
+    assert.equal(r.plans[0].segments[0].release.id, "v_pub_file~1");
+  }
+});
+
+test("TikTok: double cron tick at every point a second run can come in: one init, one upload", async () => {
+  for (let n = 0; ; n++) {
+    const { call, relay, storage } = tiktokSetup();
+    const t = tiktok();
+    await call("/v1/hold", { plan: tiktokPlan() });
+    now = T0;
+    const first = relay.run();
+    const { stopped, release } = pauseAt(storage, n, first);
+    const reached = await stopped;
+    const others = Promise.all([relay.run(), relay.alarm()]);
+    release();
+    await Promise.all([first, others]);
+    assert.equal(t.inits(), 1, `one init, stopped at operation ${n}`);
+    assert.equal(t.uploads(), 1, `one upload, stopped at operation ${n}`);
+    assert.equal((await results(call)).plans[0].state, "done");
+    if (!reached) break;
+  }
+});
+
+test("TikTok: an upload refused at its first send fails the post, and nothing is sent again", async () => {
+  const { call, relay } = tiktokSetup();
+  const t = tiktok({ uploads: [{ status: 403 }] });
+  await call("/v1/hold", { plan: tiktokPlan() });
+  now = T0;
+  await relay.run();
+  now += 61_000;
+  await relay.run();
+  const r = await results(call);
+  assert.equal(r.plans[0].state, "failed");
+  assert.match(r.plans[0].segments[0].error.message, /upload address expired/);
+  assert.equal(t.inits(), 1);
+  assert.equal(t.uploads(), 1);
+  assert.equal(t.checks(), 0);
+});
+
+test("TikTok: an upload answering 5xx goes again at later runs, then TikTok's status settles it", async () => {
+  const { call, relay } = tiktokSetup();
+  const t = tiktok({ uploads: [{ status: 502 }, { status: 502 }, { status: 502 }] });
+  await call("/v1/hold", { plan: tiktokPlan() });
+  now = T0;
+  for (let i = 0; i < 3; i++) {
+    await relay.run();
+    now += 61_000;
+  }
+  assert.equal(t.uploads(), 3, "three runs at most");
+  const r = await results(call);
+  assert.equal(r.plans[0].state, "done", "TikTok had the video all the same");
+  assert.equal(t.inits(), 1);
+});
+
+test("TikTok: a post TikTok says failed is failed with its reason", async () => {
+  const { call, relay } = tiktokSetup();
+  const t = tiktok({ statuses: [{ json: { data: { status: "FAILED", fail_reason: "file_format_check_failed" }, error: { code: "ok" } } }] });
+  await call("/v1/hold", { plan: tiktokPlan() });
+  now = T0;
+  await relay.run();
+  const r = await results(call);
+  assert.equal(r.plans[0].state, "failed");
+  assert.match(r.plans[0].segments[0].error.message, /FAILED.*file_format_check_failed/);
+  assert.equal(t.inits(), 1);
+});
+
+test("TikTok: a status that never ends, or can't be read, after the upload is unknown", async () => {
+  {
+    const { call, relay } = tiktokSetup();
+    const t = tiktok({ statuses: Array.from({ length: 20 }, () => processing()) });
+    await call("/v1/hold", { plan: tiktokPlan("t", { runs: 3 }) });
+    now = T0;
+    for (let i = 0; i < 5; i++) {
+      await relay.run();
+      now += 61_000;
+    }
+    assert.equal((await results(call)).plans[0].state, "unknown", "the video may be live");
+    assert.equal(t.inits(), 1);
+  }
+  {
+    const { call, relay } = tiktokSetup();
+    tiktok({ statuses: [{ status: 400, json: { error: { code: "invalid_publish_id", message: "bad id" } } }] });
+    await call("/v1/hold", { plan: tiktokPlan() });
+    now = T0;
+    await relay.run();
+    assert.equal((await results(call)).plans[0].state, "unknown", "not failed: the video went up");
+  }
+});
+
+test("TikTok: an init refusal keeps TikTok's explanation and nothing is uploaded", async () => {
+  const { call, relay } = tiktokSetup();
+  const t = tiktok({ init: { status: 403, json: { error: { code: "unaudited_client_can_only_post_to_private_accounts", message: "x" } } } });
+  await call("/v1/hold", { plan: tiktokPlan() });
+  now = T0;
+  await relay.run();
+  const r = await results(call);
+  assert.equal(r.plans[0].state, "failed");
+  assert.equal(r.plans[0].segments[0].error.message, "set the account to private");
+  assert.equal(t.uploads(), 0);
+});
+
+test("TikTok: an upload address that is not https is refused before any byte goes out", async () => {
+  const { call, relay } = tiktokSetup();
+  const t = tiktok({ init: { json: { data: { publish_id: "v1", upload_url: "http://up.test/upload/1" } } } });
+  await call("/v1/hold", { plan: tiktokPlan() });
+  now = T0;
+  await relay.run();
+  const r = await results(call);
+  assert.equal(r.plans[0].state, "failed");
+  assert.equal(r.plans[0].segments[0].error.kind, "template");
+  assert.equal(t.uploads(), 0);
+});
+
+test("TikTok: the sign-in stays at the relay while a video is halfway", async () => {
+  const { call, relay } = tiktokSetup();
+  tiktok({ statuses: [processing(), processing()] });
+  const auth = { kind: "lease", refresh: { method: "POST", url: "https://p.test/token", headers: [], body: { kind: "none" } }, map: { accessToken: "/a", refreshToken: "/r", expiresIn: "/e" } };
+  const lease = { channelId: "ch1", gen: 1, tokens: { accessToken: "at", refreshToken: "rt", expiresAt: Math.floor(T0 / 1000) + 7200 } };
+  await call("/v1/hold", { plan: tiktokPlan("t", { plan: { auth, secrets: {} } }), lease });
+  now = T0;
+  await relay.run();
+  assert.equal((await results(call)).states.t, "waiting");
+  // Halfway (the video went up, its status not known): the desktop can't
+  // take the sign-in back, and the post never comes back to be sent again.
+  assert.equal((await call("/v1/lease/take", { channelId: "ch1" })).json.result, "busy");
+  now += 61_000;
+  await relay.run();
+  assert.equal((await results(call)).plans[0].state, "done");
+  assert.equal((await call("/v1/lease/take", { channelId: "ch1" })).json.result, "returned");
+});
+
+test("upload steps: only in version 3, after the step that opened them, before a polled status", async () => {
+  const { call } = tiktokSetup();
+  const noPoll = tiktokPlan("a");
+  delete noPoll.segments[0].steps[2].poll;
+  assert.match((await call("/v1/hold", { plan: noPoll })).json.reason, /followed by a status/);
+  const first = tiktokPlan("b");
+  first.segments[0].steps.shift();
+  assert.match((await call("/v1/hold", { plan: first })).json.reason, /after the step that opened it/);
+  const old = tiktokPlan("c");
+  old.v = 2;
+  assert.equal((await call("/v1/hold", { plan: old })).json.result, "refused", "a version 2 plan has no upload steps");
+  assert.equal((await call("/v1/hold", { plan: tiktokPlan("d") })).json.result, "held");
+});

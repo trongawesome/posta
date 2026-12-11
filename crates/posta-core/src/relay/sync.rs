@@ -339,6 +339,11 @@ impl Posta {
         set_media_keys(&mut plan, &uploads);
         plan.v = plan::needed_version(&plan);
         plan::check(&plan)?;
+        // A plan newer than the deployed relay reads (a TikTok upload needs
+        // version 3) waits for "Update relay".
+        if plan.v > PLAN_VERSION && plan.v > self.relay_deployed_version() {
+            return Err(Msg::RelayMediaNeedsUpdate.to_string());
+        }
         Ok(Compiled {
             plan,
             thread: thread.into_iter().map(|p| p.id).collect(),
@@ -435,13 +440,23 @@ impl Posta {
         }
     }
 
-    /// Whether the relay can send media now: `Err` with the reason.
-    async fn relay_media_gate(&self) -> std::result::Result<(), String> {
-        let deployed: Option<Value> = self
-            .db(|c| db::get_setting(c, super::cloudflare::DEPLOYED_SETTING))
+    /// The deployed relay's version (0 when not known).
+    fn relay_deployed_version(&self) -> u32 {
+        self.relay_deployed()
+            .and_then(|d| d["version"].as_u64())
+            .unwrap_or(0) as u32
+    }
+
+    fn relay_deployed(&self) -> Option<Value> {
+        self.db(|c| db::get_setting(c, super::cloudflare::DEPLOYED_SETTING))
             .ok()
             .flatten()
-            .and_then(|s| serde_json::from_str(&s).ok());
+            .and_then(|s| serde_json::from_str(&s).ok())
+    }
+
+    /// Whether the relay can send media now: `Err` with the reason.
+    async fn relay_media_gate(&self) -> std::result::Result<(), String> {
+        let deployed = self.relay_deployed();
         let bound = deployed
             .as_ref()
             .and_then(|d| d["bucket"].as_str().map(String::from));
@@ -1163,6 +1178,16 @@ impl Posta {
                                     r["meta"].to_string(),
                                     now
                                 ],
+                            )?;
+                            // A provisional id (TikTok before it names the
+                            // public post) is looked up later, as after a
+                            // local send.
+                            crate::remote::start_release_checks(
+                                &tx,
+                                id,
+                                &r["meta"],
+                                now_t,
+                                &self.inner.config.release_checks,
                             )?;
                             events.push((id.to_string(), WebhookEvent::PostPublished));
                         }

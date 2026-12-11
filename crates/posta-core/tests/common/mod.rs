@@ -2,6 +2,7 @@
 
 pub mod platform;
 pub mod relay;
+pub mod worker;
 
 use std::path::Path;
 use std::sync::Arc;

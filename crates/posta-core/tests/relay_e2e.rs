@@ -6,74 +6,12 @@
 
 mod common;
 
-use std::io::{BufRead, BufReader};
-use std::process::{Child, Command, Stdio};
-
 use base64::Engine;
 use chrono::Duration;
 use common::platform::OEnv;
+use common::worker::{Worker, WorkerBucket, bucket_keys, control, node_ok, start};
 use posta_core::*;
 use serde_json::json;
-
-struct Worker {
-    child: Child,
-    url: String,
-}
-
-impl Drop for Worker {
-    fn drop(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
-    }
-}
-
-fn node_ok() -> bool {
-    let Ok(out) = Command::new("node").arg("--version").output() else {
-        return false;
-    };
-    let v = String::from_utf8_lossy(&out.stdout);
-    v.trim()
-        .trim_start_matches('v')
-        .split('.')
-        .next()
-        .and_then(|m| m.parse::<u32>().ok())
-        .is_some_and(|m| m >= 18)
-}
-
-fn start(auth: &str, data: &str) -> Worker {
-    let script = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("relay/test/serve.mjs");
-    let mut child = Command::new("node")
-        .arg(script)
-        .env("POSTA_RELAY_AUTH_KEY", auth)
-        .env("POSTA_RELAY_DATA_KEY", data)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::inherit())
-        .spawn()
-        .expect("node");
-    let mut line = String::new();
-    BufReader::new(child.stdout.take().unwrap())
-        .read_line(&mut line)
-        .unwrap();
-    let port = line
-        .trim()
-        .strip_prefix("PORT ")
-        .expect("the Worker's port");
-    Worker {
-        child,
-        url: format!("http://127.0.0.1:{port}"),
-    }
-}
-
-async fn control(w: &Worker, path: &str, body: serde_json::Value) {
-    let r = reqwest::Client::new()
-        .post(format!("{}{path}", w.url))
-        .body(body.to_string())
-        .send()
-        .await
-        .unwrap();
-    assert!(r.status().is_success(), "{path}: {}", r.status());
-}
 
 /// Moves both clocks (Posta's and the Worker's).
 async fn set_time(e: &OEnv, w: &Worker, t: chrono::DateTime<chrono::Utc>) {
@@ -251,49 +189,6 @@ async fn editing_takes_the_post_back_from_the_real_worker() {
 }
 
 // ------------------------------------------------- media: Instagram
-
-/// The bucket the Worker has bound, reached the way the desktop reaches R2
-/// (its S3 interface): both write the same objects.
-struct WorkerBucket {
-    url: String,
-}
-
-#[async_trait::async_trait]
-impl media_host::MediaHost for WorkerBucket {
-    async fn upload(
-        &self,
-        key: &str,
-        bytes: Vec<u8>,
-        content_type: &str,
-    ) -> std::result::Result<String, providers::ProviderError> {
-        let r = reqwest::Client::new()
-            .put(format!("{}/__bucket/{key}", self.url))
-            .header("content-type", content_type)
-            .body(bytes)
-            .send()
-            .await
-            .unwrap();
-        assert!(r.status().is_success());
-        Ok(format!("https://r2.test/{key}"))
-    }
-    async fn delete(&self, key: &str) -> std::result::Result<(), providers::ProviderError> {
-        reqwest::Client::new()
-            .delete(format!("{}/__bucket/{key}", self.url))
-            .send()
-            .await
-            .unwrap();
-        Ok(())
-    }
-}
-
-async fn bucket_keys(w: &Worker) -> Vec<String> {
-    reqwest::get(format!("{}/__bucket", w.url))
-        .await
-        .unwrap()
-        .json()
-        .await
-        .unwrap()
-}
 
 /// A plain HTTP GET from a wiremock handler (which can't await): Instagram
 /// fetching the picture from the link in the container request.

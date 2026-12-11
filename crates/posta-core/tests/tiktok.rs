@@ -1499,3 +1499,143 @@ async fn a_refused_revoke_still_removes_the_channel() {
     assert!(t.posta.get_channel(&ch.id).await.is_err());
     assert!(t.posta.channels().await.unwrap().is_empty());
 }
+
+// ------------------------------------------- the relay (computer off)
+
+/// End to end with the real relay Worker (`relay/worker.js` under Node, fake
+/// storage and bucket): the core hands a TikTok video over, the relay
+/// pushes it from the bucket to this fake TikTok at its time while Posta is
+/// not running (init once, one PUT, status polled), renewing the sign-in
+/// it was lent, and the result and the rotated sign-in come home. Skipped,
+/// with a note, without Node 18 or later.
+#[tokio::test]
+async fn a_video_goes_out_from_the_real_relay_while_the_computer_is_off() {
+    use base64::Engine;
+    use common::worker::{
+        WorkerBucket, bucket_keys, control, node_ok, r2_bucket, start, worker_time,
+    };
+    if !node_ok() {
+        eprintln!("note: Node 18 or later is not installed; the relay end-to-end test is skipped");
+        return;
+    }
+    let b64 = |b: &[u8]| base64::engine::general_purpose::STANDARD.encode(b);
+    let (auth, data) = (b64(&[11u8; 32]), b64(&[12u8; 32]));
+    let w = start(&auth, &data);
+    let t = T::new().await;
+    let ch = t.connect().await;
+    t.posta.set_media_bucket(r2_bucket()).await.unwrap();
+    t.posta
+        .set_media_host(Some(Arc::new(WorkerBucket { url: w.url.clone() })));
+    t.posta.relay_attach(&w.url, &auth, &data).await.unwrap();
+    worker_time(&w, t0()).await;
+
+    let file = mp4(t.dir.path(), "clip.mp4", 3000);
+    let bytes = std::fs::read(&file).unwrap();
+    let m = t.media(file).await;
+    // Three hours on: the sign-in (2 hours) runs out before then, so the
+    // relay renews it with the lease it holds.
+    let at = t0() + D::hours(3);
+    let mut np = t.new_post(
+        &ch.id,
+        "from the relay",
+        vec![m],
+        // Seen by followers: TikTok names a post others can see, so its
+        // public address is looked up afterwards.
+        json!({"privacy_level": "FOLLOWER_OF_CREATOR", "content_posting_method": "DIRECT_POST"}),
+    );
+    np.mode = PostMode::Schedule;
+    np.publish_at = Some(at);
+    let p = t.posta.create_post(np).await.unwrap().remove(0);
+
+    // A relay of version 2 can't push uploads: the post stays here and
+    // says the relay needs an update.
+    t.posta
+        .relay_record_old_deploy_for_tests(Some("posta-media"), 2)
+        .unwrap();
+    let (from, why) = t.posta.relay_route(&p.id).await.unwrap();
+    assert_eq!(from, SendFrom::ThisComputer);
+    assert_eq!(
+        messages::recognise(&why.unwrap()).unwrap().code,
+        "relay_media_needs_update"
+    );
+    t.posta
+        .relay_record_deploy_for_tests(Some("posta-media"))
+        .unwrap();
+    assert_eq!(t.posta.relay_route(&p.id).await.unwrap().1, None);
+    let r = t.posta.relay_sync().await.unwrap();
+    assert_eq!(r.handed, 1, "{r:?}");
+    let keys = bucket_keys(&w).await;
+    assert_eq!(keys.len(), 1);
+    assert!(
+        keys[0].starts_with("posta/relay/") && keys[0].ends_with(".mp4"),
+        "{keys:?}"
+    );
+
+    // The computer is off. At its time, two cron runs at once.
+    t.clock.set(at + D::seconds(30));
+    worker_time(&w, at + D::seconds(30)).await;
+    control(&w, "/__run", json!({})).await;
+    control(&w, "/__run", json!({})).await;
+    let init = t.fake.requests("/v2/post/publish/video/init/").await;
+    assert_eq!(init.len(), 1, "one init");
+    assert_eq!(
+        header(&init[0], "authorization"),
+        "Bearer access-2",
+        "renewed at the relay"
+    );
+    let b = body(&init[0]);
+    assert_eq!(
+        b["source_info"],
+        json!({"source": "FILE_UPLOAD", "video_size": 3000, "chunk_size": 3000, "total_chunk_count": 1})
+    );
+    assert_eq!(b["post_info"]["privacy_level"], "FOLLOWER_OF_CREATOR");
+    assert_eq!(b["post_info"]["title"], "from the relay");
+    let up = t.fake.requests("/upload/*").await;
+    assert_eq!(up.len(), 1, "one PUT of the whole file");
+    assert_eq!(up[0].method.as_str(), "PUT");
+    assert_eq!(header(&up[0], "content-range"), "bytes 0-2999/3000");
+    assert_eq!(header(&up[0], "content-type"), "video/mp4");
+    assert_eq!(up[0].body, bytes);
+    let st = t.fake.requests("/v2/post/publish/status/fetch/").await;
+    assert_eq!(body(&st[0]), json!({"publish_id": "v_pub_file~1"}));
+    assert!(
+        bucket_keys(&w).await.is_empty(),
+        "the relay deleted the video"
+    );
+    assert_eq!(t.fake.st.lock().unwrap().refreshes, 1);
+
+    // The computer is back: the result and the rotated sign-in come home.
+    let r = t.posta.relay_sync().await.unwrap();
+    assert_eq!(r.results, 1, "{r:?}");
+    let got = t.post(&p.id).await;
+    assert_eq!(got.status, PostStatus::Published);
+    assert_eq!(
+        got.release_url,
+        Some(format!("https://www.tiktok.com/@{USERNAME}"))
+    );
+    assert_eq!(
+        t.secrets(&ch.id)["refreshToken"],
+        json!(t.fake.st.lock().unwrap().refresh.clone()),
+        "the token the relay renewed with"
+    );
+    // Its public id is looked up later here, as after a local send.
+    t.clock.advance(D::minutes(3));
+    let lookups = t.posta.check_releases().await.unwrap();
+    assert_eq!(
+        lookups.len(),
+        1,
+        "the provisional id is due to be looked up"
+    );
+    for h in lookups {
+        h.await.unwrap();
+    }
+    assert_eq!(
+        t.post(&p.id).await.release_url.as_deref(),
+        Some(format!("https://www.tiktok.com/@{USERNAME}/video/{POST_ID}").as_str())
+    );
+    assert_eq!(
+        t.fake.requests("/v2/post/publish/video/init/").await.len(),
+        1,
+        "never sent again here"
+    );
+}

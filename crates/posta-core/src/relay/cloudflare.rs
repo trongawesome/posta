@@ -507,9 +507,29 @@ impl Posta {
         self.relay_record_deploy("test", bucket)
     }
 
+    /// As [`Self::relay_record_deploy_for_tests`], for an older Worker
+    /// (tests of "needs an update").
+    #[doc(hidden)]
+    pub fn relay_record_old_deploy_for_tests(
+        &self,
+        bucket: Option<&str>,
+        version: u32,
+    ) -> Result<()> {
+        self.relay_record_deploy_of("test", bucket, version)
+    }
+
     fn relay_record_deploy(&self, account_name: &str, bucket: Option<&str>) -> Result<()> {
+        self.relay_record_deploy_of(account_name, bucket, RELAY_VERSION)
+    }
+
+    fn relay_record_deploy_of(
+        &self,
+        account_name: &str,
+        bucket: Option<&str>,
+        version: u32,
+    ) -> Result<()> {
         let info = json!({
-            "version": RELAY_VERSION,
+            "version": version,
             "accountName": account_name,
             "bucket": bucket,
             "at": db::ts(self.now()),

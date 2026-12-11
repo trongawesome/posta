@@ -16,6 +16,7 @@
 //! | `now` | the time of sending, RFC 3339 with milliseconds |
 //! | `media.<i>.url` | a link to the plan's media `i`, served by the relay and valid for an hour from the run that sends it |
 //! | `media.<i>.size`, `media.<i>.mime` | its size in bytes and its type |
+//! | `media.<i>.lastByte` | its size minus one (a `Content-Range` of the whole file; version 3) |
 //!
 //! In a JSON template a string that is exactly one placeholder becomes the
 //! value with its JSON type; other strings are filled in as text.
@@ -31,6 +32,11 @@ pub const PLAN_VERSION: u32 = 1;
 /// The version of a plan with media or polling over several runs: only a
 /// relay of version 2 or later reads it (addition 0.20).
 pub const PLAN_VERSION_MEDIA: u32 = 2;
+/// The version of a plan that pushes a file to an upload address taken
+/// from an earlier answer (TikTok's `FILE_UPLOAD`): `upload` steps,
+/// `media.<i>.lastByte`, a request address that is one `{{v.<var>}}`
+/// (addition 0.21). Only a relay of version 3 or later reads it.
+pub const PLAN_VERSION_UPLOAD: u32 = 3;
 
 /// One post and its thread on one channel.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -119,6 +125,13 @@ pub enum StepEffect {
     Publish,
     /// Creates something; the platform recognises a repeat.
     PublishDedup,
+    /// Pushes a file to an upload a creating step earlier in the post
+    /// opened (TikTok's `upload_url`). It creates nothing by itself and is
+    /// tied to that step's id, so it is sent again after a crash, a 5xx or
+    /// no answer (three runs at most); a refusal of the first send fails
+    /// the post, and anything unclear is settled by the next step, which
+    /// must poll the platform's status (version 3).
+    Upload,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -168,6 +181,10 @@ pub struct Poll {
     pub runs: u32,
     #[serde(default, skip_serializing_if = "is_zero")]
     pub run_wait_seconds: u32,
+    /// A JSON pointer to the platform's reason, added to the message when
+    /// `fail_if` matches (TikTok's `fail_reason`). Older relays ignore it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fail_detail: Option<String>,
 }
 
 fn is_zero(n: &u32) -> bool {
@@ -204,6 +221,7 @@ pub fn poll_runs(until: Match, fail_if: Option<Match>, runs: u32) -> Poll {
         wait_seconds: 5,
         runs,
         run_wait_seconds: 60,
+        fail_detail: None,
     }
 }
 
@@ -445,9 +463,27 @@ pub fn placeholders(plan: &Plan) -> Vec<String> {
     out
 }
 
+/// Whether a request address is exactly one `{{v.<var>}}` (a value taken
+/// from an earlier answer).
+fn is_var_url(url: &str) -> bool {
+    url.strip_prefix("{{v.")
+        .and_then(|r| r.strip_suffix("}}"))
+        .is_some_and(|n| !n.is_empty() && n.chars().all(|c| c.is_ascii_alphanumeric() || c == '_'))
+}
+
 /// The plan language version a plan needs: 2 when it uses anything added
-/// in 0.20 (media, polling over runs, `present`, a fallback address).
+/// in 0.20 (media, polling over runs, `present`, a fallback address), 3
+/// when it pushes a file to an upload address (0.21).
 pub fn needed_version(plan: &Plan) -> u32 {
+    let upload = plan
+        .segments
+        .iter()
+        .flat_map(|s| &s.steps)
+        .any(|s| s.effect == StepEffect::Upload || is_var_url(&s.request.url))
+        || placeholders(plan).iter().any(|n| n.ends_with(".lastByte"));
+    if upload {
+        return PLAN_VERSION_UPLOAD;
+    }
     let new = !plan.media.is_empty()
         || plan.media_base.is_some()
         || plan.segments.iter().flat_map(|s| &s.steps).any(|s| {
@@ -486,11 +522,28 @@ pub fn check(plan: &Plan) -> Result<(), String> {
             return Err(format!("step {} polls over too many runs", step.name));
         }
     }
+    for seg in &plan.segments {
+        for (i, step) in seg.steps.iter().enumerate() {
+            if step.effect != StepEffect::Upload {
+                continue;
+            }
+            let opened = seg.steps[..i]
+                .iter()
+                .any(|s| matches!(s.effect, StepEffect::Publish | StepEffect::PublishDedup));
+            let settled = seg.steps.get(i + 1).is_some_and(|n| n.poll.is_some());
+            if !opened || !settled || step.poll.is_some() || step.optional {
+                return Err(format!(
+                    "upload {} must come after the step that opened it and before a polled status",
+                    step.name
+                ));
+            }
+        }
+    }
     for name in placeholders(plan) {
         if let Some(rest) = name.strip_prefix("media.") {
             let ok = rest.split_once('.').is_some_and(|(i, what)| {
                 i.parse::<usize>().is_ok_and(|i| i < plan.media.len())
-                    && matches!(what, "url" | "size" | "mime")
+                    && matches!(what, "url" | "size" | "mime" | "lastByte")
             });
             if !ok {
                 return Err(format!("the plan names media it does not carry: {name}"));

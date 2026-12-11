@@ -14,13 +14,15 @@ Your relay runs in your own free Cloudflare account, not on a Posta server, and 
   - X: text posts and threads, with pictures up to 5 MB.
   - Bluesky: text posts and threads, with links, hashtags, mentions and pictures.
   - Mastodon: threads, with pictures and video. Single Mastodon posts are held by Mastodon itself, as Facebook holds Facebook posts.
+  - TikTok: videos up to 64 MB, posted directly or sent to your TikTok inbox as a draft. The relay sends the file to TikTok itself, then checks until TikTok has finished with it.
   - Pictures and video need your media hosting to be the R2 bucket the relay is connected to (see "Pictures and videos" below).
 - See, for each post, where it is sent from: "This computer", "Your relay" or "Held by Facebook" (or Mastodon), and why a post stays on this computer.
 - Edit, move or delete a post the relay holds. Posta takes it back first.
 
 ## What you won't
 
-- Send these through the relay yet: video or GIFs to X or Bluesky, Instagram stories with several items, videos with a chosen cover picture, recurring posts, and posts to LinkedIn or TikTok. They stay on your computer, and the composer says why.
+- Send these through the relay yet: video or GIFs to X or Bluesky, Instagram stories with several items, videos with a chosen cover picture, recurring posts, posts to LinkedIn, TikTok videos over 64 MB, and TikTok photo posts. They stay on your computer, and the composer says why. TikTok takes photos only from a web address on a domain verified with TikTok, and the relay's address can't be verified.
+- Make a TikTok app that is not yet approved by TikTok post publicly. Until TikTok approves your app, it posts only to private accounts, seen only by you, whether the relay or your computer sends the post. TikTok's refusal is shown on the post.
 - Send pictures or video through the relay from a bucket other than the connected R2 bucket.
 - Change a post while the relay is sending it, or while Posta can't reach the relay. Posta refuses the change instead of risking a post going out twice. Try again in a minute.
 - Keep your posts private from Cloudflare or from anyone who can sign in to your Cloudflare account: they can read the relay's secrets.
@@ -57,7 +59,7 @@ If your token can use more than one Cloudflare account, Posta lists them by name
 If your media hosting (Settings, Media hosting) is a Cloudflare R2 bucket in the same account, Posta connects the relay to it when you set up or update the relay, and says so. Then:
 
 1. When Posta hands a post to the relay, it puts the post's pictures and videos in that bucket, in a folder `posta/relay/`.
-2. At the post's time, the relay gives the platform a private link to each file, valid for one hour, or sends the file itself (X, Bluesky, Mastodon). The relay makes these links with its own key: no new secret goes to Cloudflare.
+2. At the post's time, the relay gives the platform a private link to each file, valid for one hour, or sends the file itself (X, Bluesky, Mastodon, TikTok). The relay makes these links with its own key: no new secret goes to Cloudflare.
 3. Once the post is out, or comes back to your computer, the relay and Posta delete the files.
 
 If your media hosting is another kind of bucket, or you changed it after setting up the relay, posts with pictures or video stay on your computer. Choose **Update relay** after switching to an R2 bucket in the same account.
@@ -86,7 +88,9 @@ The token stays in your computer's keychain. Posta uses it only to set up, updat
 | "Posta couldn't reach it" when you edit a post | Your computer is offline or Cloudflare is unreachable. Try again when you are online. |
 | "your relay has started sending this post" | Wait for it to finish: the result shows in a minute or two. |
 | "your relay sends pictures and video only from an R2 media bucket…" | Set your media hosting to an R2 bucket in the same Cloudflare account, then choose **Update relay**. |
-| "your relay needs an update to send pictures and video" | Choose **Update relay**. |
+| "your relay needs an update to send pictures and video" | Choose **Update relay**. A relay set up before TikTok videos could go to it also needs this. |
+| "a file is larger than your relay can send to TikTok (64 MB)" | Leave your computer on for this post: it sends large videos in parts. Or make the video smaller. |
+| A TikTok post fails with "TikTok lets an app it has not audited post only to private accounts" | Your TikTok app is not yet approved by TikTok. Set the TikTok account to private and choose "Only me", or ask TikTok to review your app. |
 | A post with a video fails at the relay with "did not finish in time" | The platform took longer than half an hour to process it. Nothing was published; send it again from your computer. |
 | A post shows "needs review" after the relay sent it | The platform's answer was unclear, so neither side sends it again. Check the platform and mark it published or send it again. |
 
@@ -103,3 +107,7 @@ An AI assistant connected to Posta (`posta-mcp`) can explain these steps (`relay
 - https://developers.cloudflare.com/workers/configuration/multipart-upload-metadata/
 - https://developers.cloudflare.com/r2/api/workers/workers-api-reference/
 - https://developers.cloudflare.com/r2/pricing/
+- https://developers.tiktok.com/doc/content-posting-api-media-transfer-guide
+- https://developers.tiktok.com/doc/content-posting-api-reference-direct-post
+- https://developers.tiktok.com/doc/content-posting-api-reference-photo-post
+- https://developers.tiktok.com/doc/content-sharing-guidelines

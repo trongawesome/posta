@@ -13,6 +13,12 @@
 //! bucket), then `check_status` polls the publish status. The publish id is
 //! the pending data, so polling survives a restart and nothing is sent twice.
 //!
+//! With the computer off, Posta Relay sends videos up to
+//! [`RELAY_MAX_VIDEO`] (`relay_plan`): init, one PUT of the whole file
+//! streamed from the R2 bucket to the `upload_url`, then the status polled
+//! over runs, under the lease because the refresh token rotates. Photos
+//! stay on the computer: TikTok pulls them only from a verified domain.
+//!
 //! Endpoints and field names were checked on 2026-12-10 against
 //! developers.tiktok.com: login-kit-desktop, oauth-get-a-user-access-token,
 //! oauth-user-access-token-management, content-posting-api-reference-
@@ -54,6 +60,27 @@ pub const MAX_PHOTO_SHORT_SIDE: u32 = 1080;
 pub const MAX_SINGLE_CHUNK: u64 = 64 * 1024 * 1024;
 /// Postiz `TIKTOK_CHUNK_SIZE`: larger files are sent in 10 MB chunks.
 pub const CHUNK_SIZE: u64 = 10 * 1024 * 1024;
+
+/// The largest video the relay sends to TikTok. TikTok's media transfer
+/// guide (read 2026-12-11): "Each chunk must be at least 5 MB but no
+/// greater than 64 MB" and "Videos with a total size greater than 64 MB
+/// must be uploaded in multiple chunks"; the relay sends one chunk (one
+/// PUT streamed from the bucket), so 64 MB, counted in decimal megabytes,
+/// the smaller reading of TikTok's "MB". Larger videos stay on this
+/// computer (`relay_media_too_big`).
+pub const RELAY_MAX_VIDEO: u64 = 64_000_000;
+
+/// TikTok's init refusals the relay explains as a local send does
+/// (direct-post reference, error codes).
+const RELAY_INIT_REFUSALS: &[&str] = &[
+    "spam_risk_too_many_posts",
+    "spam_risk_user_banned_from_posting",
+    "reached_active_user_cap",
+    "unaudited_client_can_only_post_to_private_accounts",
+    "privacy_level_option_mismatch",
+    "scope_not_authorized",
+    "invalid_param",
+];
 
 /// Scopes requested at sign-in; they match `docs/guides/tiktok.md`.
 pub const SCOPES: &[&str] = &["user.info.basic", "video.publish", "video.upload"];
@@ -576,9 +603,23 @@ fn cap_expiry(t: &mut TokenSet) {
 /// `post_info` for the init call (Postiz `buildTikokPostInfoBody`, lines
 /// 564-626).
 fn post_info(post: &OutgoingPost, is_photo: bool) -> Result<Value, ProviderError> {
-    let s = &post.settings;
+    post_info_of(
+        &post.settings,
+        &post.content,
+        post.media.first().and_then(|m| m.thumbnail_ms),
+        is_photo,
+    )
+}
+
+/// `post_info` from a post's settings, caption and chosen cover frame (a
+/// local send and a relay plan build the same one).
+fn post_info_of(
+    s: &Value,
+    caption: &str,
+    thumbnail_ms: Option<u64>,
+    is_photo: bool,
+) -> Result<Value, ProviderError> {
     let mut info = serde_json::Map::new();
-    let caption = post.content.as_str();
     if posting_method(s) == UPLOAD {
         if is_photo {
             if let Some(t) = text(s, "title") {
@@ -624,7 +665,7 @@ fn post_info(post: &OutgoingPost, is_photo: bool) -> Result<Value, ProviderError
     );
     // The cover frame the person chose (Postiz buildTikokPostInfoBody,
     // tiktok.provider.ts:607-612), for direct-posted videos only.
-    if !is_photo && let Some(ms) = post.media.first().and_then(|m| m.thumbnail_ms) {
+    if !is_photo && let Some(ms) = thumbnail_ms {
         info.insert("video_cover_timestamp_ms".into(), json!(ms));
     }
     if is_photo {
@@ -693,19 +734,180 @@ impl Provider for TikTok {
 
     // Postiz: `editor = 'normal'`, no mention format.
 
-    /// Videos are uploaded as files, so a bucket is not needed for every
-    /// TikTok post; photo posts ask for one when they are sent.
-    /// Videos are uploaded, so the provider as a whole needs no bucket.
-    /// Not relayed (docs/CONTRACT.md, "What is relayed"): a pulled video
-    /// needs a domain verified with TikTok, which the relay's address is
-    /// not. A pushed upload (one PUT for a file under 64 MB, then status
-    /// polled over runs, under the lease) would fit the plan language but
-    /// is not written yet.
+    /// Relay plan (docs/CONTRACT.md, "TikTok at the relay"): a video is
+    /// pushed (`FILE_UPLOAD`), since a pulled one (`PULL_FROM_URL`) needs a
+    /// domain verified with TikTok, which the relay's `workers.dev` address
+    /// is not. Init (creating: it opens the publish id, kept before the
+    /// upload), one PUT of the whole file streamed from the bucket to the
+    /// returned `upload_url` (an `upload` step), then the publish status
+    /// polled over runs. TikTok rotates refresh tokens, so the relay holds
+    /// the channel's lease, as for X. Photo posts stay here: TikTok takes
+    /// photos only by `PULL_FROM_URL`.
     fn relay_plan(
         &self,
-        _input: &crate::relay::plan::RelayInput,
+        input: &crate::relay::plan::RelayInput,
     ) -> Result<crate::relay::plan::RelayParts, String> {
-        Err(crate::messages::Msg::RelayTikTok.into())
+        use crate::messages::Msg;
+        use crate::relay::plan::*;
+        let [post] = input.posts.as_slice() else {
+            return Err(Msg::TiktokNoThreads.into());
+        };
+        let Some(video) = post.media.first() else {
+            return Err(Msg::TiktokNeedsMedia.into());
+        };
+        if !video.mime.starts_with("video/") {
+            return Err(Msg::RelayTikTokPhotos.into());
+        }
+        if post.media.len() > 1 {
+            return Err(Msg::TiktokVideoOrPhotos.into());
+        }
+        if video.size > RELAY_MAX_VIDEO {
+            return Err(Msg::RelayMediaTooBig {
+                platform: "TikTok".into(),
+                limit: "64 MB".into(),
+            }
+            .into());
+        }
+        if video.size == 0 {
+            return Err("the video file is empty".into());
+        }
+        input.media_allowed()?;
+        let method = posting_method(&post.settings);
+        let info = post_info_of(&post.settings, &post.content, video.thumbnail_ms, false)
+            .map_err(|e| e.to_string())?;
+        let mut parts = RelayParts::default();
+        let i = parts.use_media(0, 0, MediaConvert::None);
+        let size = format!("{{{{media.{i}.size}}}}");
+
+        // Init: creating (a second one would open a second post), so it is
+        // sent once; its publish id and upload address are kept before the
+        // upload. TikTok's refusals keep their explanations.
+        let path = if method == DIRECT_POST {
+            "/v2/post/publish/video/init/"
+        } else {
+            "/v2/post/publish/inbox/video/init/"
+        };
+        let mut init = Step::new(
+            "init",
+            StepEffect::Publish,
+            Request::new("POST", format!("{}{path}", self.api))
+                .bearer()
+                .json(json!({
+                    "post_info": info,
+                    "source_info": {
+                        "source": "FILE_UPLOAD",
+                        "video_size": size,
+                        "chunk_size": size,
+                        "total_chunk_count": 1,
+                    },
+                })),
+        )
+        .extract("publish_id", "/data/publish_id")
+        .extract("upload_url", "/data/upload_url");
+        for code in RELAY_INIT_REFUSALS {
+            let class = match classify(code, 403) {
+                Some(Classified::Disconnect(m)) => Some((ClassAs::Disconnect, m)),
+                Some(Classified::BadBody(m)) => Some((ClassAs::Bad, m)),
+                _ => None,
+            };
+            if let Some((class, message)) = class {
+                init = init.classify(ClassifyRule {
+                    status: None,
+                    contains: Some((*code).into()),
+                    class,
+                    message: Some(message),
+                });
+            }
+        }
+
+        // The whole file in one PUT (TikTok: a single chunk up to 64 MB),
+        // streamed from the bucket.
+        let mut put = Request::new("PUT", "{{v.upload_url}}").header(
+            "Content-Range",
+            format!("bytes 0-{{{{media.{i}.lastByte}}}}/{size}"),
+        );
+        put.body = Body::Media { index: i };
+        let upload = Step::new("upload", StepEffect::Upload, put);
+
+        // The publish status, about once a minute for half an hour: an
+        // unclear upload is settled here, never sent as a new post.
+        let done = if method == DIRECT_POST {
+            "PUBLISH_COMPLETE"
+        } else {
+            "SEND_TO_USER_INBOX"
+        };
+        let mut poll = poll_runs(
+            Match::any_of("/data/status", &[done]),
+            Some(Match::any_of("/data/status", &["FAILED"])),
+            30,
+        );
+        poll.fail_detail = Some("/data/fail_reason".into());
+        let status = Step::new(
+            "status",
+            StepEffect::Safe,
+            Request::new("POST", format!("{}/v2/post/publish/status/fetch/", self.api))
+                .bearer()
+                .json(json!({ "publish_id": "{{v.publish_id}}" })),
+        )
+        .poll(poll);
+
+        // The release as a local send stores it before TikTok names the
+        // public post: provisional, looked up again later by the scheduler.
+        let username = input
+            .secrets
+            .get("username")
+            .and_then(Value::as_str)
+            .filter(|u| !u.is_empty());
+        let url = if method == UPLOAD {
+            "https://www.tiktok.com/messages?lang=en#{{v.publish_id}}".to_string()
+        } else {
+            release_url(username, "", None)
+        };
+        let mut meta = json!({ "publishId": "{{v.publish_id}}", "mode": method });
+        meta[PROVISIONAL] = json!(true);
+        if let Some(u) = username {
+            meta["username"] = json!(u);
+        }
+
+        let app = AppCredentials::from_secrets(input.secrets)
+            .ok_or_else(|| String::from("the stored sign-in has no app credentials"))?;
+        let mut secrets = std::collections::BTreeMap::new();
+        secrets.insert("clientId".into(), app.client_id().to_string());
+        secrets.insert(
+            "clientSecret".into(),
+            app.client_secret().unwrap_or_default().to_string(),
+        );
+        let refresh = Request::new("POST", self.spec().token_url).form(vec![
+            ("client_key".into(), "{{secret.clientId}}".into()),
+            ("client_secret".into(), "{{secret.clientSecret}}".into()),
+            ("grant_type".into(), "refresh_token".into()),
+            ("refresh_token".into(), "{{auth.refreshToken}}".into()),
+        ]);
+        Ok(RelayParts {
+            media: parts.media,
+            auth: Auth::Lease {
+                refresh,
+                map: TokenMap {
+                    access_token: "/access_token".into(),
+                    refresh_token: "/refresh_token".into(),
+                    expires_in: "/expires_in".into(),
+                },
+            },
+            segments: vec![Segment {
+                post_id: post.post_id.clone(),
+                delay_minutes: 0,
+                steps: vec![init, upload, status],
+                release: ReleaseTemplate {
+                    id: "{{v.publish_id}}".into(),
+                    url,
+                    meta,
+                    url_fallback: None,
+                },
+            }],
+            secrets,
+            // Polled for up to 30 runs a minute or more apart.
+            wait_minutes: 32,
+        })
     }
 
     fn needs_media_host(&self) -> bool {

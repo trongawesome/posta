@@ -741,7 +741,10 @@ messages! {
     RelayVideoNotYet { platform: String } = "relay_video_not_yet" => "your relay sends pictures to {platform} but not video or animated GIFs yet, so this post needs your computer on";
     RelayStoriesOne = "relay_stories_one" => "your relay sends an Instagram story with one picture or video; a story with several needs your computer on";
     RelayCoverImage = "relay_cover_image" => "your relay can't send a video with a chosen cover picture (a chosen frame works), so this post needs your computer on";
-    RelayTikTok = "relay_tiktok" => "your relay can't upload to TikTok yet (TikTok fetches videos only from a domain verified with TikTok, which the relay's address is not), so TikTok posts need your computer on";
+    /// Not written since 0.21 (TikTok videos go to the relay; photo posts
+    /// say `relay_tiktok_photos`); kept so notes stored earlier are read.
+    RelayTikTok = "relay_tiktok" =>"your relay can't upload to TikTok yet (TikTok fetches videos only from a domain verified with TikTok, which the relay's address is not), so TikTok posts need your computer on";
+    RelayTikTokPhotos = "relay_tiktok_photos" => "your relay can't send TikTok photo posts (TikTok takes photos only from a web address on a domain verified with TikTok, which the relay's address is not), so this post needs your computer on. TikTok videos can go to the relay";
     RelayLinkedIn = "relay_linkedin" => "your relay can't send LinkedIn posts yet (LinkedIn names a new post only in a response header your relay can't read yet), so LinkedIn posts need your computer on";
     RelayHeldByPlatform { platform: String } = "relay_held_by_platform" => "{platform} holds this post itself until its time";
     RelaySignInRunsOut { platform: String } = "relay_sign_in_runs_out" => "the {platform} sign-in runs out before this post's time; Posta hands it to your relay once the sign-in is renewed";
