@@ -37,10 +37,19 @@ export interface AgentApplied {
   result: string;
 }
 
-/** A conversation as the page keeps it. */
+/** A conversation, as kept in the workspace. */
 export interface AgentThread {
   id: string;
   title: string;
+  createdAt?: string;
   updatedAt: string;
   items: AgentItem[];
+}
+
+/** A conversation in the list. */
+export interface AgentThreadInfo {
+  id: string;
+  title: string;
+  createdAt: string;
+  updatedAt: string;
 }

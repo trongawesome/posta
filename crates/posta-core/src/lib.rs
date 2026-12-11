@@ -8,6 +8,7 @@ pub mod ai_cli;
 pub mod ai_local;
 pub mod analytics;
 pub mod appearance;
+pub mod assistant;
 pub mod automation;
 pub mod calendar;
 pub mod channel_org;

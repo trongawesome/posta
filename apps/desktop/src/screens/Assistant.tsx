@@ -1,15 +1,15 @@
 // The assistant (Pond's "Fish" idea, for posts): chat with your own AI, the
 // one in Settings → AI. It reads Posta at once (channels, posts, media,
 // statistics) and proposes changes as cards; nothing changes until you
-// click Apply. Conversations stay in this window's storage, per workspace.
+// click Apply. Conversations are kept in the workspace (posta-core assistant.rs).
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ArrowUp, Check, ChevronRight, CircleAlert, ExternalLink, Paperclip, Plus, Sparkles, Square, Trash2, X } from "lucide-react";
 import { Button, IconButton, MediaThumb, useToast } from "../components/ui";
-import { agentApply, agentInfo, agentTurn, aiCancel, listMedia, onAgentProgress, pickAndImportMedia } from "../lib/api";
+import { agentApply, agentInfo, agentThread, agentThreads, agentTurn, aiCancel, deleteAgentThread, listMedia, onAgentProgress, pickAndImportMedia, saveAgentThread } from "../lib/api";
 import type { Media, SetPost } from "../lib/types";
 import type { ComposerRequest } from "./Calendar";
-import type { AgentInfo, AgentItem, AgentProgress, AgentThread } from "../lib/agentTypes";
+import type { AgentInfo, AgentItem, AgentProgress, AgentThread, AgentThreadInfo } from "../lib/agentTypes";
 import { navigate, routeHref } from "../lib/store";
 import { useWorkspaces } from "../lib/workspaceApi";
 import { LANGUAGES } from "../i18n/languages";
@@ -19,23 +19,25 @@ import { zoned } from "../lib/zone";
 
 // ---------------------------------------------------------------- storage
 
-const storeKey = (workspace: string) => `posta.assistant.${workspace}`;
+/** Where conversations were kept before they moved into the workspace's database. */
+const oldStoreKey = (workspace: string) => `posta.assistant.${workspace}`;
 
-function loadThreads(workspace: string): AgentThread[] {
-  try {
-    const raw = localStorage.getItem(storeKey(workspace));
-    const list = raw ? (JSON.parse(raw) as AgentThread[]) : [];
-    return Array.isArray(list) ? list : [];
-  } catch {
-    return [];
-  }
-}
-
-function saveThreads(workspace: string, threads: AgentThread[]) {
-  try {
-    localStorage.setItem(storeKey(workspace), JSON.stringify(threads.slice(0, 50)));
-  } catch {
-    // Full or blocked: the conversation still works until the window closes.
+/** Moves conversations kept in this window's storage (earlier builds) into the workspace, once. */
+async function moveOldThreads(workspace: string | null) {
+  for (const key of [workspace ? oldStoreKey(workspace) : null, oldStoreKey("default")]) {
+    if (!key) continue;
+    let list: AgentThread[] = [];
+    try {
+      const raw = localStorage.getItem(key);
+      list = raw ? (JSON.parse(raw) as AgentThread[]) : [];
+    } catch {
+      continue;
+    }
+    if (!Array.isArray(list)) continue;
+    for (const th of [...list].reverse()) {
+      if (th && typeof th.id === "string") await saveAgentThread({ ...th, createdAt: th.createdAt ?? th.updatedAt }).catch(() => {});
+    }
+    localStorage.removeItem(key);
   }
 }
 
@@ -46,27 +48,51 @@ function titleFrom(text: string) {
   return one.length > 60 ? `${one.slice(0, 57)}…` : one;
 }
 
+const infoOf = (th: AgentThread): AgentThreadInfo => ({ id: th.id, title: th.title, createdAt: th.createdAt ?? th.updatedAt, updatedAt: th.updatedAt });
+
 // ---------------------------------------------------------------- screen
 
 export function Assistant({ onCompose }: { onCompose: (r: ComposerRequest) => void }) {
   const workspaces = useWorkspaces();
-  const workspace = workspaces?.find((w) => w.current)?.id ?? "default";
-  const [threads, setThreads] = useState<AgentThread[]>(() => loadThreads(workspace));
-  const [currentId, setCurrentId] = useState<string | null>(() => threads[0]?.id ?? null);
+  const workspace = workspaces?.find((w) => w.current)?.id ?? null;
+  const toast = useToast();
+  const [list, setList] = useState<AgentThreadInfo[] | null>(null);
+  const [current, setCurrent] = useState<AgentThread | null>(null);
   const [info, setInfo] = useState<AgentInfo | null>(null);
+  /** Conversations read or written in this window, by id. */
+  const cache = useRef(new Map<string, AgentThread>());
+  /** Saves go one after another, so an older save can't land last. */
+  const saving = useRef<Promise<unknown>>(Promise.resolve());
   // Changes only when the person picks a conversation (not when a new one is
   // saved mid-turn), so a running turn keeps its view.
   const [view, setView] = useState(0);
-  const pick = (id: string | null) => {
-    setCurrentId(id);
-    setView((v) => v + 1);
-  };
 
+  const pick = useCallback(async (id: string | null) => {
+    setView((v) => v + 1);
+    if (!id) return setCurrent(null);
+    const known = cache.current.get(id);
+    if (known) return setCurrent(known);
+    try {
+      const th = (await agentThread(id)) as AgentThread;
+      cache.current.set(id, th);
+      setCurrent(th);
+    } catch (e) {
+      toast(errorText(e));
+    }
+  }, [toast]);
+
+  // The workspace's conversations (moving older ones in first).
+  const started = useRef(false);
   useEffect(() => {
-    const list = loadThreads(workspace);
-    setThreads(list);
-    setCurrentId(list[0]?.id ?? null);
-  }, [workspace]);
+    if (!workspaces || started.current) return;
+    started.current = true;
+    void (async () => {
+      await moveOldThreads(workspace);
+      const all = await agentThreads().catch(() => [] as AgentThreadInfo[]);
+      setList(all);
+      if (all[0]) void pick(all[0].id);
+    })();
+  }, [workspaces, workspace, pick]);
 
   useEffect(() => {
     let live = true;
@@ -78,60 +104,63 @@ export function Assistant({ onCompose }: { onCompose: (r: ComposerRequest) => vo
     };
   }, []);
 
-  const update = useCallback(
-    (id: string, change: (th: AgentThread) => AgentThread) => {
-      setThreads((list) => {
-        const next = list.map((th) => (th.id === id ? change(th) : th)).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
-        saveThreads(workspace, next);
-        return next;
-      });
-    },
-    [workspace],
-  );
+  const persist = (th: AgentThread) => {
+    saving.current = saving.current.then(() => saveAgentThread(th)).catch(() => {});
+  };
+
+  const update = useCallback((id: string, change: (th: AgentThread) => AgentThread) => {
+    const base = cache.current.get(id);
+    if (!base) return;
+    const next = { ...change(base), updatedAt: new Date().toISOString() };
+    cache.current.set(id, next);
+    setCurrent((c) => (c && c.id === id ? next : c));
+    setList((l) => [infoOf(next), ...(l ?? []).filter((x) => x.id !== id)]);
+    persist(next);
+  }, []);
 
   const create = (firstText: string): string => {
-    const th: AgentThread = { id: newId(), title: titleFrom(firstText), updatedAt: new Date().toISOString(), items: [] };
-    setThreads((list) => {
-      const next = [th, ...list];
-      saveThreads(workspace, next);
-      return next;
-    });
-    setCurrentId(th.id);
+    const now = new Date().toISOString();
+    const th: AgentThread = { id: newId(), title: titleFrom(firstText), createdAt: now, updatedAt: now, items: [] };
+    cache.current.set(th.id, th);
+    setCurrent(th);
+    setList((l) => [infoOf(th), ...(l ?? [])]);
+    persist(th);
     return th.id;
   };
 
-  const remove = (id: string) => {
-    setThreads((list) => {
-      const next = list.filter((th) => th.id !== id);
-      saveThreads(workspace, next);
-      if (currentId === id) {
-        setCurrentId(next[0]?.id ?? null);
-        setView((v) => v + 1);
-      }
-      return next;
-    });
+  const remove = async (id: string) => {
+    try {
+      await deleteAgentThread(id);
+    } catch (e) {
+      return toast(errorText(e));
+    }
+    cache.current.delete(id);
+    const rest = (list ?? []).filter((x) => x.id !== id);
+    setList(rest);
+    if (current?.id === id) void pick(rest[0]?.id ?? null);
   };
 
-  const current = threads.find((th) => th.id === currentId) ?? null;
+  const threads = list ?? [];
+  const currentId = current?.id ?? null;
 
   return (
     <div className="flex min-h-0 flex-1">
       <aside aria-label={t("assistant.conversations")} className="flex w-[260px] shrink-0 flex-col border-e border-line">
         <div className="flex h-12 shrink-0 items-center justify-between ps-4 pe-2">
           <h1 className="text-[14px] font-medium">{t("nav.assistant")}</h1>
-          <IconButton label={t("assistant.newConversation")} onClick={() => pick(null)}>
+          <IconButton label={t("assistant.newConversation")} onClick={() => void pick(null)}>
             <Plus size={16} />
           </IconButton>
         </div>
         <div className="scroll-quiet flex min-h-0 flex-1 flex-col gap-px overflow-y-auto px-2 pb-2">
-          {threads.length === 0 && <p className="px-2 py-1 text-[12px] text-muted">{t("assistant.noConversations")}</p>}
+          {list && threads.length === 0 && <p className="px-2 py-1 text-[12px] text-muted">{t("assistant.noConversations")}</p>}
           {threads.map((th) => (
             <div key={th.id} className={`group flex h-12 shrink-0 items-center gap-1 rounded-[8px] ps-2.5 pe-1 transition-colors ${th.id === currentId ? "bg-selected" : "hover:bg-hover"}`}>
-              <button type="button" onClick={() => pick(th.id)} className="flex min-w-0 flex-1 flex-col items-start text-start" aria-current={th.id === currentId ? "true" : undefined}>
+              <button type="button" onClick={() => void pick(th.id)} className="flex min-w-0 flex-1 flex-col items-start text-start" aria-current={th.id === currentId ? "true" : undefined}>
                 <span className="w-full truncate">{th.title || t("assistant.untitled")}</span>
                 <span className="text-[12px] leading-[16px] text-faint">{formatDate(new Date(th.updatedAt), "d MMM, HH:mm")}</span>
               </button>
-              <IconButton label={t("assistant.deleteConversation")} className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100" onClick={() => remove(th.id)}>
+              <IconButton label={t("assistant.deleteConversation")} className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100" onClick={() => void remove(th.id)}>
                 <Trash2 size={14} />
               </IconButton>
             </div>

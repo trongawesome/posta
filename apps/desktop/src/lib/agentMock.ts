@@ -2,7 +2,7 @@
 // AI that looks at the channels and proposes a post. Same shapes as the
 // Tauri commands in src-tauri/src/agent_commands.rs.
 
-import type { AgentApplied, AgentInfo, AgentItem, AgentProgress } from "./agentTypes";
+import type { AgentApplied, AgentInfo, AgentItem, AgentProgress, AgentThread, AgentThreadInfo } from "./agentTypes";
 
 type Listener = (jobId: string, progress: AgentProgress) => void;
 const listeners = new Set<Listener>();
@@ -17,7 +17,26 @@ const delay = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 export function makeAgentMock(deps: { channels: () => { id: string; name: string; provider: string }[] }) {
   const send = (jobId: string, p: AgentProgress) => listeners.forEach((l) => l(jobId, p));
+  const threads = new Map<string, AgentThread>();
+  const info = (th: AgentThread): AgentThreadInfo => ({ id: th.id, title: th.title, createdAt: th.createdAt ?? th.updatedAt, updatedAt: th.updatedAt });
   return {
+    async agent_threads(): Promise<AgentThreadInfo[]> {
+      return [...threads.values()].map(info).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+    },
+    async agent_thread(args: { id: string }): Promise<AgentThread> {
+      const th = threads.get(args.id);
+      if (!th) throw Object.assign(new Error("Could not find that conversation."), { code: "not_found" });
+      return structuredClone(th);
+    },
+    async save_agent_thread(args: { thread: AgentThread }): Promise<AgentThread> {
+      const th = { ...args.thread, createdAt: args.thread.createdAt ?? new Date().toISOString(), updatedAt: new Date().toISOString() };
+      threads.set(th.id, structuredClone(th));
+      return th;
+    },
+    async delete_agent_thread(args: { id: string }): Promise<void> {
+      threads.delete(args.id);
+    },
+
     async agent_info(): Promise<AgentInfo> {
       await delay(60);
       return { ready: true, service: "Claude Code", model: "sonnet", problem: null };

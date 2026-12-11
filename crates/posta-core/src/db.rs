@@ -53,6 +53,7 @@ pub(crate) const MIGRATIONS: &[Migration] = &[
         crate::comment_replies::COMMENT_REPLIES_MIGRATION,
     ),
     Migration::new("reply_relay", crate::relay::replies::REPLY_RELAY_MIGRATION),
+    Migration::new("assistant", crate::assistant::ASSISTANT_MIGRATION),
 ];
 
 /// The first schema (0.1).
@@ -1239,6 +1240,7 @@ mod tests {
                 "relay",
                 "comment_replies",
                 "reply_relay",
+                "assistant",
             ]
         );
         let unique: std::collections::HashSet<_> = names.iter().collect();

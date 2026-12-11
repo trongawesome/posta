@@ -6,6 +6,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use posta_agent::{Agent, Applied, ImportRules, Item, PostaServer, Progress};
+use posta_core::assistant::{AssistantThread, AssistantThreadInfo};
 use posta_core::Posta;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -172,4 +173,53 @@ fn context(posta: &Posta, language: Option<&str>) -> String {
         ));
     }
     s
+}
+
+// ---------------------------------------------------------------- conversations
+
+/// Conversations kept in the workspace, newest first.
+#[tauri::command]
+pub async fn agent_threads(
+    posta: State<'_, Posta>,
+    args: NoArgs,
+) -> CmdResult<Vec<AssistantThreadInfo>> {
+    let _ = args;
+    posta.assistant_threads().await.map_err(message)
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct ThreadIdArgs {
+    pub id: String,
+}
+
+#[tauri::command]
+pub async fn agent_thread(
+    posta: State<'_, Posta>,
+    args: ThreadIdArgs,
+) -> CmdResult<AssistantThread> {
+    posta.assistant_thread(&args.id).await.map_err(message)
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct SaveThreadArgs {
+    pub thread: AssistantThread,
+}
+
+#[tauri::command]
+pub async fn save_agent_thread(
+    posta: State<'_, Posta>,
+    args: SaveThreadArgs,
+) -> CmdResult<AssistantThread> {
+    posta
+        .save_assistant_thread(args.thread)
+        .await
+        .map_err(message)
+}
+
+#[tauri::command]
+pub async fn delete_agent_thread(posta: State<'_, Posta>, args: ThreadIdArgs) -> CmdResult<()> {
+    posta
+        .delete_assistant_thread(&args.id)
+        .await
+        .map_err(message)
 }

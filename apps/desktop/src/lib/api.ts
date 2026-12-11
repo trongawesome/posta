@@ -67,7 +67,7 @@ import type {
 } from "./types";
 import type { EmailSettings, NotificationSettings, OpenTarget, Theme, TimeZoneSetting } from "./types";
 
-import type { AgentApplied, AgentInfo, AgentItem, AgentProgress } from "./agentTypes";
+import type { AgentApplied, AgentInfo, AgentItem, AgentProgress, AgentThread, AgentThreadInfo } from "./agentTypes";
 import type { AiDraft, AiGenerate, AiImageRequest, AiRewrite, AiSettings, AiSettingsInput, AiSplit, AiTestResult, AiThread, AppleStatus, ImageAiInput, LocalDetection, ToolDetection } from "./aiTypes";
 
 export { PostaError, errorCode } from "./errors";
@@ -702,6 +702,12 @@ export const agentTurn = (history: AgentItem[], language: string, jobId: string)
   call("agent_turn", { history, language, jobId });
 /** Runs a change the person applied. */
 export const agentApply = (name: string, args: Record<string, unknown>): Promise<AgentApplied> => call("agent_apply", { name, arguments: args });
+
+/** The workspace's conversations, newest first. */
+export const agentThreads = (): Promise<AgentThreadInfo[]> => call("agent_threads");
+export const agentThread = (id: string): Promise<AgentThread> => call("agent_thread", { id });
+export const saveAgentThread = (thread: AgentThread): Promise<AgentThread> => call("save_agent_thread", { thread });
+export const deleteAgentThread = (id: string): Promise<void> => call("delete_agent_thread", { id });
 
 /** What the turn `jobId` is doing while it runs. Returns an unsubscribe function. */
 export function onAgentProgress(cb: (jobId: string, progress: AgentProgress) => void): () => void {
