@@ -46,7 +46,7 @@ export function ThreadMerge({
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className="flex h-8 items-center gap-1.5 self-start rounded-[6px] px-2 text-muted hover:bg-hover hover:text-ink"
+        className="flex h-8 items-center gap-1.5 self-start rounded-[8px] px-2 text-muted hover:bg-hover hover:text-ink"
       >
         <Merge size={14} aria-hidden />
         {t("thread.mergeButton")}
@@ -63,7 +63,7 @@ export function ThreadMerge({
           {limit ? t("composer.countOfLimit", { n: String(n), limit: formatNumber(limit) }) : n}
         </span>
       </div>
-      <div className="scroll-quiet max-h-[180px] overflow-y-auto rounded-[6px] border border-line bg-surface px-3 py-2 whitespace-pre-wrap text-ink-soft">
+      <div className="scroll-quiet max-h-[180px] overflow-y-auto rounded-[8px] border border-line bg-surface px-3 py-2 whitespace-pre-wrap text-ink-soft">
         {toPlainText(merged)}
       </div>
       <p className="text-[12px] text-muted">

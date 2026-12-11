@@ -112,7 +112,7 @@ export function PostMenu({ post, onOpen, onMove, className = "" }: { post: Post;
     };
   }, [open]);
   const reason = cantMoveReason(post);
-  const item = "flex min-h-8 w-full items-center gap-2 rounded-[5px] px-2 py-1.5 text-left hover:bg-hover focus:bg-hover focus:outline-none";
+  const item = "flex min-h-8 w-full items-center gap-2 rounded-[6px] px-2 py-1.5 text-left hover:bg-hover focus:bg-hover focus:outline-none";
   return (
     // The caller places it (absolute on a card, relative in a row); the menu hangs from it.
     <div ref={ref} className={className || "relative"} onClick={(e) => e.stopPropagation()} draggable={false} onDragStart={(e) => e.preventDefault()}>
@@ -126,7 +126,7 @@ export function PostMenu({ post, onOpen, onMove, className = "" }: { post: Post;
         <Ellipsis size={14} />
       </IconButton>
       {open && (
-        <div role="menu" aria-label={t("movePost.options")} className="anim-pop absolute end-0 z-30 mt-1 w-56 rounded-[8px] border border-line bg-surface p-1 text-[13px] shadow-[0_12px_32px_-8px_rgba(0,0,0,0.18)]">
+        <div role="menu" aria-label={t("movePost.options")} className="anim-pop absolute end-0 z-30 mt-1 w-56 rounded-[10px] bg-elevated p-1 text-[13px] shadow-menu">
           <button type="button" role="menuitem" autoFocus className={item} onClick={() => (setOpen(false), onOpen())}>
             {t("movePost.open")}
           </button>

@@ -10,10 +10,11 @@ import { t } from "../i18n";
 type Variant = "primary" | "secondary" | "ghost" | "danger";
 
 const variants: Record<Variant, string> = {
-  primary: "bg-ink text-on-ink hover:bg-ink-hover disabled:bg-ink-disabled",
-  secondary: "bg-surface text-ink border border-line-strong hover:bg-hover disabled:text-faint",
+  // After Pond: a blue pill for the one main action, a white pill with a hairline edge for the rest.
+  primary: "bg-accent text-on-accent shadow-accent hover:bg-accent-hover disabled:bg-ink-disabled disabled:shadow-none",
+  secondary: "bg-elevated text-ink shadow-control hover:bg-subtle disabled:text-faint",
   ghost: "text-ink hover:bg-hover disabled:text-faint",
-  danger: "bg-surface text-st-failed border border-line-strong hover:bg-danger-bg",
+  danger: "bg-danger text-on-accent shadow-accent hover:brightness-95 disabled:opacity-50",
 };
 
 export function Button({
@@ -24,13 +25,13 @@ export function Button({
   children,
   ...rest
 }: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: Variant; size?: "sm" | "md"; busy?: boolean }) {
-  const sizing = size === "sm" ? "h-7 px-2.5 text-[12px]" : "h-8 px-3 text-[13px]";
+  const sizing = size === "sm" ? "h-7 px-3 text-[12px]" : "h-8 px-3.5 text-[13px]";
   return (
     <button
       type="button"
       {...rest}
       disabled={rest.disabled || busy}
-      className={`inline-flex items-center justify-center gap-1.5 rounded-[6px] font-medium whitespace-nowrap transition-colors ${sizing} ${variants[variant]} ${className}`}
+      className={`inline-flex items-center justify-center gap-1.5 rounded-full font-medium whitespace-nowrap transition-[background-color,filter,color] duration-150 ${sizing} ${variants[variant]} ${className}`}
     >
       {busy && <Loader2 size={14} className="animate-spin" aria-hidden />}
       {children}
@@ -45,7 +46,7 @@ export function IconButton({ label, children, className = "", ...rest }: ButtonH
       aria-label={label}
       title={label}
       {...rest}
-      className={`inline-flex h-7 w-7 items-center justify-center rounded-[6px] text-muted transition-colors hover:bg-hover hover:text-ink disabled:opacity-40 ${className}`}
+      className={`inline-flex h-7 w-7 items-center justify-center rounded-[8px] text-muted transition-colors hover:bg-hover hover:text-ink disabled:opacity-40 ${className}`}
     >
       {children}
     </button>
@@ -193,7 +194,7 @@ export function Modal({
         aria-modal="true"
         aria-label={label}
         tabIndex={-1}
-        className={`anim-pop flex max-h-full flex-col overflow-hidden rounded-[12px] bg-surface shadow-[0_24px_64px_-12px_rgba(0,0,0,0.25),0_0_0_1px_var(--color-line)] outline-none ${className}`}
+        className={`anim-pop flex max-h-full flex-col overflow-hidden rounded-[14px] bg-elevated shadow-dialog outline-none ${className}`}
       >
         {children}
       </div>
@@ -243,7 +244,7 @@ export function TextField({
         {label}
       </label>
       <div
-        className={`flex h-9 items-center rounded-[8px] border bg-surface pe-1 transition-colors focus-within:border-ink ${invalid ? "border-st-failed" : "border-line-strong"}`}
+        className={`flex h-9 items-center rounded-[10px] border bg-surface pe-1 transition-[border-color,box-shadow] duration-150 focus-within:border-accent focus-within:shadow-[0_0_0_3px_var(--color-accent-tint)] ${invalid ? "border-st-failed" : "border-line-strong"}`}
       >
         <input
           id={id}
@@ -299,7 +300,7 @@ export function Toggle({
         onClick={() => onChange(!checked)}
         className={`relative mt-0.5 h-5 w-9 shrink-0 rounded-full transition-colors disabled:opacity-50 ${checked ? "bg-switch-on" : "bg-track"}`}
       >
-        <span className={`absolute top-0.5 start-0.5 h-4 w-4 rounded-full bg-white shadow-sm transition-transform ${checked ? "translate-x-4 rtl:-translate-x-4" : ""}`} />
+        <span className={`absolute top-0.5 start-0.5 h-4 w-4 rounded-full bg-white shadow-sm transition-transform duration-200 ease-[var(--ease-snap)] ${checked ? "translate-x-4 rtl:-translate-x-4" : ""}`} />
       </button>
     </div>
   );
@@ -369,7 +370,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
         {toasts.map((t) => (
           <div
             key={t.id}
-            className="anim-pop flex items-center gap-2 rounded-[8px] bg-ink px-3 py-2 text-on-ink shadow-[0_8px_24px_-6px_rgba(0,0,0,0.3)]"
+            className="anim-pop flex items-center gap-2 rounded-[8px] bg-ink px-3 py-2 text-on-ink shadow-menu"
           >
             <Check size={14} aria-hidden />
             {t.text}
@@ -380,7 +381,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
                   setToasts((all) => all.filter((x) => x.id !== t.id));
                   t.action!.onClick();
                 }}
-                className="pointer-events-auto -my-1 ms-1 rounded-[5px] px-2 py-1 font-medium text-on-ink underline-offset-2 hover:bg-on-ink/15 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-white"
+                className="pointer-events-auto -my-1 ms-1 rounded-[6px] px-2 py-1 font-medium text-on-ink underline-offset-2 hover:bg-on-ink/15 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-white"
               >
                 {t.action.label}
               </button>
@@ -454,7 +455,7 @@ export function Segmented<T extends string>({
   label: string;
 }) {
   return (
-    <div role="radiogroup" aria-label={label} className="inline-flex h-8 shrink-0 items-center rounded-[7px] border border-line-strong p-0.5">
+    <div role="radiogroup" aria-label={label} className="inline-flex h-8 shrink-0 items-center rounded-full bg-hover p-0.5">
       {options.map((o) => (
         <button
           key={o.value}
@@ -462,7 +463,7 @@ export function Segmented<T extends string>({
           role="radio"
           aria-checked={value === o.value}
           onClick={() => onChange(o.value)}
-          className={`h-full whitespace-nowrap rounded-[5px] px-2.5 text-[12px] font-medium transition-colors ${value === o.value ? "bg-hover text-ink" : "text-muted hover:text-ink"}`}
+          className={`h-full whitespace-nowrap rounded-full px-3 text-[12px] font-medium transition-colors ${value === o.value ? "bg-elevated text-ink shadow-control" : "text-muted hover:text-ink"}`}
         >
           {o.label}
         </button>
@@ -473,9 +474,9 @@ export function Segmented<T extends string>({
 
 export function PageHeader({ title, description, children }: { title: string; description?: ReactNode; children?: ReactNode }) {
   return (
-    <header className="flex min-h-14 shrink-0 items-center gap-4 border-b border-line px-6">
-      <div className="flex-1 py-3">
-        <h1 className="text-[15px] font-medium">{title}</h1>
+    <header className="flex min-h-12 shrink-0 items-center gap-4 border-b border-line px-5">
+      <div className="flex-1 py-2.5">
+        <h1 className="text-[14px] font-medium">{title}</h1>
         {description && <p className="text-muted">{description}</p>}
       </div>
       {children}

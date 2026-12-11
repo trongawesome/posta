@@ -556,7 +556,7 @@ function ToolButton({ label, active, onClick, children }: { label: string; activ
       aria-pressed={active}
       onMouseDown={(e) => e.preventDefault()}
       onClick={onClick}
-      className={`inline-flex h-7 w-7 items-center justify-center rounded-[6px] transition-colors ${active ? "bg-hover text-ink" : "text-muted hover:bg-hover hover:text-ink"}`}
+      className={`inline-flex h-7 w-7 items-center justify-center rounded-[8px] transition-colors ${active ? "bg-hover text-ink" : "text-muted hover:bg-hover hover:text-ink"}`}
     >
       {children}
     </button>
@@ -688,7 +688,7 @@ function LinkPanel({ editor, onClose }: { editor: Editor; onClose: () => void })
         // i18n-ignore: the start of a web address
         placeholder="https://"
         spellCheck={false}
-        className="h-7 min-w-0 flex-1 rounded-[6px] border border-line-strong px-2 text-[13px] outline-none focus:border-ink"
+        className="h-7 min-w-0 flex-1 rounded-[8px] border border-line-strong px-2 text-[13px] outline-none focus:border-ink"
       />
       <Button size="sm" type="submit" variant="primary">
         {t("editor.applyLink")}
@@ -722,7 +722,7 @@ function EmojiPicker({ onPick, onClose }: { onPick: (e: string) => void; onClose
     <div
       role="dialog"
       aria-label={t("editor.emoji")}
-      className="anim-pop absolute top-full start-1.5 z-20 mt-1 w-[284px] rounded-[8px] border border-line bg-surface p-2 shadow-[0_12px_32px_-8px_rgba(0,0,0,0.18)]"
+      className="anim-pop absolute top-full start-1.5 z-20 mt-1 w-[284px] rounded-[10px] bg-elevated p-2 shadow-menu"
       onKeyDown={(e) => {
         // Arrow keys move through the grid.
         const keys: Record<string, number> = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: 8, ArrowUp: -8 };
@@ -745,7 +745,7 @@ function EmojiPicker({ onPick, onClose }: { onPick: (e: string) => void; onClose
             aria-label={t("editor.insertEmoji", { emoji: e })}
             onMouseDown={(ev) => ev.preventDefault()}
             onClick={() => onPick(e)}
-            className="flex h-8 w-8 items-center justify-center rounded-[6px] text-[18px] hover:bg-hover"
+            className="flex h-8 w-8 items-center justify-center rounded-[8px] text-[18px] hover:bg-hover"
           >
             {e}
           </button>

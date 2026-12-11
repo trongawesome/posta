@@ -1105,7 +1105,7 @@ function ThreadSection({
         <button
           type="button"
           onClick={() => onChange([...replies, newReply("", replies.length ? replies[replies.length - 1].delayMinutes : 0)])}
-          className="flex h-8 items-center gap-1.5 self-start rounded-[6px] px-2 text-muted hover:bg-hover hover:text-ink"
+          className="flex h-8 items-center gap-1.5 self-start rounded-[8px] px-2 text-muted hover:bg-hover hover:text-ink"
         >
           <Plus size={14} aria-hidden />
           {replies.length ? t("composer.thread.addAnother") : t("composer.thread.addSecond")}
@@ -1155,7 +1155,7 @@ function ReplyEditor({
           max={1440}
           value={reply.delayMinutes}
           onChange={(e) => onChange({ delayMinutes: Math.max(0, Math.min(1440, Math.round(Number(e.target.value) || 0))) })}
-          className="h-6 w-14 rounded-[5px] border border-line-strong px-1.5 text-[12px] tabular-nums outline-none focus:border-ink"
+          className="h-6 w-14 rounded-[6px] border border-line-strong px-1.5 text-[12px] tabular-nums outline-none focus:border-ink"
           // i18n-ignore: an element id, not text
           aria-describedby={`${delayId}-after`}
         />
@@ -1328,7 +1328,7 @@ function CreatorFacts({ state, platform }: { state: CreatorState; platform: stri
     );
   if (state.error || !state.info)
     return (
-      <div className="flex items-start justify-between gap-3 rounded-[6px] bg-danger-bg px-3 py-2 text-[12px]" role="alert">
+      <div className="flex items-start justify-between gap-3 rounded-[8px] bg-danger-bg px-3 py-2 text-[12px]" role="alert">
         <p className="text-st-failed">
           {t("composer.creator.loadFailed", { platform })} {state.error}
         </p>
@@ -1342,7 +1342,7 @@ function CreatorFacts({ state, platform }: { state: CreatorState; platform: stri
   const off = [c.commentDisabled && t("composer.creator.comments"), c.duetDisabled && "Duet", c.stitchDisabled && "Stitch"].filter(Boolean) as string[];
   const minutes = c.maxVideoPostDurationSec ? Math.floor(c.maxVideoPostDurationSec / 60) : null;
   return (
-    <div className="rounded-[6px] bg-hover px-3 py-2 text-[12px]">
+    <div className="rounded-[8px] bg-hover px-3 py-2 text-[12px]">
       <p>
         {tr("composer.creator.postingAs", { name: <span className="font-medium">{c.nickname ?? c.username ?? t("composer.creator.thisAccount")}</span> })}
         {c.username && c.nickname ? <span className="text-muted"> @{c.username}</span> : null}
@@ -1431,7 +1431,7 @@ function SettingInput({
     );
   }
   const text = value === undefined || value === null ? "" : String(value);
-  const inputCls = "w-full max-w-[320px] rounded-[6px] border border-line-strong bg-surface px-2 outline-none focus:border-ink";
+  const inputCls = "w-full max-w-[320px] rounded-[8px] border border-line-strong bg-surface px-2 outline-none focus:border-ink";
   let control: ReactNode;
   if (field.kind === "select") {
     const options = field.optionsTool ? (tool.options ?? []) : field.options;
@@ -1529,7 +1529,7 @@ function ProblemPanel({ post }: { post: Post }) {
           type="button"
           aria-expanded={open}
           onClick={() => setOpen((o) => !o)}
-          className="flex h-6 shrink-0 items-center gap-1 rounded-[5px] px-1.5 text-[12px] font-medium text-danger-ink hover:bg-danger-hover"
+          className="flex h-6 shrink-0 items-center gap-1 rounded-[6px] px-1.5 text-[12px] font-medium text-danger-ink hover:bg-danger-hover"
         >
           {log ? t("composer.problem.attemptCount", { count: log.length }) : t("composer.problem.attempts")}
           <ChevronDown size={13} className={`transition-transform ${open ? "rotate-180" : ""}`} aria-hidden />
@@ -1665,7 +1665,7 @@ function MediaSection({
                     aria-pressed={on}
                     aria-label={m.alt ?? t(m.mime.startsWith("video/") ? "composer.media.videoFrom" : "composer.media.photoFrom", { date: formatDate(new Date(m.createdAt), "d MMM") })}
                     onClick={() => (on ? onChange(media.filter((x) => x.id !== m.id)) : add(m))}
-                    className={`aspect-square overflow-hidden rounded-[6px] ${on ? "ring-2 ring-ink ring-offset-1" : "hover:opacity-80"}`}
+                    className={`aspect-square overflow-hidden rounded-[8px] ${on ? "ring-2 ring-ink ring-offset-1" : "hover:opacity-80"}`}
                   >
                     <MediaThumb media={m} className="h-full w-full object-cover" />
                   </button>
@@ -1693,7 +1693,7 @@ function MediaSection({
 function DateTimeInput({ value, onChange, invalid }: { value: Date; onChange: (d: Date) => void; invalid?: boolean }) {
   const dateId = useId();
   const timeId = useId();
-  const cls = `h-8 rounded-[6px] border bg-surface px-2 text-[13px] outline-none focus:border-ink ${invalid ? "border-st-failed" : "border-line-strong"}`;
+  const cls = `h-8 rounded-[8px] border bg-surface px-2 text-[13px] outline-none focus:border-ink ${invalid ? "border-st-failed" : "border-line-strong"}`;
   return (
     <div className="flex items-center gap-1.5">
       <label htmlFor={dateId} className="sr-only">

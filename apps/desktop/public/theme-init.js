@@ -10,5 +10,5 @@
   var dark = pref === "dark" || (pref !== "light" && window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches);
   if (dark) document.documentElement.classList.add("dark");
   document.documentElement.style.colorScheme = dark ? "dark" : "light";
-  document.documentElement.style.backgroundColor = dark ? "#191918" : "#ffffff";
+  document.documentElement.style.backgroundColor = dark ? "#0c0c0c" : "#f7f7f7";
 })();

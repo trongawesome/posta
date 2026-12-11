@@ -215,7 +215,7 @@ export function MediaDetails({
                       aria-checked={pictureId === p.id}
                       aria-label={p.alt ?? p.name ?? t("mediaDetails.picture")}
                       onClick={() => setPictureId(p.id)}
-                      className={`aspect-square overflow-hidden rounded-[6px] ${pictureId === p.id ? "ring-2 ring-ink ring-offset-1 ring-offset-surface" : "hover:opacity-80"}`}
+                      className={`aspect-square overflow-hidden rounded-[8px] ${pictureId === p.id ? "ring-2 ring-ink ring-offset-1 ring-offset-surface" : "hover:opacity-80"}`}
                     >
                       <MediaThumb media={p} className="h-full w-full object-cover" />
                     </button>

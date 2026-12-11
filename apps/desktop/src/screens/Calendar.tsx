@@ -283,7 +283,7 @@ export function Calendar({ channelFilter, onCompose }: { channelFilter: string |
     <DragCtx.Provider value={drag}>
       <div className="flex min-h-0 flex-1 flex-col">
         {/* In a narrow window the filters and buttons go on a second line rather than off the edge. */}
-        <header className="flex min-h-14 shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b border-line px-6 py-[11px]">
+        <header className="flex min-h-12 shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b border-line px-5 py-2">
           <h1 className="min-w-[120px] truncate text-[15px] font-medium">{title}</h1>
           {view !== "list" && (
             <div className="flex shrink-0 items-center gap-1">
@@ -391,7 +391,7 @@ export function Calendar({ channelFilter, onCompose }: { channelFilter: string |
 /** Finds posts by words in their text, a reply's text, the channel's name or a tag (case ignored). Esc clears it. */
 function SearchBox({ value, onChange, inputRef }: { value: string; onChange: (v: string) => void; inputRef: RefObject<HTMLInputElement | null> }) {
   return (
-    <div className="relative flex h-8 w-[190px] min-w-[120px] shrink items-center rounded-[6px] border border-line-strong bg-surface focus-within:border-ink">
+    <div className="relative flex h-8 w-[190px] min-w-[120px] shrink items-center rounded-[8px] border border-line-strong bg-surface focus-within:border-ink">
       <Search size={14} className="pointer-events-none absolute start-2.5 text-faint" aria-hidden />
       <input
         ref={inputRef}
@@ -453,7 +453,7 @@ function StatusFilter({ value, onChange }: { value: PostStatus | null; onChange:
         <ChevronDown size={14} className="text-muted" aria-hidden />
       </Button>
       {open && (
-        <div role="menu" aria-label={t("calendar.filterByStatus")} className="anim-pop absolute end-0 z-30 mt-1 w-48 rounded-[8px] border border-line bg-surface p-1 shadow-[0_12px_32px_-8px_rgba(0,0,0,0.18)]">
+        <div role="menu" aria-label={t("calendar.filterByStatus")} className="anim-pop absolute end-0 z-30 mt-1 w-48 rounded-[10px] bg-elevated p-1 shadow-menu">
           {options.map((o) => (
             <button
               key={o ?? "all"}
@@ -465,7 +465,7 @@ function StatusFilter({ value, onChange }: { value: PostStatus | null; onChange:
                 onChange(o);
                 setOpen(false);
               }}
-              className="flex h-8 w-full items-center gap-2 rounded-[5px] px-2 text-start hover:bg-hover focus:bg-hover focus:outline-none"
+              className="flex h-8 w-full items-center gap-2 rounded-[6px] px-2 text-start hover:bg-hover focus:bg-hover focus:outline-none"
             >
               {o ? <StatusDot status={o} /> : <span className="w-[7px]" />}
               <span className="flex-1">{o ? statusLabel(o) : t("calendar.allStatuses")}</span>
@@ -522,7 +522,7 @@ function TagFilter({ value, onChange }: { value: string | null; onChange: (v: st
         <ChevronDown size={14} className="text-muted" aria-hidden />
       </Button>
       {open && (
-        <div role="menu" aria-label={t("calendar.filterByTag")} className="anim-pop absolute end-0 z-30 mt-1 max-h-80 w-52 overflow-y-auto rounded-[8px] border border-line bg-surface p-1 shadow-[0_12px_32px_-8px_rgba(0,0,0,0.18)]">
+        <div role="menu" aria-label={t("calendar.filterByTag")} className="anim-pop absolute end-0 z-30 mt-1 max-h-80 w-52 overflow-y-auto rounded-[10px] bg-elevated p-1 shadow-menu">
           {[null, ...tags].map((tg) => (
             <button
               key={tg?.id ?? "all"}
@@ -534,7 +534,7 @@ function TagFilter({ value, onChange }: { value: string | null; onChange: (v: st
                 onChange(tg?.name ?? null);
                 setOpen(false);
               }}
-              className="flex h-8 w-full items-center gap-2 rounded-[5px] px-2 text-start hover:bg-hover focus:bg-hover focus:outline-none"
+              className="flex h-8 w-full items-center gap-2 rounded-[6px] px-2 text-start hover:bg-hover focus:bg-hover focus:outline-none"
             >
               {tg ? <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: tg.color }} aria-hidden /> : <span className="w-2" />}
               <span className="min-w-0 flex-1 truncate">{tg ? tg.name : t("calendar.allTags")}</span>
@@ -668,7 +668,7 @@ function TimeGrid({
             <>
               <span className="text-[12px] text-muted">{formatDate(d, single ? "EEEE" : "EEE")}</span>
               <span
-                className={`flex h-6 min-w-6 items-center justify-center rounded-full px-1 text-[13px] font-medium ${isTodayZoned(d) ? "bg-ink text-on-ink" : "text-ink"}`}
+                className={`flex h-6 min-w-6 items-center justify-center rounded-full px-1 text-[13px] font-medium ${isTodayZoned(d) ? "bg-accent text-on-accent" : "text-ink"}`}
                 aria-current={isTodayZoned(d) ? "date" : undefined}
               >
                 {formatDate(d, "d")}
@@ -759,7 +759,7 @@ function HourCell({
           // 168 empty slots would swamp Tab order; keyboard users use "New post" or N.
           tabIndex={-1}
           aria-label={t("calendar.newPostOn", { when: formatDate(slot, "EEEE d MMMM 'at' HH:mm") })}
-          className={`flex min-h-[20px] flex-1 items-center justify-center gap-1 rounded-[5px] text-[12px] text-faint opacity-0 transition-opacity group-hover:opacity-100 hover:bg-hover hover:text-muted focus-visible:opacity-100 ${filled ? "" : "min-h-[42px]"} ${target.active ? "invisible" : ""}`}
+          className={`flex min-h-[20px] flex-1 items-center justify-center gap-1 rounded-[6px] text-[12px] text-faint opacity-0 transition-opacity group-hover:opacity-100 hover:bg-hover hover:text-muted focus-visible:opacity-100 ${filled ? "" : "min-h-[42px]"} ${target.active ? "invisible" : ""}`}
         >
           <Plus size={12} aria-hidden />
           {filled ? "" : formatDate(slot, "HH:mm")}
@@ -827,7 +827,7 @@ function PostCard({ post, replies = [], onOpen, compact, roomy }: { post: Post; 
             onOpen();
           }}
           aria-label={label}
-          className="flex h-6 w-full items-center gap-1.5 rounded-[5px] px-1.5 text-start text-[12px] hover:bg-hover"
+          className="flex h-6 w-full items-center gap-1.5 rounded-[6px] px-1.5 text-start text-[12px] hover:bg-hover"
         >
           <StatusDot status={post.status} />
           {ch && <PlatformMark provider={ch.provider} size={12} />}
@@ -848,7 +848,7 @@ function PostCard({ post, replies = [], onOpen, compact, roomy }: { post: Post; 
         type="button"
         onClick={onOpen}
         aria-label={label}
-        className={`flex w-full items-start gap-1.5 rounded-[6px] border bg-surface p-1.5 text-start transition-colors hover:border-line-strong hover:bg-subtle ${post.status === "failed" ? "border-danger-line" : "border-line"} ${post.status === "draft" ? "border-dashed" : ""}`}
+        className={`flex w-full items-start gap-1.5 rounded-[8px] border bg-surface p-1.5 text-start transition-colors hover:border-line-strong hover:bg-subtle ${post.status === "failed" ? "border-danger-line" : "border-line"} ${post.status === "draft" ? "border-dashed" : ""}`}
       >
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-1.5">
@@ -995,7 +995,7 @@ function DayCell({
           type="button"
           onClick={() => onOpenDay(d)}
           aria-label={t("calendar.showDay", { day: formatDate(d, "EEEE d MMMM") })}
-          className={`flex h-6 min-w-6 items-center justify-center rounded-full px-1 text-[12px] font-medium ${isTodayZoned(d) ? "bg-ink text-on-ink" : isSameMonth(d, month) ? "text-ink hover:bg-hover" : "text-faint hover:bg-hover"}`}
+          className={`flex h-6 min-w-6 items-center justify-center rounded-full px-1 text-[12px] font-medium ${isTodayZoned(d) ? "bg-accent text-on-accent" : isSameMonth(d, month) ? "text-ink hover:bg-hover" : "text-faint hover:bg-hover"}`}
         >
           {formatDate(d, "d")}
         </button>

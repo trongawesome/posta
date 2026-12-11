@@ -315,7 +315,7 @@ function RuleEditor({
           onChange={(e) => onChange({ ...draft, keywords: e.target.value })}
           placeholder={t("channelReplies.keywordsPlaceholder")}
           data-autofocus=""
-          className="h-8 rounded-[6px] border border-line-strong bg-surface px-2 outline-none focus:border-ink"
+          className="h-8 rounded-[8px] border border-line-strong bg-surface px-2 outline-none focus:border-ink"
         />
         <p className="text-[12px] text-muted">{t("channelReplies.keywordsHint")}</p>
       </div>

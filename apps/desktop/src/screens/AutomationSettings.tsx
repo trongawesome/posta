@@ -397,7 +397,7 @@ function FeedEditor({ initial, onCancel, onSaved }: { initial: FeedForm; onCance
         <select
           value={f.intervalMinutes}
           onChange={(e) => set("intervalMinutes", Number(e.target.value))}
-          className="h-8 rounded-[6px] border border-line-strong bg-surface px-2 outline-none focus:border-ink"
+          className="h-8 rounded-[8px] border border-line-strong bg-surface px-2 outline-none focus:border-ink"
         >
           {intervals.map((m) => (
             <option key={m} value={m}>

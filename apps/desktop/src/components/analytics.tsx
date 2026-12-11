@@ -106,7 +106,7 @@ export function MetricCard({
       </p>
     </>
   );
-  const cls = `rounded-[8px] border px-3.5 py-3 text-left transition-colors ${selected ? "border-ink shadow-[0_0_0_1px_#111]" : "border-line"}`;
+  const cls = `rounded-[8px] border px-3.5 py-3 text-left transition-colors ${selected ? "border-accent shadow-[0_0_0_1px_var(--color-accent)]" : "border-line"}`;
   if (!onSelect) return <div className={cls}>{body}</div>;
   return (
     <button type="button" aria-pressed={selected} onClick={onSelect} className={`${cls} hover:border-line-strong`}>
@@ -189,7 +189,7 @@ export function LineChart({ metric, height = 220 }: { metric: AnalyticsMetric; h
       </svg>
       {h && hover !== null && (
         <div
-          className="pointer-events-none absolute top-1 rounded-[6px] bg-ink px-2 py-1 text-[12px] whitespace-nowrap text-on-ink tabular-nums"
+          className="pointer-events-none absolute top-1 rounded-[8px] bg-ink px-2 py-1 text-[12px] whitespace-nowrap text-on-ink tabular-nums"
           style={{ left: `${(x(hover) / w) * 100}%`, transform: `translateX(${hover > data.length / 2 ? "-105%" : "5%"})` }}
         >
           {t("analytics.chartPoint", { day: day(h.date), value: formatValue(h.value, metric) })}

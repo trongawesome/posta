@@ -323,7 +323,7 @@ function ChoiceRow({
       onClick={onSelect}
       className={`flex w-full items-start gap-3 rounded-[8px] border px-3 py-2.5 text-start transition-colors ${selected ? "border-ink/40 bg-selected" : "border-line bg-surface hover:bg-hover"}`}
     >
-      <span className="mt-0.5 grid h-7 w-7 shrink-0 place-items-center rounded-[6px] border border-line bg-side text-ink-soft" aria-hidden>
+      <span className="mt-0.5 grid h-7 w-7 shrink-0 place-items-center rounded-[8px] border border-line bg-side text-ink-soft" aria-hidden>
         {icon}
       </span>
       <span className="min-w-0 flex-1">

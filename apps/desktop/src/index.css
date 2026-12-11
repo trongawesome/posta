@@ -1,7 +1,31 @@
 @import "tailwindcss";
 
+/*
+ * Design system. The look follows Pond (github.com/raphaelsalaja/pond, MIT):
+ * quiet greys, one blue accent, hairlines instead of boxes, 13px type, a
+ * white "sheet" floating on a light grey window. See docs/DESIGN.md.
+ *
+ * Fonts: Allo (Josh Puckett) and Inter, both SIL Open Font License
+ * (public/fonts/OFL.txt). Inter covers what Allo lacks (Greek, Cyrillic,
+ * symbols); scripts neither has (CJK, Bengali ...) fall to the system.
+ */
+@font-face {
+  font-family: "Allo";
+  font-style: normal;
+  font-weight: 100 900;
+  src: url("/fonts/allo-variable.woff2") format("woff2");
+  font-display: swap;
+}
+@font-face {
+  font-family: "Inter Variable";
+  font-style: normal;
+  font-weight: 100 900;
+  src: url("/fonts/inter-variable.woff2") format("woff2");
+  font-display: swap;
+}
+
 @theme {
-  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "Segoe UI", system-ui, sans-serif;
+  --font-sans: "Allo", "Inter Variable", -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, sans-serif;
   --font-mono: ui-monospace, "SF Mono", Menlo, monospace;
 
   /*
@@ -9,96 +33,128 @@
    * (src/lib/theme.ts sets the class). Components use these names
    * (bg-surface, text-ink, border-line ...) rather than fixed colours, so
    * both themes follow from this file.
+   *
+   * side    the window itself (rail, title bar), behind the sheet
+   * surface the sheet and everything on it
+   * hover / selected are translucent, so they read on both side and surface
    */
   --color-surface: #ffffff;
-  --color-ink: #111111;
-  --color-ink-soft: #3d3d3b;
-  --color-muted: #6b6b6b;
-  --color-faint: #9b9b9a;
-  --color-line: #ebebea;
-  --color-line-strong: #dcdcda;
-  --color-side: #fafaf9;
-  --color-hover: #f4f4f3;
-  --color-subtle: #fcfcfb;
-  --color-selected: #efefed;
-  --color-track: #d6d6d4;
-  --color-switch-on: #111111;
+  --color-elevated: #ffffff;
+  --color-ink: #1b1b1b;
+  --color-ink-soft: #393939;
+  --color-muted: #5f5f5f;
+  --color-faint: #757575;
+  --color-line: #ebebeb;
+  --color-line-strong: #dddddd;
+  --color-side: #f7f7f7;
+  --color-hover: rgb(0 0 0 / 0.04);
+  --color-subtle: #fafafa;
+  --color-selected: rgb(0 0 0 / 0.07);
+  --color-track: #d9d9d9;
+  --color-switch-on: #0078d6;
   --color-on-ink: #ffffff;
-  --color-ink-hover: #2a2a2a;
-  --color-ink-disabled: #bdbdbb;
-  --color-scrim: rgb(0 0 0 / 0.2);
+  --color-ink-hover: #2e2e2e;
+  --color-ink-disabled: #c4c4c4;
+  --color-scrim: rgb(0 0 0 / 0.25);
 
-  --color-danger-bg: #fdf6f6;
-  --color-danger-line: #f3d0d1;
-  --color-danger-ink: #8a2a2d;
-  --color-danger-hover: #fbe9e9;
-  --color-ok-bg: #f3faf6;
-  --color-ok-line: #cfe9dc;
-  --color-ok-ink: #1d5c40;
-  --color-warn-bg: #fdf6ec;
+  --color-accent: #0078d6;
+  --color-accent-hover: #006bc0;
+  --color-accent-ink: #0067b8;
+  --color-accent-tint: rgb(0 115 255 / 0.11);
+  --color-on-accent: #ffffff;
 
-  --color-link: #1f5fd1;
-  --color-mention-bg: #eef3fd;
-  --color-selection: #dbe7fd;
-  --color-over-limit: #fbd5d6;
-  --color-drop: #f3f6fd;
+  --color-danger: #e62431;
+  --color-danger-bg: #fff1f0;
+  --color-danger-line: #ffc9c4;
+  --color-danger-ink: #b0001c;
+  --color-danger-hover: #ffe5e3;
+  --color-ok-bg: #effbf3;
+  --color-ok-line: #bfeacc;
+  --color-ok-ink: #14592f;
+  --color-warn-bg: #fff6e8;
 
-  --color-st-draft: #a3a3a1;
-  --color-st-scheduled: #3b82f6;
-  --color-st-publishing: #f5a524;
-  --color-st-published: #22a06b;
-  --color-st-failed: #e5484d;
-  --color-st-review: #f76b15;
+  --color-link: #0067b8;
+  --color-mention-bg: #e8f2ff;
+  --color-selection: #cfe4ff;
+  --color-over-limit: #ffd6d3;
+  --color-drop: #eef6ff;
 
-  --radius-card: 8px;
-  --radius-btn: 6px;
+  --color-st-draft: #a3a3a3;
+  --color-st-scheduled: #1b92f4;
+  --color-st-publishing: #fcb952;
+  --color-st-published: #24c460;
+  --color-st-failed: #e62431;
+  --color-st-review: #fb812e;
+
+  --radius-card: 10px;
+  --radius-btn: 8px;
+  --radius-sheet: 12px;
+
+  /* Surfaces in the page take a hairline and a contact shadow; only layers above the page cast a drop. */
+  --shadow-sheet: 0 0 0 0.5px rgb(0 0 0 / 0.1), 0 1px 2px rgb(0 0 0 / 0.04), 0 3px 6px -2px rgb(0 0 0 / 0.02);
+  --shadow-raised: 0 0 0 0.5px rgb(0 0 0 / 0.1), 0 1px 1px -1px rgb(0 0 0 / 0.1), 0 1px 2px rgb(0 0 0 / 0.05);
+  --shadow-control: 0 0 0 0.5px rgb(0 0 0 / 0.14), 0 1px 2px rgb(0 0 0 / 0.05);
+  --shadow-accent: inset 0 1px 1px rgb(255 255 255 / 0.1), 0 1px 2px rgb(0 40 90 / 0.25);
+  --shadow-menu: 0 0 0 0.5px rgb(0 0 0 / 0.12), 0 6px 18px rgb(0 0 0 / 0.06), 0 3px 9px rgb(0 0 0 / 0.05);
+  --shadow-dialog: 0 0 0 0.5px rgb(0 0 0 / 0.12), 0 0 3px rgb(0 0 0 / 0.1), 0 16px 32px rgb(0 0 0 / 0.1);
+
+  --ease-snap: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-standard: cubic-bezier(0.25, 0.46, 0.45, 0.94);
 }
 
 /*
- * Dark theme. Text tokens keep WCAG AA (4.5:1) on surface, side and hover:
- * ink 15.6:1, ink-soft 10.9:1, muted 6.9:1, faint 4.8:1 on #191918.
+ * Dark theme. Text tokens keep WCAG AA (4.5:1) on surface and side:
+ * ink 16:1, ink-soft 11:1, muted 6.3:1, faint 4.7:1 on #141414.
  */
 .dark {
-  --color-surface: #191918;
-  --color-ink: #ededec;
-  --color-ink-soft: #c8c8c5;
-  --color-muted: #a3a3a0;
-  --color-faint: #858582;
-  --color-line: #2b2b2a;
-  --color-line-strong: #3d3d3b;
-  --color-side: #141413;
-  --color-hover: #262625;
-  --color-subtle: #1d1d1c;
-  --color-selected: #2e2e2d;
-  --color-track: #555553;
-  /* A white knob on a light "on" track would vanish: on is blue in dark. */
-  --color-switch-on: #3f7fe6;
-  --color-on-ink: #141413;
-  --color-ink-hover: #d4d4d2;
-  --color-ink-disabled: #5e5e5b;
-  --color-scrim: rgb(0 0 0 / 0.55);
+  --color-surface: #141414;
+  --color-elevated: #1c1c1c;
+  --color-ink: #eeeeee;
+  --color-ink-soft: #c2c2c2;
+  --color-muted: #979797;
+  --color-faint: #808080;
+  --color-line: #242424;
+  --color-line-strong: #333333;
+  --color-side: #0c0c0c;
+  --color-hover: rgb(255 255 255 / 0.05);
+  --color-subtle: #171717;
+  --color-selected: rgb(255 255 255 / 0.08);
+  --color-track: #4a4a4a;
+  --color-switch-on: #0078d6;
+  --color-on-ink: #0c0c0c;
+  --color-ink-hover: #d4d4d4;
+  --color-ink-disabled: #4f4f4f;
+  --color-scrim: rgb(0 0 0 / 0.5);
 
-  --color-danger-bg: #2a1718;
-  --color-danger-line: #5c2a2d;
-  --color-danger-ink: #f4a9ab;
-  --color-danger-hover: #3a1d1f;
-  --color-ok-bg: #12251b;
-  --color-ok-line: #24533b;
-  --color-ok-ink: #93d8b3;
-  --color-warn-bg: #2b2215;
+  --color-accent-ink: #3aa0ff;
+  --color-accent-tint: rgb(0 120 214 / 0.2);
 
-  --color-link: #82adf7;
-  --color-mention-bg: #1d2a44;
-  --color-selection: #2b4373;
-  --color-over-limit: #5c2326;
-  --color-drop: #1b2438;
+  --color-danger-bg: #2e0808;
+  --color-danger-line: #661617;
+  --color-danger-ink: #ff8a8a;
+  --color-danger-hover: #3d0d0d;
+  --color-ok-bg: #001a06;
+  --color-ok-line: #003e18;
+  --color-ok-ink: #7fe0a0;
+  --color-warn-bg: #211200;
 
-  --color-st-draft: #8f8f8c;
-  --color-st-failed: #ee5f63;
-  --color-st-scheduled: #4b8ff7;
+  --color-link: #3aa0ff;
+  --color-mention-bg: #0b2440;
+  --color-selection: #0b3a66;
+  --color-over-limit: #5c1a1c;
+  --color-drop: #071c33;
+
+  --color-st-draft: #7a7a7a;
+
+  /* Dark surfaces can't darken the page enough to read as depth, so edges move inside and drops deepen. */
+  --shadow-sheet: inset 0 0 0 0.5px rgb(255 255 255 / 0.08), 0 1px 2px rgb(0 0 0 / 0.4);
+  --shadow-raised: inset 0 0 0 0.5px rgb(255 255 255 / 0.08);
+  --shadow-control: inset 0 0 0 0.5px rgb(255 255 255 / 0.1), 0 0.5px 1px rgb(0 0 0 / 0.3);
+  --shadow-menu: 0 0 0 1px rgb(255 255 255 / 0.08), 0 3px 8px rgb(0 0 0 / 0.4), 0 2px 5px rgb(0 0 0 / 0.3);
+  --shadow-dialog: inset 0 0 0 0.5px rgb(255 255 255 / 0.08), 0 0 3px rgb(0 0 0 / 0.3), 0 16px 32px rgb(0 0 0 / 0.4);
 }
 
-/* The black app mark gets an edge so it doesn't melt into the dark sidebar. */
+/* The black app mark gets an edge so it doesn't melt into the dark window. */
 .dark .logo-mark {
   border-radius: 22%;
   box-shadow: 0 0 0 1px var(--color-line-strong);
@@ -110,21 +166,21 @@
  */
 .dark .light-scope {
   color-scheme: light;
-  color: #111111;
+  color: #1b1b1b;
   --color-surface: #ffffff;
-  --color-ink: #111111;
-  --color-ink-soft: #3d3d3b;
-  --color-muted: #6b6b6b;
-  --color-faint: #9b9b9a;
-  --color-line: #ebebea;
-  --color-line-strong: #dcdcda;
-  --color-side: #fafaf9;
-  --color-hover: #f4f4f3;
-  --color-subtle: #fcfcfb;
+  --color-ink: #1b1b1b;
+  --color-ink-soft: #393939;
+  --color-muted: #5f5f5f;
+  --color-faint: #757575;
+  --color-line: #ebebeb;
+  --color-line-strong: #dddddd;
+  --color-side: #f7f7f7;
+  --color-hover: rgb(0 0 0 / 0.04);
+  --color-subtle: #fafafa;
   --color-on-ink: #ffffff;
-  --color-link: #1f5fd1;
-  --color-mention-bg: #eef3fd;
-  --color-over-limit: #fbd5d6;
+  --color-link: #0067b8;
+  --color-mention-bg: #e8f2ff;
+  --color-over-limit: #ffd6d3;
 }
 
 @layer base {
@@ -134,17 +190,23 @@
     height: 100%;
   }
   html {
-    background: var(--color-surface);
+    background: var(--color-side);
   }
   body {
-    @apply bg-surface font-sans text-[13px] leading-[1.45] text-ink antialiased;
-    font-feature-settings: "cv11", "ss01";
+    @apply bg-side font-sans text-[13px] leading-[20px] text-ink antialiased;
+    /* Allo's roundness axis and its alternates (single-storey a, straight l), as Pond sets them. */
+    font-variation-settings: "ROND" 25;
+    font-feature-settings: "liga" 1, "calt" 1, "ss01" 1, "ss03" 1;
+  }
+  /* Lucide draws on 24; this gives Pond's ~1.25px line at 16px instead of 1.33-1.67px. */
+  svg.lucide {
+    stroke-width: 1.75;
   }
   ::selection {
     background: var(--color-selection);
   }
   :focus-visible {
-    outline: 2px solid var(--color-ink);
+    outline: 2px solid var(--color-accent);
     outline-offset: 2px;
     border-radius: 4px;
   }
@@ -176,7 +238,7 @@
   to { opacity: 1; transform: none; }
 }
 .anim-fade { animation: fade-in 120ms ease-out; }
-.anim-pop { animation: pop-in 160ms cubic-bezier(0.2, 0.8, 0.2, 1); }
+.anim-pop { animation: pop-in 200ms var(--ease-snap); }
 @media (prefers-reduced-motion: reduce) {
   .anim-fade, .anim-pop { animation: none; }
 }
@@ -235,10 +297,9 @@
   min-width: 240px;
   max-width: 320px;
   padding: 4px;
-  background: var(--color-surface);
-  border: 1px solid var(--color-line);
-  border-radius: 8px;
-  box-shadow: 0 12px 32px -8px rgba(0, 0, 0, 0.18);
+  background: var(--color-elevated);
+  border-radius: 10px;
+  box-shadow: var(--shadow-menu);
 }
 .mention-popup [role="listbox"] {
   max-height: 264px;

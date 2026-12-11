@@ -197,7 +197,7 @@ function RuleRow({ kind, draft, onChange }: { kind: PlugKind; draft: Draft; onCh
               inputMode="numeric"
               value={draft.likes}
               onChange={(e) => onChange({ likes: e.target.value })}
-              className="h-8 w-20 rounded-[6px] border border-line-strong bg-surface px-2 tabular-nums outline-none focus:border-ink"
+              className="h-8 w-20 rounded-[8px] border border-line-strong bg-surface px-2 tabular-nums outline-none focus:border-ink"
             />
             <span className="text-muted">{t("channelPlugs.rule.likesOrMore", { count: Number(draft.likes) || 0 })}</span>
           </div>

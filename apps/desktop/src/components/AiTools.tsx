@@ -322,7 +322,7 @@ function Rewrite({ editor, text, textKey, limit, platforms }: AiToolsProps) {
           id="ai-language"
           value={language}
           onChange={(e) => setLanguage(e.target.value)}
-          className="h-7 rounded-[6px] border border-line-strong bg-surface px-2 text-[12px] outline-none focus:border-ink"
+          className="h-7 rounded-[8px] border border-line-strong bg-surface px-2 text-[12px] outline-none focus:border-ink"
         >
           {LANGUAGES.map((l) => (
             <option key={l} value={l}>
@@ -431,7 +431,7 @@ function Write({ channelIds, text, hasOwnTexts, onUseDraft }: AiToolsProps) {
             value={audience}
             onChange={(e) => setAudience(e.target.value)}
             placeholder={t("aiTools.audiencePlaceholder")}
-            className="h-8 rounded-[6px] border border-line-strong bg-surface px-2.5 outline-none placeholder:text-faint focus:border-ink"
+            className="h-8 rounded-[8px] border border-line-strong bg-surface px-2.5 outline-none placeholder:text-faint focus:border-ink"
           />
         </div>
         <Button type="submit" size="sm" variant="primary" disabled={!topic.trim() || req.busy}>

@@ -99,7 +99,7 @@ export function AppearanceSettings() {
             value={zone?.zone ?? ""}
             disabled={!zone || saving}
             onChange={(e) => void changeZone(e.target.value)}
-            className="h-8 max-w-[320px] rounded-[6px] border border-line-strong bg-surface px-2 outline-none focus:border-ink"
+            className="h-8 max-w-[320px] rounded-[8px] border border-line-strong bg-surface px-2 outline-none focus:border-ink"
           >
             {!zone && <option value="">{t("common.loading")}</option>}
             {zone && <option value="">{t("appearance.computerZone", { zone: zone.computer })}</option>}
@@ -148,7 +148,7 @@ function LanguageSection() {
           id="language"
           value={pref}
           onChange={(e) => change(e.target.value)}
-          className="h-8 max-w-[320px] rounded-[6px] border border-line-strong bg-surface px-2 outline-none focus:border-ink"
+          className="h-8 max-w-[320px] rounded-[8px] border border-line-strong bg-surface px-2 outline-none focus:border-ink"
         >
           <option value="system">{t("appearance.languageSystem", { language: system })}</option>
           {LANGUAGES.map((l) => (

@@ -34,8 +34,8 @@ function useDismiss(open: boolean, close: () => void) {
   return ref;
 }
 
-const MENU = "anim-pop absolute right-0 z-30 mt-1 min-w-52 rounded-[8px] border border-line bg-surface p-1 shadow-[0_12px_32px_-8px_rgba(0,0,0,0.18)]";
-const ITEM = "flex min-h-8 py-1.5 w-full items-center gap-2 rounded-[5px] px-2 text-left hover:bg-hover focus:bg-hover focus:outline-none";
+const MENU = "anim-pop absolute right-0 z-30 mt-1 min-w-52 rounded-[10px] bg-elevated p-1 shadow-menu";
+const ITEM = "flex min-h-8 py-1.5 w-full items-center gap-2 rounded-[6px] px-2 text-left hover:bg-hover focus:bg-hover focus:outline-none";
 
 // ---------------------------------------------------------------- channel menu
 
@@ -92,7 +92,7 @@ export function ChannelMenu({ channel }: { channel: Channel }) {
         </div>
       )}
       {error && (
-        <p role="alert" className="absolute end-0 mt-1 w-64 rounded-[6px] border border-danger-line bg-danger-bg px-2.5 py-1.5 text-[12px] text-danger-ink">
+        <p role="alert" className="absolute end-0 mt-1 w-64 rounded-[8px] border border-danger-line bg-danger-bg px-2.5 py-1.5 text-[12px] text-danger-ink">
           {error}
         </p>
       )}
@@ -399,7 +399,7 @@ export function GroupFilter() {
         aria-haspopup="menu"
         aria-expanded={open}
         aria-label={current ? t("channelOrg.filter.groupLabel", { group: current.name }) : t("channelOrg.filter.groupLabelAll")}
-        className="flex h-8 w-full items-center gap-2 rounded-[6px] border border-line bg-surface px-2 text-start hover:border-line-strong"
+        className="flex h-8 w-full items-center gap-2 rounded-[8px] border border-line bg-surface px-2 text-start hover:border-line-strong"
       >
         <Users size={14} className="text-muted" aria-hidden />
         <span className="min-w-0 flex-1 truncate">{current?.name ?? t("channelOrg.filter.allChannels")}</span>
@@ -501,7 +501,7 @@ export function GroupsSection() {
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   autoFocus
-                  className="h-8 min-w-0 flex-1 rounded-[6px] border border-line-strong bg-surface px-2.5 outline-none focus:border-ink"
+                  className="h-8 min-w-0 flex-1 rounded-[8px] border border-line-strong bg-surface px-2.5 outline-none focus:border-ink"
                 />
                 <Button size="sm" variant="primary" type="submit">
                   {t("common.save")}
@@ -583,7 +583,7 @@ export function SlotChip({ slot, onCompose }: { slot: FreeSlot; onCompose: (s: F
       tabIndex={-1}
       aria-label={t("channelOrg.slotChip.label", { when: formatDate(slot.at, "EEEE d MMMM 'at' HH:mm"), names })}
       title={t("channelOrg.slotChip.title", { names })}
-      className="flex h-6 w-full items-center gap-1.5 rounded-[5px] border border-dashed border-line-strong px-1.5 text-start text-[11px] text-muted transition-colors hover:border-ink hover:text-ink"
+      className="flex h-6 w-full items-center gap-1.5 rounded-[6px] border border-dashed border-line-strong px-1.5 text-start text-[11px] text-muted transition-colors hover:border-ink hover:text-ink"
     >
       <span className="tabular-nums">{formatDate(slot.at, "HH:mm")}</span>
       <span className="flex min-w-0 flex-1 items-center -space-x-1 overflow-hidden">

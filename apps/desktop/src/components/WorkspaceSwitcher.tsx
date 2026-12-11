@@ -4,7 +4,7 @@
 // restarts into the other workspace.
 
 import { useEffect, useRef, useState } from "react";
-import { Check, ChevronsUpDown, Loader2, Settings2 } from "lucide-react";
+import { Check, Loader2, Settings2 } from "lucide-react";
 import { routeHref } from "../lib/store";
 import { requestSwitch, setSwitchHost, switchWorkspace, useWorkspaces, type SwitchRequest } from "../lib/workspaceApi";
 import { colorDot, type Workspace } from "../lib/workspaceTypes";
@@ -22,7 +22,7 @@ export function WorkspaceMark({ workspace, size = 20 }: { workspace: Pick<Worksp
   return (
     <span
       aria-hidden
-      className={`inline-flex shrink-0 items-center justify-center rounded-[5px] font-semibold text-on-ink ${colorDot(workspace.color)}`}
+      className={`inline-flex shrink-0 items-center justify-center rounded-[6px] font-semibold text-on-ink ${colorDot(workspace.color)}`}
       style={{ width: size, height: size, fontSize: Math.round(size * 0.55) }}
     >
       {workspace.name.trim().charAt(0).toUpperCase() || "?"}
@@ -30,15 +30,7 @@ export function WorkspaceMark({ workspace, size = 20 }: { workspace: Pick<Worksp
   );
 }
 
-function Brand() {
-  return (
-    <div className="flex h-14 items-center gap-2 px-4">
-      <img src="/posta.svg" alt="" className="logo-mark h-5 w-5" />
-      <span className="text-[14px] font-semibold tracking-[-0.01em]">Posta</span>
-    </div>
-  );
-}
-
+/** The top of the rail: the Posta mark, or the current workspace with a menu to switch once there are two. */
 export function WorkspaceSwitcher() {
   const list = useWorkspaces();
   const [open, setOpen] = useState(false);
@@ -64,24 +56,28 @@ export function WorkspaceSwitcher() {
   }, [open]);
 
   const current = list?.find((w) => w.current);
-  if (!list || list.length < 2 || !current) return <Brand />;
+  if (!list || list.length < 2 || !current)
+    return (
+      <div className="flex h-9 w-9 items-center justify-center" title="Posta">
+        <img src="/posta.svg" alt="Posta" className="logo-mark h-6 w-6" />
+      </div>
+    );
 
   return (
-    <div ref={box} className="relative flex h-14 items-center px-2">
+    <div ref={box} className="relative">
       <button
         type="button"
         onClick={() => setOpen((o) => !o)}
         aria-haspopup="menu"
         aria-expanded={open}
         aria-label={t("workspaceSwitcher.buttonLabel", { name: current.name })}
-        className="flex h-9 w-full items-center gap-2 rounded-[6px] px-2 text-start transition-colors hover:bg-hover"
+        title={current.name}
+        className={`flex h-9 w-9 items-center justify-center rounded-[10px] transition-colors ${open ? "bg-surface shadow-raised" : "hover:bg-hover"}`}
       >
-        <WorkspaceMark workspace={current} />
-        <span className="min-w-0 flex-1 truncate text-[14px] font-semibold tracking-[-0.01em]">{current.name}</span>
-        <ChevronsUpDown size={14} className="shrink-0 text-muted" aria-hidden />
+        <WorkspaceMark workspace={current} size={22} />
       </button>
       {open && (
-        <div role="menu" aria-label={t("workspaceSwitcher.title")} className="anim-pop absolute top-[52px] end-2 start-2 z-30 rounded-[8px] border border-line bg-surface p-1 shadow-[0_12px_32px_-8px_rgba(0,0,0,0.25)]">
+        <div role="menu" aria-label={t("workspaceSwitcher.title")} className="anim-pop absolute top-0 start-full z-30 ms-2 w-[240px] rounded-[10px] bg-elevated p-1 shadow-menu">
           <p className="px-2 pt-1.5 pb-1 text-[11px] font-medium text-faint">{t("workspaceSwitcher.title")}</p>
           {list.map((w) => (
             <button
@@ -93,7 +89,7 @@ export function WorkspaceSwitcher() {
                 setOpen(false);
                 if (!w.current) requestSwitch({ id: w.id });
               }}
-              className="flex h-8 w-full items-center gap-2 rounded-[5px] px-2 text-start hover:bg-hover"
+              className="flex h-8 w-full items-center gap-2 rounded-[8px] px-2 text-start hover:bg-hover"
             >
               <WorkspaceMark workspace={w} size={18} />
               <span className="min-w-0 flex-1 truncate">{w.name}</span>
@@ -105,7 +101,7 @@ export function WorkspaceSwitcher() {
             role="menuitem"
             href={routeHref({ name: "settings", tab: "workspaces" })}
             onClick={() => setOpen(false)}
-            className="flex h-8 items-center gap-2 rounded-[5px] px-2 text-ink-soft hover:bg-hover"
+            className="flex h-8 items-center gap-2 rounded-[8px] px-2 text-ink-soft hover:bg-hover"
           >
             <Settings2 size={14} className="text-muted" aria-hidden />
             {t("workspaceSwitcher.manage")}

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Sidebar } from "./components/Sidebar";
+import { ChannelPane, Rail, TitleBar } from "./components/Sidebar";
 import { ErrorNote, Spinner, ToastProvider } from "./components/ui";
 import { StoreProvider, navigate, useRoute, useStore } from "./lib/store";
 import { onOpenRequest } from "./lib/api";
@@ -100,10 +100,29 @@ function Shell() {
     }
   }
 
+  const pageTitle =
+    route.name === "calendar"
+      ? channelFilter
+        ? channels?.find((c) => c.id === channelFilter)?.name ?? t("nav.calendar")
+        : t("nav.calendar")
+      : route.name === "channel-setup"
+        ? t("nav.channels")
+        : t(`nav.${route.name}`);
+  const showChannels = route.name === "calendar" && !!channels?.length && !aiStep.show;
+
   return (
-    <div className="flex h-full">
-      <Sidebar route={route} channelFilter={channelFilter} onChannelFilter={setChannelFilter} />
-      <main className="flex min-w-0 flex-1 flex-col"><SchedulerBanner />{main}</main>
+    <div className="flex h-full flex-col bg-side">
+      <TitleBar title={pageTitle} onNewPost={channels?.length ? () => setComposer({}) : undefined} />
+      <div className="flex min-h-0 flex-1">
+        <Rail route={route} onCalendar={() => setChannelFilter(null)} />
+        <div className="me-2 mb-2 flex min-w-0 flex-1 overflow-hidden rounded-sheet bg-surface shadow-sheet">
+          {showChannels && <ChannelPane channelFilter={channelFilter} onChannelFilter={setChannelFilter} />}
+          <main className="flex min-w-0 flex-1 flex-col">
+            <SchedulerBanner />
+            {main}
+          </main>
+        </div>
+      </div>
       {composer && <Composer key={composer.postId ?? composer.setId ?? "new"} request={composer} onClose={() => setComposer(null)} onOpen={setComposer} />}
       <WorkspaceSwitchHost editorOpen={!!composer} />
     </div>

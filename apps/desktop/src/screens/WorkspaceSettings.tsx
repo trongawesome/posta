@@ -96,7 +96,7 @@ export function WorkspaceSettings() {
         {open && !open.isDefault && (
           <div>
             <p className="text-[12px] text-muted">{t("workspaces.forClaudeCode", { name: open.name })}</p>
-            <code className="mt-1.5 block overflow-x-auto rounded-[6px] bg-hover px-3 py-2 font-mono text-[12px] whitespace-nowrap select-all">
+            <code className="mt-1.5 block overflow-x-auto rounded-[8px] bg-hover px-3 py-2 font-mono text-[12px] whitespace-nowrap select-all">
               {`claude mcp add ${mcpName(open.name)} -- posta-mcp --workspace ${shellQuote(open.name)}` /* i18n-ignore: a command to paste */}
             </code>
           </div>

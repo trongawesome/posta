@@ -31,7 +31,7 @@ export function Settings({ tab }: { tab: Tab }) {
               key={id}
               href={routeHref({ name: "settings", tab: id })}
               aria-current={tab === id ? "page" : undefined}
-              className={`flex min-h-8 items-center rounded-[6px] px-2.5 py-1.5 leading-[1.3] ${tab === id ? "bg-hover font-medium" : "text-ink-soft hover:bg-hover"}`}
+              className={`flex min-h-8 items-center rounded-[8px] px-2.5 py-1.5 leading-[1.3] ${tab === id ? "bg-hover font-medium" : "text-ink-soft hover:bg-hover"}`}
             >
               {tabLabel(id)}
             </a>
@@ -125,7 +125,7 @@ function General() {
             value={lateWindow ?? ""}
             disabled={lateWindow === null}
             onChange={(e) => void changeLateWindow(Number(e.target.value))}
-            className="h-8 rounded-[6px] border border-line-strong bg-surface px-2 outline-none focus:border-ink"
+            className="h-8 rounded-[8px] border border-line-strong bg-surface px-2 outline-none focus:border-ink"
           >
             {lateWindow === null && <option value="">{t("common.loading")}</option>}
             {choices.map((m) => (

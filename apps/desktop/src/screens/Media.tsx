@@ -158,7 +158,7 @@ export function Media() {
       }}
     >
       <PageHeader title={t("media.title")} description={t("media.description")}>
-        <div className="relative flex h-8 w-[200px] items-center rounded-[6px] border border-line-strong bg-surface focus-within:border-ink">
+        <div className="relative flex h-8 w-[200px] items-center rounded-[8px] border border-line-strong bg-surface focus-within:border-ink">
           <Search size={14} className="pointer-events-none absolute start-2.5 text-faint" aria-hidden />
           <input
             type="search"

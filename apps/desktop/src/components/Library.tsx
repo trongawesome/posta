@@ -111,7 +111,7 @@ export function RepeatPicker({ value, onChange, first }: { value: Repeat | null;
           else if (v === "weekly") onChange({ kind: "weekly", weekdays: [weekdayOf(first)] });
           else onChange(REPEAT_PRESETS[Number(v)].repeat);
         }}
-        className="h-8 rounded-[6px] border border-line-strong bg-surface px-1.5 text-[13px] outline-none focus:border-ink"
+        className="h-8 rounded-[8px] border border-line-strong bg-surface px-1.5 text-[13px] outline-none focus:border-ink"
       >
         <option value="none">{t("library.doesntRepeat")}</option>
         {REPEAT_PRESETS.map((p, i) => (
@@ -146,7 +146,7 @@ export function RepeatDetails({ value, onChange, first }: { value: Repeat; onCha
                 aria-pressed={on}
                 aria-label={weekdays()[i]}
                 onClick={() => onChange({ kind: "weekly", weekdays: on ? value.weekdays.filter((x) => x !== i) : [...value.weekdays, i].sort() })}
-                className={`h-7 w-10 rounded-[6px] border text-[12px] ${on ? "border-ink bg-ink text-on-ink" : "border-line-strong bg-surface hover:bg-hover"}`}
+                className={`h-7 w-10 rounded-[8px] border text-[12px] ${on ? "border-accent bg-accent text-on-accent" : "border-line-strong bg-surface hover:bg-hover"}`}
               >
                 {d}
               </button>
@@ -199,7 +199,7 @@ function MenuButton({ icon, label, children, disabled }: { icon: ReactNode; labe
         <ChevronDown size={12} className="text-muted" aria-hidden />
       </Button>
       {open && (
-        <div role="menu" aria-label={label} className="anim-pop absolute start-0 z-30 mt-1 max-h-72 w-72 overflow-y-auto rounded-[8px] border border-line bg-surface p-1 shadow-[0_12px_32px_-8px_rgba(0,0,0,0.18)]">
+        <div role="menu" aria-label={label} className="anim-pop absolute start-0 z-30 mt-1 max-h-72 w-72 overflow-y-auto rounded-[10px] bg-elevated p-1 shadow-menu">
           {children(() => setOpen(false))}
         </div>
       )}
@@ -209,7 +209,7 @@ function MenuButton({ icon, label, children, disabled }: { icon: ReactNode; labe
 
 function MenuItem({ title, detail, onClick }: { title: string; detail?: string; onClick: () => void }) {
   return (
-    <button type="button" role="menuitem" onClick={onClick} className="flex w-full flex-col items-start rounded-[5px] px-2 py-1.5 text-start hover:bg-hover focus:bg-hover focus:outline-none">
+    <button type="button" role="menuitem" onClick={onClick} className="flex w-full flex-col items-start rounded-[6px] px-2 py-1.5 text-start hover:bg-hover focus:bg-hover focus:outline-none">
       <span className="font-medium">{title}</span>
       {detail && <span className="line-clamp-1 text-[12px] text-muted">{detail}</span>}
     </button>
@@ -339,7 +339,7 @@ export function LibraryBar({
             }}
             aria-label={t("library.setName")}
             placeholder={t("library.setName")}
-            className="h-7 w-44 rounded-[6px] border border-line-strong bg-surface px-2 text-[12px] outline-none focus:border-ink"
+            className="h-7 w-44 rounded-[8px] border border-line-strong bg-surface px-2 text-[12px] outline-none focus:border-ink"
           />
           <Button size="sm" type="submit" busy={busy} disabled={!name.trim()}>
             {t("library.saveSet")}

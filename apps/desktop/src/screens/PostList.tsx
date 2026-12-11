@@ -214,7 +214,7 @@ function ListRow({ post, onOpen, onMove }: { post: Post; onOpen: () => void; onM
         <p dir="auto" className="mt-0.5 line-clamp-2 text-[13px] leading-[1.4]">{previewText(post.content) || <span className="text-faint">{t("postList.emptyPost")}</span>}</p>
         {post.error && (post.status === "failed" || post.status === "needs_review") && <p className="mt-0.5 line-clamp-1 text-[12px] text-st-failed">{coreMessage(post.error, post.errorCoded)}</p>}
       </div>
-      {thumb && <MediaThumb media={thumb} className="pointer-events-none h-10 w-10 shrink-0 rounded-[5px] object-cover" />}
+      {thumb && <MediaThumb media={thumb} className="pointer-events-none h-10 w-10 shrink-0 rounded-[6px] object-cover" />}
       <PostMenu post={post} onOpen={onOpen} onMove={onMove} className="relative shrink-0 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100" />
     </li>
   );

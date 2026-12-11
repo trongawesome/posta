@@ -177,7 +177,7 @@ function ChannelRow({ channel }: { channel: Channel }) {
       </div>
       {confirm && (
         <div className="basis-full ps-11">
-          <p className="rounded-[6px] bg-danger-bg px-3 py-2 text-[12px] text-ink" role="status">
+          <p className="rounded-[8px] bg-danger-bg px-3 py-2 text-[12px] text-ink" role="status">
             {removeNote}
           </p>
         </div>
@@ -268,7 +268,7 @@ export function ChannelSetup({ providerId, reconnect, options }: { providerId: s
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <header className="flex h-14 shrink-0 items-center gap-2 border-b border-line px-6">
+      <header className="flex h-12 shrink-0 items-center gap-2 border-b border-line px-5">
         <nav aria-label={t("channels.breadcrumb")} className="flex items-center gap-2 text-[15px]">
           <a href={routeHref({ name: "channels" })} className="text-muted hover:text-ink">
             {t("channels.title")}
@@ -1156,7 +1156,7 @@ function ScopeChoice({
   const stepsId = useId();
   const steps = option.steps ?? [];
   return (
-    <div ref={boxRef} className={`rounded-[6px] border ${checked ? "border-line-strong" : "border-line"}`}>
+    <div ref={boxRef} className={`rounded-[8px] border ${checked ? "border-line-strong" : "border-line"}`}>
       <label className="flex items-start gap-2.5 px-3 py-2.5">
         <input type="checkbox" className="mt-0.5 accent-ink" checked={checked} onChange={(e) => onToggle(e.target.checked)} aria-describedby={checked && !granted ? stepsId : undefined} />
         <span className="flex-1">
@@ -1166,7 +1166,7 @@ function ScopeChoice({
         </span>
       </label>
       {checked && !granted && (
-        <div id={stepsId} className="mx-2 mb-2 flex flex-col gap-2.5 rounded-[6px] bg-warn-bg px-3 py-2.5">
+        <div id={stepsId} className="mx-2 mb-2 flex flex-col gap-2.5 rounded-[8px] bg-warn-bg px-3 py-2.5">
           <div>
             <p className="font-medium text-ink">{t("channels.scope.firstTitle", { app: appOf([option]) })}</p>
             <p className="mt-0.5 text-[12px] text-ink-soft">{t("channels.scope.firstBody", { site })}</p>
@@ -1222,7 +1222,7 @@ function PermissionChip({ name }: { name: string }) {
           /* clipboard not available */
         }
       }}
-      className="inline-flex h-6 items-center gap-1 rounded-[5px] border border-line-strong bg-surface px-1.5 font-mono text-[11.5px] text-ink hover:bg-hover"
+      className="inline-flex h-6 items-center gap-1 rounded-[6px] border border-line-strong bg-surface px-1.5 font-mono text-[11.5px] text-ink hover:bg-hover"
     >
       {name}
       {copied ? <Check size={11} aria-hidden /> : <Copy size={11} className="text-muted" aria-hidden />}
@@ -1281,7 +1281,7 @@ function ScopeTrouble({
 /** The sign-in page is turned off in Settings, so this platform can't sign in. */
 function SignInPageOff({ info }: { info: ProviderInfo }) {
   return (
-    <p className="rounded-[6px] bg-warn-bg px-3 py-2 text-[12px] text-ink" role="alert">
+    <p className="rounded-[8px] bg-warn-bg px-3 py-2 text-[12px] text-ink" role="alert">
       {tr("channels.setup.signInPageOff", {
         site: signInSite(info),
         settings: (
@@ -1367,7 +1367,7 @@ function PortalLink({ meta }: { meta: ReturnType<typeof platformMeta> }) {
       href={meta.portal.url}
       target="_blank"
       rel="noreferrer"
-      className="mt-3 inline-flex h-8 items-center gap-1.5 rounded-[6px] border border-line-strong px-3 font-medium hover:bg-hover"
+      className="mt-3 inline-flex h-8 items-center gap-1.5 rounded-[8px] border border-line-strong px-3 font-medium hover:bg-hover"
     >
       {t("channels.setup.openPortal", { portal: meta.portal.label })}
       <ExternalLink size={13} aria-hidden />
@@ -1623,7 +1623,7 @@ function Connected({ info, channels, reconnected, declined = [] }: { info: Provi
         </p>
       </div>
       {declined.map((d) => (
-        <p key={d.key} className="rounded-[6px] border border-line-strong bg-warn-bg px-3 py-2 text-start text-[12px] text-ink">
+        <p key={d.key} className="rounded-[8px] border border-line-strong bg-warn-bg px-3 py-2 text-start text-[12px] text-ink">
           {coreMessage(d.message, d.messageCoded)}
         </p>
       ))}

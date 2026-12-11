@@ -27,7 +27,7 @@ function ChannelList({ channels, selected }: { channels: Channel[]; selected: st
         type="button"
         aria-current={selected === c.id ? "true" : undefined}
         onClick={() => navigate({ name: "analytics", channel: c.id })}
-        className={`flex h-10 w-full items-center gap-2.5 rounded-[6px] px-2 text-start transition-colors ${selected === c.id ? "bg-selected" : "hover:bg-hover"}`}
+        className={`flex h-10 w-full items-center gap-2.5 rounded-[8px] px-2 text-start transition-colors ${selected === c.id ? "bg-selected" : "hover:bg-hover"}`}
       >
         <Avatar channel={c} size={24} />
         <span className="min-w-0 flex-1">

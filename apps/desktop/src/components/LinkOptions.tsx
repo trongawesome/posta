@@ -102,7 +102,7 @@ export function LinkedInCard({ text }: { text: string }) {
   if (!url) return null;
   if (!shown || shown.url !== url)
     return (
-      <div className="mx-3 mb-2 rounded-[6px] border border-line px-3 py-2.5">
+      <div className="mx-3 mb-2 rounded-[8px] border border-line px-3 py-2.5">
         <Spinner label={t("linkOptions.readingLink")} />
       </div>
     );
