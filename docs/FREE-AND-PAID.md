@@ -53,7 +53,7 @@ Most platforms have no scheduling of their own, so something must be awake at th
 |---|---|
 | Setup | A Cloudflare account and one pasted key. Media also needs an R2 bucket in that account |
 | LinkedIn | Not sent by the relay |
-| TikTok | Videos only, up to 64 MB (larger videos: being built). No photo posts |
+| TikTok | Videos only, up to 1 GB. No photo posts |
 | X and Bluesky | Text and pictures. No video |
 | Instagram | No stories with several items, no chosen cover picture |
 | Repeating posts | Stay on the computer |
