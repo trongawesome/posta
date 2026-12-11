@@ -2198,6 +2198,7 @@
   "coreMsg.relay_forgotten_reply": "your relay was forgotten before it reported this reply",
   "coreMsg.relay_too_soon": "it goes out too soon to hand it to your relay",
   "coreMsg.relay_unclear": "your relay sent it but couldn't confirm it was published ({detail})",
+  "coreMsg.relay_partly_published": "your relay published {published} of the {total} stories, then couldn't confirm the next one ({detail}); the rest were not sent",
   "coreMsg.relay_unreachable_change": "your relay holds this post and Posta couldn't reach it. Check the internet connection and try again",
   "coreMsg.relay_late": "your relay could not send it on time, so it is back on this computer",
   "coreMsg.cloudflare_failed": "Cloudflare refused a step of the setup ({detail})",

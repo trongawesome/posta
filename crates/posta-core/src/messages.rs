@@ -774,7 +774,11 @@ messages! {
     RelayMediaUploadFailed { detail: Detail } = "relay_media_upload_failed" => "the media could not be put in your bucket for the relay ({detail}), so this post stays on this computer";
     RelayMediaTooBig { platform: String, limit: String } = "relay_media_too_big" => "a file is larger than your relay can send to {platform} ({limit}), so this post needs your computer on";
     RelayVideoNotYet { platform: String } = "relay_video_not_yet" => "your relay sends pictures to {platform} but not video or animated GIFs yet, so this post needs your computer on";
+    /// Not written since 0.26 (the relay sends stories with several
+    /// items); kept so notes stored earlier are read.
     RelayStoriesOne = "relay_stories_one" => "your relay sends an Instagram story with one picture or video; a story with several needs your computer on";
+    /// Not written since 0.26 (the relay sends the chosen cover picture);
+    /// kept so notes stored earlier are read.
     RelayCoverImage = "relay_cover_image" => "your relay can't send a video with a chosen cover picture (a chosen frame works), so this post needs your computer on";
     /// Not written since 0.21 (TikTok videos go to the relay; photo posts
     /// say `relay_tiktok_photos`); kept so notes stored earlier are read.
@@ -790,6 +794,7 @@ messages! {
     RelayUnreachableChange = "relay_unreachable_change" => "your relay holds this post and Posta couldn't reach it. Check the internet connection and try again";
     RelayStartedChange = "relay_started_change" => "your relay has started sending this post, so it can't be changed now";
     RelayUnclear { detail: Detail } = "relay_unclear" => "your relay sent it but couldn't confirm it was published ({detail})";
+    RelayPartlyPublished { published: u64, total: u64, detail: Detail } = "relay_partly_published" => "your relay published {published} of the {total} stories, then couldn't confirm the next one ({detail}); the rest were not sent";
     RelayLostPost = "relay_lost_post" => "your relay no longer knows this post, and its time has passed";
     RelayLeaseUnreachable = "relay_lease_unreachable" => "your relay renews this account's sign-in and Posta couldn't reach it; try again in a moment";
     RelayLeaseBusy = "relay_lease_busy" => "your relay is sending a post for this account right now; try again in a minute";

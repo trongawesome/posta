@@ -9,7 +9,7 @@ Your relay runs in your own free Cloudflare account, not on a Posta server, and 
 ## What you'll be able to do
 
 - Send these while your computer is off:
-  - Instagram (either sign-in): posts, Reels, carousels and single stories, with pictures and video, and first comments.
+  - Instagram (either sign-in): posts, Reels (with the cover picture you chose), carousels and stories (several items too), with pictures and video, and first comments. Stories with several items go out one at a time, as from your computer; if Instagram doesn't clearly answer for one of them, the relay stops there and the post shows how many were published, so you can check the account (it never sends one twice).
   - Threads: text, pictures, video and carousels, and threads of them.
   - X: text posts and threads, with pictures up to 5 MB.
   - Bluesky: text posts and threads, with links, hashtags, mentions and pictures.
@@ -23,7 +23,7 @@ Your relay runs in your own free Cloudflare account, not on a Posta server, and 
 
 ## What you won't
 
-- Send these through the relay yet: video or GIFs to X or Bluesky, Instagram stories with several items, videos with a chosen cover picture, recurring posts, LinkedIn posts with pictures, video or documents, LinkedIn posts with a link (Posta reads the linked page for LinkedIn's preview when it sends the post), and TikTok photo posts. They stay on your computer, and the composer says why. TikTok takes photos only from a web address on a domain verified with TikTok, and the relay's address can't be verified.
+- Send these through the relay yet: video or GIFs to X or Bluesky, recurring posts, LinkedIn posts with pictures, video or documents, LinkedIn posts with a link (Posta reads the linked page for LinkedIn's preview when it sends the post), and TikTok photo posts. They stay on your computer, and the composer says why. TikTok takes photos only from a web address on a domain verified with TikTok, and the relay's address can't be verified.
 - Make a TikTok app that is not yet approved by TikTok post publicly. Until TikTok approves your app, it posts only to private accounts, seen only by you, whether the relay or your computer sends the post. TikTok's refusal is shown on the post.
 - Send pictures or video through the relay from a bucket other than the connected R2 bucket.
 - Change a post while the relay is sending it, or while Posta can't reach the relay. Posta refuses the change instead of risking a post going out twice. Try again in a minute.

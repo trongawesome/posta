@@ -207,7 +207,8 @@ fn bluesky_bakes_mentions_resolved_at_hand_over_and_uploads_blobs() {
         [MediaUse {
             post: 0,
             item: 0,
-            convert: MediaConvert::BlueskyShrink
+            convert: MediaConvert::BlueskyShrink,
+            cover: false,
         }]
     );
     let plan = full(parts);
@@ -370,15 +371,213 @@ fn instagram_carousels_videos_stories_and_comments() {
     let comment = &plan.segments[1].steps[0];
     assert_eq!(comment.effect, StepEffect::Publish);
     assert!(comment.request.url.ends_with("/{{s0.mediaId}}/comments"));
-    // A story with several items is several posts: not relayed.
-    let mut story = with_media(post("a", "", 0), &["image/jpeg", "image/jpeg"]);
-    story.settings = json!({"post_type": "story"});
-    let e = ig.relay_plan(&input(vec![story], &s)).unwrap_err();
-    assert!(e.contains("story"), "{e}");
-    // A Reel with a chosen cover picture: not relayed.
-    let mut reel = with_media(post("a", "", 0), &["video/mp4"]);
-    reel.media[0].cover = true;
-    assert!(ig.relay_plan(&input(vec![reel], &s)).is_err());
+}
+
+/// Both sign-in routes compile Instagram plans with the same code.
+fn ig_both() -> Vec<(&'static str, Box<dyn Provider>)> {
+    vec![
+        (
+            "instagram",
+            Box::new(
+                posta_core::providers::instagram::Instagram::new(
+                    HttpClient::default(),
+                    "https://b.test",
+                )
+                .with_base("https://graph.ig.test"),
+            ),
+        ),
+        (
+            "instagram-facebook",
+            Box::new(
+                posta_core::providers::instagram_facebook::InstagramFacebook::new(
+                    HttpClient::default(),
+                    posta_core::providers::facebook::Hosts {
+                        www: "https://www.fb.test".into(),
+                        graph: "https://graph.fb.test".into(),
+                        graph_video: "https://video.fb.test".into(),
+                    },
+                    "https://b.test",
+                ),
+            ),
+        ),
+    ]
+}
+
+#[test]
+fn instagram_story_sets_make_every_container_then_publish_each_story_once_in_order() {
+    let s = ig_secrets();
+    for (name, ig) in ig_both() {
+        let mut story = with_media(
+            post("a", "words", 0),
+            &["image/png", "video/mp4", "image/jpeg"],
+        );
+        story.settings =
+            json!({"post_type": "story", "made_with_ai": true, "collaborators": "ana.b"});
+        let parts = ig.relay_plan(&input(vec![story], &s)).unwrap();
+        // Every file goes through the bucket; pictures as JPEG.
+        let converts: Vec<MediaConvert> = parts.media.iter().map(|u| u.convert).collect();
+        assert_eq!(
+            converts,
+            [MediaConvert::Jpeg, MediaConvert::None, MediaConvert::None],
+            "{name}"
+        );
+        assert!(parts.media.iter().all(|u| !u.cover));
+        // Long enough for the video's container (30 runs).
+        assert!(parts.wait_minutes >= 30, "{name}");
+        let plan = full(parts);
+        check(&plan).unwrap();
+        // No new plan language: an older relay with media takes it.
+        assert_eq!(plan.v, PLAN_VERSION_MEDIA, "{name}");
+        assert_eq!(plan.segments.len(), 1);
+        let seg = &plan.segments[0];
+        assert_eq!(
+            names(&seg.steps),
+            [
+                "container 0",
+                "container 0 ready",
+                "container 1",
+                "container 1 ready",
+                "container 2",
+                "container 2 ready",
+                "publish 0",
+                "publish 1",
+                "publish 2",
+                "permalink"
+            ],
+            "{name}"
+        );
+        for (k, step) in seg.steps[..6].iter().enumerate() {
+            assert_eq!(step.effect, StepEffect::Safe, "{name} step {k}");
+        }
+        for k in 0..3 {
+            let Body::Json { value } = &seg.steps[2 * k].request.body else {
+                panic!()
+            };
+            // Stories as Instagram takes them from a local send: no carousel,
+            // no caption on a set, no collaborators, the AI label on each.
+            assert_eq!(value["media_type"], "STORIES", "{name}");
+            assert!(value.get("is_carousel_item").is_none(), "{name}");
+            assert!(value.get("caption").is_none(), "{name}");
+            assert!(value.get("collaborators").is_none(), "{name}");
+            assert_eq!(value["is_ai_generated"], true, "{name}");
+            let field = if k == 1 { "video_url" } else { "image_url" };
+            assert_eq!(value[field], format!("{{{{media.{k}.url}}}}"), "{name}");
+            assert_eq!(
+                seg.steps[2 * k + 1].poll.as_ref().unwrap().runs,
+                if k == 1 { 30 } else { 5 },
+                "{name}"
+            );
+            let publish = &seg.steps[6 + k];
+            assert_eq!(publish.effect, StepEffect::Publish, "{name}");
+            assert!(
+                publish.request.url.contains("/1784/media_publish"),
+                "{name}"
+            );
+            let Body::Json { value } = &publish.request.body else {
+                panic!()
+            };
+            assert_eq!(value["creation_id"], format!("{{{{v.c{k}}}}}"), "{name}");
+            assert_eq!(publish.extract[&format!("m{k}")], "/id");
+            // After the first story is out, every answer that is not a
+            // success leaves the post partly live: unclear, so unknown and
+            // never sent again, on any relay.
+            let catch_all = publish
+                .classify
+                .iter()
+                .any(|r| r.status.is_none() && r.contains.is_none() && r.class == ClassAs::Unclear);
+            assert_eq!(catch_all, k > 0, "{name} publish {k}");
+            assert!(
+                publish
+                    .classify
+                    .iter()
+                    .any(|r| r.contains.as_deref() == Some("blocked")),
+                "{name}"
+            );
+        }
+        // The release is the last story, as a local send stores it.
+        assert_eq!(seg.steps[8].extract["mediaId"], "/id");
+        assert!(seg.steps[9].optional);
+        assert!(
+            seg.steps[9]
+                .request
+                .url
+                .contains("{{v.mediaId}}?fields=permalink")
+        );
+        assert_eq!(seg.release.id, "{{v.mediaId}}");
+        assert_eq!(seg.release.url, "{{v.permalink}}");
+    }
+    // One story still compiles as before.
+    let (_, ig) = &ig_both()[0];
+    let mut one = with_media(post("a", "words", 0), &["image/jpeg"]);
+    one.settings = json!({"post_type": "story"});
+    let plan = full(ig.relay_plan(&input(vec![one], &s)).unwrap());
+    assert_eq!(
+        names(&plan.segments[0].steps),
+        ["container 0", "container 0 ready", "publish", "permalink"]
+    );
+}
+
+#[test]
+fn instagram_reel_cover_picture_goes_to_the_bucket_and_instagram_fetches_it_from_the_relay() {
+    let s = ig_secrets();
+    for (name, ig) in ig_both() {
+        for (mime, convert) in [
+            ("image/jpeg", MediaConvert::None),
+            ("image/png", MediaConvert::Jpeg),
+        ] {
+            let mut reel = with_media(post("a", "cap", 0), &["video/mp4"]);
+            reel.media[0].cover = Some(mime.into());
+            reel.media[0].thumbnail_ms = Some(1500);
+            let parts = ig.relay_plan(&input(vec![reel], &s)).unwrap();
+            assert_eq!(
+                parts.media,
+                [
+                    MediaUse {
+                        post: 0,
+                        item: 0,
+                        convert: MediaConvert::None,
+                        cover: false
+                    },
+                    MediaUse {
+                        post: 0,
+                        item: 0,
+                        convert,
+                        cover: true
+                    }
+                ],
+                "{name} {mime}"
+            );
+            let plan = full(parts);
+            check(&plan).unwrap();
+            assert_eq!(plan.v, PLAN_VERSION_MEDIA);
+            let Body::Json { value } = &plan.segments[0].steps[0].request.body else {
+                panic!()
+            };
+            assert_eq!(value["media_type"], "REELS");
+            assert_eq!(value["video_url"], "{{media.0.url}}");
+            assert_eq!(value["cover_url"], "{{media.1.url}}", "{name}");
+            // The picture wins over the frame, as in a local send.
+            assert!(value.get("thumb_offset").is_none(), "{name}");
+        }
+        // A carousel video takes the frame only (a local send does the same).
+        let mut carousel = with_media(post("a", "cap", 0), &["video/mp4", "image/jpeg"]);
+        carousel.media[0].cover = Some("image/jpeg".into());
+        carousel.media[0].thumbnail_ms = Some(700);
+        let parts = ig.relay_plan(&input(vec![carousel], &s)).unwrap();
+        assert!(parts.media.iter().all(|u| !u.cover), "{name}");
+        let plan = full(parts);
+        let Body::Json { value } = &plan.segments[0].steps[0].request.body else {
+            panic!()
+        };
+        assert!(value.get("cover_url").is_none());
+        assert_eq!(value["thumb_offset"], 700);
+        // A story video takes neither.
+        let mut story = with_media(post("a", "", 0), &["video/mp4"]);
+        story.settings = json!({"post_type": "story"});
+        story.media[0].cover = Some("image/jpeg".into());
+        let parts = ig.relay_plan(&input(vec![story], &s)).unwrap();
+        assert_eq!(parts.media.len(), 1, "{name}");
+    }
 }
 
 #[test]

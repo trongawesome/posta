@@ -401,8 +401,10 @@ pub struct RelayMedia {
     pub alt: Option<String>,
     /// For a video: the frame chosen as its cover, in milliseconds.
     pub thumbnail_ms: Option<u64>,
-    /// For a video: a picture was chosen as its cover.
-    pub cover: bool,
+    /// For a video: the type of the picture chosen as its cover, when one
+    /// was chosen and its file is still there (a local send then sends it
+    /// as Instagram's `cover_url`).
+    pub cover: Option<String>,
 }
 
 /// One post of the thread as the compiler sees it: the text already
@@ -455,12 +457,15 @@ pub enum MediaConvert {
     BlueskyShrink,
 }
 
-/// One file the plan sends: media `item` of post `post`.
+/// One file the plan sends: media `item` of post `post`, or the picture
+/// chosen as that item's cover (`cover`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct MediaUse {
     pub post: usize,
     pub item: usize,
     pub convert: MediaConvert,
+    /// The cover picture of the item (a video's `cover_url`), not the item.
+    pub cover: bool,
 }
 
 /// What a provider's `relay_plan` returns; the core adds ids and times.
@@ -480,11 +485,26 @@ pub struct RelayParts {
 impl RelayParts {
     /// The index of a file in `media.<i>`, added if new.
     pub fn use_media(&mut self, post: usize, item: usize, convert: MediaConvert) -> usize {
-        let u = MediaUse {
+        self.add_media(MediaUse {
             post,
             item,
             convert,
-        };
+            cover: false,
+        })
+    }
+
+    /// The index of the picture chosen as the cover of media `item` of post
+    /// `post` in `media.<i>`, added if new.
+    pub fn use_cover(&mut self, post: usize, item: usize, convert: MediaConvert) -> usize {
+        self.add_media(MediaUse {
+            post,
+            item,
+            convert,
+            cover: true,
+        })
+    }
+
+    fn add_media(&mut self, u: MediaUse) -> usize {
         if let Some(i) = self.media.iter().position(|x| *x == u) {
             return i;
         }

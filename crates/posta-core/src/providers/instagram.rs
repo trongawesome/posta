@@ -1647,10 +1647,11 @@ impl IgRelay {
             }
             let story = p.settings["post_type"].as_str() == Some("story");
             let single = p.media.len() == 1;
-            if story && !single {
-                return Err(Msg::RelayStoriesOne.into());
-            }
-            let carousel = !single;
+            // Several stories are several posts, each its own container and
+            // its own `media_publish`, as a local send does (`finalize`,
+            // "stories"); no carousel.
+            let stories = story && !single;
+            let carousel = !single && !story;
             let collaborators = if story { Vec::new() } else { collaborators(&outgoing) };
             let made_with_ai = flag(&p.settings, "made_with_ai");
             let trial = flag(&p.settings, "is_trial_reel");
@@ -1658,9 +1659,6 @@ impl IgRelay {
             let mut children = Vec::new();
             for (k, m) in p.media.iter().enumerate() {
                 let video = m.mime == "video/mp4";
-                if video && single && !story && m.cover {
-                    return Err(Msg::RelayCoverImage.into());
-                }
                 let convert = if !video && m.mime != "image/jpeg" {
                     MediaConvert::Jpeg
                 } else {
@@ -1680,8 +1678,26 @@ impl IgRelay {
                 if carousel {
                     body.insert("is_carousel_item".into(), json!(true));
                 }
-                if video && !story && let Some(ms) = m.thumbnail_ms {
-                    body.insert("thumb_offset".into(), json!(ms));
+                // The cover the person chose, as a local send does: a
+                // picture (`cover_url`, fetched by Instagram from the relay's
+                // link like the video) for a single Reel, else the frame
+                // (`thumb_offset`). Stories take neither.
+                if video && !story {
+                    match (&m.cover, m.thumbnail_ms) {
+                        (Some(mime), _) if single => {
+                            let convert = if mime == "image/jpeg" {
+                                MediaConvert::None
+                            } else {
+                                MediaConvert::Jpeg
+                            };
+                            let cover = parts.use_cover(i, k, convert);
+                            body.insert("cover_url".into(), json!(media_url(cover)));
+                        }
+                        (_, Some(ms)) => {
+                            body.insert("thumb_offset".into(), json!(ms));
+                        }
+                        _ => {}
+                    }
                 }
                 if let Some(alt) = m.alt.as_deref().filter(|a| !a.is_empty())
                     && !story
@@ -1725,6 +1741,60 @@ impl IgRelay {
                 wait = wait.max(runs);
                 steps.push(me.wait_for(&format!("container {k} ready"), &var, runs));
                 children.push(format!("{{{{v.{var}}}}}"));
+            }
+            if stories {
+                // Each story published on its own, in order: one creating
+                // step per story, each written before it is sent and never
+                // sent again. Once one is out, anything unclear or refused
+                // on a later one is unknown (the post is partly live and
+                // needs review), on any relay: every answer that is not a
+                // success is `unclear` there. The stories after it are not
+                // sent.
+                let n = p.media.len();
+                for k in 0..n {
+                    let last = k + 1 == n;
+                    let mut publish = Step::new(
+                        &format!("publish {k}"),
+                        StepEffect::Publish,
+                        me.request("POST", &format!("{ig_user}/media_publish"), false)
+                            .json(json!({ "creation_id": format!("{{{{v.c{k}}}}}") })),
+                    )
+                    .extract(&format!("m{k}"), "/id")
+                    .classify(blocked.clone());
+                    if last {
+                        publish = publish.extract("mediaId", "/id");
+                    }
+                    if k > 0 {
+                        publish = publish.classify(ClassifyRule {
+                            status: None,
+                            contains: None,
+                            class: ClassAs::Unclear,
+                            message: None,
+                        });
+                    }
+                    steps.push(publish);
+                }
+                steps.push(
+                    Step::new(
+                        "permalink",
+                        StepEffect::Safe,
+                        me.request("GET", "{{v.mediaId}}?fields=permalink", true),
+                    )
+                    .extract("permalink", "/permalink")
+                    .optional(),
+                );
+                parts.segments.push(Segment {
+                    post_id: p.post_id.clone(),
+                    delay_minutes: 0,
+                    steps,
+                    release: ReleaseTemplate {
+                        id: "{{v.mediaId}}".into(),
+                        url: "{{v.permalink}}".into(),
+                        meta: Value::Null,
+                        url_fallback: Some(profile.into()),
+                    },
+                });
+                continue;
             }
             let creation = if carousel {
                 let mut body = json!({

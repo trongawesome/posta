@@ -8,7 +8,7 @@
 //
 // Licence: AGPL-3.0-only, as the rest of Posta.
 
-export const VERSION = 6;
+export const VERSION = 7;
 
 /** Subrequests one run may send (the free plan allows 50 per invocation). */
 export const RUN_BUDGET = 40;
@@ -1414,6 +1414,17 @@ export class PostaRelay {
 
           finishSegments(plan     , prog     , state        , error     )       {
     const at = iso(hooks.now());
+    // A post published in several creating steps (Instagram stories, one
+    // `media_publish` each, version 7): how many of them went out before it
+    // stopped, so the person knows what is live.
+    const seg = plan.segments[prog.seg];
+    if (seg && error && typeof error === "object" && (state === "unknown" || state === "failed")) {
+      const publishes = seg.steps.filter((x     ) => x.effect === "publish" || x.effect === "publish_dedup");
+      if (publishes.length > 1) {
+        error.publishes = publishes.length;
+        error.published = seg.steps.slice(0, prog.step).filter((x     ) => x.effect === "publish" || x.effect === "publish_dedup").length;
+      }
+    }
     for (let i = prog.seg; i < plan.segments.length; i++) {
       prog.results.push({
         postId: plan.segments[i].postId,
@@ -1868,8 +1879,13 @@ export class PostaRelay {
     // it is unknown, unless the platform itself said it failed.
     const seg = plan.segments[prog.seg];
     const cur = seg && seg.steps[prog.step];
+    // Also a creating step after another one of the same post (the next of
+    // several Instagram stories, version 7): the earlier one is live, so a
+    // refusal now leaves the post partly published, not failed.
     const afterCreating =
-      !!cur && cur.effect === "safe" && seg.steps.slice(0, prog.step).some((x     ) => x.effect !== "safe");
+      !!cur &&
+      (cur.effect === "safe" || cur.effect === "publish" || cur.effect === "publish_dedup") &&
+      seg.steps.slice(0, prog.step).some((x     ) => x.effect === "publish" || x.effect === "publish_dedup" || (cur.effect === "safe" && x.effect !== "safe"));
     if (v.kind === "later") {
       prog.tries = (prog.tries || 0) + 1;
       prog.stepState = null;

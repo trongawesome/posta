@@ -263,6 +263,16 @@ impl Posta {
             .get(&root.channel_id)
             .map_err(|e| e.to_string())?
             .unwrap_or_default();
+        // A video's chosen cover picture, as the scheduler finds it for a
+        // local send (only while its file is there).
+        let mut covers: Vec<Vec<Option<crate::providers::MediaFile>>> = Vec::new();
+        for post in &thread {
+            let mut row = Vec::new();
+            for m in &post.media {
+                row.push(self.media_thumbnail(m).await.0.map(|b| *b));
+            }
+            covers.push(row);
+        }
         let posts: Vec<RelayPost> = thread
             .iter()
             .enumerate()
@@ -277,12 +287,13 @@ impl Posta {
                 media: post
                     .media
                     .iter()
-                    .map(|m| RelayMedia {
+                    .enumerate()
+                    .map(|(k, m)| RelayMedia {
                         mime: m.mime.clone(),
                         size: std::fs::metadata(&m.path).map(|x| x.len()).unwrap_or(0),
                         alt: m.alt.clone(),
                         thumbnail_ms: m.thumbnail_ms,
-                        cover: m.thumbnail_id.is_some(),
+                        cover: covers[i][k].as_ref().map(|c| c.mime.clone()),
                     })
                     .collect(),
                 settings: post.settings.clone(),
@@ -337,14 +348,23 @@ impl Posta {
                 .media
                 .get(u.item)
                 .ok_or("a plan names a file the post does not have")?;
+            // The item itself, or the picture chosen as its cover.
+            let (path, mime) = if u.cover {
+                let c = covers[u.post][u.item]
+                    .as_ref()
+                    .ok_or("a plan names a cover the post does not have")?;
+                (c.path.to_string_lossy().into_owned(), c.mime.clone())
+            } else {
+                (m.path.clone(), m.mime.clone())
+            };
             uploads.push(Upload {
                 post_id: post.id.clone(),
-                path: m.path.clone(),
+                size: std::fs::metadata(&path).map(|x| x.len()).unwrap_or(0),
+                path,
                 mime: match u.convert {
                     MediaConvert::Jpeg => "image/jpeg".into(),
-                    MediaConvert::None | MediaConvert::BlueskyShrink => m.mime.clone(),
+                    MediaConvert::None | MediaConvert::BlueskyShrink => mime,
                 },
-                size: std::fs::metadata(&m.path).map(|x| x.len()).unwrap_or(0),
                 convert: u.convert,
             });
         }
@@ -1328,9 +1348,20 @@ impl Posta {
                     if !names.contains_key(id) {
                         continue;
                     }
-                    let state = seg["state"].as_str().unwrap_or("unknown");
-                    let at = seg["at"].as_str().unwrap_or(&now).to_string();
                     let error = &seg["error"];
+                    // Several creating steps for one post (Instagram
+                    // stories, one publish each), some of them out: it is
+                    // partly live, so it needs review whatever stopped the
+                    // rest (a relay of version 7 says how many went out).
+                    let partly = match (error["published"].as_u64(), error["publishes"].as_u64()) {
+                        (Some(done), Some(total)) if done > 0 && done < total => Some((done, total)),
+                        _ => None,
+                    };
+                    let state = match seg["state"].as_str().unwrap_or("unknown") {
+                        "failed" if partly.is_some() && error["kind"] != "lease_back" => "unknown",
+                        s => s,
+                    };
+                    let at = seg["at"].as_str().unwrap_or(&now).to_string();
                     let detail = error["message"]
                         .as_str()
                         .or(error["detail"].as_str())
@@ -1425,13 +1456,17 @@ impl Posta {
                         _ => {
                             // `unknown`: it may be live. Never sent again
                             // by either side; the person checks.
-                            let msg = needs_review_message(
-                                &names[id],
-                                &Msg::RelayUnclear {
+                            let why = match partly {
+                                Some((published, total)) => Msg::RelayPartlyPublished {
+                                    published,
+                                    total,
                                     detail: detail.clone().into(),
-                                }
-                                .to_string(),
-                            );
+                                },
+                                None => Msg::RelayUnclear {
+                                    detail: detail.clone().into(),
+                                },
+                            };
+                            let msg = needs_review_message(&names[id], &why.to_string());
                             tx.execute(
                                 &format!(
                                     "UPDATE posts SET status = 'needs_review', error = ?2, \

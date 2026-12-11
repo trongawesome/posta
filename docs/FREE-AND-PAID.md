@@ -55,7 +55,7 @@ Most platforms have no scheduling of their own, so something must be awake at th
 | LinkedIn | Text posts and their comments only. No pictures, video or documents, no first post with a link |
 | TikTok | Videos only, up to 1 GB. No photo posts |
 | X and Bluesky | Text and pictures. No video |
-| Instagram | No stories with several items, no chosen cover picture |
+| Instagram | Everything Posta sends from the computer: posts, Reels with a chosen cover, carousels, stories with several items (one at a time) |
 | Repeating posts | Stay on the computer |
 | Posts due in under 3 minutes | Stay on the computer |
 | Cloudflare's free plan | Daily caps on requests and storage. Generous for one person, but they are Cloudflare's to change |

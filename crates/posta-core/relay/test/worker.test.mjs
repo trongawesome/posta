@@ -1641,3 +1641,229 @@ test("headers: only in version 6, with plain header names, never on an upload", 
   assert.match((await call("/v1/hold", { plan: none })).json.reason, /bad header values/);
   assert.equal((await call("/v1/hold", { plan: linkedinPlan("d") })).json.result, "held");
 });
+
+// ------------------------------------------------------- Instagram stories
+
+/** The compiled shape of an Instagram story set (`IgRelay::plan`): a
+ * container per story from its media link, each container's status polled,
+ * then one `media_publish` per story in order (a later one classifies every
+ * answer that is not a success as unclear), then the last one's permalink
+ * (optional). */
+function storiesPlan(id, n = 3, more = {}) {
+  const steps = [];
+  for (let k = 0; k < n; k++) {
+    steps.push({
+      name: `container ${k}`,
+      effect: "safe",
+      request: { method: "POST", url: "https://p.test/container", headers: [], body: { kind: "json", value: { image_url: `{{media.${k}.url}}`, media_type: "STORIES" } } },
+      extract: { [`c${k}`]: "/id" },
+    });
+    steps.push({
+      name: `container ${k} ready`,
+      effect: "safe",
+      request: { method: "GET", url: `https://p.test/status/{{v.c${k}}}`, headers: [], body: { kind: "none" } },
+      poll: { until: { pointer: "/status_code", in: ["FINISHED"] }, failIf: { pointer: "/status_code", in: ["ERROR", "EXPIRED"] }, attempts: 2, waitSeconds: 5, runs: 5, runWaitSeconds: 60 },
+    });
+  }
+  for (let k = 0; k < n; k++) {
+    const classify = [{ contains: "blocked", as: "unclear" }];
+    if (k > 0 && !more.noCatchAll) classify.push({ as: "unclear" });
+    steps.push({
+      name: `publish ${k}`,
+      effect: "publish",
+      request: { method: "POST", url: "https://p.test/publish", headers: [], body: { kind: "json", value: { creation_id: `{{v.c${k}}}` } } },
+      extract: k === n - 1 ? { [`m${k}`]: "/id", mediaId: "/id" } : { [`m${k}`]: "/id" },
+      classify,
+    });
+  }
+  steps.push({
+    name: "permalink",
+    effect: "safe",
+    request: { method: "GET", url: "https://p.test/permalink/{{v.mediaId}}", headers: [], body: { kind: "none" } },
+    extract: { permalink: "/permalink" },
+    optional: true,
+  });
+  const p = plan(id, [{ steps }], {
+    media: Array.from({ length: n }, (_, k) => ({ key: `posta/relay/${id}/${k}.jpg`, mime: "image/jpeg", size: 5 })),
+    mediaBase: "https://relay.test",
+  });
+  p.v = 2;
+  p.segments[0].release = { id: "{{v.mediaId}}", url: "{{v.permalink}}", meta: null, urlFallback: "https://p.test/me" };
+  return p;
+}
+
+function storyBucket(id, n = 3) {
+  const objects = {};
+  for (let k = 0; k < n; k++) objects[`posta/relay/${id}/${k}.jpg`] = { bytes: `JPEG${k}`, type: "image/jpeg" };
+  return new FakeBucket(objects);
+}
+
+/** A fake Instagram for stories: each container fetches its link (as
+ * Instagram does) and gets the next id; statuses are FINISHED; a publish
+ * answers `publish(creationId, n)` (n: the publishes so far, from 1). */
+function storyGraph(env, publish = (c) => ({ json: { id: `m-${c}` } })) {
+  let containers = 0;
+  let publishes = 0;
+  const made = {};
+  const fetched = [];
+  const calls = platform({});
+  const inner = hooks.fetch;
+  hooks.fetch = async (url, init) => {
+    const u = new URL(url);
+    if (u.pathname === "/container") {
+      const r = await get(env, JSON.parse(init.body).image_url);
+      const bytes = r.status === 200 ? new TextDecoder().decode(await r.arrayBuffer()) : null;
+      fetched.push(bytes);
+      calls.push({ path: u.pathname, method: init.method, body: init.body });
+      // A container made again (a crash before its id was kept) is a new
+      // one, as at Instagram: `c<story>` the first time, `c<story>.<n>` after.
+      const k = bytes ? bytes.slice(4) : "?";
+      const again = (made[k] = (made[k] ?? -1) + 1);
+      containers++;
+      return new Response(JSON.stringify({ id: again ? `c${k}.${again}` : `c${k}` }));
+    }
+    if (u.pathname.startsWith("/status/")) {
+      calls.push({ path: u.pathname, method: init.method });
+      return new Response(JSON.stringify({ status_code: "FINISHED" }));
+    }
+    if (u.pathname === "/publish") {
+      calls.push({ path: u.pathname, method: init.method, body: init.body });
+      const c = JSON.parse(init.body).creation_id;
+      const a = publish(c, ++publishes);
+      if (a.throw) throw new Error(a.throw);
+      return new Response(JSON.stringify(a.json ?? {}), { status: a.status ?? 200 });
+    }
+    if (u.pathname.startsWith("/permalink/")) {
+      calls.push({ path: u.pathname, method: init.method });
+      return new Response(JSON.stringify({ permalink: `https://ig.test/p/${u.pathname.slice(11)}` }));
+    }
+    return inner(url, init);
+  };
+  // The story each publish was for (whatever container it used).
+  const published = () => calls.filter((c) => c.path === "/publish").map((c) => JSON.parse(c.body).creation_id.split(".")[0]);
+  return { calls, fetched, published, containers: () => containers };
+}
+
+test("stories: a container per story, then each story published once, in order; the release is the last one", async () => {
+  const bucket = storyBucket("s");
+  const { call, relay, env } = setup({ MEDIA: bucket });
+  const g = storyGraph(env);
+  await call("/v1/hold", { plan: storiesPlan("s") });
+  now = T0;
+  await relay.run();
+  assert.deepEqual(g.fetched, ["JPEG0", "JPEG1", "JPEG2"], "each container fetched its own picture");
+  assert.deepEqual(g.published(), ["c0", "c1", "c2"]);
+  const r = await results(call);
+  assert.equal(r.plans[0].state, "done");
+  assert.deepEqual(r.plans[0].segments[0].release, { id: "m-c2", url: "https://ig.test/p/m-c2", meta: null });
+  assert.deepEqual(Object.keys(bucket.objects), [], "the pictures left the bucket");
+  // Later runs send nothing more.
+  now += 61_000;
+  await relay.run();
+  assert.equal(g.published().length, 3);
+});
+
+test("stories: an unclear or refused answer on the second story is unknown, the first counted; the third is never sent", async () => {
+  const answers = [
+    { name: "5xx", a: { status: 500, json: { error: { message: "An unknown error occurred" } } } },
+    { name: "no answer", a: { throw: "connection reset" } },
+    { name: "refusal", a: { status: 400, json: { error: { message: "Media ID is not available" } } } },
+    { name: "refusal, plan without the catch-all (the relay's own rule)", a: { status: 400, json: { error: { message: "Media ID is not available" } } }, noCatchAll: true },
+    { name: "rate limit, plan without the catch-all", a: { status: 429, json: { error: { message: "Rate limit" } } }, noCatchAll: true },
+    { name: "rate limit", a: { status: 429, json: { error: { message: "Rate limit" } } } },
+    { name: "no id", a: { json: {} } },
+  ];
+  for (const { name, a, noCatchAll } of answers) {
+    const { call, relay, env } = setup({ MEDIA: storyBucket("s") });
+    const g = storyGraph(env, (c, n) => (n === 2 ? a : { json: { id: `m-${c}` } }));
+    await call("/v1/hold", { plan: storiesPlan("s", 3, { noCatchAll }) });
+    now = T0;
+    await relay.run();
+    now += 5 * 61_000;
+    await relay.run();
+    assert.deepEqual(g.published(), ["c0", "c1"], `${name}: the third story is never sent, the second never again`);
+    const p = (await results(call)).plans[0];
+    assert.equal(p.state, "unknown", name);
+    assert.equal(p.segments[0].state, "unknown", name);
+    assert.equal(p.segments[0].error.published, 1, name);
+    assert.equal(p.segments[0].error.publishes, 3, name);
+  }
+});
+
+test("stories: a refusal of the first story fails the post; nothing was published", async () => {
+  const { call, relay, env } = setup({ MEDIA: storyBucket("s") });
+  const g = storyGraph(env, () => ({ status: 400, json: { error: { message: "The media is not ready" } } }));
+  await call("/v1/hold", { plan: storiesPlan("s") });
+  now = T0;
+  await relay.run();
+  assert.deepEqual(g.published(), ["c0"]);
+  const p = (await results(call)).plans[0];
+  assert.equal(p.state, "failed");
+  assert.equal(p.segments[0].error.published, 0);
+});
+
+test("stories: a crash at every storage write: each story at most once; done, or unknown with the ones before it counted", async () => {
+  let unknowns = 0;
+  for (let n = 1; ; n++) {
+    const { call, relay, storage, restart, env } = setup({ MEDIA: storyBucket("s") });
+    const g = storyGraph(env);
+    await call("/v1/hold", { plan: storiesPlan("s") });
+    now = T0;
+    storage.failPutAfter = storage.puts + n;
+    let crashed = true;
+    await relay.run().then(
+      () => (crashed = false),
+      () => {},
+    );
+    storage.failPutAfter = null;
+    const p = await runUntilFinal(restart(), call, "s");
+    const sent = g.published();
+    assert.equal(new Set(sent).size, sent.length, `no story twice (crash after ${n} writes)`);
+    assert.deepEqual(sent, ["c0", "c1", "c2"].slice(0, sent.length), "in order");
+    if (p.state === "done") {
+      assert.deepEqual(sent, ["c0", "c1", "c2"]);
+      assert.match(p.segments[0].release.id, /^m-c2/);
+    } else {
+      // Only a crash while a story's publish was out: that one is not
+      // counted, the ones before it are, and none after it is sent.
+      assert.equal(p.state, "unknown", `crash after ${n} writes`);
+      assert.equal(p.segments[0].error.publishes, 3);
+      assert.equal(p.segments[0].error.published, sent.length - 1, `crash after ${n} writes`);
+      unknowns++;
+    }
+    if (!crashed) break;
+  }
+  assert.equal(unknowns, 3, "a crash while each of the three stories was out");
+});
+
+test("stories: double cron tick at every storage operation: each container and each story once", async () => {
+  for (let n = 0; ; n++) {
+    const { call, relay, storage, env } = setup({ MEDIA: storyBucket("s") });
+    const g = storyGraph(env);
+    await call("/v1/hold", { plan: storiesPlan("s") });
+    now = T0;
+    const first = relay.run();
+    const { stopped, release } = pauseAt(storage, n, first);
+    const reached = await stopped;
+    const others = Promise.all([relay.run(), relay.alarm()]);
+    release();
+    await Promise.all([first, others]);
+    assert.deepEqual(g.published(), ["c0", "c1", "c2"], `stopped at operation ${n}`);
+    assert.equal(g.calls.filter((c) => c.path === "/container").length, 3, `stopped at operation ${n}`);
+    assert.equal((await results(call)).plans[0].state, "done");
+    if (!reached) break;
+  }
+});
+
+test("stories: twenty stories go over the run budget and on at the next run, each once", async () => {
+  const { call, relay, env } = setup({ MEDIA: storyBucket("s", 20) });
+  const g = storyGraph(env);
+  await call("/v1/hold", { plan: storiesPlan("s", 20) });
+  now = T0;
+  await relay.run();
+  assert.ok(g.calls.length <= RUN_BUDGET, "one run stays within its budget");
+  assert.equal((await results(call)).states.s, "waiting");
+  const p = await runUntilFinal(relay, call, "s");
+  assert.equal(p.state, "done");
+  assert.deepEqual(g.published(), Array.from({ length: 20 }, (_, k) => `c${k}`));
+});

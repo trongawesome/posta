@@ -223,6 +223,7 @@
   "relay_media_upload_failed": "the media could not be put in your bucket for the relay ({detail}), so this post stays on this computer",
   "relay_needs_update": "your relay needs an update to send {platform} posts (Settings, Relay, Update relay)",
   "relay_not_set_up": "no relay is set up",
+  "relay_partly_published": "your relay published {published} of the {total} stories, then couldn't confirm the next one ({detail}); the rest were not sent",
   "relay_platform_not_yet": "your relay can't send {platform} posts yet",
   "relay_refused": "your relay did not take this post ({detail})",
   "relay_replies_not_yet": "your relay can't send {platform} threads yet",
