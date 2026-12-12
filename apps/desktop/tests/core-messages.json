@@ -233,7 +233,7 @@
   "relay_still_running": "{count} posts are being sent by your relay right now. Try removing it again in a few minutes",
   "relay_stories_one": "your relay sends an Instagram story with one picture or video; a story with several needs your computer on",
   "relay_tiktok": "your relay can't upload to TikTok yet (TikTok fetches videos only from a domain verified with TikTok, which the relay's address is not), so TikTok posts need your computer on",
-  "relay_tiktok_photos": "your relay can't send TikTok photo posts (TikTok takes photos only from a web address on a domain verified with TikTok, which the relay's address is not), so this post needs your computer on. TikTok videos can go to the relay",
+  "relay_tiktok_photos": "your relay sends TikTok photo posts only when your storage bucket has a public address on your own domain, verified with TikTok (an r2.dev address can't be), so this post needs your computer on. TikTok videos can go to the relay",
   "relay_too_soon": "it goes out too soon to hand it to your relay",
   "relay_unclear": "your relay sent it but couldn't confirm it was published ({detail})",
   "relay_unreachable_change": "your relay holds this post and Posta couldn't reach it. Check the internet connection and try again",

@@ -339,6 +339,15 @@ export async function creatorInfo(channelId: string): Promise<CreatorInfo> {
 /** Runs every check create_post would run, without saving. Resolves on success. */
 export const validatePost = (post: NewPost): Promise<void> => call("validate_post", post);
 
+/** The post setting a core message is about (crates/posta-core/src/messages.rs codes). */
+const PROBLEM_FIELDS: Record<string, string> = {
+  tiktok_choose_audience: "privacy_level",
+  tiktok_title_too_long: "title",
+};
+
+/** The DOM id of a channel's post setting, so a problem can point at it. */
+export const settingDomId = (channelId: string, key: string) => `setting-${channelId}-${key}`;
+
 /**
  * Every problem of a post, per channel (core validate_post_all), so each can
  * be shown next to the channel it concerns. Channels with no problem map to
@@ -357,7 +366,8 @@ export async function problemsByChannel(post: NewPost): Promise<Record<string, C
     checks.map((c) => {
       if (!c.problems.length) return [c.channelId, null];
       const message = c.problems.map((p) => (p.postIndex ? t("api.threadPostProblem", { n: p.postIndex + 1, message: coreText(p.code, p.message, p.coded) }) : coreText(p.code, p.message, p.coded))).join(" ");
-      return [c.channelId, { code: c.problems[0].code, message }];
+      const fields = c.problems.flatMap((p) => (p.coded && PROBLEM_FIELDS[p.coded.code] ? [PROBLEM_FIELDS[p.coded.code]] : []));
+      return [c.channelId, { code: c.problems[0].code, message, fields }];
     }),
   );
 }

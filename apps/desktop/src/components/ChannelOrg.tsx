@@ -18,7 +18,7 @@ import { errorText, t } from "../i18n";
 import { formatDate } from "../i18n/format";
 
 /** Closes a popover on an outside click or Esc. */
-function useDismiss(open: boolean, close: () => void) {
+export function useDismiss(open: boolean, close: () => void) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!open) return;
@@ -41,8 +41,11 @@ const ITEM = "flex min-h-8 py-1.5 w-full items-center gap-2 rounded-[6px] px-2 t
 
 type Dialog = "rename" | "slots" | "group" | "plugs" | "replies" | null;
 
-/** The "…" menu of a channel row: rename, picture, time slots, group. */
-export function ChannelMenu({ channel }: { channel: Channel }) {
+/** An item the menu's owner adds after a line (the Channels screen: turn off, remove). */
+export type ExtraItem = { label: string; danger?: boolean; onSelect: () => void };
+
+/** The "…" menu of a channel row: rename, picture, time slots, group, then `extra`. */
+export function ChannelMenu({ channel, extra = [] }: { channel: Channel; extra?: ExtraItem[] }) {
   const { reloadChannels } = useStore();
   const toast = useToast();
   const [open, setOpen] = useState(false);
@@ -87,6 +90,21 @@ export function ChannelMenu({ channel }: { channel: Channel }) {
             <button key={it.label} type="button" role="menuitem" autoFocus={i === 0} onClick={it.onSelect} className={ITEM}>
               <span className="flex-1">{it.label}</span>
               {it.hint && <span className="max-w-32 truncate text-[12px] text-muted">{it.hint}</span>}
+            </button>
+          ))}
+          {extra.length > 0 && <div role="separator" className="mx-2 my-1 h-px bg-line" />}
+          {extra.map((it) => (
+            <button
+              key={it.label}
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                setOpen(false);
+                it.onSelect();
+              }}
+              className={`${ITEM} ${it.danger ? "text-danger-ink" : ""}`}
+            >
+              {it.label}
             </button>
           ))}
         </div>

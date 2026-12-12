@@ -18,6 +18,23 @@ so light and dark both follow from that file.
   is 48px (title 14px medium, actions on the right as 28px icon buttons).
 - The calendar's sheet starts with the **channel pane** (232px).
 
+## Page grid
+
+One grid for every page, so titles, lists and forms share one left edge.
+
+- **Inset** (`page`, 24px): left and right of every pane header (`px-page`),
+  and on every side of a page's content. Side panes (Settings' sections) put
+  their item text on the same 24px line.
+- **12 columns** (`grid-12`), 24px gutter (`gap-gutter`), at most 1104px wide
+  (`page` utility: the inset plus `max-w`), from the start edge, never
+  centred. Children take `col-span-*` and drop to all 12 when the pane is
+  narrow (`@container` on the scroller, spans at `@3xl`/`@4xl`).
+- **Spans**: a list or a single column takes 12; forms and reading text take
+  8 (Settings); a setup screen puts its steps on 7 and its form on 5.
+- **Vertical rhythm**: 32px between a page's sections (`gap-section`).
+- Exceptions: the calendar and media grid use the full width (media keeps the
+  24px inset), and the assistant's conversation stays a centred 720px column.
+
 ## Tokens
 
 | | Light | Dark |

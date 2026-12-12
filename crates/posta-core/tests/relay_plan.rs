@@ -48,6 +48,7 @@ fn input(posts: Vec<RelayPost>, secrets: &providers::Secrets) -> RelayInput<'_> 
         now: common::t0(),
         media: Ok(()),
         handles: Default::default(),
+        public_media: None,
     }
 }
 
@@ -870,7 +871,8 @@ fn tiktok_photos_and_videos_the_relay_cannot_send_stay_here_with_a_reason() {
     let tk = posta_core::providers::tiktok::TikTok::new(HttpClient::default());
     let s = secrets(json!({"app": {"client_id": "ck", "client_secret": "cs"}}));
     let code = |e: String| posta_core::messages::recognise(&e).unwrap().code;
-    // Photos: TikTok takes them only from a verified domain.
+    // Photos without a bucket address on the person's own domain: TikTok
+    // takes them only from a verified domain.
     let e = tk
         .relay_plan(&input(
             vec![with_media(post("a", "p", 0), &["image/jpeg", "image/png"])],
@@ -890,6 +892,61 @@ fn tiktok_photos_and_videos_the_relay_cannot_send_stay_here_with_a_reason() {
         .relay_plan(&input(vec![tiktok_video(json!({}), 10)], &s))
         .unwrap_err();
     assert!(e.contains("who can see"), "{e}");
+}
+
+#[test]
+fn tiktok_photos_are_pulled_from_the_buckets_own_domain_under_a_lease() {
+    use posta_core::providers::tiktok::TikTok;
+    let tk = TikTok::with_base(HttpClient::default(), "https://tt.test", "https://auth.tt.test");
+    let s = secrets(json!({
+        "accessToken": "at", "refreshToken": "rt", "username": "ursula",
+        "app": {"client_id": "ck", "client_secret": "cs"}
+    }));
+    let mut p = with_media(post("a", "my photos", 0), &["image/jpeg", "image/png"]);
+    p.settings = json!({"privacy_level": "SELF_ONLY", "title": "Trip", "autoAddMusic": "yes"});
+    let mut i = input(vec![p], &s);
+    i.public_media = Some("https://media.example.com".into());
+    let parts = tk.relay_plan(&i).unwrap();
+    assert_eq!(parts.media.len(), 2);
+    assert!(parts.media.iter().all(|m| m.convert == MediaConvert::TiktokPhoto));
+    let mut plan = full(parts);
+    check(&plan).unwrap();
+    assert!(matches!(plan.auth, Auth::Lease { .. }));
+    let steps = &plan.segments[0].steps;
+    assert_eq!(names(steps), vec!["init", "status"]);
+    assert_eq!(steps[0].effect, StepEffect::Publish);
+    assert_eq!(steps[0].request.url, "https://tt.test/v2/post/publish/content/init/");
+
+    // The core fills in each photo's address once the keys are set.
+    fill_public_urls(&mut plan, Some("https://media.example.com/")).unwrap();
+    let body = match &plan.segments[0].steps[0].request.body {
+        Body::Json { value } => value.clone(),
+        b => panic!("init is JSON: {b:?}"),
+    };
+    assert_eq!(body["media_type"], "PHOTO");
+    assert_eq!(body["post_mode"], "DIRECT_POST");
+    assert_eq!(
+        body["source_info"],
+        json!({
+            "source": "PULL_FROM_URL",
+            "photo_cover_index": 0,
+            "photo_images": [
+                "https://media.example.com/posta/relay/p1/0.jpg",
+                "https://media.example.com/posta/relay/p1/1.jpg"
+            ]
+        })
+    );
+    assert_eq!(body["post_info"]["title"], "Trip");
+    assert_eq!(body["post_info"]["privacy_level"], "SELF_ONLY");
+    assert!(!serde_json::to_string(&plan).unwrap().contains("publicUrl"));
+    check(&plan).unwrap();
+    // Without an address to give, nothing is sent.
+    let mut p = with_media(post("a", "p", 0), &["image/jpeg"]);
+    p.settings = json!({"privacy_level": "SELF_ONLY"});
+    let mut i = input(vec![p], &s);
+    i.public_media = Some("https://media.example.com".into());
+    let mut plan = full(tk.relay_plan(&i).unwrap_or_else(|e| panic!("{e}")));
+    assert!(fill_public_urls(&mut plan, None).is_err());
 }
 
 #[test]

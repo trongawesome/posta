@@ -124,7 +124,7 @@ export function PostList({
 
   return (
     <div className="scroll-quiet min-h-0 flex-1 overflow-y-auto" aria-busy={!result}>
-      <div className="mx-auto flex max-w-[820px] flex-col gap-6 px-6 py-5">
+      <div className="page flex flex-col gap-6">
         {moveError && <MoveError message={moveError} onDismiss={() => setMoveError(null)} />}
         {error ? (
           <ErrorNote message={t("calendar.loadFailed", { error })} onRetry={() => setReload((r) => r + 1)} />

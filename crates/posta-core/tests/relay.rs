@@ -573,3 +573,36 @@ async fn nothing_happens_without_a_relay_or_with_auto_off() {
     assert_eq!(from, SendFrom::ThisComputer);
     assert!(why.unwrap().contains("turned off"));
 }
+
+/// The composer's line ("Sends from …") names the relay for a post it will
+/// take at the next sync, not this computer.
+#[tokio::test]
+async fn the_prediction_names_the_relay_for_a_post_far_enough_ahead() {
+    let t = env().await;
+    let ask = |at: chrono::DateTime<chrono::Utc>| NewPost {
+        channel_ids: vec![t.ch.id.clone()],
+        content: "x".into(),
+        // A thread: the fake platform holds single posts itself.
+        thread: vec![ThreadItem {
+            content: "y".into(),
+            ..Default::default()
+        }],
+        publish_at: Some(at),
+        mode: PostMode::Schedule,
+        ..Default::default()
+    };
+    let from = |m: std::collections::HashMap<String, SendFrom>| m[&t.ch.id];
+    assert_eq!(from(t.e.posta.predict_send_from(&ask(hour())).await.unwrap()), SendFrom::Relay);
+    // Under 3 minutes ahead it is too soon to hand over.
+    let soon = common::t0() + Duration::minutes(2);
+    assert_eq!(from(t.e.posta.predict_send_from(&ask(soon)).await.unwrap()), SendFrom::ThisComputer);
+    // A post the relay can't send as it is (a picture, with no bucket bound
+    // to the relay): this computer, as the hand-over would decide.
+    let pic = t.e.posta.import_media(common::platform::png(t.e.dir.path())).await.unwrap();
+    let mut with_pic = ask(hour());
+    with_pic.media = vec![pic.id];
+    assert_eq!(from(t.e.posta.predict_send_from(&with_pic).await.unwrap()), SendFrom::ThisComputer);
+    // "Use the relay when possible" off: this computer.
+    t.e.posta.set_relay_auto(false).await.unwrap();
+    assert_eq!(from(t.e.posta.predict_send_from(&ask(hour())).await.unwrap()), SendFrom::ThisComputer);
+}

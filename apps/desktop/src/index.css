@@ -100,6 +100,21 @@
 
   --ease-snap: cubic-bezier(0.22, 1, 0.36, 1);
   --ease-standard: cubic-bezier(0.25, 0.46, 0.45, 0.94);
+
+  /*
+   * Page grid (docs/DESIGN.md, "Page grid"). Every pane header and every
+   * page's content start at the same inset, so titles, lists and forms line
+   * up on one left edge. Content sits on 12 columns, at most `page` wide,
+   * aligned to the start (never centred).
+   *
+   * page     inset of headers and content, left/right and top/bottom
+   * gutter   gap between columns, and between blocks side by side
+   * section  gap between stacked sections of a page
+   */
+  --spacing-page: 24px;
+  --spacing-gutter: 24px;
+  --spacing-section: 32px;
+  --container-page: 1104px;
 }
 
 /*
@@ -218,6 +233,20 @@
   select {
     font: inherit;
   }
+}
+
+/* A page's content box: the inset on every side, at most 12 columns wide, from the start edge. */
+@utility page {
+  width: 100%;
+  max-width: calc(var(--container-page) + 2 * var(--spacing-page));
+  padding: var(--spacing-page);
+}
+
+/* The 12 columns. Children take `col-span-*`; at narrow widths they take all 12. */
+@utility grid-12 {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  column-gap: var(--spacing-gutter);
 }
 
 @utility hairline {

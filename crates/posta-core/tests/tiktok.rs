@@ -930,6 +930,31 @@ async fn photos_are_pulled_from_the_bucket_and_png_becomes_jpeg() {
 }
 
 #[tokio::test]
+async fn photos_over_1080_on_the_shorter_side_are_scaled_down() {
+    let t = T::new().await;
+    let ch = t.connect().await;
+    let wide = t.media(image_file(t.dir.path(), "wide.jpg", 2980, 1858)).await;
+    let tall = t.media(image_file(t.dir.path(), "tall.png", 1200, 2400)).await;
+    let small = t.media(image_file(t.dir.path(), "small.jpg", 30, 40)).await;
+    t.post_now(&ch.id, "x", vec![wide, tall, small], private()).await;
+    t.posta.tick().await.unwrap();
+    let uploads = t.host.uploads.lock().unwrap().clone();
+    let bodies = t.host.bodies.lock().unwrap().clone();
+    assert_eq!(bodies.len(), 3);
+    let dims: Vec<(u32, u32)> = bodies
+        .iter()
+        .map(|b| {
+            let img = image::load_from_memory(b).unwrap();
+            (img.width(), img.height())
+        })
+        .collect();
+    // Shorter side 1080, aspect ratio kept; a small JPEG goes up untouched.
+    assert_eq!(dims, vec![(1732, 1080), (1080, 2160), (30, 40)]);
+    assert_eq!(uploads[0].1, "image/jpeg");
+    assert_eq!(uploads[1].1, "image/jpeg");
+}
+
+#[tokio::test]
 async fn photo_draft_uses_media_upload_with_title_and_description_only() {
     let t = T::new().await;
     let ch = t.connect().await;
@@ -1098,10 +1123,12 @@ async fn settings_and_media_are_validated_before_scheduling() {
     assert!(e.contains("needs media"), "{e}");
     let e = err(t.new_post(&ch.id, "x", vec![video.clone(), jpg.clone()], private())).await;
     assert!(e.contains("one video, or one or more photos"), "{e}");
-    let e = err(t.new_post(&ch.id, "x", vec![jpg.clone(), big], private())).await;
-    assert_eq!(
-        e,
-        "TikTok: photo 2 is 1200x1100; TikTok allows at most 1080 px on the shorter side"
+    // Over 1080 px on the shorter side is accepted: Posta scales it down.
+    assert!(
+        t.posta
+            .validate_post(&t.new_post(&ch.id, "x", vec![jpg.clone(), big], private()))
+            .await
+            .is_ok()
     );
     let e = err(t.new_post(&ch.id, "x", vec![gif], private())).await;
     assert!(e.contains("photo 1 is image/gif"), "{e}");
@@ -1650,6 +1677,94 @@ async fn a_video_goes_out_from_the_real_relay_while_the_computer_is_off() {
     );
     assert_eq!(
         t.fake.requests("/v2/post/publish/video/init/").await.len(),
+        1,
+        "never sent again here"
+    );
+}
+
+/// End to end with the real relay Worker: a photo post handed over while
+/// the bucket has a public address on the person's own domain. The core
+/// puts each photo in the bucket (upright JPEG, at most 1080 px on the
+/// shorter side) and the relay asks TikTok to pull them from that domain.
+/// Without such an address the post stays here and says why.
+#[tokio::test]
+async fn photos_go_out_from_the_real_relay_from_the_buckets_own_domain() {
+    use base64::Engine;
+    use common::worker::{
+        WorkerBucket, bucket_keys, control, node_ok, r2_bucket, start, worker_time,
+    };
+    if !node_ok() {
+        eprintln!("note: Node 18 or later is not installed; the relay end-to-end test is skipped");
+        return;
+    }
+    let b64 = |b: &[u8]| base64::engine::general_purpose::STANDARD.encode(b);
+    let (auth, data) = (b64(&[13u8; 32]), b64(&[14u8; 32]));
+    let w = start(&auth, &data);
+    let t = T::new().await;
+    let ch = t.connect().await;
+    t.posta.set_media_bucket(r2_bucket()).await.unwrap();
+    t.posta
+        .set_media_host(Some(Arc::new(WorkerBucket { url: w.url.clone() })));
+    t.posta.relay_attach(&w.url, &auth, &data).await.unwrap();
+    t.posta
+        .relay_record_deploy_for_tests(Some("posta-media"))
+        .unwrap();
+    worker_time(&w, t0()).await;
+
+    let big = t.media(image_file(t.dir.path(), "big.png", 2980, 1858)).await;
+    let small = t.media(image_file(t.dir.path(), "small.jpg", 30, 40)).await;
+    let at = t0() + D::hours(3);
+    let mut np = t.new_post(&ch.id, "photos from the relay", vec![big, small], private());
+    np.mode = PostMode::Schedule;
+    np.publish_at = Some(at);
+    let p = t.posta.create_post(np).await.unwrap().remove(0);
+
+    // The bucket's address is r2.dev (or none): TikTok can't verify it.
+    let (from, why) = t.posta.relay_route(&p.id).await.unwrap();
+    assert_eq!(from, SendFrom::ThisComputer);
+    assert_eq!(
+        messages::recognise(&why.unwrap()).unwrap().code,
+        "relay_tiktok_photos"
+    );
+    let mut b = r2_bucket();
+    b.public_base_url = Some("https://media.example.com/".into());
+    t.posta.set_media_bucket(b).await.unwrap();
+    assert_eq!(t.posta.relay_route(&p.id).await.unwrap().1, None);
+    let r = t.posta.relay_sync().await.unwrap();
+    assert_eq!(r.handed, 1, "{r:?}");
+    let mut keys = bucket_keys(&w).await;
+    keys.sort();
+    assert_eq!(keys.len(), 2);
+    assert!(keys.iter().all(|k| k.starts_with("posta/relay/") && k.ends_with(".jpg")), "{keys:?}");
+
+    // The computer is off. At its time, TikTok is asked to pull the photos
+    // from the bucket's own domain.
+    t.clock.set(at + D::seconds(30));
+    worker_time(&w, at + D::seconds(30)).await;
+    control(&w, "/__run", json!({})).await;
+    control(&w, "/__run", json!({})).await;
+    let init = t.fake.requests("/v2/post/publish/content/init/").await;
+    assert_eq!(init.len(), 1, "one init");
+    let b = body(&init[0]);
+    assert_eq!(b["media_type"], "PHOTO");
+    assert_eq!(b["post_info"]["privacy_level"], "SELF_ONLY");
+    let urls: Vec<String> = keys.iter().map(|k| format!("https://media.example.com/{k}")).collect();
+    let mut sent: Vec<String> = b["source_info"]["photo_images"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|u| u.as_str().unwrap().to_string())
+        .collect();
+    sent.sort();
+    assert_eq!(sent, urls);
+    assert_eq!(b["source_info"]["source"], "PULL_FROM_URL");
+    assert!(t.fake.requests("/upload/*").await.is_empty());
+
+    let r = t.posta.relay_sync().await.unwrap();
+    assert_eq!(r.results, 1, "{r:?}");
+    assert_eq!(t.post(&p.id).await.status, PostStatus::Published);
+    assert_eq!(
+        t.fake.requests("/v2/post/publish/content/init/").await.len(),
         1,
         "never sent again here"
     );

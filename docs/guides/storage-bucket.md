@@ -42,7 +42,7 @@ None. Everything comes from Cloudflare.
 
 ### Optional: a public address
 
-Posta works without this step: it hands Instagram a private link that lasts 15 minutes. Add a public address only if Instagram fails to fetch your images.
+Posta works without this step for most platforms: it hands them a private link that lasts 15 minutes. TikTok photo posts and slideshows do need it, on a domain you own (see the TikTok guide). Otherwise add a public address only if Instagram fails to fetch your images.
 
 1. In **R2**, select your bucket, then **Settings**.
 2. Under **Public Development URL**, click **Enable**.

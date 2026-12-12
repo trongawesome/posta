@@ -165,7 +165,7 @@ function ChannelStats({ channel, postId }: { channel: Channel; postId?: string }
         )}
       </PageHeader>
 
-      <div className="scroll-quiet min-h-0 flex-1 overflow-y-auto px-6 py-5">
+      <div className="scroll-quiet min-h-0 flex-1 overflow-y-auto p-page">
         {error && <ErrorNote message={error} onRetry={() => void load()} />}
         {!data && !error && (
           <div className="flex justify-center py-16">

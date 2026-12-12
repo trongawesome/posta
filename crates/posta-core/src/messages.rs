@@ -783,7 +783,7 @@ messages! {
     /// Not written since 0.21 (TikTok videos go to the relay; photo posts
     /// say `relay_tiktok_photos`); kept so notes stored earlier are read.
     RelayTikTok = "relay_tiktok" =>"your relay can't upload to TikTok yet (TikTok fetches videos only from a domain verified with TikTok, which the relay's address is not), so TikTok posts need your computer on";
-    RelayTikTokPhotos = "relay_tiktok_photos" => "your relay can't send TikTok photo posts (TikTok takes photos only from a web address on a domain verified with TikTok, which the relay's address is not), so this post needs your computer on. TikTok videos can go to the relay";
+    RelayTikTokPhotos = "relay_tiktok_photos" => "your relay sends TikTok photo posts only when your storage bucket has a public address on your own domain, verified with TikTok (an r2.dev address can't be), so this post needs your computer on. TikTok videos can go to the relay";
     /// No longer given since 0.25 (LinkedIn text posts go to the relay); kept so stored notes still read.
     RelayLinkedIn = "relay_linkedin" => "your relay can't send LinkedIn posts yet (LinkedIn names a new post only in a response header your relay can't read yet), so LinkedIn posts need your computer on";
     RelayHeldByPlatform { platform: String } = "relay_held_by_platform" => "{platform} holds this post itself until its time";

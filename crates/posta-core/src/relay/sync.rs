@@ -87,6 +87,15 @@ type HandRow = (
 );
 
 /// A plan ready to be sent, with the lease it needs.
+/// One post of a thread as a plan is compiled from it, saved or not.
+struct ThreadPost {
+    id: String,
+    content: String,
+    settings: Value,
+    media: Vec<crate::MediaRef>,
+    delay_minutes: u32,
+}
+
 struct Compiled {
     plan: Plan,
     thread: Vec<String>,
@@ -240,7 +249,6 @@ impl Posta {
         if ch.needs_reconnect {
             return Err(Msg::ChannelNeedsReconnect.to_string());
         }
-        let p = self.provider(&ch.provider).map_err(|e| e.to_string())?;
         let Some(publish_at) = root.publish_at else {
             return Err(Msg::NeedsPublishAt.to_string());
         };
@@ -250,23 +258,91 @@ impl Posta {
             }
             .to_string());
         }
-        let mut thread = vec![root.clone()];
+        let mut posts = vec![root.clone()];
         for id in self
             .db(|c| descendants(c, root_id))
             .map_err(|e| e.to_string())?
         {
-            thread.push(self.get_post(&id).await.map_err(|e| e.to_string())?);
+            posts.push(self.get_post(&id).await.map_err(|e| e.to_string())?);
         }
+        let thread: Vec<ThreadPost> = posts
+            .into_iter()
+            .map(|p| ThreadPost {
+                id: p.id,
+                content: p.content,
+                settings: p.settings,
+                media: p.media,
+                delay_minutes: p.delay_minutes,
+            })
+            .collect();
+        self.relay_compile_thread(&ch, &thread, publish_at, resolve)
+            .await
+    }
+
+    /// Whether the relay would take a post that is not saved yet (the
+    /// composer's "Sends from …" line): the same plan check as at hand-over,
+    /// on `channel_id`'s version of `new`.
+    pub(crate) async fn relay_would_take(
+        &self,
+        new: &crate::NewPost,
+        channel_id: &str,
+        publish_at: DateTime<Utc>,
+    ) -> bool {
+        let Ok(ch) = self.get_channel(channel_id).await else {
+            return false;
+        };
+        if ch.disabled || ch.needs_reconnect {
+            return false;
+        }
+        let ov = new.per_channel.get(channel_id).cloned().unwrap_or_default();
+        let Ok(root_media) = self.media_refs(&new.media) else {
+            return false;
+        };
+        let mut thread = vec![ThreadPost {
+            id: "preview-0".into(),
+            content: ov.content.unwrap_or_else(|| new.content.clone()),
+            settings: ov
+                .settings
+                .unwrap_or_else(|| Value::Object(Default::default())),
+            media: root_media,
+            delay_minutes: 0,
+        }];
+        for (i, t) in new.thread.iter().enumerate() {
+            let Ok(media) = self.media_refs(&t.media) else {
+                return false;
+            };
+            thread.push(ThreadPost {
+                id: format!("preview-{}", i + 1),
+                content: t.content.clone(),
+                settings: Value::Object(Default::default()),
+                media,
+                delay_minutes: t.delay_minutes.unwrap_or(0),
+            });
+        }
+        self.relay_compile_thread(&ch, &thread, publish_at, false)
+            .await
+            .is_ok()
+    }
+
+    /// Compiles the plan for a thread (root first) on channel `ch`.
+    async fn relay_compile_thread(
+        &self,
+        ch: &crate::Channel,
+        thread: &[ThreadPost],
+        publish_at: DateTime<Utc>,
+        resolve: bool,
+    ) -> std::result::Result<Compiled, String> {
+        let p = self.provider(&ch.provider).map_err(|e| e.to_string())?;
         let secrets = self
             .inner
             .secrets
-            .get(&root.channel_id)
+            .get(&ch.id)
             .map_err(|e| e.to_string())?
             .unwrap_or_default();
         // A video's chosen cover picture, as the scheduler finds it for a
         // local send (only while its file is there).
         let mut covers: Vec<Vec<Option<crate::providers::MediaFile>>> = Vec::new();
-        for post in &thread {
+        for post in thread {
             let mut row = Vec::new();
             for m in &post.media {
                 row.push(self.media_thumbnail(m).await.0.map(|b| *b));
@@ -306,6 +382,11 @@ impl Posta {
         } else {
             Ok(())
         };
+        let public_media = if has_media {
+            self.own_domain_media_base().await
+        } else {
+            None
+        };
         // Looked up only when handing over (where a post is sent from does
         // not depend on it, and the composer asks that often).
         let handles = if resolve {
@@ -320,6 +401,7 @@ impl Posta {
             now: self.now(),
             media,
             handles,
+            public_media,
         })?;
         let window = self
             .late_window_minutes()
@@ -362,7 +444,7 @@ impl Posta {
                 size: std::fs::metadata(&path).map(|x| x.len()).unwrap_or(0),
                 path,
                 mime: match u.convert {
-                    MediaConvert::Jpeg => "image/jpeg".into(),
+                    MediaConvert::Jpeg | MediaConvert::TiktokPhoto => "image/jpeg".into(),
                     MediaConvert::None | MediaConvert::BlueskyShrink => mime,
                 },
                 convert: u.convert,
@@ -371,7 +453,7 @@ impl Posta {
         let mut plan = Plan {
             v: PLAN_VERSION,
             plan_id: uuid::Uuid::new_v4().simple().to_string(),
-            channel_id: root.channel_id.clone(),
+            channel_id: ch.id.clone(),
             publish_at,
             late_until,
             auth: parts.auth,
@@ -399,7 +481,7 @@ impl Posta {
         }
         Ok(Compiled {
             plan,
-            thread: thread.into_iter().map(|p| p.id).collect(),
+            thread: thread.iter().map(|p| p.id.clone()).collect(),
             lease,
             uploads,
         })
@@ -455,6 +537,13 @@ impl Posta {
                 .map_err(|e| e.to_string())??,
                 MediaConvert::BlueskyShrink => tokio::task::spawn_blocking(move || {
                     crate::providers::bluesky::shrink_image(bytes, &src_mime)
+                        .map_err(|e| e.to_string())
+                })
+                .await
+                .map_err(|e| e.to_string())??,
+                MediaConvert::TiktokPhoto => tokio::task::spawn_blocking(move || {
+                    crate::providers::tiktok::to_jpeg(&bytes)
+                        .map(|b| (b, "image/jpeg".into()))
                         .map_err(|e| e.to_string())
                 })
                 .await
@@ -519,6 +608,16 @@ impl Posta {
             .ok()
             .flatten()
             .and_then(|s| serde_json::from_str(&s).ok())
+    }
+
+    /// The media bucket's public address when it is on the person's own
+    /// domain over HTTPS (an r2.dev address can't be verified with TikTok).
+    async fn own_domain_media_base(&self) -> Option<String> {
+        let base = self.media_bucket().await.ok().flatten()?.public_base_url?;
+        let url = reqwest::Url::parse(base.trim()).ok()?;
+        let host = url.host_str()?.to_ascii_lowercase();
+        (url.scheme() == "https" && host != "r2.dev" && !host.ends_with(".r2.dev"))
+            .then(|| base.trim().trim_end_matches('/').to_string())
     }
 
     /// Whether the relay can send media now: `Err` with the reason.
@@ -713,10 +812,14 @@ impl Posta {
         // again keeps the id it was first sent with), recorded against
         // their posts first so they are deleted even after a crash.
         set_media_keys(&mut plan, &compiled.uploads);
-        let upload_problem = self
-            .relay_upload_media(&mut plan, &compiled.uploads)
-            .await
-            .err();
+        let base = self.own_domain_media_base().await;
+        let upload_problem = match super::plan::fill_public_urls(&mut plan, base.as_deref()) {
+            Err(e) => Some(e),
+            Ok(()) => self
+                .relay_upload_media(&mut plan, &compiled.uploads)
+                .await
+                .err(),
+        };
         let mut body = json!({ "plan": plan });
         if compiled.lease {
             let s = self.inner.secrets.get(&channel_id)?.unwrap_or_default();

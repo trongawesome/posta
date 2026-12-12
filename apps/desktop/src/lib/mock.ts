@@ -205,7 +205,7 @@ for (const [provider, options] of Object.entries(OPTIONAL_SCOPES)) {
     if (provider === "tiktok") {
       o.app = "TikTok app";
       o.steps = [
-        "On developers.tiktok.com, open Manage apps and choose the app you use with Posta.",
+        "Open developers.tiktok.com/apps (not the profile menu) and choose the app you use with Posta. A sandbox app is under the Sandbox toggle.",
         "Find the app's list of scopes (next to Login Kit and Content Posting API).",
         "Add user.info.stats and video.list. If video.list is not offered, add the product that lists it (Display API) first.",
         "Click Apply changes (or Save) so TikTok keeps them.",

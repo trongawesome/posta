@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { Check, ChevronDown, ChevronRight, Copy, ExternalLink, KeyRound, Loader2, Lock, Sparkles } from "lucide-react";
+import { Check, ChevronDown, ChevronRight, Copy, ExternalLink, KeyRound, Loader2, Lock, Plus, Sparkles } from "lucide-react";
 import * as api from "../lib/api";
 import { navigate, routeHref, useStore } from "../lib/store";
 import type { Channel, DeclinedOption, PickableAccount, ProviderInfo, ScopeOption, SignInSession } from "../lib/types";
@@ -7,7 +7,7 @@ import { PlatformMark, oauthSteps, platformMeta, setupSteps } from "../lib/platf
 import { guideFor, visibleSteps, type Guide } from "../lib/guides";
 import { CopyBox, GuideBefore, GuideLimits, GuideSteps, GuideTroubleshooting, StepList, type GuideValues } from "../components/Guide";
 import { Avatar, Button, EmptyState, ErrorNote, PageHeader, Spinner, TextField, useToast } from "../components/ui";
-import { ChannelMenu, GroupsSection, byGroup } from "../components/ChannelOrg";
+import { ChannelMenu, GroupsSection, byGroup, useDismiss } from "../components/ChannelOrg";
 import { coreMessage, currentLanguage, errorText, t, tr, type MessageKey } from "../i18n";
 import { PostaError } from "../lib/errors";
 import { formatDate } from "../i18n/format";
@@ -19,51 +19,118 @@ export function Channels() {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <PageHeader title={t("channels.title")} description={t("channels.description")} />
-      <div className="scroll-quiet min-h-0 flex-1 overflow-y-auto">
-        <div className="mx-auto flex max-w-[760px] flex-col gap-10 px-6 py-8">
+      <PageHeader title={t("channels.title")} count={channels?.length || undefined} description={t("channels.description")}>
+        {providers && channels && channels.length > 0 && <AddChannelMenu providers={providers} />}
+      </PageHeader>
+      <div className="scroll-quiet @container min-h-0 flex-1 overflow-y-auto">
+        <div className="page flex flex-col gap-section">
           {loadError && <ErrorNote message={t("channels.loadError", { error: loadError })} onRetry={reloadChannels} />}
 
-          <section aria-labelledby="connected-h">
-            <h2 id="connected-h" className="mb-3 font-medium">
-              {t("channels.connectedHeading")}
-            </h2>
-            {!channels ? (
-              <Spinner />
-            ) : channels.length === 0 ? (
-              <div className="rounded-[8px] border border-line">
-                <EmptyState title={t("channels.empty.title")} body={t("channels.empty.body")} />
-              </div>
-            ) : (
-              <div className="flex flex-col gap-5">
-                {byGroup(channels, customers).map((g) => (
-                  <div key={g.id ?? "none"}>
-                    {g.name && <h3 className="mb-1.5 text-[12px] font-medium text-muted">{g.name}</h3>}
-                    <ul className="divide-y divide-line rounded-[8px] border border-line" aria-label={g.name ?? undefined}>
-                      {g.channels.map((c) => (
-                        <ChannelRow key={c.id} channel={c} />
-                      ))}
-                    </ul>
-                  </div>
-                ))}
-              </div>
-            )}
-          </section>
+          {!channels ? (
+            <Spinner />
+          ) : channels.length === 0 ? (
+            // No channels yet: the platforms are the page.
+            <section aria-labelledby="add-h">
+              <h2 id="add-h" className="font-medium">
+                {t("channels.empty.title")}
+              </h2>
+              <p className="mt-0.5 mb-4 text-muted">{t("channels.addDescription")}</p>
+              {providers ? <PlatformList providers={providers} /> : <Spinner />}
+            </section>
+          ) : (
+            <section aria-label={t("channels.connectedHeading")} className="-mx-3 flex flex-col gap-4">
+              {byGroup(channels, customers).map((g) => (
+                <div key={g.id ?? "none"}>
+                  {g.name && <h3 className="mb-1 px-3 text-[12px] font-medium text-muted">{g.name}</h3>}
+                  <ul aria-label={g.name ?? undefined}>
+                    {g.channels.map((c) => (
+                      <ChannelRow key={c.id} channel={c} />
+                    ))}
+                  </ul>
+                </div>
+              ))}
+            </section>
+          )}
 
           <GroupsSection />
-
-          <section aria-labelledby="add-h">
-            <h2 id="add-h" className="mb-1 font-medium">
-              {t("channels.addHeading")}
-            </h2>
-            <p className="mb-3 text-muted">{t("channels.addDescription")}</p>
-            {providers ? <PlatformList providers={providers} /> : <Spinner />}
-          </section>
         </div>
       </div>
     </div>
   );
 }
+
+/** The header's Add channel button: the platforms in a menu, searchable, by how long they take. */
+function AddChannelMenu({ providers }: { providers: ProviderInfo[] }) {
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const close = () => {
+    setOpen(false);
+    setQuery("");
+  };
+  const ref = useDismiss(open, close);
+  const listId = useId();
+  const q = query.trim().toLowerCase();
+  const shown = listed(providers).filter((p) => !q || p.name.toLowerCase().includes(q));
+  // Sections by effort, in the order the platforms come.
+  const sections: { label: string; items: ProviderInfo[] }[] = [];
+  for (const p of shown) {
+    const label = effortOf(p);
+    const s = sections.find((x) => x.label === label);
+    if (s) s.items.push(p);
+    else sections.push({ label, items: [p] });
+  }
+  const go = (p: ProviderInfo) => {
+    close();
+    navigate({ name: "channel-setup", provider: p.id });
+  };
+
+  return (
+    <div ref={ref} className="relative">
+      <Button variant="primary" aria-haspopup="dialog" aria-expanded={open} onClick={() => (open ? close() : setOpen(true))}>
+        <Plus size={15} aria-hidden />
+        {t("channels.addChannel")}
+      </Button>
+      {open && (
+        <div role="dialog" aria-label={t("channels.addHeading")} className="anim-pop absolute end-0 z-30 mt-1.5 w-[320px] rounded-[12px] bg-elevated p-1.5 shadow-menu">
+          <input
+            autoFocus
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && shown[0]) go(shown[0]);
+            }}
+            placeholder={t("channels.searchPlatforms")}
+            aria-label={t("channels.searchPlatforms")}
+            aria-controls={listId}
+            className="mb-1 h-8 w-full rounded-[8px] border border-line-strong bg-surface px-2.5 outline-none focus:border-accent focus:shadow-[0_0_0_3px_var(--color-accent-tint)]"
+          />
+          <div id={listId} className="scroll-quiet max-h-[min(420px,60vh)] overflow-y-auto">
+            {sections.length === 0 && <p className="px-2.5 py-2 text-muted">{t("channels.noPlatformMatch")}</p>}
+            {sections.map((s) => (
+              <div key={s.label} role="group" aria-label={s.label}>
+                <p className="px-2.5 pt-2 pb-1 text-[11px] font-medium text-faint">{s.label}</p>
+                {s.items.map((p) => (
+                  <a
+                    key={p.id}
+                    href={routeHref({ name: "channel-setup", provider: p.id })}
+                    onClick={close}
+                    className="flex h-9 items-center gap-2.5 rounded-[8px] px-2.5 hover:bg-hover focus:bg-hover focus:outline-none"
+                  >
+                    <PlatformMark provider={p.id} size={18} />
+                    <span className="flex-1">{p.name}</span>
+                    <ChevronRight size={14} className="text-faint rtl:-scale-x-100" aria-hidden />
+                  </a>
+                ))}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+const effortOf = (p: ProviderInfo) => platformMeta(p.id).effort || (p.authKind === "fields" ? t("platform.effort.twoMinutes") : t("platform.effort.developerApp"));
 
 function ChannelRow({ channel }: { channel: Channel }) {
   const { provider, reloadChannels, postsChanged } = useStore();
@@ -82,7 +149,6 @@ function ChannelRow({ channel }: { channel: Channel }) {
       : t("channels.removeNote.notTold", { platform });
 
   const remove = async () => {
-    if (!confirm) return setConfirm(true);
     setBusy("remove");
     try {
       const r = await api.removeChannel(channel.id);
@@ -121,65 +187,61 @@ function ChannelRow({ channel }: { channel: Channel }) {
     }
   };
 
+  const status = channel.needsReconnect
+    ? { label: t("channels.row.needsReconnecting"), dot: "bg-st-review", text: "text-st-review" }
+    : channel.disabled
+      ? { label: t("channels.row.turnedOff"), dot: "bg-st-draft", text: "text-muted" }
+      : { label: t("channels.row.connected"), dot: "bg-st-published", text: "text-muted" };
+
   return (
-    <li className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3">
-      <span className={channel.disabled ? "opacity-50 grayscale" : ""}>
-        <Avatar channel={channel} size={32} />
-      </span>
-      <div className="min-w-0 flex-1">
-        <p className="truncate font-medium">
-          {channel.name}
-          {channel.customName && <span className="font-normal text-muted"> · {t("channels.row.platformNameOn", { name: channel.platformName ?? "", platform })}</span>}
+    <li className="flex flex-wrap items-center gap-x-3 rounded-[8px] px-3 hover:bg-subtle">
+      <div className="flex min-h-12 min-w-0 flex-1 items-center gap-3 py-2">
+        <span className={channel.disabled ? "opacity-50 grayscale" : ""}>
+          <Avatar channel={channel} size={30} />
+        </span>
+        <p className="min-w-0 flex-1 truncate">
+          <span className="font-medium">{channel.name}</span>
+          <span className="text-muted">
+            {" · "}
+            {channel.customName ? t("channels.row.platformNameOn", { name: channel.platformName ?? "", platform }) : platform}
+            {channel.username && ` · ${channel.username}`}
+          </span>
         </p>
-        <p className="truncate text-muted">
-          {info?.name ?? channel.provider}
-          {channel.username && ` · ${channel.username}`} · {t("channels.row.added", { date: formatDate(new Date(channel.createdAt), "d MMM yyyy") })}
-        </p>
-        <p className="truncate text-[12px] text-faint">
+        <span className="hidden w-[180px] shrink-0 truncate text-[12px] text-faint @3xl:block" title={t("channels.row.added", { date: formatDate(new Date(channel.createdAt), "d MMM yyyy") })}>
           {channel.timeSlots.length ? t("channels.row.timeSlots", { slots: channel.timeSlots.map(api.formatSlot).join(", ") }) : t("channels.row.noTimeSlots")}
-        </p>
-        {error && <p className="text-st-failed">{error}</p>}
+        </span>
+        <span className={`flex w-[150px] shrink-0 items-center gap-1.5 text-[12px] ${status.text}`}>
+          <span className={`h-[7px] w-[7px] rounded-full ${status.dot}`} aria-hidden />
+          {status.label}
+        </span>
+        <div className="flex w-[124px] shrink-0 items-center justify-end gap-1">
+          {busy === "toggle" && <Loader2 size={14} className="animate-spin text-muted" aria-label={t("common.loading")} />}
+          {channel.needsReconnect && (
+            <Button size="sm" variant="primary" onClick={() => navigate({ name: "channel-setup", provider: channel.provider, reconnect: channel.id })}>
+              {t("channels.row.reconnect")}
+            </Button>
+          )}
+          <ChannelMenu
+            channel={channel}
+            extra={[
+              { label: channel.disabled ? t("channels.row.turnOn") : t("channels.row.turnOff"), onSelect: () => void toggle() },
+              { label: t("common.remove"), danger: true, onSelect: () => setConfirm(true) },
+            ]}
+          />
+        </div>
       </div>
-      {channel.needsReconnect ? (
-        <span className="flex items-center gap-1.5 text-[12px] text-st-review">
-          <span className="h-[7px] w-[7px] rounded-full bg-st-review" aria-hidden />
-          {t("channels.row.needsReconnecting")}
-        </span>
-      ) : channel.disabled ? (
-        <span className="flex items-center gap-1.5 text-[12px] text-muted">
-          <span className="h-[7px] w-[7px] rounded-full bg-st-draft" aria-hidden />
-          {t("channels.row.turnedOff")}
-        </span>
-      ) : (
-        <span className="flex items-center gap-1.5 text-[12px] text-muted">
-          <span className="h-[7px] w-[7px] rounded-full bg-st-published" aria-hidden />
-          {t("channels.row.connected")}
-        </span>
-      )}
-      <div className="flex items-center gap-1">
-        {channel.needsReconnect && (
-          <Button size="sm" variant="primary" onClick={() => navigate({ name: "channel-setup", provider: channel.provider, reconnect: channel.id })}>
-            {t("channels.row.reconnect")}
-          </Button>
-        )}
-        <Button size="sm" variant="ghost" busy={busy === "toggle"} onClick={toggle} title={channel.disabled ? t("channels.row.turnOnHint") : t("channels.row.turnOffHint")}>
-          {channel.disabled ? t("channels.row.turnOn") : t("channels.row.turnOff")}
-        </Button>
-        <Button size="sm" variant={confirm ? "danger" : "ghost"} busy={busy === "remove"} onClick={remove} onBlur={() => setConfirm(false)}>
-          {confirm ? t("channels.row.removeConfirm") : t("common.remove")}
-        </Button>
-        {confirm && (
-          <Button size="sm" variant="ghost" onMouseDown={(e) => e.preventDefault()} onClick={() => setConfirm(false)}>
-            {t("channels.row.keep")}
-          </Button>
-        )}
-        <ChannelMenu channel={channel} />
-      </div>
+      {error && <p className="basis-full pb-2 ps-[42px] text-st-failed">{error}</p>}
       {confirm && (
-        <div className="basis-full ps-11">
-          <p className="rounded-[8px] bg-danger-bg px-3 py-2 text-[12px] text-ink" role="status">
-            {removeNote}
-          </p>
+        <div className="mb-2 flex basis-full flex-wrap items-center gap-3 rounded-[8px] bg-danger-bg px-3 py-2 ms-[42px]" role="alertdialog" aria-label={t("common.remove")}>
+          <p className="min-w-0 flex-1 text-[12px] text-ink">{removeNote}</p>
+          <div className="flex items-center gap-1">
+            <Button size="sm" variant="ghost" onClick={() => setConfirm(false)}>
+              {t("channels.row.keep")}
+            </Button>
+            <Button size="sm" variant="danger" busy={busy === "remove"} onClick={remove} autoFocus>
+              {t("channels.row.removeConfirm")}
+            </Button>
+          </div>
         </div>
       )}
     </li>
@@ -233,6 +295,10 @@ export function PlatformList({ providers }: { providers: ProviderInfo[] }) {
 
 // ---------------------------------------------------------------- guided setup
 
+/** Setup screens on the page grid: the steps on 7 columns, the form on 5; stacked when narrow. */
+const SPLIT_MAIN = "col-span-12 min-w-0 @4xl:col-span-7";
+const SPLIT_SIDE = "col-span-12 self-start @4xl:col-span-5";
+
 /** `options`: sign-in choices to turn on at the start (from the Analytics screen's Reconnect button). */
 export function ChannelSetup({ providerId, reconnect, options }: { providerId: string; reconnect?: string; options?: string[] }) {
   const { provider, providers, channel, channels } = useStore();
@@ -268,7 +334,7 @@ export function ChannelSetup({ providerId, reconnect, options }: { providerId: s
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <header className="flex h-12 shrink-0 items-center gap-2 border-b border-line px-5">
+      <header className="flex h-12 shrink-0 items-center gap-2 border-b border-line px-page">
         <nav aria-label={t("channels.breadcrumb")} className="flex items-center gap-2 text-[15px]">
           <a href={routeHref({ name: "channels" })} className="text-muted hover:text-ink">
             {t("channels.title")}
@@ -281,6 +347,7 @@ export function ChannelSetup({ providerId, reconnect, options }: { providerId: s
         </nav>
       </header>
       <div className="scroll-quiet @container min-h-0 flex-1 overflow-y-auto">
+        <div className="page flex flex-col gap-section">
         {methods.length > 1 && !reconnecting && chosen && <MethodChoice name={info.name} methods={methods} chosen={chosen.id} onChoose={setMethodId} />}
         {chosen &&
           (chosen.serverSignIn ? (
@@ -290,6 +357,7 @@ export function ChannelSetup({ providerId, reconnect, options }: { providerId: s
           ) : (
             <FieldsSetup key={chosen.id} info={chosen} reconnecting={reconnecting} />
           ))}
+        </div>
       </div>
     </div>
   );
@@ -328,7 +396,7 @@ function MethodChoice({ name, methods, chosen, onChoose }: { name: string; metho
   // Two ways: the chosen one, and a link to the other. More: a list to pick from.
   if (methods.length > 2)
     return (
-      <div className="mx-auto max-w-[980px] px-6 pt-8">
+      <div>
         <h2 className="mb-2 font-medium">{t("channels.setup.howToConnect", { platform: name })}</h2>
         <div role="radiogroup" aria-label={t("channels.setup.howToConnect", { platform: name })} className="flex flex-col gap-2">
           {methods.map((m) => (
@@ -354,7 +422,7 @@ function MethodChoice({ name, methods, chosen, onChoose }: { name: string; metho
     );
   const other = current.id === first.id ? methods[1] : first;
   return (
-    <div className="mx-auto max-w-[980px] px-6 pt-8">
+    <div>
       <h2 className="mb-2 font-medium">{t("channels.setup.howToConnect", { platform: name })}</h2>
       <div className="rounded-[8px] border border-line px-4 py-3.5">
         <p className="font-medium">{current.connectionMethod?.label ?? current.name}</p>
@@ -377,8 +445,7 @@ function MethodChoice({ name, methods, chosen, onChoose }: { name: string; metho
 const initialValues = (info: ProviderInfo) => Object.fromEntries(info.fields.filter((f) => f.defaultValue).map((f) => [f.key, f.defaultValue as string]));
 const isRequired = (f: ProviderInfo["fields"][number]) => f.required !== false;
 
-/** `embedded`: inside another setup screen (Mastodon's Advanced section), without the page margins. */
-function FieldsSetup({ info, reconnecting, embedded }: { info: ProviderInfo; reconnecting?: Channel; embedded?: boolean }) {
+function FieldsSetup({ info, reconnecting }: { info: ProviderInfo; reconnecting?: Channel }) {
   const { reloadChannels } = useStore();
   const toast = useToast();
   const stepsH = useId();
@@ -411,8 +478,8 @@ function FieldsSetup({ info, reconnecting, embedded }: { info: ProviderInfo; rec
   };
 
   return (
-    <div className={`grid grid-cols-1 gap-8 @4xl:grid-cols-[minmax(0,1fr)_400px] @4xl:gap-10 ${embedded ? "" : "mx-auto max-w-[980px] px-6 py-8"}`}>
-      <section aria-labelledby={stepsH}>
+    <div className="grid-12 gap-y-8">
+      <section aria-labelledby={stepsH} className={SPLIT_MAIN}>
         <h2 id={stepsH} className="font-medium">
           {t("channels.setup.howToGetKeys")}
         </h2>
@@ -428,7 +495,7 @@ function FieldsSetup({ info, reconnecting, embedded }: { info: ProviderInfo; rec
         />
       </section>
 
-      <section aria-labelledby={fieldsH} className="self-start">
+      <section aria-labelledby={fieldsH} className={SPLIT_SIDE}>
         <div className="rounded-[8px] border border-line">
           {connected ? (
             <Connected info={info} channels={[connected]} reconnected={!!reconnecting} />
@@ -577,9 +644,9 @@ function ServerSignInSetup({ info, reconnecting }: { info: ProviderInfo; reconne
   const steps = [t("channels.server.step.address"), t("channels.server.step.register", { platform: info.name }), t("channels.server.step.signIn"), t("channels.server.step.back")];
 
   return (
-    <div className="mx-auto flex max-w-[980px] flex-col gap-6 px-6 py-8">
-      <div className="grid grid-cols-1 gap-8 @4xl:grid-cols-[minmax(0,1fr)_400px] @4xl:gap-10">
-        <section aria-labelledby={stepsH}>
+    <div className="flex flex-col gap-section">
+      <div className="grid-12 gap-y-8">
+        <section aria-labelledby={stepsH} className={SPLIT_MAIN}>
           <h2 id={stepsH} className="font-medium">
             {reconnecting ? t("channels.setup.signInAgain", { platform: info.name }) : t("channels.server.howTitle")}
           </h2>
@@ -607,7 +674,7 @@ function ServerSignInSetup({ info, reconnecting }: { info: ProviderInfo; reconne
           <p className="mt-3 text-[12px] text-muted">{t("channels.server.permissionsNote", { platform: info.name })}</p>
         </section>
 
-        <section aria-labelledby={signinH} className="self-start">
+        <section aria-labelledby={signinH} className={SPLIT_SIDE}>
           <div className="rounded-[8px] border border-line">
             {stage.name === "done" ? (
               <Connected info={info} channels={stage.channels} reconnected={!!reconnecting} />
@@ -680,7 +747,7 @@ function ServerSignInSetup({ info, reconnecting }: { info: ProviderInfo; reconne
         </button>
         {advanced && (
           <div id="server-token" className="border-t border-line px-4 py-5">
-            <FieldsSetup info={info} reconnecting={reconnecting} embedded />
+            <FieldsSetup info={info} reconnecting={reconnecting} />
           </div>
         )}
       </section>
@@ -719,47 +786,31 @@ type Stage =
 function OAuthSetup({ info, reconnecting, options }: { info: ProviderInfo; reconnecting?: Channel; options?: string[] }) {
   const meta = platformMeta(info.id);
   const guide = guideFor(info.id);
-  // Facebook, Instagram, TikTok: "Connect with Posta" first, own keys under Advanced.
-  const advanced = !!meta.ownKeysAdvanced;
-  const [open, setOpen] = useState(!advanced || !!reconnecting);
 
   return (
-    <div className="mx-auto flex max-w-[980px] flex-col gap-6 px-6 py-8">
-      {advanced ? <ConnectWithPosta info={info} /> : !reconnecting && <ConnectPaths info={info} />}
-
-      {/* The limits come before any setup step. */}
-      {guide && <GuideLimits guide={guide} />}
-
-      {advanced ? (
-        <section className="rounded-[8px] border border-line">
-          <button
-            type="button"
-            aria-expanded={open}
-            aria-controls="own-keys"
-            onClick={() => setOpen((o) => !o)}
-            className="flex w-full items-start gap-3 rounded-[8px] px-4 py-3.5 text-start hover:bg-subtle"
-          >
-            <KeyRound size={15} className="mt-0.5 shrink-0 text-muted" aria-hidden />
-            <span className="flex-1">
-              <span className="flex items-center gap-2 font-medium">
-                {t("channels.setup.advancedOwnApp")}
-                <span className="rounded-full bg-hover px-1.5 py-px text-[11px] font-medium text-muted">{t("channels.setup.free")}</span>
-              </span>
-              <span className="mt-0.5 block text-muted">
-                {meta.portal ? t("channels.setup.advancedNoteAt", { portal: meta.portal.label }) : t("channels.setup.advancedNote")}
-              </span>
-            </span>
-            <ChevronDown size={16} className={`mt-0.5 shrink-0 text-muted transition-transform ${open ? "rotate-180" : ""}`} aria-hidden />
-          </button>
-          {open && (
-            <div id="own-keys" className="border-t border-line px-4 py-5">
-              <OwnKeys info={info} guide={guide} reconnecting={reconnecting} initialOptions={options} />
+    <div className="flex flex-col gap-section">
+      {!reconnecting && (
+        <div className="flex flex-col gap-5">
+          <ComingLater info={info} />
+          <div className="flex flex-wrap items-end gap-x-6 gap-y-3">
+            <div className="min-w-0 flex-1">
+              <h2 className="text-[20px] leading-[28px] font-semibold tracking-[-0.01em]">{t("channels.setup.ownAppTitle", { company: keysGoTo(info) })}</h2>
+              <p className="mt-0.5 text-muted">{meta.portal ? t("channels.setup.ownAppNoteAt", { portal: meta.portal.label }) : t("channels.setup.ownAppNote")}</p>
             </div>
-          )}
-        </section>
-      ) : (
-        <OwnKeys info={info} guide={guide} reconnecting={reconnecting} initialOptions={options} />
+            {meta.portal && (
+              <a href={meta.portal.url} target="_blank" rel="noreferrer" className="inline-flex h-8 items-center gap-1.5 rounded-full bg-elevated px-3.5 font-medium shadow-control hover:bg-subtle">
+                {t("channels.setup.openPortal", { portal: meta.portal.label })}
+                <ExternalLink size={13} aria-hidden />
+              </a>
+            )}
+          </div>
+        </div>
       )}
+
+      {/* The limits come before any setup step; the line above already says what Connect with Posta will do. */}
+      {guide && <GuideLimits guide={guide} skip={(l) => l.includes("Connect with Posta")} />}
+
+      <OwnKeys info={info} guide={guide} reconnecting={reconnecting} initialOptions={options} />
     </div>
   );
 }
@@ -1003,9 +1054,10 @@ function OwnKeys({
 
   // Side by side when there is room; in a narrow window the sign-in box comes after the steps.
   return (
-    <div className="grid grid-cols-1 gap-8 @4xl:grid-cols-[minmax(0,1fr)_400px] @4xl:gap-10">
-      <section aria-labelledby="steps-h" className="min-w-0 [overflow-wrap:anywhere]">
-        <h2 id="steps-h" className="font-medium">
+    <div className="grid-12 gap-y-8">
+      <section aria-labelledby="steps-h" className={`${SPLIT_MAIN} [overflow-wrap:anywhere]`}>
+        {/* The page's own heading names this path; the steps keep a heading for screen readers. */}
+        <h2 id="steps-h" className={reconnecting ? "font-medium" : "sr-only"}>
           {reconnecting ? t("channels.setup.signInAgain", { platform: info.name }) : t("channels.setup.setUpOwnApp")}
         </h2>
         {reconnecting && <p className="mt-1 text-muted">{t("channels.setup.askedToSignIn", { platform: info.name })}</p>}
@@ -1031,7 +1083,7 @@ function OwnKeys({
         )}
       </section>
 
-      <section aria-labelledby="signin-h" className="self-start">
+      <section aria-labelledby="signin-h" className={SPLIT_SIDE}>
         <div className="rounded-[8px] border border-line">
           {stage.name === "done" ? (
             <Connected info={info} channels={stage.channels} reconnected={!!reconnecting} declined={declined} />
@@ -1329,61 +1381,14 @@ function PlatformGlyphOnDark({ provider }: { provider: string }) {
   );
 }
 
-/** X and LinkedIn: "Use my own keys (free)" next to "Connect with Posta (paid, coming soon)". */
-function ConnectPaths({ info }: { info: ProviderInfo }) {
-  const meta = platformMeta(info.id);
+/** One line on the one-click way that is coming, before the own-app setup that works today. */
+function ComingLater({ info }: { info: ProviderInfo }) {
   return (
-    <fieldset>
-      <legend className="sr-only">{t("channels.setup.howToConnect", { platform: info.name })}</legend>
-      <div className="grid grid-cols-2 gap-3">
-        <label className="flex cursor-default items-start gap-3 rounded-[8px] border border-ink bg-surface px-4 py-3.5">
-          <input type="radio" name="connect-path" defaultChecked className="mt-1 accent-ink" />
-          <span>
-            <span className="flex items-center gap-2 font-medium">
-              <KeyRound size={14} aria-hidden />
-              {t("channels.setup.useOwnKeys")}
-              <span className="rounded-full bg-hover px-1.5 py-px text-[11px] font-medium text-muted">{t("channels.setup.free")}</span>
-            </span>
-            <span className="mt-0.5 block text-muted">{meta.portal ? t("channels.setup.ownAppNoteAt", { portal: meta.portal.label }) : t("channels.setup.ownAppNote")}</span>
-          </span>
-        </label>
-        <label className="flex items-start gap-3 rounded-[8px] border border-line bg-side px-4 py-3.5 text-muted" aria-disabled="true">
-          <input type="radio" name="connect-path" disabled className="mt-1" aria-describedby="paid-why" />
-          <span>
-            <span className="flex items-center gap-2 font-medium">
-              {t("channels.setup.connectWithPosta")}
-              <span className="rounded-full border border-line-strong px-1.5 py-px text-[11px] font-medium">{t("channels.setup.paidComingSoon")}</span>
-            </span>
-            <span id="paid-why" className="mt-0.5 block">
-              {t("channels.setup.oneClickNote")}
-            </span>
-          </span>
-        </label>
-      </div>
-    </fieldset>
-  );
-}
-
-/** Facebook, Instagram, TikTok: the one-click path is the main option, though not available yet. */
-function ConnectWithPosta({ info }: { info: ProviderInfo }) {
-  return (
-    <section aria-labelledby="posta-connect-h" className="flex items-start gap-4 rounded-[8px] border border-ink bg-surface px-5 py-4">
-      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[8px] border border-line bg-side">
-        <Sparkles size={16} aria-hidden />
-      </span>
-      <div className="min-w-0 flex-1">
-        <h2 id="posta-connect-h" className="flex items-center gap-2 font-medium">
-          {t("channels.setup.connectWithPosta")}
-          <span className="rounded-full border border-line-strong px-1.5 py-px text-[11px] font-medium text-muted">{t("channels.setup.paidComingSoon")}</span>
-        </h2>
-        <p className="mt-0.5 text-muted">
-          {t("channels.setup.connectWithPostaNote", { reviewer: META.includes(info.id) ? "Meta" : info.name })}
-        </p>
-      </div>
-      <Button variant="primary" disabled title={t("channels.setup.notAvailableYet")}>
-        {t("channels.setup.connectWithPosta")}
-      </Button>
-    </section>
+    <p className="flex items-center gap-2.5 rounded-[10px] bg-side px-3.5 py-2.5 text-ink-soft">
+      <Sparkles size={15} className="shrink-0 text-muted" aria-hidden />
+      <span className="min-w-0 flex-1">{t("channels.setup.comingLater", { reviewer: keysGoTo(info) })}</span>
+      <span className="shrink-0 rounded-full border border-line-strong px-2 py-px text-[11px] font-medium text-muted">{t("channels.setup.comingSoon")}</span>
+    </p>
   );
 }
 

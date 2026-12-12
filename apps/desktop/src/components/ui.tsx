@@ -472,11 +472,15 @@ export function Segmented<T extends string>({
   );
 }
 
-export function PageHeader({ title, description, children }: { title: string; description?: ReactNode; children?: ReactNode }) {
+/** `count`: how many of the page's things there are, after the title. */
+export function PageHeader({ title, count, description, children }: { title: string; count?: number; description?: ReactNode; children?: ReactNode }) {
   return (
-    <header className="flex min-h-12 shrink-0 items-center gap-4 border-b border-line px-5">
+    <header className="flex min-h-12 shrink-0 items-center gap-4 border-b border-line px-page">
       <div className="flex-1 py-2.5">
-        <h1 className="text-[14px] font-medium">{title}</h1>
+        <h1 className="text-[14px] font-medium">
+          {title}
+          {count !== undefined && <span className="ms-1.5 font-normal text-faint tabular-nums">{count}</span>}
+        </h1>
         {description && <p className="text-muted">{description}</p>}
       </div>
       {children}

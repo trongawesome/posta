@@ -408,6 +408,8 @@ pub async fn redirect(q: &HashMap<String, String>, params: &[(&str, &str)]) -> u
 #[derive(Default)]
 pub struct FakeHost {
     pub uploads: Mutex<Vec<(String, String, usize)>>,
+    /// The bytes of each upload, in the same order as `uploads`.
+    pub bodies: Mutex<Vec<Vec<u8>>>,
     pub deletes: Mutex<Vec<String>>,
 }
 
@@ -423,6 +425,7 @@ impl MediaHost for FakeHost {
             .lock()
             .unwrap()
             .push((key.into(), content_type.into(), bytes.len()));
+        self.bodies.lock().unwrap().push(bytes);
         Ok(format!("https://fake.host/{key}"))
     }
     async fn delete(&self, key: &str) -> Result<(), ProviderError> {

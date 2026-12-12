@@ -23,6 +23,7 @@ You will create a developer app: a registration that lets Posta post for you. It
 
 - A Facebook account.
 - A Facebook Page on which you can create content.
+- A storage bucket connected in Posta, if you will post video stories. See [storage-bucket.md](storage-bucket.md).
 - Posta open on the Facebook setup screen, so you can copy the values it shows you.
 
 ## Values Posta shows you

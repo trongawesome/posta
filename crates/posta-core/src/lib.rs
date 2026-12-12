@@ -806,6 +806,14 @@ impl Posta {
     pub async fn predict_send_from(&self, new: &NewPost) -> Result<HashMap<String, SendFrom>> {
         let now = self.now();
         let mut out = HashMap::new();
+        // With a relay set up and on, a post far enough ahead goes to it at
+        // the next sync if its plan compiles.
+        let relay_ahead = new.mode == PostMode::Schedule
+            && new.publish_at.is_some_and(|at| {
+                at > now + chrono::Duration::minutes(crate::relay::sync::HAND_MIN_LEAD_MINUTES)
+            })
+            && self.relay_endpoint().is_some()
+            && self.relay_auto().await.unwrap_or(false);
         for cid in &new.channel_ids {
             let ch = self.get_channel(cid).await?;
             let p = self.provider(&ch.provider)?;
@@ -822,6 +830,18 @@ impl Posta {
                 !new.thread.is_empty(),
                 now,
             );
+            // The relay only if it can send this post as it is (each
+            // platform's plan says what it can).
+            let from = match new.publish_at {
+                Some(at)
+                    if from == SendFrom::ThisComputer
+                        && relay_ahead
+                        && self.relay_would_take(new, cid, at).await =>
+                {
+                    SendFrom::Relay
+                }
+                _ => from,
+            };
             out.insert(cid.clone(), from);
         }
         Ok(out)

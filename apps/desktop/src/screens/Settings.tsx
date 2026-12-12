@@ -25,20 +25,22 @@ export function Settings({ tab }: { tab: Tab }) {
     <div className="flex min-h-0 flex-1 flex-col">
       <PageHeader title={t("settings.title")} description={scope} />
       <div className="flex min-h-0 flex-1">
-        <nav aria-label={t("settings.sectionsLabel")} className="w-[180px] shrink-0 border-e border-line px-2 py-4">
+        <nav aria-label={t("settings.sectionsLabel")} className="w-[180px] shrink-0 border-e border-line px-3 py-page">
           {TABS.map((id) => (
             <a
               key={id}
               href={routeHref({ name: "settings", tab: id })}
               aria-current={tab === id ? "page" : undefined}
-              className={`flex min-h-8 items-center rounded-[8px] px-2.5 py-1.5 leading-[1.3] ${tab === id ? "bg-hover font-medium" : "text-ink-soft hover:bg-hover"}`}
+              className={`flex min-h-8 items-center rounded-[8px] px-3 py-1.5 leading-[1.3] ${tab === id ? "bg-hover font-medium" : "text-ink-soft hover:bg-hover"}`}
             >
               {tabLabel(id)}
             </a>
           ))}
         </nav>
-        <div className="scroll-quiet min-h-0 flex-1 overflow-y-auto">
-          <div className="max-w-[640px] px-10 py-8">
+        {/* Forms take 8 of the page's 12 columns, from the start edge. */}
+        <div className="scroll-quiet @container min-h-0 flex-1 overflow-y-auto">
+          <div className="page grid-12">
+          <div className="col-span-12 @3xl:col-span-8">
             {tab === "general" && <General />}
             {tab === "recurring" && <RecurringPosts />}
             {tab === "library" && <Library />}
@@ -52,6 +54,7 @@ export function Settings({ tab }: { tab: Tab }) {
             {tab === "notifications" && <NotificationSettings />}
             {tab === "workspaces" && <WorkspaceSettings />}
             {tab === "about" && <About />}
+          </div>
           </div>
         </div>
       </div>

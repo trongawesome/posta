@@ -13,17 +13,42 @@ import { t } from "../i18n";
 
 export interface GuideStep {
   title: string;
+  /** The part of the setup the step belongs to ("Create the app"); steps of one part come together. */
+  part?: string;
+  /**
+   * Something Posta can see for itself, shown under the step so the person
+   * needn't go and look: "bucket" (a storage bucket is connected),
+   * "bucket_domain" (its public address is on the person's own domain),
+   * "bucket_domain_done" (the same, only ticking the step off, for a step
+   * before the one that says it),
+   * "bucket_domain_copy" (that domain, ready to copy).
+   */
+  check?: "bucket" | "bucket_domain" | "bucket_domain_done" | "bucket_domain_copy";
   body: string;
   link: string | null;
   /** Shown only when this sign-in choice (`OAuthInfo.optionalScopes` key) is turned on. */
   option?: string;
 }
 
+export type GuideCheck = NonNullable<GuideStep["check"]>;
+
+/** A need Posta can check, such as a storage bucket. */
+export interface GuideNeed {
+  text: string;
+  check: GuideCheck;
+}
+
+/** A "before" item's text, whether or not it carries a check. */
+export const needText = (n: string | GuideNeed): string => (typeof n === "string" ? n : n.text);
+
 export interface Guide {
   /** What you can and can't do with your own app. Shown before any step. */
   limits: string[];
-  /** The first item says what you are about to make; the rest are what you need. */
-  before: string[];
+  /**
+   * The first item says what you are about to make; the rest are what you
+   * need. A need Posta can see for itself carries a check, shown under it.
+   */
+  before: (string | GuideNeed)[];
   steps: GuideStep[];
   /** Per form field (by the core's field key): the platform's own label and help. */
   fields: { key: string; platformLabel: string; help: string }[];

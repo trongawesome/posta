@@ -17,8 +17,10 @@
 //! [`RELAY_MAX_VIDEO`] (`relay_plan`): init, one PUT of the whole file (up
 //! to [`RELAY_SINGLE_PUT`]) or one PUT per chunk, streamed from the R2
 //! bucket to the `upload_url`, then the status polled
-//! over runs, under the lease because the refresh token rotates. Photos
-//! stay on the computer: TikTok pulls them only from a verified domain.
+//! over runs, under the lease because the refresh token rotates. Photo
+//! posts go too when the storage bucket has a public address on the
+//! person's own domain, verified with TikTok (`relay_photo_plan`); without
+//! one they stay on the computer.
 //!
 //! Endpoints and field names were checked on 2026-12-10 against
 //! developers.tiktok.com: login-kit-desktop, oauth-get-a-user-access-token,
@@ -55,7 +57,8 @@ pub const MAX_LENGTH: usize = 2000;
 pub const MAX_TOKEN_SECONDS: i64 = 7200;
 /// TikTok photo posts: at most 35 images (photo-post reference).
 pub const MAX_PHOTOS: usize = 35;
-/// Postiz `checkValidity`: at most 1080 px on the shorter side.
+/// Postiz `checkValidity`: at most 1080 px on the shorter side. Posta scales
+/// a larger photo down to this instead of refusing it.
 pub const MAX_PHOTO_SHORT_SIDE: u32 = 1080;
 /// Postiz `TIKTOK_MAX_SINGLE_CHUNK`: up to 64 MB goes in one request.
 pub const MAX_SINGLE_CHUNK: u64 = 64 * 1024 * 1024;
@@ -192,7 +195,7 @@ impl TikTok {
             // Worded by what to look for: TikTok's portal changes its
             // layout (docs/guides/tiktok.md marks the unverified labels).
             steps: vec![
-                "On developers.tiktok.com, open Manage apps and choose the app you use with Posta.".into(),
+                "Open developers.tiktok.com/apps (not the profile menu) and choose the app you use with Posta. A sandbox app is under the Sandbox toggle.".into(),
                 "Find the app's list of scopes (next to Login Kit and Content Posting API).".into(),
                 "Add user.info.stats and video.list. If video.list is not offered, add the product that lists it (Display API) first.".into(),
                 "Click Apply changes (or Save) so TikTok keeps them.".into(),
@@ -288,9 +291,170 @@ impl TikTok {
         Ok(v["data"].clone())
     }
 
+    /// The relay's sign-in for TikTok: it holds the channel's lease, since
+    /// every refresh returns a new refresh token.
+    fn relay_lease(
+        &self,
+        input: &crate::relay::plan::RelayInput,
+    ) -> Result<(crate::relay::plan::Auth, std::collections::BTreeMap<String, String>), String> {
+        use crate::relay::plan::*;
+        let app = AppCredentials::from_secrets(input.secrets)
+            .ok_or_else(|| String::from("the stored sign-in has no app credentials"))?;
+        let mut secrets = std::collections::BTreeMap::new();
+        secrets.insert("clientId".into(), app.client_id().to_string());
+        secrets.insert(
+            "clientSecret".into(),
+            app.client_secret().unwrap_or_default().to_string(),
+        );
+        let refresh = Request::new("POST", self.spec().token_url).form(vec![
+            ("client_key".into(), "{{secret.clientId}}".into()),
+            ("client_secret".into(), "{{secret.clientSecret}}".into()),
+            ("grant_type".into(), "refresh_token".into()),
+            ("refresh_token".into(), "{{auth.refreshToken}}".into()),
+        ]);
+        let auth = Auth::Lease {
+            refresh,
+            map: TokenMap {
+                access_token: "/access_token".into(),
+                refresh_token: "/refresh_token".into(),
+                expires_in: "/expires_in".into(),
+            },
+        };
+        Ok((auth, secrets))
+    }
+
+    /// A photo post with the computer off: the core puts each photo in the
+    /// bucket at hand-over (upright JPEG, at most 1080 px on the shorter
+    /// side), and at the post's time the relay asks TikTok to pull them
+    /// from the bucket's own domain, which the person verified with TikTok
+    /// (an r2.dev address or the relay's own can't be). Then the publish
+    /// status is polled over runs, as for a video. The files stay in the
+    /// bucket until the plan is final, so TikTok can still fetch them.
+    fn relay_photo_plan(
+        &self,
+        input: &crate::relay::plan::RelayInput,
+        post: &crate::relay::plan::RelayPost,
+    ) -> Result<crate::relay::plan::RelayParts, String> {
+        use crate::messages::Msg;
+        use crate::relay::plan::*;
+        if post.media.iter().any(|m| m.mime.starts_with("video/")) {
+            return Err(Msg::TiktokVideoOrPhotos.into());
+        }
+        if post.media.len() > MAX_PHOTOS {
+            return Err(Msg::TiktokTooManyPhotos {
+                max: MAX_PHOTOS,
+                count: post.media.len(),
+            }
+            .into());
+        }
+        input.media_allowed()?;
+        if input.public_media.is_none() {
+            return Err(Msg::RelayTikTokPhotos.into());
+        }
+        let method = posting_method(&post.settings);
+        let info = post_info_of(&post.settings, &post.content, None, true)
+            .map_err(|e| e.to_string())?;
+        let mut parts = RelayParts::default();
+        let urls: Vec<String> = (0..post.media.len())
+            .map(|k| media_public_url(parts.use_media(0, k, MediaConvert::TiktokPhoto)))
+            .collect();
+
+        // Init: creating, sent once; its publish id is kept. TikTok's
+        // refusals keep their explanations.
+        let mut init = Step::new(
+            "init",
+            StepEffect::Publish,
+            Request::new("POST", format!("{}/v2/post/publish/content/init/", self.api))
+                .bearer()
+                .json(json!({
+                    "post_info": info,
+                    "post_mode": if method == DIRECT_POST { "DIRECT_POST" } else { "MEDIA_UPLOAD" },
+                    "media_type": "PHOTO",
+                    "source_info": {
+                        "source": "PULL_FROM_URL",
+                        "photo_cover_index": 0,
+                        "photo_images": urls,
+                    },
+                })),
+        )
+        .extract("publish_id", "/data/publish_id");
+        for code in RELAY_INIT_REFUSALS {
+            let class = match classify(code, 403) {
+                Some(Classified::Disconnect(m)) => Some((ClassAs::Disconnect, m)),
+                Some(Classified::BadBody(m)) => Some((ClassAs::Bad, m)),
+                _ => None,
+            };
+            if let Some((class, message)) = class {
+                init = init.classify(ClassifyRule {
+                    status: None,
+                    contains: Some((*code).into()),
+                    class,
+                    message: Some(message),
+                });
+            }
+        }
+
+        let done = if method == DIRECT_POST {
+            "PUBLISH_COMPLETE"
+        } else {
+            "SEND_TO_USER_INBOX"
+        };
+        let mut poll = poll_runs(
+            Match::any_of("/data/status", &[done]),
+            Some(Match::any_of("/data/status", &["FAILED"])),
+            30,
+        );
+        poll.fail_detail = Some("/data/fail_reason".into());
+        let status = Step::new(
+            "status",
+            StepEffect::Safe,
+            Request::new("POST", format!("{}/v2/post/publish/status/fetch/", self.api))
+                .bearer()
+                .json(json!({ "publish_id": "{{v.publish_id}}" })),
+        )
+        .poll(poll);
+
+        let username = input
+            .secrets
+            .get("username")
+            .and_then(Value::as_str)
+            .filter(|u| !u.is_empty());
+        let url = if method == UPLOAD {
+            "https://www.tiktok.com/messages?lang=en#{{v.publish_id}}".to_string()
+        } else {
+            release_url(username, "", None)
+        };
+        let mut meta = json!({ "publishId": "{{v.publish_id}}", "mode": method, "isPhoto": true });
+        meta[PROVISIONAL] = json!(true);
+        if let Some(u) = username {
+            meta["username"] = json!(u);
+        }
+        let (auth, secrets) = self.relay_lease(input)?;
+        Ok(RelayParts {
+            media: parts.media,
+            auth,
+            segments: vec![Segment {
+                post_id: post.post_id.clone(),
+                delay_minutes: 0,
+                steps: vec![init, status],
+                release: ReleaseTemplate {
+                    id: "{{v.publish_id}}".into(),
+                    url,
+                    meta,
+                    url_fallback: None,
+                },
+            }],
+            secrets,
+            // Polled for up to 30 runs a minute or more apart.
+            wait_minutes: 32,
+        })
+    }
+
     /// Hosts each photo and returns the URLs. PNG is converted to JPEG
     /// first (Postiz `convertToJPEG`, quality 100): TikTok takes JPEG and
-    /// WebP only.
+    /// WebP only. A photo over [`MAX_PHOTO_SHORT_SIDE`] on its shorter
+    /// side is scaled down to it on the way, so a camera photo posts as
+    /// it is instead of being refused.
     async fn photo_urls(
         &self,
         ctx: &ProviderContext,
@@ -298,7 +462,7 @@ impl TikTok {
     ) -> Result<Vec<String>, ProviderError> {
         let mut urls = Vec::new();
         for m in media {
-            let url = if m.mime == "image/png" {
+            let url = if m.mime == "image/png" || too_big(m) {
                 let bytes = ctx.media_bytes(m).await?;
                 let jpeg = to_jpeg(&bytes)?;
                 let tmp: PathBuf = ctx.temp_file("tiktok", "jpg")?;
@@ -557,14 +721,49 @@ fn photo_host_error(e: ProviderError) -> ProviderError {
     }
 }
 
-fn to_jpeg(bytes: &[u8]) -> Result<Vec<u8>, ProviderError> {
-    let img = image::load_from_memory(bytes)
-        .map_err(|e| ProviderError::BadBody(format!("could not read the PNG image: {e}")))?;
+/// The photo's width and height as stored, or read from the file.
+fn photo_dims(m: &MediaFile) -> Option<(u32, u32)> {
+    match (m.width, m.height) {
+        (Some(w), Some(h)) => Some((w, h)),
+        _ => image::image_dimensions(&m.path).ok(),
+    }
+}
+
+/// Over TikTok's limit on the shorter side.
+fn too_big(m: &MediaFile) -> bool {
+    photo_dims(m).is_some_and(|(w, h)| w.min(h) > MAX_PHOTO_SHORT_SIDE)
+}
+
+/// Decodes the photo, turns it upright (re-encoding drops the camera's
+/// orientation tag), scales it so the shorter side is at most
+/// [`MAX_PHOTO_SHORT_SIDE`], and encodes it as JPEG.
+pub(crate) fn to_jpeg(bytes: &[u8]) -> Result<Vec<u8>, ProviderError> {
+    use image::ImageDecoder;
+    let read = |e: image::ImageError| ProviderError::BadBody(format!("could not read the photo: {e}"));
+    let mut decoder = image::ImageReader::new(std::io::Cursor::new(bytes))
+        .with_guessed_format()
+        .map_err(|e| ProviderError::BadBody(format!("could not read the photo: {e}")))?
+        .into_decoder()
+        .map_err(read)?;
+    let orientation = decoder.orientation().ok();
+    let mut img = image::DynamicImage::from_decoder(decoder).map_err(read)?;
+    if let Some(o) = orientation {
+        img.apply_orientation(o);
+    }
+    let (w, h) = (img.width(), img.height());
+    let short = w.min(h);
+    if short > MAX_PHOTO_SHORT_SIDE {
+        let scale = |side: u32| {
+            ((u64::from(side) * u64::from(MAX_PHOTO_SHORT_SIDE) + u64::from(short) / 2)
+                / u64::from(short)) as u32
+        };
+        img = img.resize_exact(scale(w), scale(h), image::imageops::FilterType::Lanczos3);
+    }
     let rgb = img.to_rgb8();
     let mut out = Vec::new();
     image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 100)
         .encode_image(&rgb)
-        .map_err(|e| ProviderError::BadBody(format!("could not convert the PNG to JPEG: {e}")))?;
+        .map_err(|e| ProviderError::BadBody(format!("could not convert the photo to JPEG: {e}")))?;
     Ok(out)
 }
 
@@ -754,8 +953,7 @@ impl Provider for TikTok {
     /// returned `upload_url` (an `upload` step; above 64,000,000 bytes one
     /// PUT per chunk, version 4), then the publish status
     /// polled over runs. TikTok rotates refresh tokens, so the relay holds
-    /// the channel's lease, as for X. Photo posts stay here: TikTok takes
-    /// photos only by `PULL_FROM_URL`.
+    /// the channel's lease, as for X. Photo posts: `relay_photo_plan`.
     fn relay_plan(
         &self,
         input: &crate::relay::plan::RelayInput,
@@ -769,7 +967,7 @@ impl Provider for TikTok {
             return Err(Msg::TiktokNeedsMedia.into());
         };
         if !video.mime.starts_with("video/") {
-            return Err(Msg::RelayTikTokPhotos.into());
+            return self.relay_photo_plan(input, post);
         }
         if post.media.len() > 1 {
             return Err(Msg::TiktokVideoOrPhotos.into());
@@ -913,30 +1111,10 @@ impl Provider for TikTok {
             meta["username"] = json!(u);
         }
 
-        let app = AppCredentials::from_secrets(input.secrets)
-            .ok_or_else(|| String::from("the stored sign-in has no app credentials"))?;
-        let mut secrets = std::collections::BTreeMap::new();
-        secrets.insert("clientId".into(), app.client_id().to_string());
-        secrets.insert(
-            "clientSecret".into(),
-            app.client_secret().unwrap_or_default().to_string(),
-        );
-        let refresh = Request::new("POST", self.spec().token_url).form(vec![
-            ("client_key".into(), "{{secret.clientId}}".into()),
-            ("client_secret".into(), "{{secret.clientSecret}}".into()),
-            ("grant_type".into(), "refresh_token".into()),
-            ("refresh_token".into(), "{{auth.refreshToken}}".into()),
-        ]);
+        let (auth, secrets) = self.relay_lease(input)?;
         Ok(RelayParts {
             media: parts.media,
-            auth: Auth::Lease {
-                refresh,
-                map: TokenMap {
-                    access_token: "/access_token".into(),
-                    refresh_token: "/refresh_token".into(),
-                    expires_in: "/expires_in".into(),
-                },
-            },
+            auth,
             segments: vec![Segment {
                 post_id: post.post_id.clone(),
                 delay_minutes: 0,
@@ -1053,21 +1231,8 @@ impl Provider for TikTok {
                     }
                     .into());
                 }
-                let dims = match (m.width, m.height) {
-                    (Some(w), Some(h)) => Some((w, h)),
-                    _ => image::image_dimensions(&m.path).ok(),
-                };
-                if let Some((w, h)) = dims
-                    && w.min(h) > MAX_PHOTO_SHORT_SIDE
-                {
-                    return Err(crate::messages::Msg::TiktokPhotoTooBig {
-                        n: i + 1,
-                        width: w,
-                        height: h,
-                        max: MAX_PHOTO_SHORT_SIDE,
-                    }
-                    .into());
-                }
+                // Larger than MAX_PHOTO_SHORT_SIDE is fine: photo_urls
+                // scales it down before TikTok fetches it.
             }
         }
         // Caption length (MAX_LENGTH, UTF-16) is checked by the core.

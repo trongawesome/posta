@@ -679,6 +679,8 @@ export interface ChannelProblem {
   message: string;
   /** `message` as a coded message, when it is still the core's English. */
   coded?: Coded | null;
+  /** Keys of the post settings the problems are about, to point at them. */
+  fields?: string[];
 }
 
 /** One post of a thread as the composer edits it. */

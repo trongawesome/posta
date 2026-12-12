@@ -17,6 +17,7 @@
 //! | `media.<i>.url` | a link to the plan's media `i`, served by the relay and valid for an hour from the run that sends it |
 //! | `media.<i>.size`, `media.<i>.mime` | its size in bytes and its type |
 //! | `media.<i>.lastByte` | its size minus one (a `Content-Range` of the whole file; version 3) |
+//! | `media.<i>.publicUrl` | its address on the bucket's own public domain. The core fills it in at hand-over, once the file's key is known ([`fill_public_urls`]); the relay never sees it |
 //! | `chunk.first`, `chunk.last` | the first and last byte of the chunk being sent (an `upload` step with `chunks`; version 4) |
 //!
 //! In a JSON template a string that is exactly one placeholder becomes the
@@ -432,6 +433,10 @@ pub struct RelayInput<'a> {
     /// Bluesky handles resolved to DIDs at hand-over (lower-case handle ->
     /// DID). A handle that could not be resolved is missing.
     pub handles: BTreeMap<String, String>,
+    /// The bucket's public address when it is on the person's own domain
+    /// (not r2.dev), for `media.<i>.publicUrl`: TikTok pulls photos only
+    /// from a domain verified with it.
+    pub public_media: Option<String>,
 }
 
 impl RelayInput<'_> {
@@ -455,6 +460,9 @@ pub enum MediaConvert {
     /// Made smaller (as JPEG) when over Bluesky's blob limit, as a local
     /// publish does.
     BlueskyShrink,
+    /// Upright JPEG, at most 1080 px on the shorter side (TikTok photos),
+    /// as a local publish does.
+    TiktokPhoto,
 }
 
 /// One file the plan sends: media `item` of post `post`, or the picture
@@ -516,6 +524,34 @@ impl RelayParts {
 /// `{{media.<i>.url}}`.
 pub fn media_url(i: usize) -> String {
     format!("{{{{media.{i}.url}}}}")
+}
+
+/// `{{media.<i>.publicUrl}}`: filled in by the core at hand-over.
+pub fn media_public_url(i: usize) -> String {
+    format!("{{{{media.{i}.publicUrl}}}}")
+}
+
+/// Replaces every `{{media.<i>.publicUrl}}` with the file's address under
+/// `base` (the bucket's public domain), once the plan's keys are set.
+/// `Err` when the plan names one and there is no address to give.
+pub fn fill_public_urls(plan: &mut Plan, base: Option<&str>) -> Result<(), String> {
+    let text = serde_json::to_string(&plan.segments).map_err(|e| e.to_string())?;
+    if !text.contains(".publicUrl}}") {
+        return Ok(());
+    }
+    let base = base
+        .map(|b| b.trim_end_matches('/'))
+        .filter(|b| !b.is_empty())
+        .ok_or_else(|| String::from("the storage bucket has no public address any more"))?;
+    let mut out = text;
+    for (i, m) in plan.media.iter().enumerate() {
+        out = out.replace(&format!("{{{{media.{i}.publicUrl}}}}"), &format!("{base}/{}", m.key));
+    }
+    if out.contains(".publicUrl}}") {
+        return Err("the plan names media it does not carry".into());
+    }
+    plan.segments = serde_json::from_str(&out).map_err(|e| e.to_string())?;
+    Ok(())
 }
 
 /// `{{s<i>.<var>}}`: a value extracted in segment `i`.
@@ -676,7 +712,7 @@ pub fn check(plan: &Plan) -> Result<(), String> {
         if let Some(rest) = name.strip_prefix("media.") {
             let ok = rest.split_once('.').is_some_and(|(i, what)| {
                 i.parse::<usize>().is_ok_and(|i| i < plan.media.len())
-                    && matches!(what, "url" | "size" | "mime" | "lastByte")
+                    && matches!(what, "url" | "publicUrl" | "size" | "mime" | "lastByte")
             });
             if !ok {
                 return Err(format!("the plan names media it does not carry: {name}"));

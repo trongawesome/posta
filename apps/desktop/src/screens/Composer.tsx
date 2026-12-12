@@ -573,6 +573,11 @@ export function Composer({ request, onClose, onOpen }: { request: ComposerReques
                         <PlatformMark provider={c.provider} size={12} className="mt-[3px]" />
                         <span>
                           <span className="font-medium">{c.name}</span> · {coreText(problem.code, problem.message, problem.coded)}
+                          {problem.fields?.[0] && (
+                            <button type="button" onClick={() => goToSetting(c.id, problem.fields![0])} className="ms-1.5 font-medium text-ink underline underline-offset-2">
+                              {t("composer.goToSetting")}
+                            </button>
+                          )}
                         </span>
                       </li>
                     ))}
@@ -866,7 +871,7 @@ export function Composer({ request, onClose, onOpen }: { request: ComposerReques
               {/* Where the post is sent from, on its own line above the buttons so it can be read whole. */}
               {mode !== "draft" && selectedChannels.length > 0 && (
                 <div className="order-first min-w-0 basis-full">
-                  <SendFromLine channels={selectedChannels} existing={existing} predicted={predicted} mode={mode} when={when} />
+                  <SendFromLine channels={selectedChannels} existing={existing} predicted={predicted} mode={mode} when={when} repeating={!!repeat || !!series} />
                 </div>
               )}
               {!readOnly && (
@@ -1197,6 +1202,14 @@ function ReplyEditor({
   );
 }
 
+/** Scrolls to a channel's post setting and puts the cursor in it. */
+function goToSetting(channelId: string, key: string) {
+  const el = document.getElementById(api.settingDomId(channelId, key));
+  if (!el) return;
+  el.scrollIntoView({ behavior: "smooth", block: "center" });
+  el.focus({ preventScroll: true });
+}
+
 /** Per-channel post settings, rendered from the fields the provider supplies. */
 function ChannelSettings({
   channel,
@@ -1268,6 +1281,7 @@ function ChannelSettings({
               onChange={(v) => set(f.key, v)}
               disabled={disabled || lockedOff(f.key)}
               lockedNote={lockedOff(f.key) ? t("composer.settings.lockedNote", { platform: info?.name ?? t("composer.settings.platformFallback") }) : undefined}
+              invalid={!!problem?.fields?.includes(f.key)}
             />
           ))}
           {problem && problem.code !== "media_host_required" && (
@@ -1395,6 +1409,7 @@ function SettingInput({
   onChange,
   disabled,
   lockedNote,
+  invalid,
 }: {
   field: SettingField;
   channelId: string;
@@ -1403,8 +1418,10 @@ function SettingInput({
   disabled?: boolean;
   /** Why the field can't be changed for this account. */
   lockedNote?: string;
+  /** The post's problem is about this field: outline it in red. */
+  invalid?: boolean;
 }) {
-  const id = useId();
+  const id = api.settingDomId(channelId, field.key);
   const tool = useToolOptions(channelId, field.kind === "select" ? field.optionsTool : null);
   const hintText = tool.error ? t("composer.field.choicesFailed", { error: tool.error }) : (lockedNote ?? field.hint);
   const hint = hintText ? (
@@ -1440,7 +1457,7 @@ function SettingInput({
     );
   }
   const text = value === undefined || value === null ? "" : String(value);
-  const inputCls = "w-full max-w-[320px] rounded-[8px] border border-line-strong bg-surface px-2 outline-none focus:border-ink";
+  const inputCls = `w-full max-w-[320px] rounded-[8px] border ${invalid ? "border-st-failed" : "border-line-strong"} bg-surface px-2 outline-none focus:border-ink`;
   let control: ReactNode;
   if (field.kind === "select") {
     const options = field.optionsTool ? (tool.options ?? []) : field.options;
@@ -1452,6 +1469,7 @@ function SettingInput({
         disabled={disabled || loading}
         aria-describedby={describedBy}
         aria-required={field.required || undefined}
+        aria-invalid={invalid || undefined}
         onChange={(e) => onChange(e.target.value || undefined)}
         className={`h-8 ${inputCls} ${field.required && !text ? "text-muted" : ""}`}
       >
@@ -1475,6 +1493,7 @@ function SettingInput({
         disabled={disabled}
         maxLength={field.maxLength ?? undefined}
         aria-describedby={describedBy}
+        aria-invalid={invalid || undefined}
         onChange={(e) => onChange(e.target.value || undefined)}
         rows={3}
         className={`${inputCls} py-1.5`}
@@ -1489,6 +1508,7 @@ function SettingInput({
         disabled={disabled}
         maxLength={field.maxLength ?? undefined}
         aria-describedby={describedBy}
+        aria-invalid={invalid || undefined}
         onChange={(e) => {
           const v = e.target.value;
           if (field.kind === "number") onChange(v === "" || Number.isNaN(Number(v)) ? undefined : Number(v));
@@ -1755,9 +1775,12 @@ function SendFromLine({
   predicted,
   mode,
   when,
+  repeating,
 }: {
   channels: Channel[];
   existing: Post | null;
+  /** A recurring post: its occurrences are sent from this computer, never the relay. */
+  repeating?: boolean;
   /** From the core's predict_send_from; null while it is being asked. */
   predicted: Record<string, SendFrom> | null;
   mode: PostMode;
@@ -1768,7 +1791,8 @@ function SendFromLine({
   const groups = new Map<SendFrom, Channel[]>();
   for (const c of channels) {
     // A post the relay holds stays the relay's whatever the prediction says.
-    const from = existing?.relayState ? "relay" : (predicted?.[c.id] ?? existing?.sendFrom ?? "this_computer");
+    const guess = predicted?.[c.id] ?? existing?.sendFrom ?? "this_computer";
+    const from = existing?.relayState ? "relay" : repeating && guess === "relay" ? "this_computer" : guess;
     groups.set(from, [...(groups.get(from) ?? []), c]);
   }
   const needsComputer = groups.has("this_computer") && mode === "schedule";

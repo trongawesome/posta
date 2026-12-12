@@ -315,7 +315,7 @@ function Conversation({
 
   return (
     <section className="flex min-w-0 flex-1 flex-col">
-      <header className="flex h-12 shrink-0 items-center gap-3 border-b border-line px-5">
+      <header className="flex h-12 shrink-0 items-center gap-3 border-b border-line px-page">
         <h2 className="min-w-0 flex-1 truncate text-[14px] font-medium">{thread?.title || t("assistant.newConversation")}</h2>
         {info?.ready && (
           <a href={routeHref({ name: "settings", tab: "ai" })} className="truncate text-[12px] text-muted hover:text-ink" title={t("assistant.changeAi")}>
@@ -325,7 +325,7 @@ function Conversation({
       </header>
 
       <div ref={scroller} className="scroll-quiet min-h-0 flex-1 overflow-y-auto">
-        <div className="mx-auto flex w-full max-w-[720px] flex-col gap-4 px-6 py-6">
+        <div className="mx-auto flex w-full max-w-[720px] flex-col gap-4 p-page">
           {info && !info.ready && (
             <div className="flex flex-col items-start gap-3 rounded-[12px] bg-subtle p-5 shadow-raised">
               <p className="font-medium">{t("assistant.setupTitle")}</p>
@@ -392,7 +392,7 @@ function Conversation({
         </div>
       </div>
 
-      <div className="shrink-0 px-6 pb-5">
+      <div className="shrink-0 px-page pb-page">
         {attached.length > 0 && (
           <ul aria-label={t("assistant.attached")} className="mx-auto mb-2 flex w-full max-w-[720px] flex-wrap gap-2">
             {attached.map((m) => (
