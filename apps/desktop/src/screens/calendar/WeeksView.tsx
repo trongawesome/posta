@@ -53,7 +53,7 @@ export function WeeksView({
               {rel && <span className="text-[12px] text-faint tabular-nums">{span}</span>}
               <span className="ms-auto text-[12px] text-muted tabular-nums">{countsOf(weekGroups)}</span>
             </div>
-            <div className="grid grid-cols-7 gap-4">
+            <div className="flex gap-4">
               {days.map((d) => (
                 <DayColumn
                   key={d.toISOString()}
@@ -107,7 +107,7 @@ function DayColumn({
   return (
     <div
       {...target.props}
-      className={`flex min-w-0 flex-col rounded-[12px] transition-colors ${target.over ? "bg-drop outline-1 outline-offset-4 outline-st-scheduled outline-dashed" : ""}`}
+      className={`flex min-w-0 flex-1 basis-0 flex-col rounded-[12px] transition-colors ${target.over ? "bg-drop outline-1 outline-offset-4 outline-st-scheduled outline-dashed" : ""}`}
     >
       <DayLabel day={day} onOpen={() => onOpenDay(day)} />
       {groups.length ? (

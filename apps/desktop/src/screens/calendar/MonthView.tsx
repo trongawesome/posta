@@ -43,9 +43,15 @@ export function MonthView({
           </div>
         ))}
       </div>
-      <div className="grid grid-cols-7 gap-x-4 gap-y-6">
-        {days.map((d) => (
-          <MonthDay key={d.toISOString()} day={d} inMonth={isSameMonth(d, month)} groups={onDay(groups, d)} slot={openSlotOn(slots, d)} onCompose={onCompose} onOpenDay={onOpenDay} />
+      {/* One flex row per week, not one grid: WebKit kept a grid's row heights
+          when the window widened, so taller covers ran into the next week. */}
+      <div className="flex flex-col gap-6">
+        {Array.from({ length: days.length / 7 }, (_, w) => days.slice(w * 7, w * 7 + 7)).map((week) => (
+          <div key={week[0].toISOString()} className="flex gap-4">
+            {week.map((d) => (
+              <MonthDay key={d.toISOString()} day={d} inMonth={isSameMonth(d, month)} groups={onDay(groups, d)} slot={openSlotOn(slots, d)} onCompose={onCompose} onOpenDay={onOpenDay} />
+            ))}
+          </div>
         ))}
       </div>
     </div>
@@ -74,7 +80,7 @@ function MonthDay({
   return (
     <div
       {...target.props}
-      className={`group/day flex min-h-[120px] min-w-0 flex-col rounded-[12px] transition-[background-color,opacity] ${inMonth ? "" : "opacity-45 hover:opacity-100"} ${target.over ? "bg-drop outline-1 outline-offset-4 outline-st-scheduled outline-dashed" : ""}`}
+      className={`group/day flex min-h-[120px] min-w-0 flex-1 basis-0 flex-col rounded-[12px] transition-[background-color,opacity] ${inMonth ? "" : "opacity-45 hover:opacity-100"} ${target.over ? "bg-drop outline-1 outline-offset-4 outline-st-scheduled outline-dashed" : ""}`}
     >
       <div className="mb-1.5 flex h-6 items-center justify-between">
         <button
