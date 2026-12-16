@@ -84,10 +84,14 @@ export function Avatar({ channel, size = 24, badge = true }: { channel: Pick<Cha
     .toUpperCase();
   const tint = AVATAR_TINTS[[...channel.id].reduce((a, c) => a + c.charCodeAt(0), 0) % AVATAR_TINTS.length];
   const badgeSize = Math.max(10, Math.round(size * 0.5));
+  // Platforms' picture links expire (Facebook, Instagram, Threads, TikTok sign theirs);
+  // one that no longer loads shows the initials, never the browser's broken-image mark.
+  const [broken, setBroken] = useState<string | null>(null);
+  const picture = channel.avatarUrl && channel.avatarUrl !== broken ? channel.avatarUrl : null;
   return (
     <span className="relative inline-flex shrink-0" style={{ width: size, height: size }}>
-      {channel.avatarUrl ? (
-        <img src={channel.avatarUrl} alt="" className="h-full w-full rounded-full object-cover" />
+      {picture ? (
+        <img src={picture} alt="" onError={() => setBroken(picture)} className="h-full w-full rounded-full object-cover" />
       ) : (
         <span
           className="flex h-full w-full items-center justify-center rounded-full font-medium text-[#3d3d3b]"
