@@ -641,7 +641,8 @@ export function routeExternalLinks() {
   document.addEventListener("click", (e) => {
     if (e.defaultPrevented || e.button !== 0) return;
     const a = (e.target as Element | null)?.closest?.("a[href]") as HTMLAnchorElement | null;
-    if (!a || !/^https?:/i.test(a.href)) return;
+    // Posta's own pages stay in the window: in development they are http://localhost too.
+    if (!a || !/^https?:/i.test(a.href) || a.origin === location.origin) return;
     e.preventDefault();
     void openExternal(a.href);
   });
