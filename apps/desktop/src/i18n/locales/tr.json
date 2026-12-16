@@ -1229,7 +1229,6 @@
   "composer.media.libraryEmpty": "Kitaplığınız boş. Burada kullanmak için bir fotoğraf veya video yükleyin.",
   "composer.media.videoFrom": "{date} tarihli video",
   "composer.media.photoFrom": "{date} tarihli fotoğraf",
-  "composer.date": "Tarih",
   "composer.time": "Saat",
   "composer.sendFrom.needsComputer": "{platforms} gönderisi için bu bilgisayarı {when} açık ve uyanık tutun.",
   "composer.sendFrom.tooSoon": " En az {minutes} dakika sonrasını seçin, {platforms} kendisi göndersin.",

@@ -1228,7 +1228,6 @@
   "composer.media.libraryEmpty": "Your library is empty. Upload a photo or video to use it here.",
   "composer.media.videoFrom": "Video from {date}",
   "composer.media.photoFrom": "Photo from {date}",
-  "composer.date": "Date",
   "composer.time": "Time",
   "composer.sendFrom.needsComputer": "Keep this computer on and awake {when} to send {platforms}.",
   "composer.sendFrom.tooSoon": " Pick a time {minutes}+ minutes ahead and {platforms} sends it itself.",

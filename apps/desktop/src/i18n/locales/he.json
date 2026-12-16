@@ -1270,7 +1270,6 @@
   "composer.media.libraryEmpty": "הספרייה שלך ריקה. אפשר להעלות תמונה או סרטון כדי להשתמש בהם כאן.",
   "composer.media.videoFrom": "סרטון מ-{date}",
   "composer.media.photoFrom": "תמונה מ-{date}",
-  "composer.date": "תאריך",
   "composer.time": "שעה",
   "composer.sendFrom.needsComputer": "השאירו את המחשב הזה דולק וער {when} כדי לשלוח ל-{platforms}.",
   "composer.sendFrom.tooSoon": " בחרו זמן בעוד {minutes} דקות או יותר ו-{platforms} ישלח אותו בעצמו.",

@@ -1270,7 +1270,6 @@
   "composer.media.libraryEmpty": "Votre bibliothèque est vide. Importez une photo ou une vidéo pour l’utiliser ici.",
   "composer.media.videoFrom": "Vidéo du {date}",
   "composer.media.photoFrom": "Photo du {date}",
-  "composer.date": "Date",
   "composer.time": "Heure",
   "composer.sendFrom.needsComputer": "Gardez cet ordinateur allumé et actif {when} pour envoyer {platforms}.",
   "composer.sendFrom.tooSoon": " Choisissez une heure dans {minutes} minutes ou plus et {platforms} l’enverra lui-même.",

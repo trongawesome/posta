@@ -1229,7 +1229,6 @@
   "composer.media.libraryEmpty": "Ihre Mediathek ist leer. Laden Sie ein Foto oder Video hoch, um es hier zu nutzen.",
   "composer.media.videoFrom": "Video vom {date}",
   "composer.media.photoFrom": "Foto vom {date}",
-  "composer.date": "Datum",
   "composer.time": "Uhrzeit",
   "composer.sendFrom.needsComputer": "Lassen Sie diesen Computer {when} eingeschaltet und aktiv, damit {platforms} gesendet wird.",
   "composer.sendFrom.tooSoon": " Wähle eine Zeit mindestens {minutes} Minuten voraus, dann sendet {platforms} ihn selbst.",

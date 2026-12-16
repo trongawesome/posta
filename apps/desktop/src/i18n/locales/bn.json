@@ -1229,7 +1229,6 @@
   "composer.media.libraryEmpty": "আপনার লাইব্রেরি খালি। এখানে ব্যবহার করতে একটি ছবি বা ভিডিও আপলোড করুন।",
   "composer.media.videoFrom": "{date}-এর ভিডিও",
   "composer.media.photoFrom": "{date}-এর ছবি",
-  "composer.date": "তারিখ",
   "composer.time": "সময়",
   "composer.sendFrom.needsComputer": "{platforms}-এ পাঠাতে {when} এই কম্পিউটার চালু ও জাগ্রত রাখুন।",
   "composer.sendFrom.tooSoon": " {minutes}+ মিনিট পরের সময় বাছুন, তাহলে {platforms} নিজেই পাঠাবে।",

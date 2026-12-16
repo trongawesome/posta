@@ -1188,7 +1188,6 @@
   "composer.media.libraryEmpty": "Thư viện của bạn đang trống. Hãy tải lên ảnh hoặc video để dùng ở đây.",
   "composer.media.videoFrom": "Video từ {date}",
   "composer.media.photoFrom": "Ảnh từ {date}",
-  "composer.date": "Ngày",
   "composer.time": "Giờ",
   "composer.sendFrom.needsComputer": "Hãy để máy này bật và không ngủ {when} để gửi {platforms}.",
   "composer.sendFrom.tooSoon": " Chọn giờ cách {minutes}+ phút trở lên và {platforms} sẽ tự đăng.",

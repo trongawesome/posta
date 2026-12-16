@@ -1188,7 +1188,6 @@
   "composer.media.libraryEmpty": "你的媒体库是空的。上传照片或视频即可在这里使用。",
   "composer.media.videoFrom": "{date}的视频",
   "composer.media.photoFrom": "{date}的照片",
-  "composer.date": "日期",
   "composer.time": "时间",
   "composer.sendFrom.needsComputer": "要发送到 {platforms}，请让这台电脑在{when}保持开机且不休眠。",
   "composer.sendFrom.tooSoon": " 选择 {minutes} 分钟以后的时间，{platforms} 会自行发送。",

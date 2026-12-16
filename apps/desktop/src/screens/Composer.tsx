@@ -1,6 +1,5 @@
 import { ThreadStatusList } from "../components/ThreadStatus";
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
-import { format } from "date-fns";
 import { coreMessage, coreText, errorText, t, tr } from "../i18n";
 import { formatDate, formatNumber } from "../i18n/format";
 import { defaultPostTime, isTodayZoned, isTomorrowZoned, nowZoned, unzoned, zoned } from "../lib/zone";
@@ -17,6 +16,7 @@ import { PlatformPreview } from "../components/Previews";
 import { Avatar, Button, ErrorNote, IconButton, MediaThumb, Modal, ModalHeader, statusLabel, Segmented, Spinner, StatusDot, useToast } from "../components/ui";
 import type { ComposerRequest } from "./Calendar";
 import { NextFreeSlotButton } from "../components/ChannelOrg";
+import { DateTimePicker } from "../components/DateTimePicker";
 import { PostStatistics } from "../components/PostStatistics";
 import { AiTools } from "../components/AiTools";
 import { MediaDetails, MediaDetailsButton } from "../components/MediaDetails";
@@ -971,13 +971,22 @@ export function Composer({ request, onClose, onOpen }: { request: ComposerReques
               )}
               {/* Where the post is sent from, on its own line above the buttons so it can be read whole. */}
               {mode !== "draft" && selectedChannels.length > 0 && (
-                <div className="order-first min-w-0 basis-full">
+                <div className="anim-fade order-first min-w-0 basis-full">
                   <SendFromLine channels={selectedChannels} existing={existing} predicted={predicted} mode={mode} when={when} repeating={!!repeat || !!series} tooSoon={tooSoon} />
                 </div>
               )}
               {!readOnly && (
                 // In a narrow window these wrap together, kept to the end.
                 <div className="ms-auto flex min-w-0 flex-wrap items-center justify-end gap-x-3 gap-y-2">
+                  {/* The when-controls come before the switch, so the switch and the
+                      button stay where they are as these come and go. */}
+                  {mode === "schedule" && (
+                    <div className="anim-reveal flex flex-wrap items-center justify-end gap-x-3 gap-y-2">
+                      {!editing && <NextFreeSlotButton channelIds={selected} onPick={setWhen} />}
+                      <DateTimePicker value={when} onChange={setWhen} invalid={past} />
+                      {!editing && <RepeatPicker value={repeat} onChange={setRepeat} first={when} />}
+                    </div>
+                  )}
                   <Segmented
                     label={t("composer.whenToPost")}
                     value={mode}
@@ -988,11 +997,15 @@ export function Composer({ request, onClose, onOpen }: { request: ComposerReques
                       { value: "draft", label: t("composer.mode.draft") },
                     ]}
                   />
-                  {mode === "schedule" && !editing && <NextFreeSlotButton channelIds={selected} onPick={setWhen} />}
-                  {mode === "schedule" && <DateTimeInput value={when} onChange={setWhen} invalid={past} />}
-                  {mode === "schedule" && !editing && <RepeatPicker value={repeat} onChange={setRepeat} first={when} />}
                   <Button variant="primary" onClick={submit} busy={saving} disabled={!!blocker} title={blocker ?? undefined}>
-                    {mode === "draft" ? t("composer.submit.draft") : mode === "now" ? t("composer.mode.now") : editing ? t("common.save") : repeating ? t("composer.submit.repeats") : t("composer.mode.schedule")}
+                    {/* Every label in one cell: the button keeps the widest one's width, and the shown one fades in. */}
+                    <span className="grid">
+                      {(["draft", "now", "schedule"] as const).map((m, i) => (
+                        <span key={m === mode ? `${m}-on` : m} aria-hidden={m !== mode} className={`col-start-1 row-start-1 text-center ${m === mode ? "anim-swap" : "invisible"}`}>
+                          {[t("composer.submit.draft"), t("composer.mode.now"), editing ? t("common.save") : repeating ? t("composer.submit.repeats") : t("composer.mode.schedule")][i]}
+                        </span>
+                      ))}
+                    </span>
                   </Button>
                 </div>
               )}
@@ -1910,48 +1923,6 @@ function MediaSection({
         />
       )}
     </section>
-  );
-}
-
-function DateTimeInput({ value, onChange, invalid }: { value: Date; onChange: (d: Date) => void; invalid?: boolean }) {
-  const dateId = useId();
-  const timeId = useId();
-  const cls = `h-8 rounded-[8px] border bg-surface px-2 text-[13px] outline-none focus:border-ink ${invalid ? "border-st-failed" : "border-line-strong"}`;
-  return (
-    <div className="flex items-center gap-1.5">
-      <label htmlFor={dateId} className="sr-only">
-        {t("composer.date")}
-      </label>
-      <input
-        id={dateId}
-        type="date"
-        className={cls}
-        value={format(value, "yyyy-MM-dd")}
-        onChange={(e) => {
-          if (!e.target.value) return;
-          const [y, m, d] = e.target.value.split("-").map(Number);
-          const n = new Date(value);
-          n.setFullYear(y, m - 1, d);
-          onChange(n);
-        }}
-      />
-      <label htmlFor={timeId} className="sr-only">
-        {t("composer.time")}
-      </label>
-      <input
-        id={timeId}
-        type="time"
-        className={cls}
-        value={format(value, "HH:mm")}
-        onChange={(e) => {
-          if (!e.target.value) return;
-          const [h, mi] = e.target.value.split(":").map(Number);
-          const n = new Date(value);
-          n.setHours(h, mi, 0, 0);
-          onChange(n);
-        }}
-      />
-    </div>
   );
 }
 

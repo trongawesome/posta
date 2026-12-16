@@ -1188,7 +1188,6 @@
   "composer.media.libraryEmpty": "ライブラリは空です。ここで使うには、写真か動画をアップロードしてください。",
   "composer.media.videoFrom": "{date}の動画",
   "composer.media.photoFrom": "{date}の写真",
-  "composer.date": "日付",
   "composer.time": "時刻",
   "composer.sendFrom.needsComputer": "{platforms}に送るには、{when}このコンピュータの電源を入れたまま、スリープさせないでください。",
   "composer.sendFrom.tooSoon": " {minutes}分以上先の時刻にすると、{platforms}が自分で送信します。",

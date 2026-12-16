@@ -1393,7 +1393,6 @@
   "composer.media.libraryEmpty": "مكتبتك فارغة. ارفع صورة أو فيديو لاستخدامه هنا.",
   "composer.media.videoFrom": "فيديو من {date}",
   "composer.media.photoFrom": "صورة من {date}",
-  "composer.date": "التاريخ",
   "composer.time": "الوقت",
   "composer.sendFrom.needsComputer": "أبقِ هذا الحاسوب يعمل ومستيقظًا {when} لإرسال {platforms}.",
   "composer.sendFrom.tooSoon": " اختر وقتًا بعد {minutes} دقائق أو أكثر وسينشره {platforms} بنفسه.",

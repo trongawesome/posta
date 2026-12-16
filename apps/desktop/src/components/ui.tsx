@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from "react";
 import { Check, Eye, EyeOff, Film, Loader2, X } from "lucide-react";
 import type { Channel, PostStatus } from "../lib/types";
 import { PlatformMark } from "../lib/platforms";
@@ -458,8 +458,31 @@ export function Segmented<T extends string>({
   options: { value: T; label: string }[];
   label: string;
 }) {
+  // One pill slides to the chosen option. It is placed before paint, and only
+  // slides once it has been placed, so it never flies in on first show.
+  const group = useRef<HTMLDivElement>(null);
+  const [pill, setPill] = useState<{ x: number; w: number; ready: boolean } | null>(null);
+  useLayoutEffect(() => {
+    const place = () => {
+      const el = group.current?.querySelector<HTMLElement>('[aria-checked="true"]');
+      if (!el) return setPill(null);
+      setPill((p) => ({ x: el.offsetLeft, w: el.offsetWidth, ready: !!p }));
+    };
+    place();
+    // Labels change width with the language and the font loading.
+    const ro = new ResizeObserver(place);
+    if (group.current) ro.observe(group.current);
+    return () => ro.disconnect();
+  }, [value, options.length]);
   return (
-    <div role="radiogroup" aria-label={label} className="inline-flex h-8 shrink-0 items-center rounded-full bg-hover p-0.5">
+    <div ref={group} role="radiogroup" aria-label={label} className="relative inline-flex h-8 shrink-0 items-center rounded-full bg-hover p-0.5">
+      {pill && (
+        <span
+          aria-hidden
+          className={`absolute top-0.5 bottom-0.5 left-0 rounded-full bg-elevated shadow-control motion-reduce:transition-none ${pill.ready ? "transition-[transform,width] duration-200 ease-snap" : ""}`}
+          style={{ width: pill.w, transform: `translateX(${pill.x}px)` }}
+        />
+      )}
       {options.map((o) => (
         <button
           key={o.value}
@@ -467,7 +490,7 @@ export function Segmented<T extends string>({
           role="radio"
           aria-checked={value === o.value}
           onClick={() => onChange(o.value)}
-          className={`h-full whitespace-nowrap rounded-full px-3 text-[12px] font-medium transition-colors ${value === o.value ? "bg-elevated text-ink shadow-control" : "text-muted hover:text-ink"}`}
+          className={`relative h-full whitespace-nowrap rounded-full px-3 text-[12px] font-medium transition-colors duration-200 ${value === o.value ? `text-ink ${pill ? "" : "bg-elevated shadow-control"}` : "text-muted hover:text-ink"}`}
         >
           {o.label}
         </button>

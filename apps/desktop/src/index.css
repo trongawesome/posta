@@ -293,6 +293,19 @@
 }
 .anim-fade { animation: fade-in 120ms ease-out; }
 .anim-pop { animation: pop-in 200ms var(--ease-snap); }
+/* Controls that join a row: a short fade in from the reading direction. Leaving is instant. */
+@keyframes reveal-in {
+  from { opacity: 0; transform: translateX(var(--reveal-from, -4px)); }
+  to { opacity: 1; transform: none; }
+}
+[dir="rtl"] .anim-reveal { --reveal-from: 4px; }
+.anim-reveal { animation: reveal-in 180ms var(--ease-snap); }
+/* A label that swaps for another: the new one sharpens in. */
+@keyframes swap-in {
+  from { opacity: 0; filter: blur(2px); }
+  to { opacity: 1; filter: none; }
+}
+.anim-swap { animation: swap-in 160ms ease-out; }
 
 /* A post just scheduled drops into its slot, then a ring of accent fades from it. */
 @keyframes land-in {
@@ -320,7 +333,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .anim-fade, .anim-pop, .anim-land, .toast-check path { animation: none; }
+  .anim-fade, .anim-pop, .anim-land, .anim-reveal, .anim-swap, .toast-check path { animation: none; }
 }
 
 /* ---------------------------------------------------------------- post editor */

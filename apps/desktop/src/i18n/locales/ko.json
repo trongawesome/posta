@@ -1188,7 +1188,6 @@
   "composer.media.libraryEmpty": "미디어 보관함이 비어 있습니다. 여기서 사용하려면 사진이나 동영상을 업로드하세요.",
   "composer.media.videoFrom": "{date}의 동영상",
   "composer.media.photoFrom": "{date}의 사진",
-  "composer.date": "날짜",
   "composer.time": "시간",
   "composer.sendFrom.needsComputer": "{platforms}에 보내려면 {when} 이 컴퓨터를 켜 두고 잠자기 상태가 되지 않게 하세요.",
   "composer.sendFrom.tooSoon": " {minutes}분 이상 뒤의 시간을 고르면 {platforms}이(가) 직접 보냅니다.",

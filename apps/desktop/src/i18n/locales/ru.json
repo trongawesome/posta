@@ -1311,7 +1311,6 @@
   "composer.media.libraryEmpty": "Ваша медиатека пуста. Загрузите фото или видео, чтобы использовать его здесь.",
   "composer.media.videoFrom": "Видео от {date}",
   "composer.media.photoFrom": "Фото от {date}",
-  "composer.date": "Дата",
   "composer.time": "Время",
   "composer.sendFrom.needsComputer": "Чтобы отправить {platforms}, держите этот компьютер включённым и активным {when}.",
   "composer.sendFrom.tooSoon": " Выберите время не раньше чем через {minutes} минут, и {platforms} отправит пост сам.",
