@@ -5,15 +5,14 @@
 import { useState } from "react";
 import { addDays, addWeeks, isSameDay, isSameMonth, startOfDay, startOfWeek } from "date-fns";
 import { Plus } from "lucide-react";
-import { PostMenu } from "../../components/MovePost";
-import { Cover, TimeLine } from "../../components/Cover";
-import { previewText } from "../../lib/text";
+import { TimeLine } from "../../components/Cover";
+import { Deck } from "./Deck";
 import { PlatformMark } from "../../lib/platforms";
 import { dayDeck, type CoverGroup } from "../../lib/coverGroups";
 import type { FreeSlot } from "../../components/ChannelOrg";
 import { isTodayZoned, nowZoned } from "../../lib/zone";
 import type { ComposerRequest } from "../Calendar";
-import { countsOf, onDay, useDraggable, useDrag, useDropTarget } from "./shared";
+import { countsOf, onDay, useDropTarget } from "./shared";
 import { t } from "../../i18n";
 import { formatDate } from "../../i18n/format";
 
@@ -146,49 +145,6 @@ function DayColumn({
         <div className="aspect-[9/16] w-full" aria-hidden />
       ) : (
         <OpenSlot day={day} slot={slot} onCompose={onCompose} />
-      )}
-    </div>
-  );
-}
-
-/** A day's covers stacked; `front` is on top, the edges of the others peek out above it. */
-function Deck({ groups, front, onCompose }: { groups: CoverGroup[]; front: number; onCompose: (r: ComposerRequest) => void }) {
-  return (
-    <div className="relative aspect-[9/16] w-full">
-      {groups.length > 2 && <span className="absolute inset-x-4 -top-[9px] h-5 rounded-t-[10px] bg-line" aria-hidden />}
-      {groups.length > 1 && <span className="absolute inset-x-2 -top-[5px] h-5 rounded-t-[10px] bg-line-strong" aria-hidden />}
-      {groups.map((g, i) => (
-        <DeckCover key={g.key} group={g} visible={i === front} onCompose={onCompose} />
-      ))}
-    </div>
-  );
-}
-
-function DeckCover({ group, visible, onCompose }: { group: CoverGroup; visible: boolean; onCompose: (r: ComposerRequest) => void }) {
-  const drag = useDrag();
-  const draggable = useDraggable(group);
-  return (
-    <div
-      {...(visible ? draggable.props : {})}
-      aria-hidden={!visible}
-      className={`group/card absolute inset-0 transition-opacity duration-200 ease-snap motion-reduce:transition-none ${visible ? "" : "pointer-events-none opacity-0"} ${draggable.dragging ? "opacity-40" : ""} ${visible && draggable.movable ? "cursor-grab active:cursor-grabbing" : ""}`}
-    >
-      <button
-        type="button"
-        tabIndex={visible ? 0 : -1}
-        onClick={() => onCompose({ postId: group.lead.id })}
-        aria-label={t("calendar.openPost", { text: previewText(group.lead.content).slice(0, 80) })}
-        className="block h-full w-full rounded-[10px] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
-      >
-        <Cover group={group} ratio="fill" caption />
-      </button>
-      {visible && (
-        <PostMenu
-          post={group.lead}
-          onOpen={() => onCompose({ postId: group.lead.id })}
-          onMove={() => drag.moveTo(group)}
-          className="absolute end-2 bottom-2 z-10 opacity-0 transition-opacity group-focus-within/card:opacity-100 group-hover/card:opacity-100"
-        />
       )}
     </div>
   );

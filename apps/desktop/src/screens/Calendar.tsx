@@ -26,11 +26,12 @@ import { SlotChip, type FreeSlot } from "../components/ChannelOrg";
 import { PlatformMark } from "../lib/platforms";
 import { Button, ErrorNote, IconButton, MediaThumb, statusLabel, Segmented, StatusDot, useToast } from "../components/ui";
 import { previewText } from "../lib/text";
-import { defaultPostTime, isTodayZoned, nowZoned, unzoned, useZoneVersion, zoned } from "../lib/zone";
+import { isTodayZoned, nowZoned, unzoned, useZoneVersion, zoned } from "../lib/zone";
 import { MoveDialog, MoveError, PostMenu, canMove, useMoveGroup } from "../components/MovePost";
 import { listTabs, PostList, type ListTab } from "./PostList";
 import { DragCtx, landing, useDrag, useDropTarget, type Drag } from "./calendar/shared";
 import { WeeksView } from "./calendar/WeeksView";
+import { MonthView } from "./calendar/MonthView";
 import { groupPosts, type CoverGroup } from "../lib/coverGroups";
 import { currentLanguage, errorText, t } from "../i18n";
 import { formatDate } from "../i18n/format";
@@ -333,7 +334,7 @@ export function Calendar({ channelFilter, onCompose }: { channelFilter: string |
             }}
           />
         ) : view === "month" ? (
-          <MonthGrid from={range.from} to={range.to} month={cursor} posts={visible} replies={replies} onCompose={onCompose} onOpenDay={openDay} />
+          <MonthView from={range.from} to={range.to} month={cursor} groups={groups} loading={posts === null} onCompose={onCompose} onOpenDay={openDay} />
         ) : view === "week" ? (
           <WeeksView from={range.from} groups={groups} slots={freeSlots} loading={posts === null} onCompose={onCompose} onOpenDay={openDay} />
         ) : (
@@ -897,107 +898,6 @@ function useTagColors(version: number): Record<string, string> {
     };
   }, [version]);
   return colors;
-}
-
-
-// ---------------------------------------------------------------- month
-
-function MonthGrid({
-  from,
-  to,
-  month,
-  posts,
-  replies,
-  onCompose,
-  onOpenDay,
-}: {
-  from: Date;
-  to: Date;
-  month: Date;
-  posts: Post[];
-  replies: Map<string, Post[]>;
-  onCompose: (r: ComposerRequest) => void;
-  onOpenDay: (d: Date) => void;
-}) {
-  const days: Date[] = [];
-  for (let d = from; d < to; d = addDays(d, 1)) days.push(d);
-  const rows = days.length / 7;
-
-  return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <div className="grid shrink-0 grid-cols-7 border-b border-line">
-        {days.slice(0, 7).map((d) => (
-          <div key={d.toISOString()} className="border-s border-line px-2.5 py-2 text-[12px] text-muted first:border-s-0">
-            {formatDate(d, "EEE")}
-          </div>
-        ))}
-      </div>
-      <div className="grid min-h-0 flex-1 grid-cols-7" style={{ gridTemplateRows: `repeat(${rows}, minmax(0, 1fr))` }}>
-        {days.map((d) => (
-          <DayCell
-            key={d.toISOString()}
-            day={d}
-            month={month}
-            posts={posts.filter((p) => isSameDay(zoned(p.publishAt ?? p.createdAt), d))}
-            replies={replies}
-            onCompose={onCompose}
-            onOpenDay={onOpenDay}
-          />
-        ))}
-      </div>
-    </div>
-  );
-}
-
-function DayCell({
-  day: d,
-  month,
-  posts: list,
-  replies,
-  onCompose,
-  onOpenDay,
-}: {
-  day: Date;
-  month: Date;
-  posts: Post[];
-  replies: Map<string, Post[]>;
-  onCompose: (r: ComposerRequest) => void;
-  onOpenDay: (d: Date) => void;
-}) {
-  const MAX = 3;
-  const target = useDropTarget(d, null);
-  const past = startOfDay(d) < startOfDay(nowZoned());
-  const slot = isTodayZoned(d) ? defaultPostTime() : setHours(startOfDay(d), 9);
-  return (
-    <div
-      {...target.props}
-      className={`group flex min-h-0 flex-col gap-0.5 overflow-hidden border-b border-s border-line p-1 transition-colors [&:nth-child(7n+1)]:border-s-0 ${isSameMonth(d, month) ? "" : "bg-subtle"} ${target.over ? "bg-drop outline-1 -outline-offset-1 outline-st-scheduled outline-dashed" : ""}`}
-    >
-      <div className="flex items-center justify-between px-1">
-        <button
-          type="button"
-          onClick={() => onOpenDay(d)}
-          aria-label={t("calendar.showDay", { day: formatDate(d, "EEEE d MMMM") })}
-          className={`flex h-6 min-w-6 items-center justify-center rounded-full px-1 text-[12px] font-medium ${isTodayZoned(d) ? "bg-accent text-on-accent" : isSameMonth(d, month) ? "text-ink hover:bg-hover" : "text-faint hover:bg-hover"}`}
-        >
-          {formatDate(d, "d")}
-        </button>
-        {!past && (
-          <IconButton label={t("calendar.newPostOn", { when: formatDate(d, "EEEE d MMMM") })} onClick={() => onCompose({ at: slot })} className="h-6 w-6 opacity-0 group-hover:opacity-100 focus-visible:opacity-100">
-            <Plus size={13} />
-          </IconButton>
-        )}
-      </div>
-      {list.slice(0, MAX).map((p) => (
-        <PostCard key={p.id} post={p} replies={replies.get(p.id)} compact onOpen={() => onCompose({ postId: p.id })} />
-      ))}
-      {list.length > MAX && (
-        <button type="button" onClick={() => onOpenDay(d)} className="self-start rounded-[4px] px-1.5 text-[12px] text-muted hover:bg-hover hover:text-ink">
-          {t("calendar.moreInDay", { count: list.length - MAX })}
-        </button>
-      )}
-    </div>
-  );
 }
 
 
