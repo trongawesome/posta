@@ -2182,5 +2182,6 @@
   },
   "calendar.nowAt": "Jetzt · {time}",
   "calendar.dayEmpty": "An diesem Tag ist noch nichts geplant.",
-  "calendar.usuallyPosts": "{channel} postet meist um diese Zeit"
+  "calendar.usuallyPosts": "{channel} postet meist um diese Zeit",
+  "cover.openOn": "{platform}-Version: {channel}"
 }

@@ -2109,5 +2109,6 @@
   },
   "calendar.nowAt": "Bây giờ · {time}",
   "calendar.dayEmpty": "Chưa có gì trong ngày này.",
-  "calendar.usuallyPosts": "{channel} thường đăng giờ này"
+  "calendar.usuallyPosts": "{channel} thường đăng giờ này",
+  "cover.openOn": "Bản {platform}: {channel}"
 }

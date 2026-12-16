@@ -2328,5 +2328,6 @@
   },
   "calendar.nowAt": "Сейчас · {time}",
   "calendar.dayEmpty": "На этот день пока ничего нет.",
-  "calendar.usuallyPosts": "{channel} обычно публикует в это время"
+  "calendar.usuallyPosts": "{channel} обычно публикует в это время",
+  "cover.openOn": "Версия для {platform}: {channel}"
 }

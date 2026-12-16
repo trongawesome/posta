@@ -2255,5 +2255,6 @@
   },
   "calendar.nowAt": "Agora · {time}",
   "calendar.dayEmpty": "Ainda nada neste dia.",
-  "calendar.usuallyPosts": "{channel} costuma publicar neste horário"
+  "calendar.usuallyPosts": "{channel} costuma publicar neste horário",
+  "cover.openOn": "Versão do {platform}: {channel}"
 }

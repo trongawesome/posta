@@ -38,6 +38,7 @@ export function DayCard({
             active={groups.length > 1 && i === front}
             onFocus={() => setTop(i)}
             onOpen={() => onCompose({ postId: g.lead.id })}
+            onOpenPost={(postId) => onCompose({ postId })}
           />
         ))}
         {more > 0 && (

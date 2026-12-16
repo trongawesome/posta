@@ -2182,5 +2182,6 @@
   },
   "calendar.nowAt": "Şimdi · {time}",
   "calendar.dayEmpty": "Bu günde henüz bir şey yok.",
-  "calendar.usuallyPosts": "{channel} genelde bu saatte paylaşır"
+  "calendar.usuallyPosts": "{channel} genelde bu saatte paylaşır",
+  "cover.openOn": "{platform} sürümü: {channel}"
 }

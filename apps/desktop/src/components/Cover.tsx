@@ -146,49 +146,86 @@ export function PlatformStack({ posts, size = 14 }: { posts: Post[]; size?: numb
   );
 }
 
-/** One group's line under a cover: status dot, time, how many failed, platforms. */
+/**
+ * One group's line under a cover: status dot, time, how many failed,
+ * platforms. The line opens the first channel; each platform mark opens its
+ * own channel's version. Overlapping marks spread apart while pointed at, so
+ * each is easy to hit.
+ */
 export function TimeLine({
   group,
   active = false,
   showPosted = false,
   onFocus,
   onOpen,
+  onOpenPost,
 }: {
   group: CoverGroup;
   active?: boolean;
   showPosted?: boolean;
   onFocus?: () => void;
   onOpen: () => void;
+  /** Opens one channel's version; without it the marks only show. */
+  onOpenPost?: (postId: string) => void;
 }) {
-  const { channel } = useStore();
+  const { channel, provider: providerInfo } = useStore();
   const time = groupTime(group);
   const bad = group.posts.filter((p) => p.status === "failed" || p.status === "needs_review").length;
   const posted = showPosted && group.status === "published" && group.posts.length === 1;
   const names = group.posts.map((p) => channel(p.channelId)?.name).filter(Boolean).join(", ");
   const shown = shownStatus(group);
   return (
-    <button
-      type="button"
-      onClick={onOpen}
+    <div
       onMouseEnter={onFocus}
-      onFocus={onFocus}
-      aria-label={t("calendar.cardLabelChannel", { status: shown.label, channel: names, time })}
-      className={`-mx-1.5 flex h-[26px] min-w-0 items-center gap-2 rounded-[6px] px-1.5 text-start whitespace-nowrap transition-colors ${active ? "bg-hover text-ink" : "text-ink-soft hover:bg-hover hover:text-ink"}`}
+      className={`group/line relative -mx-1.5 flex h-[26px] min-w-0 items-center gap-2 rounded-[6px] px-1.5 whitespace-nowrap transition-colors ${active ? "bg-hover text-ink" : "text-ink-soft hover:bg-hover hover:text-ink"}`}
     >
-      <StatusDot status={shown.status} />
-      {posted ? (
-        // "Posted 09:30" where the column has room (a container query on the time lines), "09:30" where it hasn't.
-        <>
-          <span className="shrink-0 tabular-nums @[130px]/times:hidden">{time}</span>
-          <span className="hidden shrink-0 tabular-nums @[130px]/times:inline">{t("cover.postedAt", { time })}</span>
-        </>
-      ) : (
-        <span className="shrink-0 tabular-nums">{time}</span>
-      )}
-      {group.mixed && bad > 0 && <span className="hidden min-w-0 truncate text-[12px] text-danger-ink @[170px]/times:inline">{t("cover.failedCount", { count: bad })}</span>}
-      <span className="ms-auto flex shrink-0">
-        <PlatformStack posts={group.posts} />
+      <button
+        type="button"
+        onClick={onOpen}
+        onFocus={onFocus}
+        aria-label={t("calendar.cardLabelChannel", { status: shown.label, channel: names, time })}
+        className="absolute inset-0 rounded-[6px] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ink"
+      />
+      <span className="pointer-events-none flex min-w-0 flex-1 items-center gap-2">
+        <StatusDot status={shown.status} />
+        {posted ? (
+          // "Posted 09:30" where the column has room (a container query on the time lines), "09:30" where it hasn't.
+          <>
+            <span className="shrink-0 tabular-nums @[130px]/times:hidden">{time}</span>
+            <span className="hidden shrink-0 tabular-nums @[130px]/times:inline">{t("cover.postedAt", { time })}</span>
+          </>
+        ) : (
+          <span className="shrink-0 tabular-nums">{time}</span>
+        )}
+        {group.mixed && bad > 0 && <span className="hidden min-w-0 truncate text-[12px] text-danger-ink @[170px]/times:inline">{t("cover.failedCount", { count: bad })}</span>}
       </span>
-    </button>
+      {group.posts.length > 1 && onOpenPost ? (
+        <span className="relative flex shrink-0 items-center">
+          {group.posts.map((p, i) => {
+            const ch = channel(p.channelId);
+            if (!ch) return null;
+            const label = t("cover.openOn", { platform: providerInfo(ch.provider)?.name ?? ch.provider, channel: ch.username ?? ch.name });
+            return (
+              <button
+                key={p.id}
+                type="button"
+                onClick={() => onOpenPost(p.id)}
+                onFocus={onFocus}
+                aria-label={label}
+                title={label}
+                className={`grid h-5 w-5 place-items-center rounded-full bg-surface transition-[margin,box-shadow] duration-150 ease-snap hover:z-20 hover:shadow-[0_0_0_1.5px_var(--color-ink)] focus-visible:z-20 focus-visible:outline-2 focus-visible:outline-ink ${i ? "-ms-[5px] group-hover/line:ms-0.5 group-focus-within/line:ms-0.5" : ""} ${p.status === "failed" ? "shadow-[0_0_0_1.5px_var(--color-st-failed)]" : "shadow-[0_0_0_1px_var(--color-line)]"}`}
+                style={{ zIndex: group.posts.length - i }}
+              >
+                <PlatformMark provider={ch.provider} size={14} />
+              </button>
+            );
+          })}
+        </span>
+      ) : (
+        <span className="pointer-events-none flex shrink-0">
+          <PlatformStack posts={group.posts} />
+        </span>
+      )}
+    </div>
   );
 }

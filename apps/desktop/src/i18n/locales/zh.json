@@ -2109,5 +2109,6 @@
   },
   "calendar.nowAt": "现在 · {time}",
   "calendar.dayEmpty": "这一天还没有安排。",
-  "calendar.usuallyPosts": "{channel} 通常在此时发布"
+  "calendar.usuallyPosts": "{channel} 通常在此时发布",
+  "cover.openOn": "{platform} 版本：{channel}"
 }

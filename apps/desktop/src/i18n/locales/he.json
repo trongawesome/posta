@@ -2255,5 +2255,6 @@
   },
   "calendar.nowAt": "עכשיו · {time}",
   "calendar.dayEmpty": "עדיין אין כלום ביום הזה.",
-  "calendar.usuallyPosts": "{channel} מפרסם בדרך כלל בשעה הזו"
+  "calendar.usuallyPosts": "{channel} מפרסם בדרך כלל בשעה הזו",
+  "cover.openOn": "גרסת {platform}: {channel}"
 }

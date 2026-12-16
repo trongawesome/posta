@@ -2464,5 +2464,6 @@
   },
   "calendar.nowAt": "الآن · {time}",
   "calendar.dayEmpty": "لا شيء في هذا اليوم بعد.",
-  "calendar.usuallyPosts": "تنشر {channel} عادةً في هذا الوقت"
+  "calendar.usuallyPosts": "تنشر {channel} عادةً في هذا الوقت",
+  "cover.openOn": "نسخة {platform}: {channel}"
 }

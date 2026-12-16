@@ -2182,5 +2182,6 @@
   },
   "calendar.nowAt": "এখন · {time}",
   "calendar.dayEmpty": "এই দিনে এখনও কিছু নেই।",
-  "calendar.usuallyPosts": "{channel} সাধারণত এই সময়ে পোস্ট করে"
+  "calendar.usuallyPosts": "{channel} সাধারণত এই সময়ে পোস্ট করে",
+  "cover.openOn": "{platform} সংস্করণ: {channel}"
 }

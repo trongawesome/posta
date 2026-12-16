@@ -2181,5 +2181,6 @@
   },
   "calendar.nowAt": "Now · {time}",
   "calendar.dayEmpty": "Nothing on this day yet.",
-  "calendar.usuallyPosts": "{channel} usually posts now"
+  "calendar.usuallyPosts": "{channel} usually posts now",
+  "cover.openOn": "{platform} version: {channel}"
 }
