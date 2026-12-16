@@ -48,6 +48,13 @@ pub const PLAN_VERSION_CHUNKS: u32 = 4;
 /// `x-restli-id`; addition 0.25). Only a relay of version 6 or later reads
 /// it (version 5 added comment replies, not plans).
 pub const PLAN_VERSION_HEADERS: u32 = 6;
+/// The version of a plan that sends a part of a file whose bytes an
+/// earlier answer named (`MediaRange`), waits before a step
+/// (`Step::wait_seconds`), reads an ETag without its quotes
+/// (`HeaderValue::unquote`) or percent-encodes a value (`{{v.x|uri}}`):
+/// LinkedIn's image and video uploads (addition 0.26). Only a relay of
+/// version 8 or later reads it (version 7 changed no plan).
+pub const PLAN_VERSION_PARTS: u32 = 8;
 
 /// One post and its thread on one channel.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -176,6 +183,11 @@ pub struct Step {
     /// creating step: unknown, as for `extract`.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub extract_headers: BTreeMap<String, HeaderValue>,
+    /// Seconds the step waits after the step before it (version 8): for a
+    /// platform that processes a file it can't be asked about (LinkedIn's
+    /// images, for a member token). Kept by the relay, so a crash waits too.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub wait_seconds: u32,
 }
 
 /// A value read from an answer's header (version 6).
@@ -187,6 +199,10 @@ pub struct HeaderValue {
     /// address.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub uri: bool,
+    /// Without surrounding quotes and a weak `W/` mark: an ETag as a part
+    /// id (LinkedIn's `uploadedPartIds`, version 8).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub unquote: bool,
 }
 
 /// A file sent in chunks (version 4): `count` chunks of `size` bytes, the
@@ -305,10 +321,36 @@ pub struct Request {
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Body {
     None,
-    Json { value: Value },
-    Form { fields: Vec<(String, String)> },
-    Media { index: usize },
-    Multipart { parts: Vec<Part> },
+    Json {
+        value: Value,
+    },
+    Form {
+        fields: Vec<(String, String)>,
+    },
+    Media {
+        index: usize,
+        /// Only these bytes of the file (version 8).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        range: Option<MediaRange>,
+    },
+    Multipart {
+        parts: Vec<Part>,
+    },
+}
+
+/// The bytes `first` to `last` of a file, both included, as templates an
+/// earlier answer fills in (LinkedIn's `uploadInstructions`, version 8).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MediaRange {
+    pub first: String,
+    pub last: String,
+}
+
+impl Body {
+    /// The whole of media `index`.
+    pub fn media(index: usize) -> Self {
+        Body::Media { index, range: None }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -362,6 +404,7 @@ impl Step {
             classify: Vec::new(),
             chunks: None,
             extract_headers: BTreeMap::new(),
+            wait_seconds: 0,
         }
     }
     /// Reads `var` from the answer's `header` (version 6); `uri` keeps it
@@ -372,8 +415,26 @@ impl Step {
             HeaderValue {
                 header: header.into(),
                 uri,
+                unquote: false,
             },
         );
+        self
+    }
+    /// Reads `var` from the answer's ETag without its quotes (version 8).
+    pub fn extract_etag(mut self, var: &str) -> Self {
+        self.extract_headers.insert(
+            var.into(),
+            HeaderValue {
+                header: "etag".into(),
+                uri: false,
+                unquote: true,
+            },
+        );
+        self
+    }
+    /// Sent no sooner than `seconds` after the step before it (version 8).
+    pub fn wait(mut self, seconds: u32) -> Self {
+        self.wait_seconds = seconds;
         self
     }
     pub fn extract(mut self, var: &str, pointer: &str) -> Self {
@@ -463,6 +524,9 @@ pub enum MediaConvert {
     /// Upright JPEG, at most 1080 px on the shorter side (TikTok photos),
     /// as a local publish does.
     TiktokPhoto,
+    /// What LinkedIn takes (`linkedin::prepare_image`): GIF, PNG and JPEG
+    /// as they are unless too large, anything else as JPEG.
+    LinkedinImage,
 }
 
 /// One file the plan sends: media `item` of post `post`, or the picture
@@ -545,7 +609,10 @@ pub fn fill_public_urls(plan: &mut Plan, base: Option<&str>) -> Result<(), Strin
         .ok_or_else(|| String::from("the storage bucket has no public address any more"))?;
     let mut out = text;
     for (i, m) in plan.media.iter().enumerate() {
-        out = out.replace(&format!("{{{{media.{i}.publicUrl}}}}"), &format!("{base}/{}", m.key));
+        out = out.replace(
+            &format!("{{{{media.{i}.publicUrl}}}}"),
+            &format!("{base}/{}", m.key),
+        );
     }
     if out.contains(".publicUrl}}") {
         return Err("the plan names media it does not carry".into());
@@ -589,6 +656,15 @@ fn is_var_url(url: &str) -> bool {
 /// when it pushes a file to an upload address (0.21), 4 when it pushes one
 /// in chunks (0.22), 6 when a step reads an answer's header (0.25).
 pub fn needed_version(plan: &Plan) -> u32 {
+    let steps = || plan.segments.iter().flat_map(|s| &s.steps);
+    if steps().any(|s| {
+        s.wait_seconds > 0
+            || s.extract_headers.values().any(|h| h.unquote)
+            || matches!(s.request.body, Body::Media { range: Some(_), .. })
+    }) || placeholders(plan).iter().any(|n| n.ends_with("|uri"))
+    {
+        return PLAN_VERSION_PARTS;
+    }
     if plan
         .segments
         .iter()
@@ -657,6 +733,16 @@ pub fn check(plan: &Plan) -> Result<(), String> {
         if bad_header || (!step.extract_headers.is_empty() && step.effect == StepEffect::Upload) {
             return Err(format!("step {} reads a header it can't", step.name));
         }
+        if step.wait_seconds > 3600 {
+            return Err(format!("step {} waits too long", step.name));
+        }
+        if matches!(step.request.body, Body::Media { range: Some(_), .. }) && step.chunks.is_some()
+        {
+            return Err(format!(
+                "step {} sends a part of a file in chunks",
+                step.name
+            ));
+        }
         if let Some(p) = &step.poll
             && (p.runs > 30 || (p.runs > 1 && step.effect != StepEffect::Safe))
         {
@@ -691,7 +777,7 @@ pub fn check(plan: &Plan) -> Result<(), String> {
                 continue;
             };
             let size = match step.request.body {
-                Body::Media { index } => plan.media.get(index).and_then(|m| m.size),
+                Body::Media { index, range: None } => plan.media.get(index).and_then(|m| m.size),
                 _ => None,
             };
             let fits = step.effect == StepEffect::Upload
@@ -709,6 +795,12 @@ pub fn check(plan: &Plan) -> Result<(), String> {
         }
     }
     for name in placeholders(plan) {
+        // `|uri` only on a value taken from an answer.
+        let name = match name.strip_suffix("|uri") {
+            Some(n) if n.starts_with("v.") || n.starts_with('s') => n.to_string(),
+            Some(_) => return Err(format!("only a taken value can be encoded: {name}")),
+            None => name.clone(),
+        };
         if let Some(rest) = name.strip_prefix("media.") {
             let ok = rest.split_once('.').is_some_and(|(i, what)| {
                 i.parse::<usize>().is_ok_and(|i| i < plan.media.len())

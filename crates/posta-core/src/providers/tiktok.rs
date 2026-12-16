@@ -1061,7 +1061,7 @@ impl Provider for TikTok {
             format!("bytes {{{{chunk.first}}}}-{{{{chunk.last}}}}/{size}")
         };
         let mut put = Request::new("PUT", "{{v.upload_url}}").header("Content-Range", range);
-        put.body = Body::Media { index: i };
+        put.body = Body::media(i);
         let mut upload = Step::new("upload", StepEffect::Upload, put);
         if count > 1 {
             upload.chunks = Some(Chunks {

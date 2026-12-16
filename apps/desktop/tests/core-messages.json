@@ -213,6 +213,7 @@
   "relay_lease_busy": "your relay is sending a post for this account right now; try again in a minute",
   "relay_lease_unreachable": "your relay renews this account's sign-in and Posta couldn't reach it; try again in a moment",
   "relay_linkedin": "your relay can't send LinkedIn posts yet (LinkedIn names a new post only in a response header your relay can't read yet), so LinkedIn posts need your computer on",
+  "relay_linkedin_carousel": "your relay can't turn pictures into LinkedIn's PDF carousel yet, so a carousel post needs your computer on",
   "relay_linkedin_link": "your relay can't make LinkedIn's link preview (Posta reads the linked page when it sends the post), so a LinkedIn post with a link needs your computer on",
   "relay_linkedin_media": "your relay sends LinkedIn text posts but not pictures, video or documents yet (LinkedIn has to finish an upload before the post, which Posta waits for on your computer), so this post needs your computer on",
   "relay_lost_post": "your relay no longer knows this post, and its time has passed",

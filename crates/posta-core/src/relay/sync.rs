@@ -446,6 +446,14 @@ impl Posta {
                 mime: match u.convert {
                     MediaConvert::Jpeg | MediaConvert::TiktokPhoto => "image/jpeg".into(),
                     MediaConvert::None | MediaConvert::BlueskyShrink => mime,
+                    // GIF, PNG and JPEG keep their type; anything else becomes JPEG.
+                    MediaConvert::LinkedinImage => {
+                        if matches!(mime.as_str(), "image/gif" | "image/png" | "image/jpeg") {
+                            mime
+                        } else {
+                            "image/jpeg".into()
+                        }
+                    }
                 },
                 convert: u.convert,
             });
@@ -541,6 +549,21 @@ impl Posta {
                 })
                 .await
                 .map_err(|e| e.to_string())??,
+                MediaConvert::LinkedinImage => {
+                    let mime = m.mime.clone();
+                    tokio::task::spawn_blocking(move || {
+                        // The upload's type is already the target's (JPEG for
+                        // WebP), so the file's own format is read from its bytes.
+                        let src = image::guess_format(&bytes)
+                            .map(|f| f.to_mime_type().to_string())
+                            .unwrap_or(src_mime);
+                        crate::providers::linkedin::prepare_image(bytes, &src)
+                            .map(|b| (b, mime))
+                            .map_err(|e| e.to_string())
+                    })
+                    .await
+                    .map_err(|e| e.to_string())??
+                }
                 MediaConvert::TiktokPhoto => tokio::task::spawn_blocking(move || {
                     crate::providers::tiktok::to_jpeg(&bytes)
                         .map(|b| (b, "image/jpeg".into()))

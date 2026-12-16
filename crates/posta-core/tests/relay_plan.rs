@@ -216,7 +216,7 @@ fn bluesky_bakes_mentions_resolved_at_hand_over_and_uploads_blobs() {
     check(&plan).unwrap();
     let steps = &plan.segments[0].steps;
     assert_eq!(names(steps), ["session", "existing", "upload 0", "create"]);
-    assert_eq!(steps[2].request.body, Body::Media { index: 0 });
+    assert_eq!(steps[2].request.body, Body::media(0));
     let Body::Json { value } = &steps[3].request.body else {
         panic!()
     };
@@ -745,7 +745,7 @@ fn tiktok_video_inits_once_uploads_from_the_bucket_then_polls_under_a_lease() {
             "bytes 0-{{media.0.lastByte}}/{{media.0.size}}".to_string()
         )]
     );
-    assert_eq!(steps[1].request.body, Body::Media { index: 0 });
+    assert_eq!(steps[1].request.body, Body::media(0));
     // The status, polled over runs; FAILED fails with TikTok's reason.
     assert_eq!(steps[2].effect, StepEffect::Safe);
     let poll = steps[2].poll.as_ref().unwrap();
@@ -833,7 +833,7 @@ fn tiktok_video_inits_once_uploads_from_the_bucket_then_polls_under_a_lease() {
                 "bytes {{chunk.first}}-{{chunk.last}}/{{media.0.size}}".to_string()
             )]
         );
-        assert_eq!(steps[1].request.body, Body::Media { index: 0 });
+        assert_eq!(steps[1].request.body, Body::media(0));
         assert_eq!(steps[1].effect, StepEffect::Upload);
         assert!(steps[2].poll.is_some(), "the status settles an unclear end");
     }
@@ -897,7 +897,11 @@ fn tiktok_photos_and_videos_the_relay_cannot_send_stay_here_with_a_reason() {
 #[test]
 fn tiktok_photos_are_pulled_from_the_buckets_own_domain_under_a_lease() {
     use posta_core::providers::tiktok::TikTok;
-    let tk = TikTok::with_base(HttpClient::default(), "https://tt.test", "https://auth.tt.test");
+    let tk = TikTok::with_base(
+        HttpClient::default(),
+        "https://tt.test",
+        "https://auth.tt.test",
+    );
     let s = secrets(json!({
         "accessToken": "at", "refreshToken": "rt", "username": "ursula",
         "app": {"client_id": "ck", "client_secret": "cs"}
@@ -908,14 +912,22 @@ fn tiktok_photos_are_pulled_from_the_buckets_own_domain_under_a_lease() {
     i.public_media = Some("https://media.example.com".into());
     let parts = tk.relay_plan(&i).unwrap();
     assert_eq!(parts.media.len(), 2);
-    assert!(parts.media.iter().all(|m| m.convert == MediaConvert::TiktokPhoto));
+    assert!(
+        parts
+            .media
+            .iter()
+            .all(|m| m.convert == MediaConvert::TiktokPhoto)
+    );
     let mut plan = full(parts);
     check(&plan).unwrap();
     assert!(matches!(plan.auth, Auth::Lease { .. }));
     let steps = &plan.segments[0].steps;
     assert_eq!(names(steps), vec!["init", "status"]);
     assert_eq!(steps[0].effect, StepEffect::Publish);
-    assert_eq!(steps[0].request.url, "https://tt.test/v2/post/publish/content/init/");
+    assert_eq!(
+        steps[0].request.url,
+        "https://tt.test/v2/post/publish/content/init/"
+    );
 
     // The core fills in each photo's address once the keys are set.
     fill_public_urls(&mut plan, Some("https://media.example.com/")).unwrap();
@@ -1158,16 +1170,179 @@ fn linkedin_text_posts_read_their_id_from_a_header_and_replies_are_comments() {
 }
 
 #[test]
-fn linkedin_media_and_links_stay_on_this_computer_with_their_reason() {
+fn linkedin_images_upload_in_safe_steps_then_the_post_waits_and_carries_them() {
+    use posta_core::providers::linkedin::Linkedin;
+    let li =
+        Linkedin::new(HttpClient::default()).with_urls("https://api.li.test", "https://li.test");
+    let s = secrets(json!({"accessToken": "tok", "personId": "abc"}));
+    let parts = li
+        .relay_plan(&input(
+            vec![
+                with_media(
+                    post("a", "two pics https://example.com", 0),
+                    &["image/jpeg", "image/webp"],
+                ),
+                post("b", "a comment", 0),
+            ],
+            &s,
+        ))
+        .unwrap();
+    // Each image as LinkedIn takes it (WebP becomes JPEG at hand-over).
+    assert!(
+        parts
+            .media
+            .iter()
+            .all(|u| u.convert == MediaConvert::LinkedinImage)
+    );
+    let plan = full(parts);
+    check(&plan).unwrap();
+    assert_eq!(plan.v, PLAN_VERSION_PARTS);
+    let steps = &plan.segments[0].steps;
+    assert_eq!(
+        names(steps),
+        ["image0", "imagePut0", "image1", "imagePut1", "post"]
+    );
+    // Nothing before the post creates anything people see.
+    assert!(steps[..4].iter().all(|s| s.effect == StepEffect::Safe));
+    assert_eq!(
+        steps[0].request.url,
+        "https://api.li.test/rest/images?action=initializeUpload"
+    );
+    assert_eq!(steps[0].extract["imageUrl0"], "/value/uploadUrl");
+    assert_eq!(steps[1].request.method, "PUT");
+    assert_eq!(steps[1].request.url, "{{v.imageUrl0}}");
+    assert_eq!(steps[1].request.body, Body::media(0));
+    assert_eq!(steps[3].request.body, Body::media(1));
+    let post = &steps[4];
+    assert_eq!(post.effect, StepEffect::Publish);
+    assert!(
+        post.wait_seconds >= 30,
+        "LinkedIn processes the images first"
+    );
+    let Body::Json { value } = &post.request.body else {
+        panic!()
+    };
+    // A link in a post with pictures stays text, as from this computer.
+    assert_eq!(
+        *value,
+        providers::linkedin::post_payload(
+            "abc",
+            "two pics https://example.com",
+            &[
+                json!({"id": "{{v.image0}}", "altText": "alt"}),
+                json!({"id": "{{v.image1}}", "altText": "alt"}),
+            ]
+        )
+    );
+    assert_eq!(names(&plan.segments[1].steps), ["comment"]);
+}
+
+#[test]
+fn linkedin_video_goes_up_in_the_parts_linkedin_names_then_waits_until_available() {
+    use posta_core::providers::linkedin::Linkedin;
+    let li =
+        Linkedin::new(HttpClient::default()).with_urls("https://api.li.test", "https://li.test");
+    let s = secrets(json!({"accessToken": "tok", "personId": "abc"}));
+    let mut p = with_media(post("a", "watch", 0), &["video/mp4"]);
+    p.media[0].size = 9_000_000; // three 4 MiB parts
+    let parts = li.relay_plan(&input(vec![p], &s)).unwrap();
+    assert_eq!(parts.media[0].convert, MediaConvert::None);
+    assert!(parts.wait_minutes >= 30);
+    let plan = full(parts);
+    check(&plan).unwrap();
+    assert_eq!(plan.v, PLAN_VERSION_PARTS);
+    let steps = &plan.segments[0].steps;
+    assert_eq!(
+        names(steps),
+        [
+            "video",
+            "part0",
+            "part1",
+            "part2",
+            "finalize",
+            "processed",
+            "post"
+        ]
+    );
+    assert!(steps[..6].iter().all(|s| s.effect == StepEffect::Safe));
+    let Body::Json { value } = &steps[0].request.body else {
+        panic!()
+    };
+    assert_eq!(
+        value["initializeUploadRequest"]["fileSizeBytes"],
+        "{{media.0.size}}"
+    );
+    assert_eq!(
+        steps[0].extract["url2"],
+        "/value/uploadInstructions/2/uploadUrl"
+    );
+    assert_eq!(
+        steps[0].extract["last2"],
+        "/value/uploadInstructions/2/lastByte"
+    );
+    let part = &steps[2];
+    assert_eq!(
+        (part.request.method.as_str(), part.request.url.as_str()),
+        ("PUT", "{{v.url1}}")
+    );
+    assert_eq!(
+        part.request.body,
+        Body::Media {
+            index: 0,
+            range: Some(MediaRange {
+                first: "{{v.first1}}".into(),
+                last: "{{v.last1}}".into()
+            })
+        }
+    );
+    assert!(part.extract_headers["etag1"].unquote);
+    let Body::Json { value } = &steps[4].request.body else {
+        panic!()
+    };
+    assert_eq!(
+        value["finalizeUploadRequest"]["uploadedPartIds"],
+        json!(["{{v.etag0}}", "{{v.etag1}}", "{{v.etag2}}"])
+    );
+    let processed = &steps[5];
+    assert_eq!(processed.request.method, "GET");
+    assert_eq!(
+        processed.request.url,
+        "https://api.li.test/rest/videos/{{v.video|uri}}"
+    );
+    let poll = processed.poll.as_ref().unwrap();
+    assert_eq!(poll.until, Match::any_of("/status", &["AVAILABLE"]));
+    assert_eq!(
+        poll.fail_if,
+        Some(Match::any_of("/status", &["PROCESSING_FAILED"]))
+    );
+    let Body::Json { value } = &steps[6].request.body else {
+        panic!()
+    };
+    assert_eq!(value["content"]["media"]["id"], "{{v.video}}");
+}
+
+#[test]
+fn linkedin_carousels_text_links_and_big_videos_stay_on_this_computer_with_their_reason() {
     use posta_core::providers::linkedin::Linkedin;
     let li = Linkedin::new(HttpClient::default());
     let s = secrets(json!({"accessToken": "tok", "personId": "abc"}));
-    for mimes in [&["image/jpeg"][..], &["video/mp4"]] {
-        let e = li
-            .relay_plan(&input(vec![with_media(post("a", "pic", 0), mimes)], &s))
-            .unwrap_err();
-        assert_eq!(e, messages::Msg::RelayLinkedinMedia.to_string());
-    }
+    let mut c = with_media(post("a", "slides", 0), &["image/jpeg", "image/png"]);
+    c.settings = json!({"post_as_images_carousel": true});
+    assert_eq!(
+        li.relay_plan(&input(vec![c], &s)).unwrap_err(),
+        messages::Msg::RelayLinkedinCarousel.to_string()
+    );
+    let mut v = with_media(post("a", "big", 0), &["video/mp4"]);
+    v.media[0].size = providers::linkedin::RELAY_MAX_VIDEO + 1;
+    assert!(
+        li.relay_plan(&input(vec![v], &s))
+            .unwrap_err()
+            .contains("LinkedIn")
+    );
+    // Without a bucket the relay can't send the pictures.
+    let mut no_bucket = input(vec![with_media(post("a", "pic", 0), &["image/jpeg"])], &s);
+    no_bucket.media = Err("no bucket".into());
+    assert_eq!(li.relay_plan(&no_bucket).unwrap_err(), "no bucket");
     let e = li
         .relay_plan(&input(vec![post("a", "read https://example.com/x", 0)], &s))
         .unwrap_err();

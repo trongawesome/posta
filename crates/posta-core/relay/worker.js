@@ -8,7 +8,7 @@
 //
 // Licence: AGPL-3.0-only, as the rest of Posta.
 
-export const VERSION = 7;
+export const VERSION = 8;
 
 /** Subrequests one run may send (the free plan allows 50 per invocation). */
 export const RUN_BUDGET = 40;
@@ -285,6 +285,12 @@ function scrub(text        )         {
 class TemplateError extends Error {}
 
 function lookup(name        , scope     )      {
+  // `{{v.video|uri}}`: the value percent-encoded like `encodeURIComponent`,
+  // for an address (LinkedIn's video URN in /rest/videos/{urn}, version 8).
+  if (name.endsWith("|uri")) {
+    const v = lookup(name.slice(0, -4), scope);
+    return encodeURIComponent(typeof v === "string" ? v : JSON.stringify(v));
+  }
   if (name === "now") return iso(hooks.now());
   if (name === "postId") return scope.postId;
   if (name.startsWith("secret.")) {
@@ -378,6 +384,10 @@ async function buildRequest(req     , scope     , plan     , env     , range    
     init.body = f.toString();
     headers["content-type"] = "application/x-www-form-urlencoded";
   } else if (body.kind === "media") {
+    // A part of the file whose bytes an earlier answer named (LinkedIn's
+    // video `uploadInstructions`, version 8): `range.first` to
+    // `range.last`, both included.
+    if (!range && body.range) range = partRange(body.range, scope, plan, body.index);
     // Streamed from the bucket to the platform, with its length.
     const obj = await mediaObject(plan, body.index, env, range);
     // An R2 object's `size` is the whole object's, also for a ranged read.
@@ -390,7 +400,9 @@ async function buildRequest(req     , scope     , plan     , env     , range    
       init.body = obj.body;
       init.duplex = "half";
     }
-    headers["content-type"] = plan.media[body.index].mime;
+    // The file's type, unless the plan names one (LinkedIn's upload
+    // addresses take application/octet-stream).
+    if (!Object.keys(headers).some((k) => k.toLowerCase() === "content-type")) headers["content-type"] = plan.media[body.index].mime;
   } else if (body.kind === "multipart") {
     const form = new FormData();
     for (const part of body.parts) {
@@ -406,6 +418,18 @@ async function buildRequest(req     , scope     , plan     , env     , range    
     init.body = form;
   }
   return { url, init, streamed: body.kind === "media" };
+}
+
+/** The bytes `first` to `last` (both included) of media `index`, filled in
+ * from values an earlier answer gave (version 8). */
+function partRange(r     , scope     , plan     , index        )      {
+  const size = ((plan.media || [])[index] || {}).size;
+  const first = Number(fillText(String(r.first), scope));
+  const last = Number(fillText(String(r.last), scope));
+  if (!Number.isSafeInteger(first) || !Number.isSafeInteger(last) || first < 0 || last < first || !Number.isSafeInteger(size) || last >= size) {
+    throw new TemplateError(`the platform asked for bytes ${first}-${last} of a ${size}-byte file`);
+  }
+  return { offset: first, length: last - first + 1 };
 }
 
 /** https, or the local address tests use. */
@@ -1541,6 +1565,24 @@ export class PostaRelay {
           await save("running");
           continue;
         }
+        if (step.waitSeconds > 0) {
+          // Version 8: the step goes no sooner than `waitSeconds` after the
+          // step before it (LinkedIn processes an image it can't be asked
+          // about). The time is kept, so a crash or a double run waits too.
+          const key = `${prog.seg}:${prog.step}`;
+          if (prog.waitFor !== key) {
+            prog.waitFor = key;
+            prog.waitUntil = hooks.now() + step.waitSeconds * 1000;
+            await save("running");
+          }
+          if (hooks.now() < prog.waitUntil) {
+            prog.stepState = null;
+            r.runner = null;
+            r.nextAt = prog.waitUntil;
+            await save("waiting");
+            return;
+          }
+        }
         let built     ;
         try {
           built = await buildRequest(step.request, scope, plan, this.env);
@@ -1703,7 +1745,10 @@ export class PostaRelay {
               }
               return this.stop(r, s, { kind: "failed", error: { kind: "unexpected", message: `the answer had no ${(h       ).header} header` } }, save);
             }
-            scope.vars[name] = (h       ).uri ? encodeURIComponent(raw) : raw;
+            // `unquote` (version 8): an ETag without its quotes and weak
+            // mark, as LinkedIn's finalizeUpload wants the part ids.
+            const value = (h       ).unquote ? raw.replace(/^W\//, "").replace(/^"(.*)"$/, "$1") : raw;
+            scope.vars[name] = (h       ).uri ? encodeURIComponent(value) : value;
           }
         }
         prog.stepState = null;
@@ -2631,6 +2676,16 @@ export function checkPlan(plan     )                {
         }
         if (st.effect === "upload") return "an upload reads no headers";
       }
+      // Version 8: a wait before the step, a part of a file named by an
+      // earlier answer, an ETag without its quotes.
+      if (st.waitSeconds !== undefined && st.waitSeconds !== null) {
+        if (plan.v < 8 || !Number.isInteger(st.waitSeconds) || st.waitSeconds < 0 || st.waitSeconds > 3600) return "bad wait";
+      }
+      const mb = st.request.body || {};
+      if (mb.kind === "media" && mb.range !== undefined && mb.range !== null) {
+        if (plan.v < 8 || st.chunks || typeof mb.range.first !== "string" || typeof mb.range.last !== "string") return "bad part of a file";
+      }
+      if (st.extractHeaders && Object.values(st.extractHeaders).some((h     ) => h && h.unquote) && plan.v < 8) return "bad header values";
       if (st.poll && (st.poll.runs || 0) > MAX_POLL_RUNS) return "too many polling runs";
       if (st.poll && st.poll.runs > 1 && st.effect !== "safe") return "only safe steps may poll over several runs";
     }

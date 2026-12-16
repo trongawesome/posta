@@ -1642,6 +1642,164 @@ test("headers: only in version 6, with plain header names, never on an upload", 
   assert.equal((await call("/v1/hold", { plan: linkedinPlan("d") })).json.result, "held");
 });
 
+// ------------------------------------------- LinkedIn media (version 8)
+
+const LI_VIDEO = "urn:li:video:V1";
+const LI_FILE = "0123456789";
+
+const liAuth = [["Authorization", "Bearer {{auth.accessToken}}"]];
+const liStep = (name, method, url, body, more = {}) => ({ name, effect: "safe", request: { method, url, headers: liAuth, body }, ...more });
+const liPost = (media, more = {}) => ({
+  name: "post",
+  effect: "publish",
+  request: { method: "POST", url: "https://p.test/rest/posts", headers: liAuth, body: { kind: "json", value: { commentary: "hi", content: { media } } } },
+  extractHeaders: { id: { header: "x-restli-id" } },
+  ...more,
+});
+
+/** The compiled shape of a LinkedIn video (`Linkedin::relay_plan`): init with
+ * the size, one PUT per part LinkedIn names (ETag kept, unquoted),
+ * finalize with the part ids, the status polled until AVAILABLE, then the
+ * post. */
+function linkedinVideoPlan(id, parts = 3) {
+  const extract = { video: "/value/video", uploadToken: "/value/uploadToken" };
+  for (let n = 0; n < parts; n++) {
+    extract[`url${n}`] = `/value/uploadInstructions/${n}/uploadUrl`;
+    extract[`first${n}`] = `/value/uploadInstructions/${n}/firstByte`;
+    extract[`last${n}`] = `/value/uploadInstructions/${n}/lastByte`;
+  }
+  const steps = [liStep("video", "POST", "https://p.test/rest/videos?action=initializeUpload", { kind: "json", value: { initializeUploadRequest: { fileSizeBytes: "{{media.0.size}}" } } }, { extract })];
+  for (let n = 0; n < parts; n++) {
+    steps.push({
+      name: `part${n}`,
+      effect: "safe",
+      request: { method: "PUT", url: `{{v.url${n}}}`, headers: [...liAuth, ["Content-Type", "application/octet-stream"]], body: { kind: "media", index: 0, range: { first: `{{v.first${n}}}`, last: `{{v.last${n}}}` } } },
+      extractHeaders: { [`etag${n}`]: { header: "etag", unquote: true } },
+    });
+  }
+  steps.push(liStep("finalize", "POST", "https://p.test/rest/videos?action=finalizeUpload", { kind: "json", value: { finalizeUploadRequest: { video: "{{v.video}}", uploadToken: "{{v.uploadToken}}", uploadedPartIds: [...Array(parts).keys()].map((n) => `{{v.etag${n}}}`) } } }));
+  steps.push(
+    liStep("processed", "GET", "https://p.test/rest/videos/{{v.video|uri}}", { kind: "none" }, {
+      poll: { until: { pointer: "/status", in: ["AVAILABLE"] }, failIf: { pointer: "/status", in: ["PROCESSING_FAILED"] }, attempts: 1, waitSeconds: 5, runs: 30, runWaitSeconds: 60, failDetail: "/processingFailureReason" },
+    }),
+  );
+  steps.push(liPost({ id: "{{v.video}}" }));
+  const p = plan(id, [{ steps }]);
+  p.media = [{ key: `posta/relay/${id}/0.mp4`, mime: "video/mp4", size: LI_FILE.length }];
+  p.mediaBase = "https://relay.test";
+  return p;
+}
+
+/** LinkedIn's Videos API: the file in parts of `part` bytes, each with its
+ * own address; an ETag (quoted) per part; finalize checks the part ids. */
+function linkedinVideo({ part = 4, statuses = ["PROCESSING", "AVAILABLE"] } = {}) {
+  const got = {};
+  const parts = [];
+  for (let first = 0; first < LI_FILE.length; first += part) parts.push({ uploadUrl: `https://up.test/part/${parts.length}`, firstByte: first, lastByte: Math.min(LI_FILE.length, first + part) - 1 });
+  const routes = {
+    "/rest/videos": (init) => {
+      const b = JSON.parse(init.body);
+      if (b.initializeUploadRequest) {
+        got.size = b.initializeUploadRequest.fileSizeBytes;
+        return { json: { value: { video: LI_VIDEO, uploadToken: "", uploadInstructions: parts } } };
+      }
+      got.finalize = b.finalizeUploadRequest;
+      return { status: 200, empty: true };
+    },
+    [`/rest/videos/${encodeURIComponent(LI_VIDEO)}`]: () => ({ json: { status: statuses.length > 1 ? statuses.shift() : statuses[0], processingFailureReason: "bad codec" } }),
+    "/rest/posts": { status: 201, empty: true, headers: { "x-restli-id": URN } },
+  };
+  got.bytes = [];
+  got.types = [];
+  parts.forEach((_, n) => {
+    routes[`/part/${n}`] = async (init) => {
+      got.bytes[n] = new TextDecoder().decode(await new Response(init.body).arrayBuffer());
+      got.types[n] = Object.entries(init.headers).filter(([k]) => k.toLowerCase() === "content-type").map(([, v]) => v);
+      return { status: 201, empty: true, headers: { etag: `"e${n}"` } };
+    };
+  });
+  return { calls: platform(routes), got };
+}
+
+test("linkedin video: each part from its own range, ETags unquoted for finalize, posted once AVAILABLE", async () => {
+  const { call, relay } = setup({ MEDIA: new FakeBucket({ "posta/relay/l/0.mp4": LI_FILE }) });
+  const { calls, got } = linkedinVideo();
+  assert.equal((await call("/v1/hold", { plan: linkedinVideoPlan("l") })).json.result, "held");
+  const p = await runUntilFinal(relay, call, "l");
+  assert.equal(p.state, "done");
+  assert.equal(got.size, LI_FILE.length, "the size as a number");
+  assert.deepEqual(got.bytes, ["0123", "4567", "89"]);
+  assert.deepEqual(got.types, [["application/octet-stream"], ["application/octet-stream"], ["application/octet-stream"]]);
+  assert.deepEqual(got.finalize, { video: LI_VIDEO, uploadToken: "", uploadedPartIds: ["e0", "e1", "e2"] });
+  assert.equal(calls.filter((c) => c.path === "/rest/posts").length, 1);
+  assert.equal(JSON.parse(calls.find((c) => c.path === "/rest/posts").body).content.media.id, LI_VIDEO);
+  assert.equal(p.segments[0].release.id, URN);
+});
+
+test("linkedin video: processing failed is failed with LinkedIn's reason, nothing posted", async () => {
+  const { call, relay } = setup({ MEDIA: new FakeBucket({ "posta/relay/l/0.mp4": LI_FILE }) });
+  const { calls } = linkedinVideo({ statuses: ["PROCESSING_FAILED"] });
+  await call("/v1/hold", { plan: linkedinVideoPlan("l") });
+  const p = await runUntilFinal(relay, call, "l");
+  assert.equal(p.state, "failed");
+  assert.match(JSON.stringify(p), /bad codec/);
+  assert.equal(calls.filter((c) => c.path === "/rest/posts").length, 0);
+});
+
+test("linkedin video: LinkedIn naming bytes past the file fails before anything is posted", async () => {
+  const { call, relay } = setup({ MEDIA: new FakeBucket({ "posta/relay/l/0.mp4": LI_FILE }) });
+  const { calls } = linkedinVideo({ part: 4 });
+  const p0 = linkedinVideoPlan("l");
+  p0.media[0].size = 6; // the plan's size is smaller than LinkedIn's parts
+  await call("/v1/hold", { plan: p0 });
+  const p = await runUntilFinal(relay, call, "l");
+  assert.equal(p.state, "failed");
+  assert.match(JSON.stringify(p), /bytes 4-7 of a 6-byte file/);
+  assert.equal(calls.filter((c) => c.path === "/rest/posts").length, 0);
+});
+
+test("linkedin images: the post waits after the uploads, also across a restart", async () => {
+  const { call, relay, restart } = setup({ MEDIA: new FakeBucket({ "posta/relay/i/0.jpg": { bytes: "JPEG", type: "image/jpeg" } }) });
+  const calls = platform({
+    "/rest/images": { json: { value: { image: "urn:li:image:I1", uploadUrl: "https://up.test/img/1" } } },
+    "/img/1": { status: 201, empty: true },
+    "/rest/posts": { status: 201, empty: true, headers: { "x-restli-id": URN } },
+  });
+  const steps = [
+    liStep("image0", "POST", "https://p.test/rest/images?action=initializeUpload", { kind: "json", value: {} }, { extract: { image0: "/value/image", imageUrl0: "/value/uploadUrl" } }),
+    liStep("imagePut0", "PUT", "{{v.imageUrl0}}", { kind: "media", index: 0 }),
+    liPost({ id: "{{v.image0}}" }, { waitSeconds: 60 }),
+  ];
+  const p0 = plan("i", [{ steps }]);
+  p0.media = [{ key: "posta/relay/i/0.jpg", mime: "image/jpeg", size: 4 }];
+  p0.mediaBase = "https://relay.test";
+  await call("/v1/hold", { plan: p0 });
+  now = T0;
+  await relay.run();
+  assert.deepEqual(calls.map((c) => c.path), ["/rest/images", "/img/1"]);
+  assert.equal(calls[1].headers["content-type"], "image/jpeg");
+  now += 30_000;
+  await restart().run();
+  assert.equal(calls.length, 2, "still waiting after a restart");
+  now += 31_000;
+  await restart().run();
+  assert.deepEqual(calls.map((c) => c.path), ["/rest/images", "/img/1", "/rest/posts"]);
+  assert.equal(JSON.parse(calls[2].body).content.media.id, "urn:li:image:I1");
+  assert.equal((await results(call)).plans[0].state, "done");
+});
+
+test("version 8: waits, parts of a file and unquoted ETags are refused in older plans", async () => {
+  const { call } = setup();
+  const old = linkedinVideoPlan("a");
+  old.v = 7;
+  assert.match((await call("/v1/hold", { plan: old })).json.reason, /bad part of a file/);
+  const wait = plan("b", [{ steps: [liPost({}, { waitSeconds: 60 })] }]);
+  wait.v = 7;
+  assert.match((await call("/v1/hold", { plan: wait })).json.reason, /bad wait/);
+  const long = plan("c", [{ steps: [liPost({}, { waitSeconds: 4000 })] }]);
+  assert.match((await call("/v1/hold", { plan: long })).json.reason, /bad wait/);
+});
+
 // ------------------------------------------------------- Instagram stories
 
 /** The compiled shape of an Instagram story set (`IgRelay::plan`): a

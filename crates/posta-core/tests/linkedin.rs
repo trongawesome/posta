@@ -1502,3 +1502,291 @@ async fn a_linkedin_thread_goes_out_from_the_real_worker() {
     e.checks(3).await;
     assert_eq!(e.li.requests_to("POST", "/rest/posts").await.len(), 1);
 }
+
+/// The real Worker with the R2 bucket bound, and Posta's media bucket the
+/// same one (as Settings sets it up).
+async fn relay_with_bucket(e: &Env) -> common::worker::Worker {
+    use base64::Engine;
+    use common::worker::{WorkerBucket, r2_bucket, start};
+    let b64 = |b: &[u8]| base64::engine::general_purpose::STANDARD.encode(b);
+    let (auth, data) = (b64(&[9u8; 32]), b64(&[10u8; 32]));
+    let w = start(&auth, &data);
+    e.posta.set_media_bucket(r2_bucket()).await.unwrap();
+    e.posta
+        .set_media_host(Some(Arc::new(WorkerBucket { url: w.url.clone() })));
+    e.posta.relay_attach(&w.url, &auth, &data).await.unwrap();
+    w
+}
+
+/// Posta's clock and the Worker's, together.
+async fn at_time(e: &Env, w: &common::worker::Worker, t: chrono::DateTime<chrono::Utc>) {
+    e.clock.set(t);
+    common::worker::worker_time(w, t).await;
+}
+
+#[tokio::test]
+async fn a_linkedin_video_goes_out_from_the_real_worker_as_from_this_computer() {
+    use common::worker::{bucket_keys, control, node_ok};
+    if !node_ok() {
+        eprintln!("note: Node 18 or later is not installed; the relay end-to-end test is skipped");
+        return;
+    }
+    let e = Env::with(|s| {
+        s.video_status = [
+            json!({"status": "PROCESSING"}),
+            json!({"status": "PROCESSING"}),
+            json!({"status": "AVAILABLE"}),
+        ]
+        .into();
+    })
+    .await;
+    let ch = e.connect().await;
+    let w = relay_with_bucket(&e).await;
+    at_time(&e, &w, t0()).await;
+    let m = e.posta.import_media(mp4(e.dir.path())).await.unwrap();
+    let bytes = std::fs::read(&e.posta.get_media(&m.id).await.unwrap().path).unwrap();
+    let at = t0() + D::hours(1);
+    let posts = e
+        .posta
+        .create_post(NewPost {
+            channel_ids: vec![ch.id.clone()],
+            content: "clip (relay)".into(),
+            media: vec![m.id.clone()],
+            publish_at: Some(at),
+            mode: PostMode::Schedule,
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    // A version 7 relay can't send LinkedIn media: it says so.
+    e.posta
+        .relay_record_old_deploy_for_tests(Some("posta-media"), 7)
+        .unwrap();
+    let (from, why) = e.posta.relay_route(&posts[0].id).await.unwrap();
+    assert_eq!(from, SendFrom::ThisComputer);
+    assert_eq!(
+        why.as_deref(),
+        Some("your relay needs an update to send LinkedIn posts (Settings, Relay, Update relay)")
+    );
+    // Updated: the composer's prediction says the relay, and it is handed over.
+    e.posta
+        .relay_record_deploy_for_tests(Some("posta-media"))
+        .unwrap();
+    let predicted = e
+        .posta
+        .predict_send_from(&NewPost {
+            channel_ids: vec![ch.id.clone()],
+            content: "clip (relay)".into(),
+            media: vec![m.id.clone()],
+            publish_at: Some(at),
+            mode: PostMode::Schedule,
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    assert_eq!(predicted[&ch.id], SendFrom::Relay);
+    let r = e.posta.relay_sync().await.unwrap();
+    assert_eq!(r.handed, 1, "{r:?}");
+    let keys = bucket_keys(&w).await;
+    assert_eq!(keys.len(), 1, "{keys:?}");
+
+    // The computer is off. At its time: initialized, the three parts, finalized,
+    // still processing.
+    at_time(&e, &w, at + D::seconds(30)).await;
+    control(&w, "/__run", json!({})).await;
+    assert!(e.li.requests_to("POST", "/rest/posts").await.is_empty());
+    // A minute later (two cron runs at once): available, posted once.
+    at_time(&e, &w, at + D::minutes(2)).await;
+    control(&w, "/__run", json!({})).await;
+    control(&w, "/__run", json!({})).await;
+    at_time(&e, &w, at + D::minutes(4)).await;
+    control(&w, "/__run", json!({})).await;
+
+    let reqs = e.li.api_requests().await;
+    let token = e.secrets(&ch.id)["accessToken"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let init = &reqs[0];
+    assert_eq!(init.url.path(), "/rest/videos");
+    assert_eq!(init.url.query(), Some("action=initializeUpload"));
+    assert_rest_headers(init, &token);
+    assert_eq!(
+        body(init),
+        json!({"initializeUploadRequest": {
+            "owner": format!("urn:li:person:{PERSON}"),
+            "fileSizeBytes": 9_000_000,
+            "uploadCaptions": false,
+            "uploadThumbnail": false,
+        }})
+    );
+    let ranges = [
+        (0, 4_194_303),
+        (4_194_304, 8_388_607),
+        (8_388_608, 8_999_999),
+    ];
+    for (i, (first, last)) in ranges.iter().enumerate() {
+        let r = &reqs[1 + i];
+        assert_eq!(r.method.as_str(), "PUT");
+        assert_eq!(r.url.path(), format!("/dms-uploads/V1/uploadedVideo/{i}"));
+        assert_eq!(r.url.query(), Some("sau=x"));
+        assert_rest_headers(r, &token);
+        assert_eq!(hdr(r, "content-type"), "application/octet-stream");
+        assert_eq!(r.body, bytes[*first..=*last], "part {i}");
+    }
+    let fin = &reqs[4];
+    assert_eq!(fin.url.query(), Some("action=finalizeUpload"));
+    assert_eq!(
+        body(fin),
+        json!({"finalizeUploadRequest": {
+            "video": "urn:li:video:V1",
+            "uploadToken": "upload-token-1",
+            "uploadedPartIds": [
+                "/ambry-video/signedId/part-0.bin",
+                "/ambry-video/signedId/part-1.bin",
+                "/ambry-video/signedId/part-2.bin",
+            ],
+        }})
+    );
+    let statuses: Vec<&Request> = reqs.iter().filter(|r| r.method.as_str() == "GET").collect();
+    assert!(statuses.len() >= 3, "polled until AVAILABLE");
+    for r in &statuses {
+        assert_eq!(r.url.path(), "/rest/videos/urn%3Ali%3Avideo%3AV1");
+        assert_rest_headers(r, &token);
+    }
+    let sent = e.li.requests_to("POST", "/rest/posts").await;
+    assert_eq!(sent.len(), 1);
+    assert_create_post(
+        &sent[0],
+        &token,
+        &expected_post(
+            "clip \\(relay\\)",
+            Some(json!({"media": {"id": "urn:li:video:V1"}})),
+        ),
+    );
+    // Only uploads went more than once: each part once.
+    assert_eq!(
+        reqs.iter().filter(|r| r.method.as_str() == "PUT").count(),
+        3
+    );
+
+    // The computer is back: the result comes home, nothing is sent again.
+    let r = e.posta.relay_sync().await.unwrap();
+    assert_eq!(r.results, 1, "{r:?}");
+    let got = e.post(&posts[0].id).await;
+    assert_eq!(got.status, PostStatus::Published, "{:?}", got.error);
+    assert_eq!(got.send_from, SendFrom::Relay);
+    assert_eq!(
+        got.release_url.as_deref(),
+        Some("https://www.linkedin.com/feed/update/urn:li:share:1")
+    );
+    e.posta.tick().await.unwrap();
+    e.checks(3).await;
+    assert_eq!(e.li.requests_to("POST", "/rest/posts").await.len(), 1);
+}
+
+#[tokio::test]
+async fn linkedin_pictures_go_out_from_the_real_worker_after_the_wait() {
+    use common::worker::{control, node_ok};
+    if !node_ok() {
+        eprintln!("note: Node 18 or later is not installed; the relay end-to-end test is skipped");
+        return;
+    }
+    let e = Env::new().await;
+    let ch = e.connect().await;
+    let w = relay_with_bucket(&e).await;
+    at_time(&e, &w, t0()).await;
+    e.posta
+        .relay_record_deploy_for_tests(Some("posta-media"))
+        .unwrap();
+    let webp = e.dir.path().join("pic.webp");
+    image::RgbImage::from_pixel(3, 2, image::Rgb([10, 200, 10]))
+        .save(&webp)
+        .unwrap();
+    let png = common::platform::png(e.dir.path());
+    let a = e.posta.import_media(&webp).await.unwrap();
+    let b = e.posta.import_media(png).await.unwrap();
+    e.posta
+        .set_media_details(
+            &b.id,
+            MediaDetailsInput {
+                alt: Some("a green square".into()),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+    let at = t0() + D::hours(1);
+    let posts = e
+        .posta
+        .create_post(NewPost {
+            channel_ids: vec![ch.id.clone()],
+            content: "two pics https://example.com".into(),
+            media: vec![a.id.clone(), b.id.clone()],
+            publish_at: Some(at),
+            mode: PostMode::Schedule,
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    let r = e.posta.relay_sync().await.unwrap();
+    assert_eq!(r.handed, 1, "{r:?}");
+
+    // At its time: both pictures go up; the post waits for LinkedIn to
+    // process them.
+    at_time(&e, &w, at + D::seconds(10)).await;
+    control(&w, "/__run", json!({})).await;
+    assert_eq!(
+        e.li.requests_to("PUT", "/dms-uploads/image-1/uploaded-image/0")
+            .await
+            .len(),
+        1
+    );
+    assert_eq!(
+        e.li.requests_to("PUT", "/dms-uploads/image-2/uploaded-image/0")
+            .await
+            .len(),
+        1
+    );
+    at_time(&e, &w, at + D::seconds(40)).await;
+    control(&w, "/__run", json!({})).await;
+    assert!(
+        e.li.requests_to("POST", "/rest/posts").await.is_empty(),
+        "still waiting"
+    );
+    at_time(&e, &w, at + D::seconds(75)).await;
+    control(&w, "/__run", json!({})).await;
+    control(&w, "/__run", json!({})).await;
+
+    let put =
+        e.li.requests_to("PUT", "/dms-uploads/image-1/uploaded-image/0")
+            .await
+            .remove(0);
+    assert_eq!(
+        &put.body[..3],
+        &[0xFF, 0xD8, 0xFF],
+        "WebP sent as JPEG, as from this computer"
+    );
+    let img = image::load_from_memory(&put.body).unwrap();
+    assert_eq!((img.width(), img.height()), (3, 2));
+    let token = e.secrets(&ch.id)["accessToken"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    assert_rest_headers(&put, &token);
+    let sent = e.li.requests_to("POST", "/rest/posts").await;
+    assert_eq!(sent.len(), 1);
+    assert_create_post(
+        &sent[0],
+        &token,
+        &expected_post(
+            "two pics https://example.com",
+            Some(json!({"multiImage": {"images": [
+                {"id": "urn:li:image:I1"},
+                {"id": "urn:li:image:I2", "altText": "a green square"},
+            ]}})),
+        ),
+    );
+    e.posta.relay_sync().await.unwrap();
+    assert_eq!(e.post(&posts[0].id).await.status, PostStatus::Published);
+}

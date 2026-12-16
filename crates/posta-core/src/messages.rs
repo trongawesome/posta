@@ -769,6 +769,9 @@ messages! {
     RelayMediaNeedsR2 = "relay_media_needs_r2" => "your relay sends pictures and video only from an R2 media bucket in the same Cloudflare account, bound to it when it was set up or updated, so this post needs your computer on";
     RelayMediaNeedsUpdate = "relay_media_needs_update" => "your relay needs an update to send pictures and video (Settings, Relay, Update relay)";
     RelayNeedsUpdate { platform: String } = "relay_needs_update" => "your relay needs an update to send {platform} posts (Settings, Relay, Update relay)";
+    RelayLinkedinCarousel = "relay_linkedin_carousel" => "your relay can't turn pictures into LinkedIn's PDF carousel yet, so a carousel post needs your computer on";
+    /// Not written since 0.26 (the relay uploads LinkedIn pictures and
+    /// video); kept so notes stored earlier are read.
     RelayLinkedinMedia = "relay_linkedin_media" => "your relay sends LinkedIn text posts but not pictures, video or documents yet (LinkedIn has to finish an upload before the post, which Posta waits for on your computer), so this post needs your computer on";
     RelayLinkedinLink = "relay_linkedin_link" => "your relay can't make LinkedIn's link preview (Posta reads the linked page when it sends the post), so a LinkedIn post with a link needs your computer on";
     RelayMediaUploadFailed { detail: Detail } = "relay_media_upload_failed" => "the media could not be put in your bucket for the relay ({detail}), so this post stays on this computer";

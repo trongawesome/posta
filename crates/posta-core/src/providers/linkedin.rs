@@ -14,7 +14,7 @@
 //! | image | `POST /rest/images?action=initializeUpload`, one `PUT` of the bytes to `uploadUrl` |
 //! | video | `POST /rest/videos?action=initializeUpload`, one `PUT` per `uploadInstructions` byte range (ETag kept), `POST /rest/videos?action=finalizeUpload`, then `GET /rest/videos/{urn}` until `AVAILABLE` |
 //! | post | `POST /rest/posts` -> `201`, post URN in `x-restli-id` |
-//! | relay (0.25) | text posts and their thread replies (comments) only; the plan reads `x-restli-id` (plan version 6) |
+//! | relay (0.25, media 0.26) | posts, pictures and video, and their thread replies (comments); the plan reads `x-restli-id` (plan version 6) and uploads media in safe steps before the post (plan version 8); not a PDF carousel or a text post's link card |
 //! | thread reply | `POST /rest/socialActions/{post urn}/comments` |
 //! | PDF carousel (0.15) | the images drawn on PDF pages; `POST /rest/documents?action=initializeUpload`, one `PUT` with `Content-Type: application/pdf`; `content.media {title, id}` (Postiz linkedin.provider.ts:88-112, 304-475, 538-591, 697-711, 853-887; not run live) |
 //! | link card (0.13) | the page's Open Graph tags read through `links::preview`; the picture uploaded as an image; `content.article {source, title, description?, thumbnail?}` (Posts API, "Article Post Creation", checked 2026-12-10). Postiz has no cards |
@@ -69,6 +69,16 @@ const MAX_STATUS_STALLS: u64 = 10;
 /// scopes (linkedin.provider.ts:70), which self-serve apps don't get.
 pub const SCOPES: &[&str] = &["openid", "profile", "w_member_social"];
 const SECRET_PERSON: &str = "personId";
+/// The size of each part LinkedIn asks for in a video upload (Videos API:
+/// "the video file is split into 4 MB parts", 4,194,304 bytes; the last
+/// part carries the rest).
+const VIDEO_PART: u64 = 4_194_304;
+/// The largest video the relay sends to LinkedIn: 120 parts, a few runs of
+/// the relay's request budget.
+pub const RELAY_MAX_VIDEO: u64 = 500 * 1024 * 1024;
+/// How long the relay waits after uploading images before the post
+/// (LinkedIn processes them; a member token can't ask how far it got).
+const IMAGE_WAIT_SECONDS: u32 = 60;
 
 /// `encodeURIComponent`: everything but `A-Z a-z 0-9 - _ . ! ~ * ' ( )`.
 const URI_COMPONENT: &AsciiSet = &NON_ALPHANUMERIC
@@ -454,7 +464,11 @@ fn is_video(m: &MediaFile) -> bool {
 
 /// Postiz `assetBoolean`: `true` or `"true"`.
 fn carousel(post: &OutgoingPost) -> bool {
-    match post.settings.get("post_as_images_carousel") {
+    carousel_settings(&post.settings)
+}
+
+fn carousel_settings(settings: &Value) -> bool {
+    match settings.get("post_as_images_carousel") {
         Some(Value::Bool(b)) => *b,
         Some(Value::String(s)) => s == "true",
         _ => false,
@@ -651,40 +665,60 @@ impl Provider for Linkedin {
         }
     }
 
-    /// Relay plan (0.25): text posts, with mentions escaped as here, and a
-    /// thread's replies as comments on the first post. The post's id comes
-    /// only in the `x-restli-id` header (plan version 6). LinkedIn has no
-    /// way to recognise a resend, so the post is `publish`: an unclear
-    /// answer is unknown and never sent again. Left out, each with its
-    /// reason: pictures, video and documents (LinkedIn must finish an
-    /// upload first, and here Posta waits a check for that), and a first
-    /// post with a link (the preview card is read from the linked page
-    /// when the post is sent). The sign-in is static: LinkedIn's 60-day
-    /// token, renewed only here.
+    /// Relay plan (0.25; media 0.26): the post, with mentions escaped as
+    /// here, and a thread's replies as comments on the first post. The
+    /// post's id comes only in the `x-restli-id` header (plan version 6).
+    /// LinkedIn has no way to recognise a resend, so the post is
+    /// `publish`: an unclear answer is unknown and never sent again.
+    ///
+    /// Media (plan version 8) goes up in safe steps before the post, as a
+    /// local send does: images are initialized and PUT one by one, then
+    /// the post waits [`IMAGE_WAIT_SECONDS`]; a video is initialized with
+    /// its size, each 4 MiB part PUT from its range of the bucket object to
+    /// the address LinkedIn gave for it (ETags kept), finalized, and its
+    /// status polled until `AVAILABLE`. Left out, each with its reason: a
+    /// PDF carousel (the images are drawn into a PDF here), and a text post
+    /// with a link (its preview card is read from the linked page when the
+    /// post is sent). The sign-in is static: LinkedIn's 60-day token,
+    /// renewed only here.
     fn relay_plan(
         &self,
         input: &crate::relay::plan::RelayInput,
     ) -> Result<crate::relay::plan::RelayParts, String> {
         use crate::relay::plan::*;
-        if input.posts.iter().any(|p| !p.media.is_empty()) {
-            return Err(crate::messages::Msg::RelayLinkedinMedia.into());
-        }
         let first = input
             .posts
             .first()
             .ok_or("a plan needs at least one post")?;
-        if crate::links::first_link(&first.content).is_some() {
+        if carousel_settings(&first.settings) && !first.media.is_empty() {
+            return Err(crate::messages::Msg::RelayLinkedinCarousel.into());
+        }
+        // A link card is made only for a post without media, as a local send does.
+        if first.media.is_empty() && crate::links::first_link(&first.content).is_some() {
             return Err(crate::messages::Msg::RelayLinkedinLink.into());
         }
         for (i, p) in input.posts.iter().enumerate() {
             let outgoing = OutgoingPost {
                 post_id: p.post_id.clone(),
                 content: p.content.clone(),
-                media: Vec::new(),
+                media: p
+                    .media
+                    .iter()
+                    .map(|m| MediaFile {
+                        path: Default::default(),
+                        mime: m.mime.clone(),
+                        alt: m.alt.clone(),
+                        width: None,
+                        height: None,
+                        thumbnail: None,
+                        thumbnail_ms: m.thumbnail_ms,
+                    })
+                    .collect(),
                 settings: p.settings.clone(),
             };
             self.validate(&outgoing, i > 0)?;
         }
+        input.media_allowed()?;
         let person = person_id(input.secrets).map_err(|e| e.to_string())?;
         let token = oauth::access_token(input.secrets).map_err(|e| e.to_string())?;
         let mut parts = RelayParts::default();
@@ -715,20 +749,141 @@ impl Provider for Linkedin {
                     ),
                 })
         };
+        // The media, each uploaded by safe steps before the post: a
+        // failure before the post publishes nothing, and an upload sent
+        // again only leaves an unused file at LinkedIn.
+        let mut steps = Vec::new();
+        let mut media = Vec::new();
+        let mut wait = 0;
+        let video = first.media.iter().position(|m| m.mime.starts_with("video/"));
+        if let Some(k) = video {
+            let size = first.media[k].size;
+            if size == 0 {
+                return Err("the video file is empty".into());
+            }
+            if size > RELAY_MAX_VIDEO {
+                return Err(crate::messages::Msg::RelayMediaTooBig {
+                    platform: "LinkedIn".into(),
+                    limit: "500 MB".into(),
+                }
+                .into());
+            }
+            let i = parts.use_media(0, k, MediaConvert::None);
+            let count = size.div_ceil(VIDEO_PART);
+            // Videos API: initialize with the size; LinkedIn answers with one
+            // upload address per 4 MiB part (`uploadInstructions`).
+            let mut init = Step::new(
+                "video",
+                StepEffect::Safe,
+                rest(format!("{}/rest/videos?action=initializeUpload", self.api)).json(json!({
+                    "initializeUploadRequest": {
+                        "owner": person_urn(&person),
+                        "fileSizeBytes": format!("{{{{media.{i}.size}}}}"),
+                        "uploadCaptions": false,
+                        "uploadThumbnail": false,
+                    }
+                })),
+            )
+            .extract("video", "/value/video")
+            .extract("uploadToken", "/value/uploadToken");
+            for n in 0..count {
+                let at = format!("/value/uploadInstructions/{n}");
+                init = init
+                    .extract(&format!("url{n}"), &format!("{at}/uploadUrl"))
+                    .extract(&format!("first{n}"), &format!("{at}/firstByte"))
+                    .extract(&format!("last{n}"), &format!("{at}/lastByte"));
+            }
+            steps.push(rules(init));
+            // Each part from its range of the bucket object, its ETag kept.
+            for n in 0..count {
+                let mut put = rest(format!("{{{{v.url{n}}}}}"))
+                    .header("Content-Type", "application/octet-stream");
+                put.method = "PUT".into();
+                put.body = Body::Media {
+                    index: i,
+                    range: Some(MediaRange {
+                        first: format!("{{{{v.first{n}}}}}"),
+                        last: format!("{{{{v.last{n}}}}}"),
+                    }),
+                };
+                steps.push(rules(
+                    Step::new(&format!("part{n}"), StepEffect::Safe, put)
+                        .extract_etag(&format!("etag{n}")),
+                ));
+            }
+            let ids: Vec<String> = (0..count).map(|n| format!("{{{{v.etag{n}}}}}")).collect();
+            steps.push(rules(Step::new(
+                "finalize",
+                StepEffect::Safe,
+                rest(format!("{}/rest/videos?action=finalizeUpload", self.api)).json(json!({
+                    "finalizeUploadRequest": {
+                        "video": "{{v.video}}",
+                        "uploadToken": "{{v.uploadToken}}",
+                        "uploadedPartIds": ids,
+                    }
+                })),
+            )));
+            // Processed when the status is AVAILABLE (about once a minute
+            // for half an hour, as a local send checks).
+            let mut poll = poll_runs(
+                Match::any_of("/status", &["AVAILABLE"]),
+                Some(Match::any_of("/status", &["PROCESSING_FAILED"])),
+                30,
+            );
+            poll.fail_detail = Some("/processingFailureReason".into());
+            let mut status = rest(format!("{}/rest/videos/{{{{v.video|uri}}}}", self.api));
+            status.method = "GET".into();
+            steps.push(rules(Step::new("processed", StepEffect::Safe, status).poll(poll)));
+            media.push(json!({ "id": "{{v.video}}" }));
+            parts.wait_minutes = 35;
+        } else {
+            for (k, m) in first.media.iter().enumerate() {
+                let i = parts.use_media(0, k, MediaConvert::LinkedinImage);
+                steps.push(rules(
+                    Step::new(
+                        &format!("image{k}"),
+                        StepEffect::Safe,
+                        rest(format!("{}/rest/images?action=initializeUpload", self.api)).json(
+                            json!({ "initializeUploadRequest": { "owner": person_urn(&person) } }),
+                        ),
+                    )
+                    .extract(&format!("image{k}"), "/value/image")
+                    .extract(&format!("imageUrl{k}"), "/value/uploadUrl"),
+                ));
+                let mut put = rest(format!("{{{{v.imageUrl{k}}}}}"));
+                put.method = "PUT".into();
+                put.body = Body::media(i);
+                steps.push(rules(Step::new(&format!("imagePut{k}"), StepEffect::Safe, put)));
+                let mut entry = json!({ "id": format!("{{{{v.image{k}}}}}") });
+                if let Some(alt) = m.alt.as_deref().filter(|a| !a.trim().is_empty()) {
+                    entry["altText"] = json!(alt);
+                }
+                media.push(entry);
+            }
+            if !media.is_empty() {
+                // A member token can't read images back, so the post waits
+                // a while for LinkedIn to process them, as a local send
+                // waits one check.
+                wait = IMAGE_WAIT_SECONDS;
+                parts.wait_minutes = 2;
+            }
+        }
         let post = rules(
             Step::new(
                 "post",
                 StepEffect::Publish,
                 rest(format!("{}/rest/posts", self.api))
-                    .json(post_payload(&person, &first.content, &[])),
+                    .json(post_payload(&person, &first.content, &media)),
             )
             .extract_header("id", "x-restli-id", false)
-            .extract_header("idUri", "x-restli-id", true),
+            .extract_header("idUri", "x-restli-id", true)
+            .wait(wait),
         );
+        steps.push(post);
         parts.segments.push(Segment {
             post_id: first.post_id.clone(),
             delay_minutes: 0,
-            steps: vec![post],
+            steps,
             release: ReleaseTemplate {
                 id: "{{v.id}}".into(),
                 url: "https://www.linkedin.com/feed/update/{{v.id}}".into(),

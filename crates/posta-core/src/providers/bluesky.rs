@@ -1009,7 +1009,7 @@ impl Provider for Bluesky {
                         format!("{service}/xrpc/com.atproto.repo.uploadBlob"),
                     )
                     .header("Authorization", "Bearer {{v.jwt}}");
-                    req.body = Body::Media { index: idx };
+                    req.body = Body::media(idx);
                     uploads.push(
                         Step::new(&format!("upload {k}"), StepEffect::Safe, req)
                             .extract(&format!("b{k}"), "/blob"),
