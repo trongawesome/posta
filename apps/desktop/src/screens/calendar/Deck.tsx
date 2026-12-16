@@ -13,7 +13,9 @@ import { t } from "../../i18n";
 /** A day's covers stacked; `front` is on top, the edges of the others peek out above it. */
 export function Deck({ groups, front, ratio = "9/16", onCompose }: { groups: CoverGroup[]; front: number; ratio?: "9/16" | "3/4"; onCompose: (r: ComposerRequest) => void }) {
   return (
-    <div className={`relative w-full ${ratio === "9/16" ? "aspect-[9/16]" : "aspect-[3/4]"}`}>
+    // Height from padding, not aspect-ratio: WebKit sizes a month grid's rows
+    // before it resolves aspect-ratio heights, and the time lines overlapped the next week.
+    <div className="relative w-full" style={{ paddingTop: ratio === "9/16" ? "177.78%" : "133.33%" }}>
       {groups.length > 2 && <span className="absolute inset-x-4 -top-[9px] h-5 rounded-t-[10px] bg-line" aria-hidden />}
       {groups.length > 1 && <span className="absolute inset-x-2 -top-[5px] h-5 rounded-t-[10px] bg-line-strong" aria-hidden />}
       {groups.map((g, i) => (

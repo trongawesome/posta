@@ -66,27 +66,30 @@ export function openSlotOn(slots: FreeSlot[], day: Date): FreeSlot | undefined {
 export function OpenSlot({ day, slot, onCompose }: { day: Date; slot?: FreeSlot; onCompose: (r: ComposerRequest) => void }) {
   const at = slot?.at ?? startTimeFor(day, nowZoned(), defaultPostTime());
   return (
-    <button
-      type="button"
-      onClick={() => onCompose(slot ? { at, channelIds: slot.channels.map((c) => c.id) } : { at })}
-      aria-label={t("calendar.newPostOn", { when: formatDate(at, "EEEE d MMMM 'at' HH:mm") })}
-      className="flex aspect-[3/4] w-full flex-col items-center justify-center gap-1.5 rounded-[10px] border border-dashed border-line-strong text-[12px] text-faint transition-colors hover:border-ink hover:text-ink"
-    >
-      <span className="mb-1 grid h-7 w-7 place-items-center rounded-full shadow-control">
-        <Plus size={14} aria-hidden />
-      </span>
-      {slot ? (
-        <>
-          <span>{t("calendar.openSlot")}</span>
-          <span className="tabular-nums">{formatDate(at, "HH:mm")}</span>
-          <span className="flex max-w-full items-center gap-1 px-2">
-            {slot.channels[0] && <PlatformMark provider={slot.channels[0].provider} size={12} />}
-            <span className="truncate">{slot.channels[0]?.name}</span>
-          </span>
-        </>
-      ) : (
-        <span>{t("calendar.newPost")}</span>
-      )}
-    </button>
+    // Height from padding, not aspect-ratio (see Deck).
+    <div className="relative w-full" style={{ paddingTop: "133.33%" }}>
+      <button
+        type="button"
+        onClick={() => onCompose(slot ? { at, channelIds: slot.channels.map((c) => c.id) } : { at })}
+        aria-label={t("calendar.newPostOn", { when: formatDate(at, "EEEE d MMMM 'at' HH:mm") })}
+        className="absolute inset-0 flex w-full flex-col items-center justify-center gap-1.5 rounded-[10px] border border-dashed border-line-strong text-[12px] text-faint transition-colors hover:border-ink hover:text-ink"
+      >
+        <span className="mb-1 grid h-7 w-7 place-items-center rounded-full shadow-control">
+          <Plus size={14} aria-hidden />
+        </span>
+        {slot ? (
+          <>
+            <span>{t("calendar.openSlot")}</span>
+            <span className="tabular-nums">{formatDate(at, "HH:mm")}</span>
+            <span className="flex max-w-full items-center gap-1 px-2">
+              {slot.channels[0] && <PlatformMark provider={slot.channels[0].provider} size={12} />}
+              <span className="truncate">{slot.channels[0]?.name}</span>
+            </span>
+          </>
+        ) : (
+          <span>{t("calendar.newPost")}</span>
+        )}
+      </button>
+    </div>
   );
 }

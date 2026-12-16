@@ -113,7 +113,7 @@ function DayColumn({
       {groups.length ? (
         <DayCard day={day} groups={groups} onCompose={onCompose} onOpenDay={onOpenDay} />
       ) : past ? (
-        <div className="aspect-[3/4] w-full" aria-hidden />
+        <div className="w-full" style={{ paddingTop: "133.33%" }} aria-hidden />
       ) : (
         <OpenSlot day={day} slot={slot} onCompose={onCompose} />
       )}
