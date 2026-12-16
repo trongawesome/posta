@@ -1986,6 +1986,8 @@ function SendFromLine({
 }) {
   const { provider } = useStore();
   if (mode === "draft" || !channels.length) return null;
+  // A post already sent (or being sent, or waiting to be checked) needs nothing more from this computer.
+  if (existing && (existing.status === "published" || existing.status === "publishing" || existing.status === "needs_review")) return null;
   const groups = new Map<SendFrom, Channel[]>();
   for (const c of channels) {
     // A post the relay holds stays the relay's whatever the prediction says.
