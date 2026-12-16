@@ -7,7 +7,8 @@ import { IconButton } from "../../components/ui";
 import { startTimeFor, type CoverGroup } from "../../lib/coverGroups";
 import { defaultPostTime, isTodayZoned, nowZoned } from "../../lib/zone";
 import type { ComposerRequest } from "../Calendar";
-import { DayCard } from "./DayCard";
+import { DayCard, OpenSlot, openSlotOn } from "./DayCard";
+import type { FreeSlot } from "../../components/ChannelOrg";
 import { onDay, useDropTarget } from "./shared";
 import { t } from "../../i18n";
 import { formatDate } from "../../i18n/format";
@@ -17,6 +18,7 @@ export function MonthView({
   to,
   month,
   groups,
+  slots,
   loading,
   onCompose,
   onOpenDay,
@@ -25,6 +27,7 @@ export function MonthView({
   to: Date;
   month: Date;
   groups: CoverGroup[];
+  slots: FreeSlot[];
   loading: boolean;
   onCompose: (r: ComposerRequest) => void;
   onOpenDay: (d: Date) => void;
@@ -42,7 +45,7 @@ export function MonthView({
       </div>
       <div className="grid grid-cols-7 gap-x-4 gap-y-6">
         {days.map((d) => (
-          <MonthDay key={d.toISOString()} day={d} inMonth={isSameMonth(d, month)} groups={onDay(groups, d)} onCompose={onCompose} onOpenDay={onOpenDay} />
+          <MonthDay key={d.toISOString()} day={d} inMonth={isSameMonth(d, month)} groups={onDay(groups, d)} slot={openSlotOn(slots, d)} onCompose={onCompose} onOpenDay={onOpenDay} />
         ))}
       </div>
     </div>
@@ -53,12 +56,14 @@ function MonthDay({
   day,
   inMonth,
   groups,
+  slot,
   onCompose,
   onOpenDay,
 }: {
   day: Date;
   inMonth: boolean;
   groups: CoverGroup[];
+  slot?: FreeSlot;
   onCompose: (r: ComposerRequest) => void;
   onOpenDay: (d: Date) => void;
 }) {
@@ -80,7 +85,7 @@ function MonthDay({
         >
           {formatDate(day, day.getDate() === 1 ? "d MMM" : "d")}
         </button>
-        {!past && (
+        {!past && groups.length > 0 && (
           <IconButton
             label={t("calendar.newPostOn", { when: formatDate(day, "EEEE d MMMM") })}
             onClick={() => onCompose({ at })}
@@ -90,8 +95,10 @@ function MonthDay({
           </IconButton>
         )}
       </div>
-      {groups.length > 0 && (
+      {groups.length > 0 ? (
         <DayCard day={day} groups={groups} onCompose={onCompose} onOpenDay={onOpenDay} />
+      ) : (
+        !past && <OpenSlot day={day} slot={slot} onCompose={onCompose} />
       )}
     </div>
   );

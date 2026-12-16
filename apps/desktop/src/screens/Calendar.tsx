@@ -160,7 +160,7 @@ export function Calendar({ channelFilter, onCompose }: { channelFilter: string |
   // The shown channels' time slots that no post is at yet (Postiz's day view
   // lists them with the channels' pictures; posting times on the local clock).
   const freeSlots = useMemo(() => {
-    if ((view !== "week" && view !== "day") || statusFilter || search || !posts) return [];
+    if (view === "list" || statusFilter || search || !posts) return [];
     const shown = (channels ?? []).filter((c) => !c.disabled && inGroup(c) && (!channelFilter || c.id === channelFilter));
     return timeSlotsBetween(shown, posts, range.from, range.to, nowZoned());
   }, [view, statusFilter, search, posts, channels, inGroup, channelFilter, range]);
@@ -328,7 +328,7 @@ export function Calendar({ channelFilter, onCompose }: { channelFilter: string |
             }}
           />
         ) : view === "month" ? (
-          <MonthView from={range.from} to={range.to} month={cursor} groups={groups} loading={posts === null} onCompose={onCompose} onOpenDay={openDay} />
+          <MonthView from={range.from} to={range.to} month={cursor} groups={groups} slots={freeSlots} loading={posts === null} onCompose={onCompose} onOpenDay={openDay} />
         ) : view === "week" ? (
           <WeeksView from={range.from} groups={groups} slots={freeSlots} loading={posts === null} onCompose={onCompose} onOpenDay={openDay} />
         ) : (
