@@ -1,7 +1,7 @@
 // Composer pieces for additions 0.5: tags, repeat, and the library menu
 // (templates, signatures, saved sets).
 
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { BookmarkPlus, ChevronDown, Plus, Repeat2, X } from "lucide-react";
 import * as api from "../lib/api";
 import { REPEAT_PRESETS, describeRepeat, presetLabel, weekdays, upcomingSlots, weekdayOf } from "../lib/repeat";
@@ -192,6 +192,35 @@ export function useMenu() {
   return { open, setOpen, ref };
 }
 
+/**
+ * Which side a dropdown opens toward. It starts at the button's start edge;
+ * when that would run past the box that clips it (a scrolling pane, a dialog,
+ * the window), it lines up with the button's end edge instead.
+ */
+export function useMenuSide(open: boolean) {
+  const panel = useRef<HTMLDivElement>(null);
+  const [atEnd, setAtEnd] = useState(false);
+  useLayoutEffect(() => {
+    if (!open) return setAtEnd(false);
+    const el = panel.current;
+    if (!el) return;
+    const r = el.getBoundingClientRect();
+    let left = 0;
+    let right = window.innerWidth;
+    for (let p = el.parentElement; p; p = p.parentElement) {
+      const s = getComputedStyle(p);
+      if (s.overflowX !== "visible" || s.overflowY !== "visible") {
+        const b = p.getBoundingClientRect();
+        left = Math.max(left, b.left);
+        right = Math.min(right, b.right);
+      }
+    }
+    const rtl = getComputedStyle(el).direction === "rtl";
+    setAtEnd(rtl ? r.left < left : r.right > right);
+  }, [open]);
+  return { panel, side: atEnd ? "end-0" : "start-0" };
+}
+
 export function MenuButton({
   icon,
   label,
@@ -210,6 +239,7 @@ export function MenuButton({
   active?: boolean;
 }) {
   const { open, setOpen, ref } = useMenu();
+  const { panel, side } = useMenuSide(open);
   return (
     <div ref={ref} className="relative">
       <Button
@@ -229,7 +259,7 @@ export function MenuButton({
         <ChevronDown size={12} className={`text-muted transition-transform duration-150 ${open ? "rotate-180" : ""}`} aria-hidden />
       </Button>
       {open && (
-        <div role="menu" aria-label={label} className="anim-pop absolute start-0 z-30 mt-1 max-h-96 w-72 overflow-y-auto rounded-[10px] bg-elevated p-1 shadow-menu">
+        <div ref={panel} role="menu" aria-label={label} className={`anim-pop absolute ${side} z-30 mt-1 max-h-96 w-72 overflow-y-auto rounded-[10px] bg-elevated p-1 shadow-menu`}>
           {children(() => setOpen(false))}
         </div>
       )}

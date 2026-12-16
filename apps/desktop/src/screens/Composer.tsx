@@ -8,7 +8,7 @@ import { ArrowDown, ArrowUp, ChartLine, Check, ChevronDown, Copy, ExternalLink, 
 import * as api from "../lib/api";
 import { navigate, useStore } from "../lib/store";
 import type { Attempt, Channel, ChannelProblem, CopyKind, Media, MediaRef, NewPost, Post, PostMode, PostSet, ProviderInfo, Repeat, SendFrom, Series, SettingField, ThreadEdit } from "../lib/types";
-import { LibraryInsert, SaveAsSet, useMenu, RepeatDetails, RepeatPicker, TagsField, autoSignature } from "../components/Library";
+import { LibraryInsert, SaveAsSet, useMenu, useMenuSide, RepeatDetails, RepeatPicker, TagsField, autoSignature } from "../components/Library";
 import { repeatPhrase, repeatProblem } from "../lib/repeat";
 import { PlatformMark } from "../lib/platforms";
 import { countStored, isBlank, toEditorHtml, type MentionTarget } from "../lib/text";
@@ -1176,6 +1176,7 @@ function ChannelPicker({
 
 function MoreChannels({ channels, selected, onToggle, platformOf, count }: { channels: Channel[]; selected: string[]; onToggle: (id: string) => void; platformOf: (c: Channel) => string; count: number }) {
   const { open, setOpen, ref } = useMenu();
+  const { panel, side } = useMenuSide(open);
   return (
     <div ref={ref} className="relative">
       <button
@@ -1190,7 +1191,7 @@ function MoreChannels({ channels, selected, onToggle, platformOf, count }: { cha
         <span className="tabular-nums">{count}</span>
       </button>
       {open && (
-        <div role="group" aria-label={t("composer.picker.postTo")} className="anim-pop absolute start-0 z-30 mt-1 max-h-80 w-80 overflow-y-auto rounded-[10px] bg-elevated p-1 shadow-menu">
+        <div ref={panel} role="group" aria-label={t("composer.picker.postTo")} className={`anim-pop absolute ${side} z-30 mt-1 max-h-80 w-80 overflow-y-auto rounded-[10px] bg-elevated p-1 shadow-menu`}>
           {channels.map((c) => {
             const on = selected.includes(c.id);
             const off = c.disabled && !on;
