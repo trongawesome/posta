@@ -101,7 +101,7 @@ function MonthDay({
       {groups.length > 0 && (
         <>
           <Deck groups={groups} front={front} ratio="3/4" onCompose={onCompose} />
-          <div className="mt-2 flex flex-col gap-0.5">
+          <div className="@container/times mt-2 flex flex-col gap-0.5">
             {shown.map((g, i) => (
               <TimeLine
                 key={g.key}

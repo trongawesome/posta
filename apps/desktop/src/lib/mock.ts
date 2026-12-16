@@ -669,6 +669,20 @@ function seedPost(channelIdx: number, content: string, when: Date, status: PostS
   };
 }
 
+/** One post sent to several channels: a row per channel sharing a group, as the composer makes them. */
+function seedGroup(channelIdxs: number[], content: string, when: Date, status: PostStatus, mediaIdx: number[] = [], perChannel: Record<number, Partial<Post>> = {}): Post[] {
+  const groupId = uuid();
+  return channelIdxs.map((c) => seedPost(c, content, when, status, mediaIdx, { groupId, ...perChannel[c] }));
+}
+
+const tokenExpired: Partial<Post> = {
+  status: "failed",
+  publishedAt: null,
+  releaseUrl: null,
+  error: "Channel disconnected: the access token has expired",
+  errorCoded: { code: "provider_disconnected", params: { detail: "the access token has expired" } },
+};
+
 let posts: Post[] = emptyStart
   ? []
   : [
@@ -693,6 +707,12 @@ let posts: Post[] = emptyStart
       seedPost(4, "Glaze notes from this week, for anyone who asked about the blue.", at(0, 14), "published"),
       seedPost(6, "What I keep on the studio wall: three rules and one bad sketch.", at(1, 9), "published"),
       seedPost(7, "Open studio on Sunday. Bring a mug you made, any mug.", at(0, 17), "published"),
+      // The same post on several channels: one cover with every platform's mark.
+      ...seedGroup([0, 1, 6, 7], "Winter market this Thursday: twelve makers, hot cider, and the first look at the new ceramics line.", at(1, 11), "published", [0]),
+      ...seedGroup([2, 3, 8], "Studio sale this weekend. Seconds and test pieces at half price, while they last.", at(2, 13), "published", [3], { 3: tokenExpired }),
+      ...seedGroup([2, 3, 8, 4], "A peek at the new mug shapes, glazed and fired this week.", at(4, 18), "scheduled", [2, 3]),
+      ...seedGroup([0, 1, 6, 4], "Taking two commissions for January. Reply or write in if you'd like one.", at(8, 10), "scheduled"),
+      ...seedGroup([2, 3], "Holiday opening hours, so nobody comes to a locked door.", at(10, 12), "draft", [6]),
     ].map((p) => {
       // Keep seeded statuses consistent with the real clock.
       const t = new Date(p.publishAt!).getTime();

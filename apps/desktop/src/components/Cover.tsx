@@ -179,13 +179,13 @@ export function TimeLine({
       {posted ? (
         // "Posted 09:30" where the column has room (a container query on the time lines), "09:30" where it hasn't.
         <>
-          <span className="min-w-0 truncate tabular-nums @[130px]/times:hidden">{time}</span>
-          <span className="hidden min-w-0 truncate tabular-nums @[130px]/times:inline">{t("cover.postedAt", { time })}</span>
+          <span className="shrink-0 tabular-nums @[130px]/times:hidden">{time}</span>
+          <span className="hidden shrink-0 tabular-nums @[130px]/times:inline">{t("cover.postedAt", { time })}</span>
         </>
       ) : (
-        <span className="min-w-0 truncate tabular-nums">{time}</span>
+        <span className="shrink-0 tabular-nums">{time}</span>
       )}
-      {group.mixed && bad > 0 && <span className="shrink-0 text-[12px] text-danger-ink">{t("cover.failedCount", { count: bad })}</span>}
+      {group.mixed && bad > 0 && <span className="hidden min-w-0 truncate text-[12px] text-danger-ink @[170px]/times:inline">{t("cover.failedCount", { count: bad })}</span>}
       <span className="ms-auto flex shrink-0">
         <PlatformStack posts={group.posts} />
       </span>
