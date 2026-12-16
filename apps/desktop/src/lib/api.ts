@@ -33,6 +33,7 @@ import type {
   NewPost,
   Page,
   Post,
+  PostFamily,
   PostAnalytics,
   PostPatch,
   PostQuery,
@@ -376,6 +377,8 @@ export async function problemsByChannel(post: NewPost): Promise<Record<string, C
 export const predictSendFrom = (post: NewPost): Promise<Record<string, SendFrom>> => call("predict_send_from", post);
 
 /** A post's whole thread, root first, whichever post of it `postId` is. Replies carry their `delayMinutes`. */
+/** A post's thread and the same post on its other channels. */
+export const postFamily = (postId: string): Promise<PostFamily> => call("post_family", { id: postId });
 export const threadOf = async (postId: string): Promise<Post[]> => (await call("post_family", { id: postId })).thread;
 
 /**

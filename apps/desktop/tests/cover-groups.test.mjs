@@ -138,3 +138,53 @@ test("firstPick falls back to the latest past post, and null for none", () => {
   assert.equal(firstPick([...g].reverse(), now), g[1].key);
   assert.equal(firstPick([], now), null);
 });
+
+// ---------------------------------------------------------------- review fixes
+
+test("groupMoveReason gives the first channel's reason, not only the lead's", async () => {
+  const { groupMoveReason } = await import("../src/lib/coverGroups.ts");
+  const [g] = groupPosts([post({ groupId: "g" }), post({ groupId: "g", channelId: "x", status: "failed" })], ORDER);
+  const reason = (p) => (p.status === "failed" ? "failed, open it to resend" : null);
+  assert.equal(groupMoveReason(g, reason), "failed, open it to resend");
+  const [h] = groupPosts([post({ groupId: "h" })], ORDER);
+  assert.equal(groupMoveReason(h, reason), null);
+});
+
+test("moveAllOrNone puts back what moved when a later move is refused", async () => {
+  const { moveAllOrNone } = await import("../src/lib/coverGroups.ts");
+  const calls = [];
+  const move = async (id, at) => {
+    calls.push([id, at]);
+    if (id === "b" && at === "NEW") throw new Error("refused");
+  };
+  const r = await moveAllOrNone([{ id: "a", to: "NEW", back: "OLD_A" }, { id: "b", to: "NEW", back: "OLD_B" }, { id: "c", to: "NEW", back: "OLD_C" }], move);
+  assert.equal(r.ok, false);
+  assert.equal(r.error.message, "refused");
+  assert.deepEqual(calls, [["a", "NEW"], ["b", "NEW"], ["a", "OLD_A"]]);
+});
+
+test("moveAllOrNone moves every post when none is refused", async () => {
+  const { moveAllOrNone } = await import("../src/lib/coverGroups.ts");
+  const calls = [];
+  const r = await moveAllOrNone([{ id: "a", to: "NEW", back: null }, { id: "b", to: "NEW", back: null }], async (id, at) => void calls.push([id, at]));
+  assert.deepEqual(r, { ok: true });
+  assert.equal(calls.length, 2);
+});
+
+test("startTimeFor uses the next free hour today and 9:00 on other days", async () => {
+  const { startTimeFor } = await import("../src/lib/coverGroups.ts");
+  const now = new Date(2026, 11, 16, 15, 20);
+  const next = new Date(2026, 11, 16, 16, 0);
+  assert.equal(startTimeFor(new Date(2026, 11, 16), now, next).getTime(), next.getTime());
+  assert.equal(startTimeFor(new Date(2026, 11, 18), now, next).getTime(), new Date(2026, 11, 18, 9, 0).getTime());
+});
+
+test("wholeGroup adds the channels the page left out, at the same minute only", async () => {
+  const { wholeGroup } = await import("../src/lib/coverGroups.ts");
+  const [g] = groupPosts([post({ id: "a", groupId: "g", channelId: "ig" })], ORDER);
+  const siblings = [
+    post({ id: "b", groupId: "g", channelId: "fb" }),
+    post({ id: "c", groupId: "g", channelId: "x", publishAt: "2026-12-16T11:00:00.000Z" }),
+  ];
+  assert.deepEqual(wholeGroup(g, siblings).map((p) => p.id), ["a", "b"]);
+});

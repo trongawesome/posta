@@ -6,7 +6,7 @@ import { addDays, isSameMonth, startOfDay } from "date-fns";
 import { Plus } from "lucide-react";
 import { TimeLine } from "../../components/Cover";
 import { IconButton } from "../../components/ui";
-import { dayDeck, type CoverGroup } from "../../lib/coverGroups";
+import { dayDeck, startTimeFor, type CoverGroup } from "../../lib/coverGroups";
 import { defaultPostTime, isTodayZoned, nowZoned } from "../../lib/zone";
 import type { ComposerRequest } from "../Calendar";
 import { Deck } from "./Deck";
@@ -73,7 +73,7 @@ function MonthDay({
   const front = Math.min(top, groups.length - 1);
   const today = isTodayZoned(day);
   const past = startOfDay(day) < startOfDay(nowZoned());
-  const at = today ? defaultPostTime() : new Date(day.getFullYear(), day.getMonth(), day.getDate(), 9);
+  const at = startTimeFor(day, nowZoned(), defaultPostTime());
   return (
     <div
       {...target.props}

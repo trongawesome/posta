@@ -8,9 +8,9 @@ import { Plus } from "lucide-react";
 import { TimeLine } from "../../components/Cover";
 import { Deck } from "./Deck";
 import { PlatformMark } from "../../lib/platforms";
-import { dayDeck, type CoverGroup } from "../../lib/coverGroups";
+import { dayDeck, startTimeFor, type CoverGroup } from "../../lib/coverGroups";
 import type { FreeSlot } from "../../components/ChannelOrg";
-import { isTodayZoned, nowZoned } from "../../lib/zone";
+import { defaultPostTime, isTodayZoned, nowZoned } from "../../lib/zone";
 import type { ComposerRequest } from "../Calendar";
 import { countsOf, onDay, useDropTarget } from "./shared";
 import { t } from "../../i18n";
@@ -152,7 +152,7 @@ function DayColumn({
 
 /** An empty day still to come: the first free time slot of the shown channels, or a new post at 9:00. */
 function OpenSlot({ day, slot, onCompose }: { day: Date; slot?: FreeSlot; onCompose: (r: ComposerRequest) => void }) {
-  const at = slot?.at ?? new Date(day.getFullYear(), day.getMonth(), day.getDate(), 9);
+  const at = slot?.at ?? startTimeFor(day, nowZoned(), defaultPostTime());
   return (
     <button
       type="button"

@@ -44,6 +44,8 @@ export function PostPreview({
   const late = all.filter(isOverdue);
   const allPosted = all.every((x) => x.status === "published");
   const moveReason = all.map(cantMoveReason).find(Boolean) ?? null;
+  // Move is offered (with its reason when refused) only where Edit and Move are the actions.
+  const offersMove = late.length === 0 && !allPosted && group.status !== "failed" && group.status !== "needs_review";
 
   const run = async (name: string, work: () => Promise<void>) => {
     setBusy(name);
@@ -128,7 +130,7 @@ export function PostPreview({
           ) : (
             <>
               {edit}
-              <Button disabled={!!moveReason} title={moveReason ?? undefined} onClick={() => onMove(group)}>
+              <Button aria-disabled={!!moveReason || undefined} aria-describedby={moveReason ? "preview-move-reason" : undefined} className={moveReason ? "opacity-50" : ""} onClick={() => !moveReason && onMove(group)}>
                 <CalendarClock size={14} aria-hidden />
                 {t("preview.move")}
               </Button>
@@ -136,6 +138,11 @@ export function PostPreview({
             </>
           )}
         </div>
+        {offersMove && moveReason && (
+          <p id="preview-move-reason" className="-mt-2 text-[12px] text-muted">
+            {moveReason}
+          </p>
+        )}
         {error && (
           <p role="alert" className="text-danger-ink">
             {error}

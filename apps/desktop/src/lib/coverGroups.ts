@@ -119,3 +119,53 @@ export function firstPick(groups: CoverGroup[], now: number): string | null {
   }
   return (next ?? last)?.key ?? null;
 }
+
+/** Why a cover can't move: the first of its channels' reasons, or null when every one can. */
+export function groupMoveReason(g: CoverGroup, reasonOf: (p: Post) => string | null): string | null {
+  for (const p of g.posts) {
+    const r = reasonOf(p);
+    if (r) return r;
+  }
+  return null;
+}
+
+/**
+ * Moves every post to its `to`, or none: when one is refused, the posts
+ * already moved go back to their `back`, so a cover is never left split.
+ */
+export async function moveAllOrNone<T>(
+  items: { id: string; to: T; back: T }[],
+  move: (id: string, at: T) => Promise<unknown>,
+): Promise<{ ok: true } | { ok: false; error: unknown }> {
+  const moved: { id: string; to: T; back: T }[] = [];
+  for (const it of items) {
+    try {
+      await move(it.id, it.to);
+      moved.push(it);
+    } catch (error) {
+      for (const m of moved.reverse()) {
+        try {
+          await move(m.id, m.back);
+        } catch {
+          // Reported with the first error; the reload shows where it is.
+        }
+      }
+      return { ok: false, error };
+    }
+  }
+  return { ok: true };
+}
+
+/** Where a new post on `day` starts: `next` (the next free hour) today, 9:00 on other days. */
+export function startTimeFor(day: Date, now: Date, next: Date): Date {
+  const today = day.getFullYear() === now.getFullYear() && day.getMonth() === now.getMonth() && day.getDate() === now.getDate();
+  return today ? next : new Date(day.getFullYear(), day.getMonth(), day.getDate(), 9);
+}
+
+/** A cover's posts plus its channels a filter or a page left out: `siblings` at the same minute. */
+export function wholeGroup(g: CoverGroup, siblings: Post[]): Post[] {
+  const minute = Math.floor(Date.parse(g.at) / 60000);
+  const have = new Set(g.posts.map((p) => p.id));
+  const extra = siblings.filter((p) => !p.parentId && !have.has(p.id) && p.groupId === g.lead.groupId && Math.floor(Date.parse(timeOf(p)) / 60000) === minute);
+  return [...g.posts, ...extra];
+}

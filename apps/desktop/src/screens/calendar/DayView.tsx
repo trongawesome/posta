@@ -11,8 +11,8 @@ import type { FreeSlot } from "../../components/ChannelOrg";
 import { PlatformMark } from "../../lib/platforms";
 import { previewText } from "../../lib/text";
 import type { Post } from "../../lib/types";
-import { firstPick, type CoverGroup } from "../../lib/coverGroups";
-import { isTodayZoned, nowZoned, zoned } from "../../lib/zone";
+import { firstPick, startTimeFor, type CoverGroup } from "../../lib/coverGroups";
+import { defaultPostTime, isTodayZoned, nowZoned, zoned } from "../../lib/zone";
 import type { ComposerRequest } from "../Calendar";
 import { countsOf } from "./shared";
 import { t } from "../../i18n";
@@ -96,7 +96,7 @@ export function DayView({
         {items.length === 0 && (
           <div className="flex flex-col items-start gap-3 px-3 py-6 text-muted">
             {t("calendar.dayEmpty")}
-            <Button size="sm" onClick={() => onCompose({ at: new Date(day.getFullYear(), day.getMonth(), day.getDate(), 9) })}>
+            <Button size="sm" onClick={() => onCompose({ at: startTimeFor(day, nowZoned(), defaultPostTime()) })}>
               <Plus size={13} aria-hidden />
               {t("calendar.newPost")}
             </Button>

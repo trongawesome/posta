@@ -11,6 +11,7 @@ import { Ellipsis } from "lucide-react";
 import * as api from "../lib/api";
 import { useStore } from "../lib/store";
 import type { Post } from "../lib/types";
+import { groupPosts, moveAllOrNone, wholeGroup } from "../lib/coverGroups";
 import { previewText } from "../lib/text";
 import { nowZoned, unzoned, zoned } from "../lib/zone";
 import { Button, IconButton, Modal, ModalHeader, useToast } from "./ui";
@@ -51,37 +52,45 @@ export function useMovePost(onError: (message: string) => void) {
 
 /**
  * Moves the posts of one calendar cover (a post on each of its channels) to
- * the same time, with one Undo that puts every one back. Resolves true when
- * every move was saved.
+ * the same time, with one Undo that puts every one back. Channels a filter or
+ * a page left out move too, so a post is never split across two times; and
+ * when one channel is refused, none moves. Resolves true when all were saved.
  */
 export function useMoveGroup(onError: (message: string) => void) {
   const toast = useToast();
   const { postsChanged } = useStore();
   return useCallback(
-    async (posts: Post[], at: Date | null): Promise<boolean> => {
-      const before = posts.map((p) => ({ id: p.id, at: p.publishAt ? new Date(p.publishAt) : null }));
+    async (shown: Post[], at: Date | null): Promise<boolean> => {
+      let posts = shown;
       try {
-        for (const p of posts) await api.movePost(p.id, at);
-        postsChanged();
-        toast(at ? t("movePost.movedTo", { when: shortWhen(at) }) : t("movePost.dateRemoved"), {
-          label: t("common.undo"),
-          onClick: async () => {
-            try {
-              for (const b of before) await api.movePost(b.id, b.at);
-              toast(t("movePost.moveUndone"));
-            } catch (e) {
-              onError(t("movePost.undoFailed", { error: errorText(e) }));
-            } finally {
-              postsChanged();
-            }
-          },
-        });
-        return true;
-      } catch (e) {
-        onError(t("movePost.moveFailed", { error: errorText(e) }));
-        postsChanged();
+        const family = await api.postFamily(shown[0].id);
+        posts = wholeGroup(groupPosts(shown, [])[0], family.siblings);
+      } catch {
+        // Move what is shown; the core still checks each one.
+      }
+      const back = (p: Post) => (p.publishAt ? new Date(p.publishAt) : null);
+      const moved = await moveAllOrNone(
+        posts.map((p) => ({ id: p.id, to: at, back: back(p) })),
+        api.movePost,
+      );
+      postsChanged();
+      if (!moved.ok) {
+        onError(t("movePost.moveFailed", { error: errorText(moved.error) }));
         return false;
       }
+      toast(at ? t("movePost.movedTo", { when: shortWhen(at) }) : t("movePost.dateRemoved"), {
+        label: t("common.undo"),
+        onClick: async () => {
+          const undone = await moveAllOrNone(
+            posts.map((p) => ({ id: p.id, to: back(p), back: at })),
+            api.movePost,
+          );
+          postsChanged();
+          if (undone.ok) toast(t("movePost.moveUndone"));
+          else onError(t("movePost.undoFailed", { error: errorText(undone.error) }));
+        },
+      });
+      return true;
     },
     [toast, postsChanged, onError],
   );
@@ -103,7 +112,7 @@ export function MoveError({ message, onDismiss }: { message: string; onDismiss: 
 export const isOverdue = (p: Post) => p.status === "scheduled" && !p.releaseUrl && !!p.publishAt && new Date(p.publishAt).getTime() < Date.now();
 
 /** The "…" menu of a post card: open it, or move it to another time. */
-export function PostMenu({ post, onOpen, onMove, className = "" }: { post: Post; onOpen: () => void; onMove: () => void; className?: string }) {
+export function PostMenu({ post, onOpen, onMove, reason: groupReason, className = "" }: { post: Post; onOpen: () => void; onMove: () => void; /** Why the whole cover can't move (every channel), when it is more than `post`. */ reason?: string | null; className?: string }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -121,7 +130,7 @@ export function PostMenu({ post, onOpen, onMove, className = "" }: { post: Post;
       document.removeEventListener("keydown", onKey);
     };
   }, [open]);
-  const reason = cantMoveReason(post);
+  const reason = groupReason !== undefined ? groupReason : cantMoveReason(post);
   const item = "flex min-h-8 w-full items-center gap-2 rounded-[6px] px-2 py-1.5 text-left hover:bg-hover focus:bg-hover focus:outline-none";
   return (
     // The caller places it (absolute on a card, relative in a row); the menu hangs from it.
