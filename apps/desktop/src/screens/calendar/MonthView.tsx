@@ -1,5 +1,5 @@
 // The Month view: the usual month grid, each day with posts a DayCard (the
-// same 9:16 deck and time lines as Weeks). Covers drag to another day and keep their time.
+// same 3:4 deck and time lines as Weeks). Covers drag to another day and keep their time.
 
 import { addDays, isSameMonth, startOfDay } from "date-fns";
 import { Plus } from "lucide-react";

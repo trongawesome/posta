@@ -1,4 +1,4 @@
-// The Weeks view: two weeks, one row each, a tall cover a day. A day with
+// The Weeks view: two weeks, one row each, a 3:4 cover a day. A day with
 // several posts is a deck: pointing at a time under it brings that post's
 // cover to the top. Covers drag to another day and keep their time.
 
@@ -115,7 +115,7 @@ function DayColumn({
       {groups.length ? (
         <DayCard day={day} groups={groups} onCompose={onCompose} onOpenDay={onOpenDay} />
       ) : past ? (
-        <div className="aspect-[9/16] w-full" aria-hidden />
+        <div className="aspect-[3/4] w-full" aria-hidden />
       ) : (
         <OpenSlot day={day} slot={slot} onCompose={onCompose} />
       )}
@@ -131,7 +131,7 @@ function OpenSlot({ day, slot, onCompose }: { day: Date; slot?: FreeSlot; onComp
       type="button"
       onClick={() => onCompose(slot ? { at, channelIds: slot.channels.map((c) => c.id) } : { at })}
       aria-label={t("calendar.newPostOn", { when: formatDate(at, "EEEE d MMMM 'at' HH:mm") })}
-      className="flex aspect-[9/16] w-full flex-col items-center justify-center gap-1.5 rounded-[10px] border border-dashed border-line-strong text-[12px] text-faint transition-colors hover:border-ink hover:text-ink"
+      className="flex aspect-[3/4] w-full flex-col items-center justify-center gap-1.5 rounded-[10px] border border-dashed border-line-strong text-[12px] text-faint transition-colors hover:border-ink hover:text-ink"
     >
       <span className="mb-1 grid h-7 w-7 place-items-center rounded-full shadow-control">
         <Plus size={14} aria-hidden />

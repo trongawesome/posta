@@ -1,4 +1,4 @@
-// A day's posts in Weeks and Month: a 9:16 deck of covers, a time line per
+// A day's posts in Weeks and Month: a 3:4 deck of covers, a time line per
 // post under it, and "+N more" past three. Pointing at a time brings that
 // post's cover to the top of the deck.
 
@@ -28,7 +28,7 @@ export function DayCard({
   const front = Math.min(top, groups.length - 1);
   return (
     <>
-      <Deck groups={groups} front={front} ratio="9/16" onCompose={onCompose} />
+      <Deck groups={groups} front={front} ratio="3/4" onCompose={onCompose} />
       <div className="@container/times mt-2.5 flex flex-col gap-0.5">
         {shown.map((g, i) => (
           <TimeLine
