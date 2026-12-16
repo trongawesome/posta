@@ -3,9 +3,9 @@
 // at build time, never copied here.
 //
 // Text may contain placeholders in double braces. `{{redirect_uri}}` is filled
-// from the core (ProviderInfo.oauth.redirectUri). The others name things Posta
-// does not have yet (its website, privacy policy, terms, logo): the screen
-// shows them as clearly marked "not available yet" notes, never a made-up
+// from the core (ProviderInfo.oauth.redirectUri). The website, privacy policy
+// and terms come from SITE_VALUES below. Anything without a value (the logo
+// file) shows as a clearly marked "not available yet" note, never a made-up
 // address.
 
 import raw from "../../../../docs/guides/steps.json";
@@ -66,6 +66,18 @@ export function guideFor(id: string): Guide | undefined {
 export function visibleSteps(guide: Guide, options: string[] = []): GuideStep[] {
   return guide.steps.filter((s) => !s.option || options.includes(s.option));
 }
+
+/**
+ * Posta's public site, whose pages users may name in their own developer
+ * apps (its terms say so). The domain is temporary: it matches
+ * DEFAULT_SIGN_IN_PAGE_URL in crates/posta-core/src/oauth.rs and site/README.md.
+ */
+export const POSTA_SITE = "https://posta.undivided.app";
+export const SITE_VALUES = {
+  website_url: `${POSTA_SITE}/`,
+  privacy_policy_url: `${POSTA_SITE}/privacy/`,
+  terms_of_service_url: `${POSTA_SITE}/terms/`,
+} as const;
 
 /** Placeholders and what they stand for, for the "not available yet" note. */
 const PLACEHOLDERS = ["redirect_uri", "website_url", "privacy_policy_url", "terms_of_service_url", "app_logo"] as const;

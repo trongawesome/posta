@@ -37,7 +37,7 @@ grep -rn '{{' site --include=*.html   # prints nothing
 
 ### The site's address
 
-The domain (`posta.undivided.app`) is not written in any page; it appears only in this README and in `cloudflare.config.ts`. To move the site, deploy the same files on the new domain and update the addresses wherever they are registered: in each developer app (website, privacy policy, terms of service, redirect URL) and in Posta's sign-in page setting (`POSTA_OAUTH_BOUNCE_URL`, or the value saved in the app), which must be the new `https://<domain>/oauth/` address.
+The domain (`posta.undivided.app`) is not written in any page; it appears only in this README, in `cloudflare.config.ts`, and in the app (`DEFAULT_SIGN_IN_PAGE_URL` in `crates/posta-core/src/oauth.rs`, `POSTA_SITE` in `apps/desktop/src/lib/guides.ts`, which fills the website, privacy and terms addresses on the setup screen). To move the site, deploy the same files on the new domain and update the addresses wherever they are registered: in each developer app (website, privacy policy, terms of service, redirect URL) and in Posta's sign-in page setting (`POSTA_OAUTH_BOUNCE_URL`, or the value saved in the app), which must be the new `https://<domain>/oauth/` address.
 
 ## The sign-in return page (`/oauth/`)
 

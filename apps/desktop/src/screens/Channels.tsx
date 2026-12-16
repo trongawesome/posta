@@ -4,7 +4,7 @@ import * as api from "../lib/api";
 import { navigate, routeHref, useStore } from "../lib/store";
 import type { Channel, DeclinedOption, PickableAccount, ProviderInfo, ScopeOption, SignInSession } from "../lib/types";
 import { PlatformMark, oauthSteps, platformMeta, setupSteps } from "../lib/platforms";
-import { guideFor, visibleSteps, type Guide } from "../lib/guides";
+import { guideFor, SITE_VALUES, visibleSteps, type Guide } from "../lib/guides";
 import { CopyBox, GuideBefore, GuideLimits, GuideSteps, GuideTroubleshooting, StepList, type GuideValues } from "../components/Guide";
 import { Avatar, Button, EmptyState, ErrorNote, PageHeader, Spinner, TextField, useToast } from "../components/ui";
 import { ChannelMenu, GroupsSection, byGroup, useDismiss } from "../components/ChannelOrg";
@@ -923,7 +923,7 @@ function OwnKeys({
     })
   ) : null;
   const redirectMissing = pageMissing ? <SignInPageOff info={info} /> : undefined;
-  const values_: GuideValues = { redirect_uri: redirect };
+  const values_: GuideValues = { ...SITE_VALUES, redirect_uri: redirect };
   const helpFor = (key: string) => guide?.fields.find((f) => f.key === key)?.help;
   const required = info.fields.filter(isRequired);
   // Saved keys (this method's own, or those of the platform it shares a Meta app with) fill empty fields.
