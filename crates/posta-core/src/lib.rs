@@ -98,7 +98,10 @@ pub use remote::{
     FindOptions, LinkSummary, PlatformPost, PlatformPostList, PlatformPostsStatus, ReleaseStatus,
 };
 pub use scheduler::SchedulerConfig;
-pub use secrets::{FileSecretStore, KeyringSecretStore, MemorySecretStore, SecretStore};
+pub use secrets::{
+    Blob, FileSecretStore, KeyringBlob, KeyringSecretStore, MemorySecretStore, SecretStore,
+    VaultSecretStore,
+};
 pub use types::*;
 pub use workspace::{
     DEFAULT_WORKSPACE_ID, SchedulerLock, Workspace, WorkspaceInfo, WorkspaceInput, Workspaces,
