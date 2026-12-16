@@ -176,11 +176,10 @@ function ChannelRow({ post, onOpen }: { post: Post; onOpen: () => void }) {
           <StatusDot status={post.status} />
           {statusLabel(post.status)}
         </span>
-        {post.status === "failed" && (
-          <Button size="sm" onClick={onOpen}>
-            {t("preview.open")}
-          </Button>
-        )}
+        {/* Every channel's own version opens here; a failed one stands out to fix. */}
+        <Button size="sm" variant={post.status === "failed" ? undefined : "ghost"} onClick={onOpen}>
+          {t("preview.open")}
+        </Button>
       </div>
       {why && <p className={`mt-1.5 ms-10 text-[12px] leading-[17px] ${post.status === "failed" ? "text-danger-ink" : "text-muted"}`}>{why}</p>}
     </div>
