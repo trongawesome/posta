@@ -897,27 +897,9 @@ export function Composer({ request, onClose, onOpen }: { request: ComposerReques
 
               {/* ------------------------------------------------ preview */}
               <aside aria-label={t("composer.preview")} className="scroll-quiet flex w-[392px] shrink-0 flex-col gap-3 overflow-y-auto border-s border-line bg-side px-5 py-5">
-                {/* A pill per channel wrapped into a blob past two or three channels;
-                    a select stays one line however many are picked. */}
-                <div className="flex items-center justify-between gap-3">
+                <div className="flex min-h-[34px] items-center justify-between gap-3">
                   <h3 className="shrink-0 text-[12px] font-medium text-muted">{t("composer.preview")}</h3>
-                  {selectedChannels.length > 1 && (
-                    <div className="relative min-w-0">
-                      <select
-                        value={previewId ?? ""}
-                        onChange={(e) => setPreviewChannel(e.target.value)}
-                        aria-label={t("composer.previewChannel")}
-                        className="h-7 w-full max-w-[240px] appearance-none truncate rounded-full border border-line-strong bg-surface ps-3 pe-7 text-[12px] text-ink outline-none focus-visible:border-ink"
-                      >
-                        {selectedChannels.map((c) => (
-                          <option key={c.id} value={c.id}>
-                            {c.name} · {platformOf(c)}
-                          </option>
-                        ))}
-                      </select>
-                      <ChevronDown size={14} aria-hidden className="pointer-events-none absolute end-2 top-1/2 -translate-y-1/2 text-faint" />
-                    </div>
-                  )}
+                  {selectedChannels.length > 1 && <PreviewPicker channels={selectedChannels} current={previewId} platformOf={platformOf} onPick={setPreviewChannel} />}
                 </div>
                 {preview ? (
                   <>
@@ -2031,4 +2013,42 @@ function RelayReason({ post }: { post: Post }) {
   }, [post.id, postsVersion]);
   if (!reason) return null;
   return <> {t("composer.sendFrom.relayReason", { reason: coreMessage(reason) ?? reason })}</>;
+}
+
+/** One avatar per picked channel, its platform on the badge; the one being previewed is ringed. */
+function PreviewPicker({ channels, current, platformOf, onPick }: { channels: Channel[]; current: string | null | undefined; platformOf: (c: Channel) => string; onPick: (id: string) => void }) {
+  // Arrow keys move along the row, as in any radio group.
+  const onKey = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    const rtl = getComputedStyle(e.currentTarget).direction === "rtl";
+    const step = { ArrowDown: 1, ArrowUp: -1, ArrowRight: rtl ? -1 : 1, ArrowLeft: rtl ? 1 : -1 }[e.key];
+    if (!step) return;
+    e.preventDefault();
+    const i = Math.max(0, channels.findIndex((c) => c.id === current));
+    const next = channels[(i + step + channels.length) % channels.length];
+    onPick(next.id);
+    (e.currentTarget.querySelector(`[data-id="${next.id}"]`) as HTMLElement | null)?.focus();
+  };
+  return (
+    <div role="radiogroup" aria-label={t("composer.previewChannel")} onKeyDown={onKey} className="flex min-w-0 flex-wrap justify-end gap-1">
+      {channels.map((c) => {
+        const on = c.id === current;
+        return (
+          <button
+            key={c.id}
+            type="button"
+            role="radio"
+            data-id={c.id}
+            aria-checked={on}
+            tabIndex={on ? 0 : -1}
+            onClick={() => onPick(c.id)}
+            aria-label={`${c.name} · ${platformOf(c)}`}
+            title={`${c.name} · ${platformOf(c)}`}
+            className={`rounded-full p-[3px] transition-[box-shadow,opacity] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink ${on ? "shadow-[0_0_0_1.5px_var(--color-ink)]" : "opacity-70 hover:opacity-100 hover:shadow-[0_0_0_1px_var(--color-line-strong)]"}`}
+          >
+            <Avatar channel={c} size={28} />
+          </button>
+        );
+      })}
+    </div>
+  );
 }
