@@ -7,16 +7,18 @@
 import { useEffect, useMemo, useState } from "react";
 import { addDays, startOfDay } from "date-fns";
 import { isTodayZoned, isTomorrowZoned, zoned } from "../lib/zone";
-import { Repeat2, Search } from "lucide-react";
+import { Search } from "lucide-react";
 import * as api from "../lib/api";
 import { useStore } from "../lib/store";
-import type { Post, PostQuery, PostStatus } from "../lib/types";
-import { PlatformMark } from "../lib/platforms";
-import { previewText } from "../lib/text";
-import { Button, EmptyState, ErrorNote, MediaThumb, statusLabel, Spinner, StatusDot } from "../components/ui";
-import { MoveDialog, MoveError, PostMenu, isOverdue, useMovePost } from "../components/MovePost";
+import type { Post, PostQuery } from "../lib/types";
+import { Button, EmptyState, ErrorNote, Spinner } from "../components/ui";
+import { MoveDialog, MoveError, useMoveGroup } from "../components/MovePost";
+import { groupTime } from "../components/Cover";
+import { PostPreview } from "../components/PostPreview";
+import { groupPosts, type CoverGroup } from "../lib/coverGroups";
+import { GroupRow, arrowKeys, usePick } from "./calendar/DayView";
 import type { ComposerRequest } from "./Calendar";
-import { coreMessage, errorText, t } from "../i18n";
+import { errorText, t } from "../i18n";
 import { formatDate } from "../i18n/format";
 
 export type ListTab = "all" | "scheduled" | "draft" | "published" | "attention";
@@ -72,6 +74,7 @@ function dayLabel(d: Date) {
 
 export function PostList({
   tab,
+  onTab,
   search,
   tag,
   channelFilter,
@@ -79,20 +82,22 @@ export function PostList({
   onSearchClear,
 }: {
   tab: ListTab;
+  onTab: (t: ListTab) => void;
   search: string;
   tag: string | null;
   channelFilter: string | null;
   onCompose: (r: ComposerRequest) => void;
   onSearchClear: () => void;
 }) {
-  const { postsVersion, channel, inGroup } = useStore();
+  const { postsVersion, channel, channels, inGroup } = useStore();
   const [pages, setPages] = useState(1);
   const [result, setResult] = useState<{ items: Post[]; total: number } | null>(null);
+  const [counts, setCounts] = useState<Partial<Record<ListTab, number>>>({});
   const [error, setError] = useState<string | null>(null);
   const [moveError, setMoveError] = useState<string | null>(null);
-  const [moving, setMoving] = useState<Post | null>(null);
+  const [moving, setMoving] = useState<CoverGroup | null>(null);
   const [reload, setReload] = useState(0);
-  const move = useMovePost(setMoveError);
+  const moveGroup = useMoveGroup(setMoveError);
 
   // A new tab or search starts at the first page.
   useEffect(() => setPages(1), [tab, search, tag, channelFilter]);
@@ -109,113 +114,115 @@ export function PostList({
     };
   }, [tab, search, tag, channelFilter, pages, postsVersion, reload]);
 
-  const groups = useMemo(() => {
-    const out: { day: Date; posts: Post[] }[] = [];
-    for (const p of result?.items ?? []) {
+  // How many posts each tab has (one per channel, as the channel list counts them).
+  useEffect(() => {
+    let live = true;
+    Promise.all(
+      listTabs().map(({ value }) =>
+        api
+          .queryPosts({ ...tabQuery(value), rootsOnly: true, search: search || null, tag, channelId: channelFilter, limit: 1, offset: 0 })
+          .then((r) => [value, r.total] as const),
+      ),
+    )
+      .then((all) => live && setCounts(Object.fromEntries(all)))
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [search, tag, channelFilter, postsVersion]);
+
+  // One cover per post with all its channels, by day, in the tab's order.
+  const days = useMemo(() => {
+    const newestFirst = tabQuery(tab).newestFirst;
+    const shown = (result?.items ?? []).filter((p) => {
       const c = channel(p.channelId);
-      if (c && !inGroup(c)) continue;
-      const day = startOfDay(zoned(p.publishAt ?? p.createdAt));
+      return !c || inGroup(c);
+    });
+    const groups = groupPosts(shown, (channels ?? []).map((c) => c.id));
+    if (newestFirst) groups.reverse();
+    const out: { day: Date; groups: CoverGroup[] }[] = [];
+    for (const g of groups) {
+      const day = startOfDay(zoned(g.at));
       const last = out[out.length - 1];
-      if (last && last.day.getTime() === day.getTime()) last.posts.push(p);
-      else out.push({ day, posts: [p] });
+      if (last && last.day.getTime() === day.getTime()) last.groups.push(g);
+      else out.push({ day, groups: [g] });
     }
     return out;
-  }, [result, channel, inGroup]);
+  }, [result, tab, channel, channels, inGroup]);
+  const flat = useMemo(() => days.flatMap((d) => d.groups), [days]);
+  const [picked, pick] = usePick(flat);
 
   return (
-    <div className="scroll-quiet min-h-0 flex-1 overflow-y-auto" aria-busy={!result}>
-      <div className="page flex flex-col gap-6">
-        {moveError && <MoveError message={moveError} onDismiss={() => setMoveError(null)} />}
-        {error ? (
-          <ErrorNote message={t("calendar.loadFailed", { error })} onRetry={() => setReload((r) => r + 1)} />
-        ) : !result ? (
-          <Spinner />
-        ) : groups.length === 0 ? (
-          <div className="rounded-[8px] border border-dashed border-line-strong">
-            {search ? (
-              <EmptyState
-                icon={<Search size={24} />}
-                title={t("postList.noMatchTitle", { search })}
-                body={t("postList.noMatchBody")}
-                action={<Button onClick={onSearchClear}>{t("calendar.clearSearch")}</Button>}
-              />
-            ) : (
-              <EmptyState title={emptyTitle(tab)} />
-            )}
-          </div>
-        ) : (
-          groups.map((g) => (
-            <section key={g.day.getTime()} aria-label={dayLabel(g.day)}>
-              <h2 className="mb-1.5 text-[12px] font-medium text-muted">{dayLabel(g.day)}</h2>
-              <ul className="divide-y divide-line rounded-[8px] border border-line">
-                {g.posts.map((p) => (
-                  <ListRow key={p.id} post={p} onOpen={() => onCompose({ postId: p.id })} onMove={() => setMoving(p)} />
-                ))}
-              </ul>
-            </section>
-          ))
-        )}
-        {result && result.items.length < result.total && (
-          <div className="flex items-center justify-center gap-3 pb-4">
-            <span className="text-[12px] text-muted">
-              {t("postList.shownOfTotal", { shown: result.items.length, total: result.total })}
-            </span>
-            <Button onClick={() => setPages((n) => n + 1)}>{t("postList.showMore")}</Button>
-          </div>
-        )}
-      </div>
-      {moving && <MoveDialog post={moving} onClose={() => setMoving(null)} onMove={(at) => move(moving, at)} />}
-    </div>
-  );
-}
-
-function ListRow({ post, onOpen, onMove }: { post: Post; onOpen: () => void; onMove: () => void }) {
-  const { channel } = useStore();
-  const ch = channel(post.channelId);
-  const when = zoned(post.publishAt ?? post.createdAt);
-  const thumb = post.media[0];
-  // A scheduled post whose time passed shows as late, as in the late notice.
-  const late = isOverdue(post);
-  const status: PostStatus = late ? "needs_review" : post.status;
-  const label = late ? t("postList.late") : statusLabel(status);
-  const text = previewText(post.content);
-  const time = post.publishAt ? formatDate(when, "HH:mm") : "";
-  const rowLabel = post.publishAt
-    ? ch
-      ? t("postList.rowLabelChannel", { status: label, channel: ch.name, time, text })
-      : t("postList.rowLabel", { status: label, time, text })
-    : ch
-      ? t("postList.rowLabelChannelNoDate", { status: label, channel: ch.name, text })
-      : t("postList.rowLabelNoDate", { status: label, text });
-  return (
-    <li className="group relative flex items-start gap-3 px-3 py-2.5 hover:bg-subtle">
-      <button
-        type="button"
-        onClick={onOpen}
-        aria-label={rowLabel}
-        className="absolute inset-0 rounded-[8px] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ink"
-      />
-      <span className="w-11 shrink-0 pt-px text-[12px] text-muted tabular-nums">{post.publishAt ? formatDate(when, "HH:mm") : t("postList.noDate")}</span>
-      <div className="pointer-events-none min-w-0 flex-1">
-        <div className="flex items-center gap-1.5 text-[12px]">
-          {ch && <PlatformMark provider={ch.provider} size={13} />}
-          <span className="truncate font-medium">{ch?.name ?? t("postList.removedChannel")}</span>
-          {post.seriesId && <Repeat2 size={12} className="shrink-0 text-muted" aria-label={t("postList.repeating")} />}
-          <span className="flex items-center gap-1 text-muted">
-            <StatusDot status={status} />
-            {label}
-          </span>
-          {(post.tags ?? []).map((t) => (
-            <span key={t} className="truncate rounded-[4px] bg-hover px-1.5 py-px text-[11px] text-muted">
-              {t}
-            </span>
+    <div className="flex min-h-0 flex-1">
+      <div className="flex w-[400px] shrink-0 flex-col border-e border-line">
+        <div role="tablist" aria-label={t("calendar.listShow")} className="flex shrink-0 flex-wrap gap-1 px-3 pt-4 pb-2">
+          {listTabs().map((o) => (
+            <button
+              key={o.value}
+              type="button"
+              role="tab"
+              aria-selected={tab === o.value}
+              onClick={() => onTab(o.value)}
+              className={`inline-flex h-7 items-center gap-1.5 rounded-full px-2.5 text-[12px] font-medium transition-colors ${tab === o.value ? "bg-selected text-ink" : "text-muted hover:bg-hover hover:text-ink"}`}
+            >
+              {o.label}
+              {counts[o.value] !== undefined && <span className="font-normal text-faint tabular-nums">{counts[o.value]}</span>}
+            </button>
           ))}
         </div>
-        <p dir="auto" className="mt-0.5 line-clamp-2 text-[13px] leading-[1.4]">{previewText(post.content) || <span className="text-faint">{t("postList.emptyPost")}</span>}</p>
-        {post.error && (post.status === "failed" || post.status === "needs_review") && <p className="mt-0.5 line-clamp-1 text-[12px] text-st-failed">{coreMessage(post.error, post.errorCoded)}</p>}
+        <div className="scroll-quiet min-h-0 flex-1 overflow-y-auto px-3 pb-6" aria-busy={!result}>
+          {moveError && (
+            <div className="px-1 pb-3">
+              <MoveError message={moveError} onDismiss={() => setMoveError(null)} />
+            </div>
+          )}
+          {error ? (
+            <ErrorNote message={t("calendar.loadFailed", { error })} onRetry={() => setReload((r) => r + 1)} />
+          ) : !result ? (
+            <Spinner />
+          ) : days.length === 0 ? (
+            <div className="mt-2 rounded-[8px] border border-dashed border-line-strong">
+              {search ? (
+                <EmptyState
+                  icon={<Search size={24} />}
+                  title={t("postList.noMatchTitle", { search })}
+                  body={t("postList.noMatchBody")}
+                  action={<Button onClick={onSearchClear}>{t("calendar.clearSearch")}</Button>}
+                />
+              ) : (
+                <EmptyState title={emptyTitle(tab)} />
+              )}
+            </div>
+          ) : (
+            <div role="listbox" aria-label={t("calendar.titleList")} onKeyDown={arrowKeys(flat, picked, pick)}>
+              {days.map((d) => (
+                <section key={d.day.getTime()} aria-label={dayLabel(d.day)}>
+                  <h2 className="px-2 pt-4 pb-1.5 text-[12px] font-medium text-muted">{dayLabel(d.day)}</h2>
+                  <div className="flex flex-col gap-1">
+                    {d.groups.map((g) => (
+                      <GroupRow
+                        key={g.key}
+                        group={g}
+                        time={g.lead.publishAt ? groupTime(g) : t("postList.noDate")}
+                        selected={picked?.key === g.key}
+                        onSelect={() => pick(g)}
+                      />
+                    ))}
+                  </div>
+                </section>
+              ))}
+            </div>
+          )}
+          {result && result.items.length < result.total && (
+            <div className="flex flex-col items-center gap-2 pt-5">
+              <span className="text-[12px] text-muted">{t("postList.shownOfTotal", { shown: result.items.length, total: result.total })}</span>
+              <Button onClick={() => setPages((n) => n + 1)}>{t("postList.showMore")}</Button>
+            </div>
+          )}
+        </div>
       </div>
-      {thumb && <MediaThumb media={thumb} className="pointer-events-none h-10 w-10 shrink-0 rounded-[6px] object-cover" />}
-      <PostMenu post={post} onOpen={onOpen} onMove={onMove} className="relative shrink-0 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100" />
-    </li>
+      <PostPreview group={picked} replies={0} onCompose={onCompose} onMove={setMoving} />
+      {moving && <MoveDialog post={moving.lead} onClose={() => setMoving(null)} onMove={(at) => moveGroup(moving.posts, at)} />}
+    </div>
   );
 }

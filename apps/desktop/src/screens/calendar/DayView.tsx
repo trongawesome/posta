@@ -4,14 +4,14 @@
 
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { Plus } from "lucide-react";
-import { Cover, PlatformStack, groupTime } from "../../components/Cover";
+import { Cover, PlatformStack, groupTime, shownStatus } from "../../components/Cover";
 import { PostPreview } from "../../components/PostPreview";
-import { Button, StatusDot, statusLabel } from "../../components/ui";
+import { Button, StatusDot } from "../../components/ui";
 import type { FreeSlot } from "../../components/ChannelOrg";
 import { PlatformMark } from "../../lib/platforms";
 import { previewText } from "../../lib/text";
 import type { Post } from "../../lib/types";
-import type { CoverGroup } from "../../lib/coverGroups";
+import { firstPick, type CoverGroup } from "../../lib/coverGroups";
 import { isTodayZoned, nowZoned, zoned } from "../../lib/zone";
 import type { ComposerRequest } from "../Calendar";
 import { countsOf } from "./shared";
@@ -20,15 +20,10 @@ import { formatDate } from "../../i18n/format";
 
 type Item = { kind: "post"; group: CoverGroup; at: number } | { kind: "slot"; slot: FreeSlot; at: number };
 
-/** The post to show first: the next one still to come, or the day's last. */
-export function firstPick(groups: CoverGroup[], now: number): string | null {
-  return (groups.find((g) => zoned(g.at).getTime() >= now) ?? groups[groups.length - 1])?.key ?? null;
-}
-
 /** Keeps a chosen cover by its key across reloads; falls back to `firstPick`. */
 export function usePick(groups: CoverGroup[]) {
   const [key, setKey] = useState<string | null>(null);
-  const picked = groups.find((g) => g.key === key) ?? groups.find((g) => g.key === firstPick(groups, nowZoned().getTime())) ?? null;
+  const picked = groups.find((g) => g.key === key) ?? groups.find((g) => g.key === firstPick(groups, Date.now())) ?? null;
   return [picked, (g: CoverGroup) => setKey(g.key)] as const;
 }
 
@@ -146,8 +141,8 @@ export function GroupRow({ group, time, selected, onSelect }: { group: CoverGrou
           {previewText(group.lead.content) || t("postList.emptyPost")}
         </span>
         <span className="flex items-center gap-1.5 text-[12px] text-muted">
-          <StatusDot status={group.status} />
-          {statusLabel(group.status)}
+          <StatusDot status={shownStatus(group).status} />
+          {shownStatus(group).label}
           <span className="ms-1.5">
             <PlatformStack posts={group.posts} size={12} />
           </span>

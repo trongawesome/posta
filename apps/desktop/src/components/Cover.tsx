@@ -6,7 +6,8 @@
 import type { ReactNode } from "react";
 import { Layers, Play } from "lucide-react";
 import { useStore } from "../lib/store";
-import type { Post } from "../lib/types";
+import type { Post, PostStatus } from "../lib/types";
+import { isOverdue } from "./MovePost";
 import { PlatformMark } from "../lib/platforms";
 import { previewText } from "../lib/text";
 import { zoned } from "../lib/zone";
@@ -14,6 +15,12 @@ import { coverKind, failedCount, type CoverGroup } from "../lib/coverGroups";
 import { MediaThumb, StatusDot, statusLabel } from "./ui";
 import { t } from "../i18n";
 import { formatDate } from "../i18n/format";
+
+/** A cover's status as shown: a scheduled post whose time passed shows as late, as in the late notice. */
+export function shownStatus(g: CoverGroup): { status: PostStatus; label: string } {
+  if (g.status === "scheduled" && g.posts.some(isOverdue)) return { status: "needs_review", label: t("postList.late") };
+  return { status: g.status, label: statusLabel(g.status) };
+}
 
 /** "09:00" for a group, on the chosen time zone's clock. */
 export const groupTime = (g: CoverGroup) => formatDate(zoned(g.at), "HH:mm");
@@ -158,16 +165,17 @@ export function TimeLine({
   const bad = group.posts.filter((p) => p.status === "failed" || p.status === "needs_review").length;
   const posted = showPosted && group.status === "published" && group.posts.length === 1;
   const names = group.posts.map((p) => channel(p.channelId)?.name).filter(Boolean).join(", ");
+  const shown = shownStatus(group);
   return (
     <button
       type="button"
       onClick={onOpen}
       onMouseEnter={onFocus}
       onFocus={onFocus}
-      aria-label={t("calendar.cardLabelChannel", { status: statusLabel(group.status), channel: names, time })}
+      aria-label={t("calendar.cardLabelChannel", { status: shown.label, channel: names, time })}
       className={`-mx-1.5 flex h-[26px] min-w-0 items-center gap-2 rounded-[6px] px-1.5 text-start whitespace-nowrap transition-colors ${active ? "bg-hover text-ink" : "text-ink-soft hover:bg-hover hover:text-ink"}`}
     >
-      <StatusDot status={group.status} />
+      <StatusDot status={shown.status} />
       <span className="min-w-0 truncate tabular-nums">{posted ? t("cover.postedAt", { time }) : time}</span>
       {group.mixed && bad > 0 && <span className="shrink-0 text-[12px] text-danger-ink">{t("cover.failedCount", { count: bad })}</span>}
       <span className="ms-auto flex shrink-0">

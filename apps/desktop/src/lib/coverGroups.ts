@@ -107,3 +107,15 @@ export function statusCounts(groups: CoverGroup[]): StatusCounts {
 export function dayDeck(groups: CoverGroup[], max: number): { shown: CoverGroup[]; more: number } {
   return { shown: groups.slice(0, max), more: Math.max(0, groups.length - max) };
 }
+
+/** The cover to show first: the next one still to come, else the latest one; any order in. */
+export function firstPick(groups: CoverGroup[], now: number): string | null {
+  let next: CoverGroup | null = null;
+  let last: CoverGroup | null = null;
+  for (const g of groups) {
+    const at = Date.parse(g.at);
+    if (at >= now && (!next || at < Date.parse(next.at))) next = g;
+    if (!last || at > Date.parse(last.at)) last = g;
+  }
+  return (next ?? last)?.key ?? null;
+}

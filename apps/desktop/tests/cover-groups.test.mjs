@@ -3,7 +3,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { coverKind, dayDeck, failedCount, groupMovable, groupPosts, statusCounts, worstStatus } from "../src/lib/coverGroups.ts";
+import { coverKind, dayDeck, failedCount, firstPick, groupMovable, groupPosts, statusCounts, worstStatus } from "../src/lib/coverGroups.ts";
 
 let n = 0;
 const post = (o = {}) => ({
@@ -115,4 +115,26 @@ test("dayDeck caps lines and counts the rest", () => {
   assert.equal(d.shown.length, 3);
   assert.equal(d.more, 2);
   assert.equal(dayDeck(five.slice(0, 2), 3).more, 0);
+});
+
+test("firstPick chooses the next post to come, whatever the order", () => {
+  const now = Date.parse("2026-12-16T12:00:00.000Z");
+  const g = groupPosts(
+    [
+      post({ groupId: "past", publishAt: "2026-12-16T09:00:00.000Z" }),
+      post({ groupId: "soon", publishAt: "2026-12-16T13:00:00.000Z" }),
+      post({ groupId: "later", publishAt: "2026-12-20T10:00:00.000Z" }),
+    ],
+    ORDER,
+  );
+  const soon = g.find((x) => x.lead.groupId === "soon").key;
+  assert.equal(firstPick(g, now), soon);
+  assert.equal(firstPick([...g].reverse(), now), soon);
+});
+
+test("firstPick falls back to the latest past post, and null for none", () => {
+  const now = Date.parse("2026-12-30T12:00:00.000Z");
+  const g = groupPosts([post({ groupId: "a", publishAt: "2026-12-16T09:00:00.000Z" }), post({ groupId: "b", publishAt: "2026-12-18T09:00:00.000Z" })], ORDER);
+  assert.equal(firstPick([...g].reverse(), now), g[1].key);
+  assert.equal(firstPick([], now), null);
 });

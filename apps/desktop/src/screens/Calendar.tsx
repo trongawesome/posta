@@ -25,7 +25,7 @@ import { Button, ErrorNote, IconButton, statusLabel, Segmented, StatusDot, useTo
 import { previewText } from "../lib/text";
 import { nowZoned, unzoned, useZoneVersion, zoned } from "../lib/zone";
 import { MoveDialog, MoveError, useMoveGroup } from "../components/MovePost";
-import { listTabs, PostList, type ListTab } from "./PostList";
+import { PostList, type ListTab } from "./PostList";
 import { DragCtx, landing, type Drag } from "./calendar/shared";
 import { WeeksView } from "./calendar/WeeksView";
 import { MonthView } from "./calendar/MonthView";
@@ -283,11 +283,7 @@ export function Calendar({ channelFilter, onCompose }: { channelFilter: string |
           </Button>
         </header>
 
-        {view === "list" && (
-          <div className="flex shrink-0 items-center gap-3 border-b border-line px-6 py-2">
-            <Segmented label={t("calendar.listShow")} value={listTab} onChange={setListTab} options={listTabs()} />
-          </div>
-        )}
+
 
         {(schedStatus?.lateCount ?? 0) > 0 && <LateNotice />}
         {view !== "list" && search && (
@@ -321,6 +317,7 @@ export function Calendar({ channelFilter, onCompose }: { channelFilter: string |
         {view === "list" ? (
           <PostList
             tab={listTab}
+            onTab={setListTab}
             search={search}
             tag={tagFilter}
             channelFilter={channelFilter}
