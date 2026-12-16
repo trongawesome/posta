@@ -2110,5 +2110,22 @@
   "cover.video": "動画",
   "cover.moreInDay": {
     "other": "他{count}件"
+  },
+  "calendar.thisWeek": "今週",
+  "calendar.nextWeekRow": "来週",
+  "calendar.lastWeekRow": "先週",
+  "calendar.openSlot": "空き枠",
+  "calendar.openPost": "{text} を開く",
+  "calendar.countPosted": {
+    "other": "投稿済み {count}"
+  },
+  "calendar.countScheduled": {
+    "other": "予約済み {count}"
+  },
+  "calendar.countDrafts": {
+    "other": "下書き {count}"
+  },
+  "calendar.countNeedYou": {
+    "other": "要対応 {count}"
   }
 }

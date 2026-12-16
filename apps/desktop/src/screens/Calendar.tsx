@@ -1,5 +1,5 @@
 import { ReplyDots, ReplyRows, repliesByRoot } from "../components/ThreadStatus";
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type DragEvent, type RefObject } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type RefObject } from "react";
 import {
   addDays,
   addMonths,
@@ -27,8 +27,11 @@ import { PlatformMark } from "../lib/platforms";
 import { Button, ErrorNote, IconButton, MediaThumb, statusLabel, Segmented, StatusDot, useToast } from "../components/ui";
 import { previewText } from "../lib/text";
 import { defaultPostTime, isTodayZoned, nowZoned, unzoned, useZoneVersion, zoned } from "../lib/zone";
-import { MoveDialog, MoveError, PostMenu, canMove, useMovePost } from "../components/MovePost";
+import { MoveDialog, MoveError, PostMenu, canMove, useMoveGroup } from "../components/MovePost";
 import { listTabs, PostList, type ListTab } from "./PostList";
+import { DragCtx, landing, useDrag, useDropTarget, type Drag } from "./calendar/shared";
+import { WeeksView } from "./calendar/WeeksView";
+import { groupPosts, type CoverGroup } from "../lib/coverGroups";
 import { currentLanguage, errorText, t } from "../i18n";
 import { formatDate } from "../i18n/format";
 
@@ -64,59 +67,6 @@ function savedView(): View {
   }
 }
 
-// ---------------------------------------------------------------- dragging
-
-/**
- * Drag to reschedule (Postiz's calendar drop handler): a draft or scheduled
- * post dropped on an hour keeps its minutes; dropped on a day (month view)
- * it keeps its time of day. Scheduled posts can't be dropped on a time that
- * has passed. The move goes through the core's move_post.
- */
-interface Drag {
-  dragging: Post | null;
-  start: (p: Post) => void;
-  end: () => void;
-  /** The new time for the dragged post on this target, or null where it can't go. */
-  target: (day: Date, hour: number | null) => Date | null;
-  drop: (at: Date) => void;
-  /** Open the "Move to…" dialog for a post. */
-  moveTo: (p: Post) => void;
-}
-const DragCtx = createContext<Drag | null>(null);
-const useDrag = () => useContext(DragCtx)!;
-
-/** Where `p` lands on `day` (and `hour`, in the day and week views). */
-function landing(p: Post, day: Date, hour: number | null): Date {
-  const was = zoned(p.publishAt ?? p.createdAt);
-  return unzoned(new Date(day.getFullYear(), day.getMonth(), day.getDate(), hour ?? was.getHours(), was.getMinutes()));
-}
-
-/** Props that make a calendar cell a drop target. */
-function useDropTarget(day: Date, hour: number | null) {
-  const drag = useDrag();
-  const [over, setOver] = useState(false);
-  // Worked out at event time: the drag starts before React re-renders.
-  const at = drag.dragging ? drag.target(day, hour) : null;
-  const props = {
-    onDragOver: (e: DragEvent) => {
-      if (!drag.target(day, hour)) return;
-      e.preventDefault();
-      e.dataTransfer.dropEffect = "move";
-      if (!over) setOver(true);
-    },
-    onDragLeave: (e: DragEvent) => {
-      if (!(e.currentTarget as Node).contains(e.relatedTarget as Node | null)) setOver(false);
-    },
-    onDrop: (e: DragEvent) => {
-      e.preventDefault();
-      setOver(false);
-      const to = drag.target(day, hour);
-      if (to) drag.drop(to);
-    },
-  };
-  return { props, over: over && !!at, active: !!drag.dragging, allowed: !!at };
-}
-
 // ---------------------------------------------------------------- screen
 
 export function Calendar({ channelFilter, onCompose }: { channelFilter: string | null; onCompose: (r: ComposerRequest) => void }) {
@@ -133,8 +83,8 @@ export function Calendar({ channelFilter, onCompose }: { channelFilter: string |
   const [error, setError] = useState<string | null>(null);
   const [moveError, setMoveError] = useState<string | null>(null);
   const [reload, setReload] = useState(0);
-  const [dragging, setDragging] = useState<Post | null>(null);
-  const [moving, setMoving] = useState<Post | null>(null);
+  const [dragging, setDragging] = useState<CoverGroup | null>(null);
+  const [moving, setMoving] = useState<CoverGroup | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
 
   // Show the week (or day, or month) a post was just scheduled in.
@@ -142,7 +92,7 @@ export function Calendar({ channelFilter, onCompose }: { channelFilter: string |
   useEffect(() => {
     if (landed && Date.now() - landed.seq < 4000) setCursor(landed.at);
   }, [landed]);
-  const move = useMovePost(setMoveError);
+  const moveGroup = useMoveGroup(setMoveError);
 
   const setView = (v: View) => {
     setViewState(v);
@@ -179,7 +129,7 @@ export function Calendar({ channelFilter, onCompose }: { channelFilter: string |
     }
     if (view === "week" || view === "list") {
       const from = startOfWeek(cursor, WEEK);
-      return { from, to: addDays(from, 7) };
+      return { from, to: addDays(from, view === "week" ? 14 : 7) };
     }
     const from = startOfWeek(startOfMonth(cursor), WEEK);
     return { from, to: startOfDay(addDays(endOfWeek(endOfMonth(cursor), WEEK), 1)) };
@@ -220,40 +170,44 @@ export function Calendar({ channelFilter, onCompose }: { channelFilter: string |
   const replies = useMemo(() => repliesByRoot(posts ?? []), [posts]);
 
   // The dragged post, known at once (state follows a moment later, for the dimmed card).
-  const draggingRef = useRef<Post | null>(null);
+  // One cover per post, with every channel it goes to (lib/coverGroups).
+  const groups = useMemo(() => groupPosts(visible, (channels ?? []).map((c) => c.id)), [visible, channels]);
+
+  // The dragged cover, known at once (state follows a moment later, for the dimmed cover).
+  const draggingRef = useRef<CoverGroup | null>(null);
   const drop = useCallback(
     (at: Date) => {
-      const p = draggingRef.current;
+      const g = draggingRef.current;
       draggingRef.current = null;
       setDragging(null);
-      if (!p) return;
-      const was = new Date(p.publishAt ?? p.createdAt);
-      if (p.publishAt && was.getTime() === at.getTime()) return;
+      if (!g) return;
+      if (g.lead.publishAt && new Date(g.at).getTime() === at.getTime()) return;
       // Show it there at once; a refused move puts it back when the list reloads.
-      setPosts((all) => all?.map((x) => (x.id === p.id ? { ...x, publishAt: at.toISOString() } : x)) ?? null);
+      const ids = new Set(g.posts.map((p) => p.id));
+      setPosts((all) => all?.map((x) => (ids.has(x.id) ? { ...x, publishAt: at.toISOString() } : x)) ?? null);
       setMoveError(null);
-      void move(p, at);
+      void moveGroup(g.posts, at);
     },
-    [move],
+    [moveGroup],
   );
   const drag: Drag = useMemo(
     () => ({
       dragging,
-      start: (p) => {
-        draggingRef.current = p;
+      start: (g) => {
+        draggingRef.current = g;
         setMoveError(null);
-        // Let the browser take its drag picture before the card dims.
-        setTimeout(() => draggingRef.current === p && setDragging(p), 0);
+        // Let the browser take its drag picture before the cover dims.
+        setTimeout(() => draggingRef.current === g && setDragging(g), 0);
       },
       end: () => {
         draggingRef.current = null;
         setDragging(null);
       },
       target: (day, hour) => {
-        const p = draggingRef.current;
-        if (!p) return null;
-        const at = landing(p, day, hour);
-        if (p.status === "scheduled" && at.getTime() < Date.now()) return null;
+        const g = draggingRef.current;
+        if (!g) return null;
+        const at = landing(g, day, hour);
+        if (g.posts.some((p) => p.status === "scheduled") && at.getTime() < Date.now()) return null;
         return at;
       },
       drop,
@@ -268,9 +222,9 @@ export function Calendar({ channelFilter, onCompose }: { channelFilter: string |
       : view === "day"
         ? formatDate(cursor, "EEE d MMM yyyy")
         : view === "week"
-          ? isSameMonth(range.from, addDays(range.from, 6))
+          ? isSameMonth(range.from, addDays(range.from, 13))
             ? formatDate(range.from, "MMMM yyyy")
-            : t("calendar.weekSpan", { from: monthShort(range.from), to: formatDate(addDays(range.from, 6), "MMM yyyy") })
+            : t("calendar.weekSpan", { from: monthShort(range.from), to: formatDate(addDays(range.from, 13), "MMM yyyy") })
           : formatDate(cursor, "MMMM yyyy");
 
   const step = (dir: 1 | -1) =>
@@ -380,9 +334,11 @@ export function Calendar({ channelFilter, onCompose }: { channelFilter: string |
           />
         ) : view === "month" ? (
           <MonthGrid from={range.from} to={range.to} month={cursor} posts={visible} replies={replies} onCompose={onCompose} onOpenDay={openDay} />
+        ) : view === "week" ? (
+          <WeeksView from={range.from} groups={groups} slots={freeSlots} loading={posts === null} onCompose={onCompose} onOpenDay={openDay} />
         ) : (
           <TimeGrid
-            days={view === "day" ? [range.from] : Array.from({ length: 7 }, (_, i) => addDays(range.from, i))}
+            days={[range.from]}
             posts={visible}
             replies={replies}
             slots={freeSlots}
@@ -392,7 +348,7 @@ export function Calendar({ channelFilter, onCompose }: { channelFilter: string |
           />
         )}
       </div>
-      {moving && <MoveDialog post={moving} onClose={() => setMoving(null)} onMove={(at) => move(moving, at)} />}
+      {moving && <MoveDialog post={moving.lead} onClose={() => setMoving(null)} onMove={(at) => moveGroup(moving.posts, at)} />}
     </DragCtx.Provider>
   );
 }
@@ -797,16 +753,17 @@ function HourCell({
 /** Props that let a card be dragged to another time, when its post can move. */
 function useDraggable(post: Post) {
   const drag = useDrag();
+  const solo = useMemo(() => groupPosts([post], [])[0], [post]);
   const movable = canMove(post);
   return {
-    dragging: drag.dragging?.id === post.id,
+    dragging: drag.dragging?.lead.id === post.id,
     props: movable
       ? {
           draggable: true,
           onDragStart: (e: DragEvent) => {
             e.dataTransfer.effectAllowed = "move";
             e.dataTransfer.setData("text/plain", post.id);
-            drag.start(post);
+            drag.start(solo);
           },
           onDragEnd: () => drag.end(),
         }
@@ -836,7 +793,7 @@ function PostCard({ post, replies = [], onOpen, compact, roomy }: { post: Post; 
     <PostMenu
       post={post}
       onOpen={onOpen}
-      onMove={() => drag.moveTo(post)}
+      onMove={() => drag.moveTo(groupPosts([post], [])[0])}
       className={`absolute z-10 opacity-0 transition-opacity group-focus-within/card:opacity-100 group-hover/card:opacity-100 ${compact ? "top-0 end-0" : "top-1 end-1"}`}
     />
   );

@@ -449,7 +449,7 @@
   "calendar.showingOnly": "শুধু {channel} দেখানো হচ্ছে",
   "calendar.viewLabel": "ক্যালেন্ডার ভিউ",
   "calendar.viewDay": "দিন",
-  "calendar.viewWeek": "সপ্তাহ",
+  "calendar.viewWeek": "সপ্তাহগুলো",
   "calendar.viewMonth": "মাস",
   "calendar.viewList": "তালিকা",
   "calendar.newPost": "নতুন পোস্ট",
@@ -2178,5 +2178,26 @@
   "cover.moreInDay": {
     "one": "আরও +{count}",
     "other": "আরও +{count}"
+  },
+  "calendar.thisWeek": "এই সপ্তাহ",
+  "calendar.nextWeekRow": "পরের সপ্তাহ",
+  "calendar.lastWeekRow": "গত সপ্তাহ",
+  "calendar.openSlot": "খালি সময়",
+  "calendar.openPost": "{text} খুলুন",
+  "calendar.countPosted": {
+    "one": "{count}টি পোস্ট হয়েছে",
+    "other": "{count}টি পোস্ট হয়েছে"
+  },
+  "calendar.countScheduled": {
+    "one": "{count}টি নির্ধারিত",
+    "other": "{count}টি নির্ধারিত"
+  },
+  "calendar.countDrafts": {
+    "one": "{count}টি খসড়া",
+    "other": "{count}টি খসড়া"
+  },
+  "calendar.countNeedYou": {
+    "one": "{count}টিতে আপনাকে দরকার",
+    "other": "{count}টিতে আপনাকে দরকার"
   }
 }

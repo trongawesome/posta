@@ -501,7 +501,7 @@
   "calendar.showingOnly": "عرض {channel} فقط",
   "calendar.viewLabel": "عرض التقويم",
   "calendar.viewDay": "يوم",
-  "calendar.viewWeek": "أسبوع",
+  "calendar.viewWeek": "أسابيع",
   "calendar.viewMonth": "شهر",
   "calendar.viewList": "قائمة",
   "calendar.newPost": "منشور جديد",
@@ -2446,5 +2446,38 @@
     "one": "+{count} أخرى",
     "two": "+{count} أخرى",
     "other": "+{count} أخرى"
+  },
+  "calendar.thisWeek": "هذا الأسبوع",
+  "calendar.nextWeekRow": "الأسبوع القادم",
+  "calendar.lastWeekRow": "الأسبوع الماضي",
+  "calendar.openSlot": "موعد متاح",
+  "calendar.openPost": "فتح {text}",
+  "calendar.countPosted": {
+    "few": "نُشر {count}",
+    "many": "نُشر {count}",
+    "one": "نُشر {count}",
+    "two": "نُشر {count}",
+    "other": "نُشر {count}"
+  },
+  "calendar.countScheduled": {
+    "few": "مجدول {count}",
+    "many": "مجدول {count}",
+    "one": "مجدول {count}",
+    "two": "مجدول {count}",
+    "other": "مجدول {count}"
+  },
+  "calendar.countDrafts": {
+    "few": "مسودات: {count}",
+    "many": "مسودات: {count}",
+    "one": "مسودات: {count}",
+    "two": "مسودات: {count}",
+    "other": "مسودات: {count}"
+  },
+  "calendar.countNeedYou": {
+    "few": "بحاجة إليك: {count}",
+    "many": "بحاجة إليك: {count}",
+    "one": "بحاجة إليك: {count}",
+    "two": "بحاجة إليك: {count}",
+    "other": "بحاجة إليك: {count}"
   }
 }

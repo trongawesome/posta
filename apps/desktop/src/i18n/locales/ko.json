@@ -2110,5 +2110,22 @@
   "cover.video": "동영상",
   "cover.moreInDay": {
     "other": "+{count}개 더"
+  },
+  "calendar.thisWeek": "이번 주",
+  "calendar.nextWeekRow": "다음 주",
+  "calendar.lastWeekRow": "지난주",
+  "calendar.openSlot": "빈 시간",
+  "calendar.openPost": "{text} 열기",
+  "calendar.countPosted": {
+    "other": "게시됨 {count}"
+  },
+  "calendar.countScheduled": {
+    "other": "예약됨 {count}"
+  },
+  "calendar.countDrafts": {
+    "other": "초안 {count}"
+  },
+  "calendar.countNeedYou": {
+    "other": "확인 필요 {count}"
   }
 }

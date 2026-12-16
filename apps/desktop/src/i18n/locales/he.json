@@ -462,7 +462,7 @@
   "calendar.showingOnly": "מוצג רק {channel}",
   "calendar.viewLabel": "תצוגת לוח שנה",
   "calendar.viewDay": "יום",
-  "calendar.viewWeek": "שבוע",
+  "calendar.viewWeek": "שבועות",
   "calendar.viewMonth": "חודש",
   "calendar.viewList": "רשימה",
   "calendar.newPost": "פוסט חדש",
@@ -2246,5 +2246,30 @@
     "one": "+{count} נוספים",
     "two": "+{count} נוספים",
     "other": "+{count} נוספים"
+  },
+  "calendar.thisWeek": "השבוע",
+  "calendar.nextWeekRow": "השבוע הבא",
+  "calendar.lastWeekRow": "השבוע שעבר",
+  "calendar.openSlot": "משבצת פנויה",
+  "calendar.openPost": "פתיחת {text}",
+  "calendar.countPosted": {
+    "one": "{count} פורסמו",
+    "two": "{count} פורסמו",
+    "other": "{count} פורסמו"
+  },
+  "calendar.countScheduled": {
+    "one": "{count} מתוזמנים",
+    "two": "{count} מתוזמנים",
+    "other": "{count} מתוזמנים"
+  },
+  "calendar.countDrafts": {
+    "one": "{count} טיוטות",
+    "two": "{count} טיוטות",
+    "other": "{count} טיוטות"
+  },
+  "calendar.countNeedYou": {
+    "one": "{count} צריכים אותך",
+    "two": "{count} צריכים אותך",
+    "other": "{count} צריכים אותך"
   }
 }

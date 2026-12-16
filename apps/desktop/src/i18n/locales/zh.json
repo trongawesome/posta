@@ -2110,5 +2110,22 @@
   "cover.video": "视频",
   "cover.moreInDay": {
     "other": "还有 {count} 个"
+  },
+  "calendar.thisWeek": "本周",
+  "calendar.nextWeekRow": "下周",
+  "calendar.lastWeekRow": "上周",
+  "calendar.openSlot": "空闲时段",
+  "calendar.openPost": "打开 {text}",
+  "calendar.countPosted": {
+    "other": "已发布 {count}"
+  },
+  "calendar.countScheduled": {
+    "other": "已排期 {count}"
+  },
+  "calendar.countDrafts": {
+    "other": "草稿 {count}"
+  },
+  "calendar.countNeedYou": {
+    "other": "需要处理 {count}"
   }
 }

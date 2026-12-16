@@ -449,7 +449,7 @@
   "calendar.showingOnly": "Yalnızca {channel} gösteriliyor",
   "calendar.viewLabel": "Takvim görünümü",
   "calendar.viewDay": "Gün",
-  "calendar.viewWeek": "Hafta",
+  "calendar.viewWeek": "Haftalar",
   "calendar.viewMonth": "Ay",
   "calendar.viewList": "Liste",
   "calendar.newPost": "Yeni gönderi",
@@ -2178,5 +2178,26 @@
   "cover.moreInDay": {
     "one": "+{count} daha",
     "other": "+{count} daha"
+  },
+  "calendar.thisWeek": "Bu hafta",
+  "calendar.nextWeekRow": "Gelecek hafta",
+  "calendar.lastWeekRow": "Geçen hafta",
+  "calendar.openSlot": "Boş zaman",
+  "calendar.openPost": "{text} aç",
+  "calendar.countPosted": {
+    "one": "{count} yayınlandı",
+    "other": "{count} yayınlandı"
+  },
+  "calendar.countScheduled": {
+    "one": "{count} planlandı",
+    "other": "{count} planlandı"
+  },
+  "calendar.countDrafts": {
+    "one": "{count} taslak",
+    "other": "{count} taslak"
+  },
+  "calendar.countNeedYou": {
+    "one": "{count} ilgini bekliyor",
+    "other": "{count} ilgini bekliyor"
   }
 }

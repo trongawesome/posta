@@ -45,19 +45,29 @@ export function shortWhen(d: Date): string {
  * true when the move was saved.
  */
 export function useMovePost(onError: (message: string) => void) {
+  const moveGroup = useMoveGroup(onError);
+  return useCallback((post: Post, at: Date | null) => moveGroup([post], at), [moveGroup]);
+}
+
+/**
+ * Moves the posts of one calendar cover (a post on each of its channels) to
+ * the same time, with one Undo that puts every one back. Resolves true when
+ * every move was saved.
+ */
+export function useMoveGroup(onError: (message: string) => void) {
   const toast = useToast();
   const { postsChanged } = useStore();
   return useCallback(
-    async (post: Post, at: Date | null): Promise<boolean> => {
-      const before = post.publishAt ? new Date(post.publishAt) : null;
+    async (posts: Post[], at: Date | null): Promise<boolean> => {
+      const before = posts.map((p) => ({ id: p.id, at: p.publishAt ? new Date(p.publishAt) : null }));
       try {
-        await api.movePost(post.id, at);
+        for (const p of posts) await api.movePost(p.id, at);
         postsChanged();
         toast(at ? t("movePost.movedTo", { when: shortWhen(at) }) : t("movePost.dateRemoved"), {
           label: t("common.undo"),
           onClick: async () => {
             try {
-              await api.movePost(post.id, before);
+              for (const b of before) await api.movePost(b.id, b.at);
               toast(t("movePost.moveUndone"));
             } catch (e) {
               onError(t("movePost.undoFailed", { error: errorText(e) }));

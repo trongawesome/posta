@@ -436,7 +436,7 @@
   "calendar.showingOnly": "Chỉ đang hiện {channel}",
   "calendar.viewLabel": "Chế độ xem lịch",
   "calendar.viewDay": "Ngày",
-  "calendar.viewWeek": "Tuần",
+  "calendar.viewWeek": "Các tuần",
   "calendar.viewMonth": "Tháng",
   "calendar.viewList": "Danh sách",
   "calendar.newPost": "Bài đăng mới",
@@ -2110,5 +2110,22 @@
   "cover.video": "Video",
   "cover.moreInDay": {
     "other": "+{count} nữa"
+  },
+  "calendar.thisWeek": "Tuần này",
+  "calendar.nextWeekRow": "Tuần sau",
+  "calendar.lastWeekRow": "Tuần trước",
+  "calendar.openSlot": "Khung giờ trống",
+  "calendar.openPost": "Mở {text}",
+  "calendar.countPosted": {
+    "other": "{count} đã đăng"
+  },
+  "calendar.countScheduled": {
+    "other": "{count} đã lên lịch"
+  },
+  "calendar.countDrafts": {
+    "other": "{count} bản nháp"
+  },
+  "calendar.countNeedYou": {
+    "other": "{count} cần bạn xử lý"
   }
 }

@@ -59,7 +59,7 @@ export function Cover({
   if (kind === "text") {
     const size = textSize === "lg" ? "text-[20px] leading-[28px] line-clamp-[12]" : textSize === "sm" ? "text-[12px] leading-[16px] line-clamp-6" : "text-[14px] leading-[20px] line-clamp-[9]";
     return (
-      <span className={`relative flex flex-col gap-2 overflow-hidden rounded-[10px] bg-side p-3 text-ink ${shape} ${className}`}>
+      <span className={`relative flex flex-col gap-2 overflow-hidden rounded-[10px] bg-side p-3 text-start text-ink ${shape} ${className}`}>
         {provider && badges && <PlatformMark provider={provider} size={textSize === "lg" ? 20 : 16} />}
         <span dir="auto" className={`font-medium tracking-[-0.01em] text-pretty ${size}`}>
           {text}
@@ -89,11 +89,10 @@ export function Cover({
       )}
       {chip && <span className="absolute start-2 top-2">{chip}</span>}
       {caption && text && (
-        <span
-          dir="auto"
-          className="absolute inset-x-0 bottom-0 line-clamp-3 bg-gradient-to-t from-black/60 to-transparent px-2.5 pt-9 pb-2.5 text-[12px] leading-4 font-medium text-white"
-        >
-          {text}
+        <span className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/60 to-transparent px-2.5 pt-9 pb-2.5 text-start text-[12px] leading-4 font-medium text-white">
+          <span dir="auto" className="line-clamp-3">
+            {text}
+          </span>
         </span>
       )}
     </span>

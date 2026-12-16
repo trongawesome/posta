@@ -462,7 +462,7 @@
   "calendar.showingOnly": "Mostrando solo {channel}",
   "calendar.viewLabel": "Vista del calendario",
   "calendar.viewDay": "Día",
-  "calendar.viewWeek": "Semana",
+  "calendar.viewWeek": "Semanas",
   "calendar.viewMonth": "Mes",
   "calendar.viewList": "Lista",
   "calendar.newPost": "Nueva publicación",
@@ -2246,5 +2246,30 @@
     "many": "+{count} más",
     "one": "+{count} más",
     "other": "+{count} más"
+  },
+  "calendar.thisWeek": "Esta semana",
+  "calendar.nextWeekRow": "La próxima semana",
+  "calendar.lastWeekRow": "La semana pasada",
+  "calendar.openSlot": "Hueco libre",
+  "calendar.openPost": "Abrir {text}",
+  "calendar.countPosted": {
+    "many": "{count} publicados",
+    "one": "{count} publicado",
+    "other": "{count} publicados"
+  },
+  "calendar.countScheduled": {
+    "many": "{count} programados",
+    "one": "{count} programado",
+    "other": "{count} programados"
+  },
+  "calendar.countDrafts": {
+    "many": "{count} borradores",
+    "one": "{count} borrador",
+    "other": "{count} borradores"
+  },
+  "calendar.countNeedYou": {
+    "many": "{count} te necesitan",
+    "one": "{count} te necesita",
+    "other": "{count} te necesitan"
   }
 }

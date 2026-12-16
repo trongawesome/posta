@@ -449,7 +449,7 @@
   "calendar.showingOnly": "Nur {channel} wird angezeigt",
   "calendar.viewLabel": "Kalenderansicht",
   "calendar.viewDay": "Tag",
-  "calendar.viewWeek": "Woche",
+  "calendar.viewWeek": "Wochen",
   "calendar.viewMonth": "Monat",
   "calendar.viewList": "Liste",
   "calendar.newPost": "Neuer Beitrag",
@@ -2178,5 +2178,26 @@
   "cover.moreInDay": {
     "one": "+{count} weitere",
     "other": "+{count} weitere"
+  },
+  "calendar.thisWeek": "Diese Woche",
+  "calendar.nextWeekRow": "Nächste Woche",
+  "calendar.lastWeekRow": "Letzte Woche",
+  "calendar.openSlot": "Freier Termin",
+  "calendar.openPost": "{text} öffnen",
+  "calendar.countPosted": {
+    "one": "{count} gepostet",
+    "other": "{count} gepostet"
+  },
+  "calendar.countScheduled": {
+    "one": "{count} geplant",
+    "other": "{count} geplant"
+  },
+  "calendar.countDrafts": {
+    "one": "{count} Entwurf",
+    "other": "{count} Entwürfe"
+  },
+  "calendar.countNeedYou": {
+    "one": "{count} brauchen dich",
+    "other": "{count} brauchen dich"
   }
 }

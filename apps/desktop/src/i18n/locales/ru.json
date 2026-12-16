@@ -475,7 +475,7 @@
   "calendar.showingOnly": "Показан только {channel}",
   "calendar.viewLabel": "Вид календаря",
   "calendar.viewDay": "День",
-  "calendar.viewWeek": "Неделя",
+  "calendar.viewWeek": "Недели",
   "calendar.viewMonth": "Месяц",
   "calendar.viewList": "Список",
   "calendar.newPost": "Новый пост",
@@ -2314,5 +2314,34 @@
     "many": "Ещё {count}",
     "one": "Ещё {count}",
     "other": "Ещё {count}"
+  },
+  "calendar.thisWeek": "Эта неделя",
+  "calendar.nextWeekRow": "Следующая неделя",
+  "calendar.lastWeekRow": "Прошлая неделя",
+  "calendar.openSlot": "Свободное время",
+  "calendar.openPost": "Открыть {text}",
+  "calendar.countPosted": {
+    "few": "Опубликовано: {count}",
+    "many": "Опубликовано: {count}",
+    "one": "Опубликовано: {count}",
+    "other": "Опубликовано: {count}"
+  },
+  "calendar.countScheduled": {
+    "few": "Запланировано: {count}",
+    "many": "Запланировано: {count}",
+    "one": "Запланировано: {count}",
+    "other": "Запланировано: {count}"
+  },
+  "calendar.countDrafts": {
+    "few": "Черновики: {count}",
+    "many": "Черновики: {count}",
+    "one": "Черновики: {count}",
+    "other": "Черновики: {count}"
+  },
+  "calendar.countNeedYou": {
+    "few": "Нужно внимание: {count}",
+    "many": "Нужно внимание: {count}",
+    "one": "Нужно внимание: {count}",
+    "other": "Нужно внимание: {count}"
   }
 }
