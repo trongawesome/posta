@@ -907,7 +907,7 @@ export function Composer({ request, onClose, onOpen }: { request: ComposerReques
                         value={previewId ?? ""}
                         onChange={(e) => setPreviewChannel(e.target.value)}
                         aria-label={t("composer.previewChannel")}
-                        className="h-7 w-full max-w-[240px] cursor-default appearance-none truncate rounded-full border border-line-strong bg-surface ps-3 pe-7 text-[12px] text-ink outline-none focus-visible:border-ink"
+                        className="h-7 w-full max-w-[240px] appearance-none truncate rounded-full border border-line-strong bg-surface ps-3 pe-7 text-[12px] text-ink outline-none focus-visible:border-ink"
                       >
                         {selectedChannels.map((c) => (
                           <option key={c.id} value={c.id}>

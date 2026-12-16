@@ -153,7 +153,7 @@ export function PostMenu({ post, onOpen, onMove, reason: groupReason, className 
             type="button"
             role="menuitem"
             aria-disabled={reason ? true : undefined}
-            className={`${item} ${reason ? "cursor-default text-faint hover:bg-transparent" : ""}`}
+            className={`${item} ${reason ? "cursor-not-allowed text-faint hover:bg-transparent" : ""}`}
             onClick={() => {
               if (reason) return;
               setOpen(false);

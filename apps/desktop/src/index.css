@@ -225,8 +225,33 @@
     outline-offset: 2px;
     border-radius: 4px;
   }
-  button {
-    cursor: default;
+  /* Web-style cursors: a hand on anything that does something when clicked,
+     "not allowed" on a control that is switched off. Text and empty space keep
+     the arrow; a cover that can be dragged shows a grab hand (cursor-grab). */
+  button,
+  a[href],
+  select,
+  summary,
+  label:has(input:not([type="text"], [type="search"], [type="email"], [type="url"], [type="number"], [type="password"])),
+  input[type="checkbox"],
+  input[type="radio"],
+  input[type="range"],
+  input[type="color"],
+  input[type="file"],
+  [role="button"],
+  [role="tab"],
+  [role="radio"],
+  [role="switch"],
+  [role="checkbox"],
+  [role="option"],
+  [role="menuitem"],
+  [role="menuitemradio"],
+  [role="menuitemcheckbox"],
+  [role="link"] {
+    cursor: pointer;
+  }
+  :is(button, select, input, [role="button"], [role="tab"], [role="radio"], [role="switch"], [role="option"], [role="menuitem"]):is(:disabled, [aria-disabled="true"]) {
+    cursor: not-allowed;
   }
   input,
   textarea,
