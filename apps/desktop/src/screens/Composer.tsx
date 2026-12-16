@@ -4,7 +4,7 @@ import { format } from "date-fns";
 import { coreMessage, coreText, errorText, t, tr } from "../i18n";
 import { formatDate, formatNumber } from "../i18n/format";
 import { defaultPostTime, isTodayZoned, isTomorrowZoned, nowZoned, unzoned, zoned } from "../lib/zone";
-import { ArrowDown, ArrowUp, ChartLine, Check, ChevronDown, Copy, ExternalLink, Laptop, Plus, Repeat2, Send, Trash2, TriangleAlert, Upload, X } from "lucide-react";
+import { ArrowDown, ArrowUp, ChartLine, Check, ChevronDown, Copy, ExternalLink, Film, Laptop, Plus, Repeat2, Send, Trash2, TriangleAlert, Upload, X } from "lucide-react";
 import * as api from "../lib/api";
 import { navigate, useStore } from "../lib/store";
 import type { Attempt, Channel, ChannelProblem, CopyKind, Media, MediaRef, NewPost, Post, PostMode, PostSet, ProviderInfo, Repeat, SendFrom, Series, SettingField, ThreadEdit } from "../lib/types";
@@ -875,6 +875,9 @@ export function Composer({ request, onClose, onOpen }: { request: ComposerReques
                 )}
                 {chain.length > 1 && chain.some((p) => p.status !== "draft") && <ThreadStatusList chain={chain} />}
 
+                {/* Every channel's settings in one box, a row each. */}
+                {selectedChannels.some((c) => fields[c.provider]?.length) && (
+                <div className="shrink-0 divide-y divide-line overflow-hidden rounded-[8px] border border-line">
                 {selectedChannels.map((c) =>
                   fields[c.provider]?.length ? (
                     <ChannelSettings
@@ -888,6 +891,8 @@ export function Composer({ request, onClose, onOpen }: { request: ComposerReques
                       disabled={readOnly}
                     />
                   ) : null,
+                )}
+                </div>
                 )}
                 {!readOnly && selectedChannels.map((c) => <PostPlugs key={`plugs-${c.id}`} channel={c} settings={settings[c.id] ?? {}} onChange={(v) => setSettings((s) => ({ ...s, [c.id]: v }))} />)}
                 {existing && existing.status !== "draft" && !existing.parentId && <PostPlugsStatus postId={existing.id} />}
@@ -1436,13 +1441,13 @@ function ChannelSettings({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [creator.info]);
   return (
-    <section className="rounded-[8px] border border-line">
+    <section>
       <button
         type="button"
         aria-expanded={open}
         aria-controls={bodyId}
         onClick={() => setOpen((o) => !o)}
-        className="flex h-10 w-full items-center gap-2 rounded-[8px] px-3.5 text-start hover:bg-subtle"
+        className="flex h-10 w-full items-center gap-2 px-3.5 text-start hover:bg-subtle"
       >
         <PlatformMark provider={channel.provider} size={14} />
         <span className="font-medium">
@@ -1456,7 +1461,7 @@ function ChannelSettings({
         <ChevronDown size={15} className={`text-muted transition-transform ${open ? "rotate-180" : ""}`} aria-hidden />
       </button>
       {open && (
-        <div id={bodyId} className="flex flex-col gap-3.5 border-t border-line px-3.5 py-3.5">
+        <div id={bodyId} className="flex flex-col gap-3.5 ps-9 pe-3.5 pt-0.5 pb-4">
           {creator.enabled && <CreatorFacts state={creator} platform={info?.name ?? channel.provider} />}
           {fields.map((f) => (
             <SettingInput
@@ -1829,6 +1834,8 @@ function MediaSection({
         {media.map((m) => (
           <div key={m.id} className="group relative h-[72px] w-[72px]">
             <MediaThumb media={m} className="h-full w-full rounded-[8px] border border-line object-cover" />
+            {/* Bottom-end: the ALT/Cover button holds the start corner. */}
+            {m.mime.startsWith("video/") && <VideoBadge className="bottom-1 end-1" />}
             {!disabled && <MediaDetailsButton media={m} onClick={() => setDetails(m)} />}
             {!disabled && (
               <button
@@ -1880,9 +1887,10 @@ function MediaSection({
                     aria-pressed={on}
                     aria-label={m.alt ?? t(m.mime.startsWith("video/") ? "composer.media.videoFrom" : "composer.media.photoFrom", { date: formatDate(new Date(m.createdAt), "d MMM") })}
                     onClick={() => (on ? onChange(media.filter((x) => x.id !== m.id)) : add(m))}
-                    className={`aspect-square overflow-hidden rounded-[8px] ${on ? "ring-2 ring-ink ring-offset-1" : "hover:opacity-80"}`}
+                    className={`relative aspect-square overflow-hidden rounded-[8px] ${on ? "ring-2 ring-ink ring-offset-1" : "hover:opacity-80"}`}
                   >
                     <MediaThumb media={m} className="h-full w-full object-cover" />
+                    {m.mime.startsWith("video/") && <VideoBadge className="bottom-1 start-1" />}
                   </button>
                 );
               })}
@@ -2050,5 +2058,14 @@ function PreviewPicker({ channels, current, platformOf, onPick }: { channels: Ch
         );
       })}
     </div>
+  );
+}
+
+/** The Media library's video badge, icon only at thumbnail size. */
+function VideoBadge({ className }: { className: string }) {
+  return (
+    <span className={`absolute grid h-[18px] w-[18px] place-items-center rounded-[4px] bg-black/60 text-white ${className}`} aria-hidden>
+      <Film size={11} />
+    </span>
   );
 }
