@@ -2288,5 +2288,31 @@
   "composer.discard.keep": "Продолжить",
   "composer.discard.confirm": "Удалить",
   "composer.picker.more": "Выбрать ещё каналы (не выбрано: {count})",
-  "composer.settings.defaults": "Настройки по умолчанию"
+  "composer.settings.defaults": "Настройки по умолчанию",
+  "cover.failedOf": {
+    "few": "Не отправлено: {count} из {total}",
+    "many": "Не отправлено: {count} из {total}",
+    "one": "Не отправлено: {count} из {total}",
+    "other": "Не отправлено: {count} из {total}"
+  },
+  "cover.failedCount": {
+    "few": "Не отправлено: {count}",
+    "many": "Не отправлено: {count}",
+    "one": "Не отправлено: {count}",
+    "other": "Не отправлено: {count}"
+  },
+  "cover.postedAt": "Опубликовано {time}",
+  "cover.photos": {
+    "few": "Фото: {count}",
+    "many": "Фото: {count}",
+    "one": "Фото: {count}",
+    "other": "Фото: {count}"
+  },
+  "cover.video": "Видео",
+  "cover.moreInDay": {
+    "few": "Ещё {count}",
+    "many": "Ещё {count}",
+    "one": "Ещё {count}",
+    "other": "Ещё {count}"
+  }
 }

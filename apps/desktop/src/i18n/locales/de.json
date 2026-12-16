@@ -2160,5 +2160,23 @@
   "composer.discard.keep": "Weiter bearbeiten",
   "composer.discard.confirm": "Verwerfen",
   "composer.picker.more": "Weitere Kanäle wählen ({count} nicht gewählt)",
-  "composer.settings.defaults": "Standardeinstellungen"
+  "composer.settings.defaults": "Standardeinstellungen",
+  "cover.failedOf": {
+    "one": "{count} von {total} fehlgeschlagen",
+    "other": "{count} von {total} fehlgeschlagen"
+  },
+  "cover.failedCount": {
+    "one": "{count} fehlgeschlagen",
+    "other": "{count} fehlgeschlagen"
+  },
+  "cover.postedAt": "Gepostet {time}",
+  "cover.photos": {
+    "one": "{count} Foto",
+    "other": "{count} Fotos"
+  },
+  "cover.video": "Video",
+  "cover.moreInDay": {
+    "one": "+{count} weitere",
+    "other": "+{count} weitere"
+  }
 }

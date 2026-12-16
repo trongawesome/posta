@@ -2096,5 +2096,19 @@
   "composer.discard.keep": "계속 편집",
   "composer.discard.confirm": "버리기",
   "composer.picker.more": "채널 더 고르기 ({count}개 선택 안 됨)",
-  "composer.settings.defaults": "기본 설정"
+  "composer.settings.defaults": "기본 설정",
+  "cover.failedOf": {
+    "other": "{total}개 중 {count}개 실패"
+  },
+  "cover.failedCount": {
+    "other": "{count}개 실패"
+  },
+  "cover.postedAt": "게시됨 {time}",
+  "cover.photos": {
+    "other": "사진 {count}장"
+  },
+  "cover.video": "동영상",
+  "cover.moreInDay": {
+    "other": "+{count}개 더"
+  }
 }

@@ -2160,5 +2160,23 @@
   "composer.discard.keep": "সম্পাদনা চালিয়ে যান",
   "composer.discard.confirm": "বাদ দিন",
   "composer.picker.more": "আরও চ্যানেল বাছুন ({count}টি বাছা হয়নি)",
-  "composer.settings.defaults": "ডিফল্ট সেটিংস"
+  "composer.settings.defaults": "ডিফল্ট সেটিংস",
+  "cover.failedOf": {
+    "one": "{total}টির মধ্যে {count}টি ব্যর্থ",
+    "other": "{total}টির মধ্যে {count}টি ব্যর্থ"
+  },
+  "cover.failedCount": {
+    "one": "{count}টি ব্যর্থ",
+    "other": "{count}টি ব্যর্থ"
+  },
+  "cover.postedAt": "পোস্ট হয়েছে {time}",
+  "cover.photos": {
+    "one": "{count}টি ছবি",
+    "other": "{count}টি ছবি"
+  },
+  "cover.video": "ভিডিও",
+  "cover.moreInDay": {
+    "one": "আরও +{count}",
+    "other": "আরও +{count}"
+  }
 }

@@ -2160,5 +2160,23 @@
   "composer.discard.keep": "Düzenlemeye devam et",
   "composer.discard.confirm": "Sil",
   "composer.picker.more": "Daha fazla kanal seç ({count} seçilmedi)",
-  "composer.settings.defaults": "Varsayılan ayarlar"
+  "composer.settings.defaults": "Varsayılan ayarlar",
+  "cover.failedOf": {
+    "one": "{total} gönderiden {count} başarısız",
+    "other": "{total} gönderiden {count} başarısız"
+  },
+  "cover.failedCount": {
+    "one": "{count} başarısız",
+    "other": "{count} başarısız"
+  },
+  "cover.postedAt": "Yayınlandı {time}",
+  "cover.photos": {
+    "one": "{count} fotoğraf",
+    "other": "{count} fotoğraf"
+  },
+  "cover.video": "Video",
+  "cover.moreInDay": {
+    "one": "+{count} daha",
+    "other": "+{count} daha"
+  }
 }

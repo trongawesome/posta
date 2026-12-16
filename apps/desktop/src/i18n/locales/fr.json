@@ -2224,5 +2224,27 @@
   "composer.discard.keep": "Continuer",
   "composer.discard.confirm": "Abandonner",
   "composer.picker.more": "Choisir d’autres canaux ({count} non choisis)",
-  "composer.settings.defaults": "Réglages par défaut"
+  "composer.settings.defaults": "Réglages par défaut",
+  "cover.failedOf": {
+    "many": "{count} sur {total} ont échoué",
+    "one": "{count} sur {total} a échoué",
+    "other": "{count} sur {total} ont échoué"
+  },
+  "cover.failedCount": {
+    "many": "{count} ont échoué",
+    "one": "{count} a échoué",
+    "other": "{count} ont échoué"
+  },
+  "cover.postedAt": "Publié {time}",
+  "cover.photos": {
+    "many": "{count} photos",
+    "one": "{count} photo",
+    "other": "{count} photos"
+  },
+  "cover.video": "Vidéo",
+  "cover.moreInDay": {
+    "many": "+{count} de plus",
+    "one": "+{count} de plus",
+    "other": "+{count} de plus"
+  }
 }

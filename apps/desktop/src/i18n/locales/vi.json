@@ -2096,5 +2096,19 @@
   "composer.discard.keep": "Tiếp tục sửa",
   "composer.discard.confirm": "Bỏ",
   "composer.picker.more": "Chọn thêm kênh ({count} chưa chọn)",
-  "composer.settings.defaults": "Cài đặt mặc định"
+  "composer.settings.defaults": "Cài đặt mặc định",
+  "cover.failedOf": {
+    "other": "{count}/{total} thất bại"
+  },
+  "cover.failedCount": {
+    "other": "{count} thất bại"
+  },
+  "cover.postedAt": "Đã đăng {time}",
+  "cover.photos": {
+    "other": "{count} ảnh"
+  },
+  "cover.video": "Video",
+  "cover.moreInDay": {
+    "other": "+{count} nữa"
+  }
 }

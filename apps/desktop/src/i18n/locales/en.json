@@ -2159,5 +2159,23 @@
   "composer.discard.keep": "Keep editing",
   "composer.discard.confirm": "Discard",
   "composer.picker.more": "Choose more channels ({count} not chosen)",
-  "composer.settings.defaults": "Default settings"
+  "composer.settings.defaults": "Default settings",
+  "cover.failedOf": {
+    "one": "{count} of {total} failed",
+    "other": "{count} of {total} failed"
+  },
+  "cover.failedCount": {
+    "one": "{count} failed",
+    "other": "{count} failed"
+  },
+  "cover.postedAt": "Posted {time}",
+  "cover.photos": {
+    "one": "{count} photo",
+    "other": "{count} photos"
+  },
+  "cover.video": "Video",
+  "cover.moreInDay": {
+    "one": "+{count} more",
+    "other": "+{count} more"
+  }
 }

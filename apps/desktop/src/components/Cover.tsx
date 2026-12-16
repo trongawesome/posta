@@ -1,0 +1,171 @@
+// The calendar's covers: a post as people will see it (its first picture or
+// video frame, or its words for a text post), the platforms it goes to as
+// overlapping marks, and the time line under it with the status that needs
+// the person most. A post sent to several channels is one cover (lib/coverGroups).
+
+import type { ReactNode } from "react";
+import { Layers, Play } from "lucide-react";
+import { useStore } from "../lib/store";
+import type { Post } from "../lib/types";
+import { PlatformMark } from "../lib/platforms";
+import { previewText } from "../lib/text";
+import { zoned } from "../lib/zone";
+import { coverKind, failedCount, type CoverGroup } from "../lib/coverGroups";
+import { MediaThumb, StatusDot, statusLabel } from "./ui";
+import { t } from "../i18n";
+import { formatDate } from "../i18n/format";
+
+/** "09:00" for a group, on the chosen time zone's clock. */
+export const groupTime = (g: CoverGroup) => formatDate(zoned(g.at), "HH:mm");
+
+export function Cover({
+  group,
+  ratio,
+  caption = false,
+  badges = true,
+  textSize = "md",
+  className = "",
+}: {
+  group: CoverGroup;
+  ratio: "9/16" | "3/4" | "fill";
+  caption?: boolean;
+  /** The chips and badges; off for very small covers. */
+  badges?: boolean;
+  textSize?: "sm" | "md" | "lg";
+  className?: string;
+}) {
+  const { channel } = useStore();
+  const p = group.lead;
+  const kind = coverKind(p);
+  const text = previewText(p.content);
+  const bad = failedCount(group);
+  const provider = channel(p.channelId)?.provider;
+  const shape = ratio === "fill" ? "h-full w-full" : ratio === "9/16" ? "aspect-[9/16] w-full" : "aspect-[3/4] w-full";
+  const chip =
+    !badges ? null : group.mixed && bad ? (
+      <CoverChip tone="failed">
+        <StatusDot status="failed" />
+        {t("cover.failedOf", { count: bad, total: group.posts.length })}
+      </CoverChip>
+    ) : group.status === "draft" ? (
+      <CoverChip>{statusLabel("draft")}</CoverChip>
+    ) : group.status === "failed" || group.status === "needs_review" ? (
+      <CoverChip tone={group.status === "failed" ? "failed" : undefined}>
+        <StatusDot status={group.status} />
+        {statusLabel(group.status)}
+      </CoverChip>
+    ) : null;
+
+  if (kind === "text") {
+    const size = textSize === "lg" ? "text-[20px] leading-[28px] line-clamp-[12]" : textSize === "sm" ? "text-[12px] leading-[16px] line-clamp-6" : "text-[14px] leading-[20px] line-clamp-[9]";
+    return (
+      <span className={`relative flex flex-col gap-2 overflow-hidden rounded-[10px] bg-side p-3 text-ink ${shape} ${className}`}>
+        {provider && badges && <PlatformMark provider={provider} size={textSize === "lg" ? 20 : 16} />}
+        <span dir="auto" className={`font-medium tracking-[-0.01em] text-pretty ${size}`}>
+          {text}
+        </span>
+        {chip && <span className="mt-auto self-start">{chip}</span>}
+      </span>
+    );
+  }
+
+  return (
+    <span className={`group/cover relative block overflow-hidden rounded-[10px] bg-side ${shape} ${className}`}>
+      <MediaThumb
+        media={p.media[0]}
+        className={`h-full w-full object-cover transition-[transform,filter] duration-500 ease-snap group-hover/cover:scale-[1.03] motion-reduce:transition-none motion-reduce:group-hover/cover:scale-100 ${group.status === "draft" ? "saturate-[.25] brightness-[1.08]" : ""}`}
+      />
+      {badges && (kind === "video" || p.media.length > 1) && (
+        <span className="absolute end-2 top-2 inline-flex h-[22px] min-w-[22px] items-center justify-center gap-1 rounded-full bg-black/45 px-1.5 text-[11px] font-medium text-white backdrop-blur-md">
+          {kind === "video" ? (
+            <Play size={11} fill="currentColor" aria-label={t("cover.video")} />
+          ) : (
+            <>
+              <Layers size={12} aria-hidden />
+              <span aria-label={t("cover.photos", { count: p.media.length })}>{p.media.length}</span>
+            </>
+          )}
+        </span>
+      )}
+      {chip && <span className="absolute start-2 top-2">{chip}</span>}
+      {caption && text && (
+        <span
+          dir="auto"
+          className="absolute inset-x-0 bottom-0 line-clamp-3 bg-gradient-to-t from-black/60 to-transparent px-2.5 pt-9 pb-2.5 text-[12px] leading-4 font-medium text-white"
+        >
+          {text}
+        </span>
+      )}
+    </span>
+  );
+}
+
+function CoverChip({ tone, children }: { tone?: "failed"; children: ReactNode }) {
+  return (
+    <span
+      className={`inline-flex h-[22px] items-center gap-1.5 rounded-full bg-elevated px-2 text-[11px] font-medium whitespace-nowrap shadow-control ${tone === "failed" ? "text-danger-ink" : "text-ink"}`}
+    >
+      {children}
+    </span>
+  );
+}
+
+/** The platforms a group goes to, overlapped like avatars; a failed one has a red ring. */
+export function PlatformStack({ posts, size = 14 }: { posts: Post[]; size?: number }) {
+  const { channel } = useStore();
+  return (
+    <span className="inline-flex shrink-0 items-center">
+      {posts.map((p, i) => {
+        const provider = channel(p.channelId)?.provider;
+        if (!provider) return null;
+        return (
+          <span
+            key={p.id}
+            className={`grid place-items-center rounded-full bg-surface ${i ? "-ms-[5px]" : ""} ${p.status === "failed" ? "shadow-[0_0_0_1.5px_var(--color-st-failed)]" : "shadow-[0_0_0_1px_var(--color-line)]"}`}
+            style={{ width: size + 6, height: size + 6, zIndex: posts.length - i }}
+          >
+            <PlatformMark provider={provider} size={size} />
+          </span>
+        );
+      })}
+    </span>
+  );
+}
+
+/** One group's line under a cover: status dot, time, how many failed, platforms. */
+export function TimeLine({
+  group,
+  active = false,
+  showPosted = false,
+  onFocus,
+  onOpen,
+}: {
+  group: CoverGroup;
+  active?: boolean;
+  showPosted?: boolean;
+  onFocus?: () => void;
+  onOpen: () => void;
+}) {
+  const { channel } = useStore();
+  const time = groupTime(group);
+  const bad = group.posts.filter((p) => p.status === "failed" || p.status === "needs_review").length;
+  const posted = showPosted && group.status === "published" && group.posts.length === 1;
+  const names = group.posts.map((p) => channel(p.channelId)?.name).filter(Boolean).join(", ");
+  return (
+    <button
+      type="button"
+      onClick={onOpen}
+      onMouseEnter={onFocus}
+      onFocus={onFocus}
+      aria-label={t("calendar.cardLabelChannel", { status: statusLabel(group.status), channel: names, time })}
+      className={`-mx-1.5 flex h-[26px] min-w-0 items-center gap-2 rounded-[6px] px-1.5 text-start whitespace-nowrap transition-colors ${active ? "bg-hover text-ink" : "text-ink-soft hover:bg-hover hover:text-ink"}`}
+    >
+      <StatusDot status={group.status} />
+      <span className="min-w-0 truncate tabular-nums">{posted ? t("cover.postedAt", { time }) : time}</span>
+      {group.mixed && bad > 0 && <span className="shrink-0 text-[12px] text-danger-ink">{t("cover.failedCount", { count: bad })}</span>}
+      <span className="ms-auto flex shrink-0">
+        <PlatformStack posts={group.posts} />
+      </span>
+    </button>
+  );
+}

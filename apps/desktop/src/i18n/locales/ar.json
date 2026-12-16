@@ -2416,5 +2416,35 @@
   "composer.discard.keep": "متابعة التحرير",
   "composer.discard.confirm": "تجاهل",
   "composer.picker.more": "اختيار قنوات أخرى ({count} غير مختارة)",
-  "composer.settings.defaults": "الإعدادات الافتراضية"
+  "composer.settings.defaults": "الإعدادات الافتراضية",
+  "cover.failedOf": {
+    "few": "فشل {count} من {total}",
+    "many": "فشل {count} من {total}",
+    "one": "فشل {count} من {total}",
+    "two": "فشل {count} من {total}",
+    "other": "فشل {count} من {total}"
+  },
+  "cover.failedCount": {
+    "few": "فشل {count}",
+    "many": "فشل {count}",
+    "one": "فشل {count}",
+    "two": "فشل {count}",
+    "other": "فشل {count}"
+  },
+  "cover.postedAt": "نُشر {time}",
+  "cover.photos": {
+    "few": "صور: {count}",
+    "many": "صور: {count}",
+    "one": "صور: {count}",
+    "two": "صور: {count}",
+    "other": "صور: {count}"
+  },
+  "cover.video": "فيديو",
+  "cover.moreInDay": {
+    "few": "+{count} أخرى",
+    "many": "+{count} أخرى",
+    "one": "+{count} أخرى",
+    "two": "+{count} أخرى",
+    "other": "+{count} أخرى"
+  }
 }

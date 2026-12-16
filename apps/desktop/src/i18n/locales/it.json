@@ -2224,5 +2224,27 @@
   "composer.discard.keep": "Continua a modificare",
   "composer.discard.confirm": "Scarta",
   "composer.picker.more": "Scegli altri canali ({count} non scelti)",
-  "composer.settings.defaults": "Impostazioni predefinite"
+  "composer.settings.defaults": "Impostazioni predefinite",
+  "cover.failedOf": {
+    "many": "{count} su {total} non riusciti",
+    "one": "{count} su {total} non riusciti",
+    "other": "{count} su {total} non riusciti"
+  },
+  "cover.failedCount": {
+    "many": "{count} non riusciti",
+    "one": "{count} non riusciti",
+    "other": "{count} non riusciti"
+  },
+  "cover.postedAt": "Pubblicato {time}",
+  "cover.photos": {
+    "many": "{count} foto",
+    "one": "{count} foto",
+    "other": "{count} foto"
+  },
+  "cover.video": "Video",
+  "cover.moreInDay": {
+    "many": "+{count} altri",
+    "one": "+{count} altri",
+    "other": "+{count} altri"
+  }
 }

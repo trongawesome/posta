@@ -2096,5 +2096,19 @@
   "composer.discard.keep": "編集を続ける",
   "composer.discard.confirm": "破棄",
   "composer.picker.more": "ほかのチャンネルを選ぶ（未選択 {count}）",
-  "composer.settings.defaults": "既定の設定"
+  "composer.settings.defaults": "既定の設定",
+  "cover.failedOf": {
+    "other": "{total}件中{count}件が失敗"
+  },
+  "cover.failedCount": {
+    "other": "{count}件失敗"
+  },
+  "cover.postedAt": "投稿済み {time}",
+  "cover.photos": {
+    "other": "写真{count}枚"
+  },
+  "cover.video": "動画",
+  "cover.moreInDay": {
+    "other": "他{count}件"
+  }
 }

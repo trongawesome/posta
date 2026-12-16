@@ -2224,5 +2224,27 @@
   "composer.discard.keep": "להמשיך לערוך",
   "composer.discard.confirm": "ביטול",
   "composer.picker.more": "בחירת ערוצים נוספים ({count} לא נבחרו)",
-  "composer.settings.defaults": "הגדרות ברירת מחדל"
+  "composer.settings.defaults": "הגדרות ברירת מחדל",
+  "cover.failedOf": {
+    "one": "{count} מתוך {total} נכשלו",
+    "two": "{count} מתוך {total} נכשלו",
+    "other": "{count} מתוך {total} נכשלו"
+  },
+  "cover.failedCount": {
+    "one": "{count} נכשלו",
+    "two": "{count} נכשלו",
+    "other": "{count} נכשלו"
+  },
+  "cover.postedAt": "פורסם {time}",
+  "cover.photos": {
+    "one": "{count} תמונות",
+    "two": "{count} תמונות",
+    "other": "{count} תמונות"
+  },
+  "cover.video": "סרטון",
+  "cover.moreInDay": {
+    "one": "+{count} נוספים",
+    "two": "+{count} נוספים",
+    "other": "+{count} נוספים"
+  }
 }
