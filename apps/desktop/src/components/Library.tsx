@@ -2,11 +2,11 @@
 // (templates, signatures, saved sets).
 
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
-import { BookmarkPlus, ChevronDown, FileText, Layers, PenLine, Repeat2, X } from "lucide-react";
+import { BookmarkPlus, ChevronDown, Plus, Repeat2, X } from "lucide-react";
 import * as api from "../lib/api";
 import { REPEAT_PRESETS, describeRepeat, presetLabel, weekdays, upcomingSlots, weekdayOf } from "../lib/repeat";
 import type { Channel, PostSet, Repeat, Signature, Tag, Template } from "../lib/types";
-import { Button } from "./ui";
+import { Button, escapeLayer } from "./ui";
 import { t } from "../i18n";
 import { formatDate } from "../i18n/format";
 
@@ -167,11 +167,13 @@ export function RepeatDetails({ value, onChange, first }: { value: Repeat; onCha
 
 // ---------------------------------------------------------------- library menu
 
-function useMenu() {
+export function useMenu() {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!open) return;
+    // Inside a dialog, Esc closes the menu first and leaves the dialog open.
+    escapeLayer.open();
     const onDown = (e: MouseEvent) => !ref.current?.contains(e.target as Node) && setOpen(false);
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
@@ -182,6 +184,7 @@ function useMenu() {
     document.addEventListener("mousedown", onDown);
     document.addEventListener("keydown", onKey, true);
     return () => {
+      escapeLayer.close();
       document.removeEventListener("mousedown", onDown);
       document.removeEventListener("keydown", onKey, true);
     };
@@ -189,17 +192,44 @@ function useMenu() {
   return { open, setOpen, ref };
 }
 
-function MenuButton({ icon, label, children, disabled }: { icon: ReactNode; label: string; children: (close: () => void) => ReactNode; disabled?: boolean }) {
+export function MenuButton({
+  icon,
+  label,
+  children,
+  disabled,
+  onOpen,
+  active,
+}: {
+  icon: ReactNode;
+  label: string;
+  children: (close: () => void) => ReactNode;
+  disabled?: boolean;
+  /** Called each time the menu opens, to load what it lists. */
+  onOpen?: () => void;
+  /** Shows the button as pressed (its panel is open). */
+  active?: boolean;
+}) {
   const { open, setOpen, ref } = useMenu();
   return (
     <div ref={ref} className="relative">
-      <Button size="sm" variant="ghost" onClick={() => setOpen((o) => !o)} aria-haspopup="menu" aria-expanded={open} disabled={disabled}>
+      <Button
+        size="sm"
+        variant="ghost"
+        onClick={() => {
+          if (!open) onOpen?.();
+          setOpen((o) => !o);
+        }}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        disabled={disabled}
+        className={open || active ? "bg-hover" : ""}
+      >
         {icon}
         {label}
-        <ChevronDown size={12} className="text-muted" aria-hidden />
+        <ChevronDown size={12} className={`text-muted transition-transform duration-150 ${open ? "rotate-180" : ""}`} aria-hidden />
       </Button>
       {open && (
-        <div role="menu" aria-label={label} className="anim-pop absolute start-0 z-30 mt-1 max-h-72 w-72 overflow-y-auto rounded-[10px] bg-elevated p-1 shadow-menu">
+        <div role="menu" aria-label={label} className="anim-pop absolute start-0 z-30 mt-1 max-h-96 w-72 overflow-y-auto rounded-[10px] bg-elevated p-1 shadow-menu">
           {children(() => setOpen(false))}
         </div>
       )}
@@ -207,46 +237,98 @@ function MenuButton({ icon, label, children, disabled }: { icon: ReactNode; labe
   );
 }
 
-function MenuItem({ title, detail, onClick }: { title: string; detail?: string; onClick: () => void }) {
+export function MenuItem({ title, detail, onClick, icon }: { title: string; detail?: string; onClick: () => void; icon?: ReactNode }) {
   return (
-    <button type="button" role="menuitem" onClick={onClick} className="flex w-full flex-col items-start rounded-[6px] px-2 py-1.5 text-start hover:bg-hover focus:bg-hover focus:outline-none">
-      <span className="font-medium">{title}</span>
-      {detail && <span className="line-clamp-1 text-[12px] text-muted">{detail}</span>}
+    <button type="button" role="menuitem" onClick={onClick} className="flex w-full items-start gap-2 rounded-[6px] px-2 py-1.5 text-start hover:bg-hover focus:bg-hover focus:outline-none">
+      {icon && <span className="mt-[3px] shrink-0 text-muted">{icon}</span>}
+      <span className="flex min-w-0 flex-col items-start">
+        <span className="font-medium">{title}</span>
+        {detail && <span className="line-clamp-1 text-[12px] text-muted">{detail}</span>}
+      </span>
     </button>
   );
 }
 
-const Empty = ({ children }: { children: ReactNode }) => <p className="px-2 py-2 text-[12px] text-muted">{children}</p>;
+const Empty = ({ children }: { children: ReactNode }) => <p className="px-2 pb-2 text-[12px] text-muted">{children}</p>;
+const MenuHeading = ({ children }: { children: ReactNode }) => <p className="px-2 pt-2 pb-1 text-[12px] font-medium text-muted">{children}</p>;
 
 /**
- * Templates, signatures and saved sets, above the editor. Inserting a
- * template or signature adds to the text; loading a set replaces the post.
+ * One Insert menu for templates, signatures and saved sets, in the editor's
+ * toolbar. Inserting a template or signature adds to the text; loading a set
+ * replaces the post. The lists are read again each time the menu opens.
  */
-export function LibraryBar({
+export function LibraryInsert({
   channels,
   onInsert,
   onLoadSet,
-  onSaveSet,
-  canSave,
 }: {
   channels: Channel[];
   onInsert: (text: string, where: "replace-empty" | "end") => void;
   onLoadSet: (set: PostSet) => void;
-  onSaveSet: (name: string) => Promise<void>;
-  canSave: boolean;
 }) {
   const [templates, setTemplates] = useState<Template[] | null>(null);
   const [signatures, setSignatures] = useState<Signature[] | null>(null);
   const [sets, setSets] = useState<PostSet[] | null>(null);
-  const [naming, setNaming] = useState(false);
-  const [name, setName] = useState("");
-  const [busy, setBusy] = useState(false);
-  useEffect(() => {
+  const load = () => {
     api.listTemplates().then(setTemplates).catch(() => setTemplates([]));
     api.listSignatures().then(setSignatures).catch(() => setSignatures([]));
     api.listSets().then(setSets).catch(() => setSets([]));
-  }, []);
+  };
   const channelName = (id?: string | null) => (id ? (channels.find((c) => c.id === id)?.name ?? t("library.removedChannel")) : t("library.everyChannel"));
+  return (
+    <MenuButton icon={<Plus size={13} aria-hidden />} label={t("library.insert")} onOpen={load}>
+      {(close) => (
+        <>
+          <MenuHeading>{t("library.templates")}</MenuHeading>
+          {templates && !templates.length && <Empty>{t("library.noTemplates")}</Empty>}
+          {templates?.map((tpl) => (
+            <MenuItem
+              key={tpl.id}
+              title={tpl.name}
+              detail={tpl.content}
+              onClick={() => {
+                onInsert(tpl.content, "replace-empty");
+                close();
+              }}
+            />
+          ))}
+          <MenuHeading>{t("library.signatures")}</MenuHeading>
+          {signatures && !signatures.length && <Empty>{t("library.noSignatures")}</Empty>}
+          {signatures?.map((s) => (
+            <MenuItem
+              key={s.id}
+              title={s.autoAdd ? t("library.signatureAuto", { name: s.name }) : s.name}
+              detail={t("library.signatureFor", { channel: channelName(s.channelId), content: s.content })}
+              onClick={() => {
+                onInsert(s.content, "end");
+                close();
+              }}
+            />
+          ))}
+          <MenuHeading>{t("library.sets")}</MenuHeading>
+          {sets && !sets.length && <Empty>{t("library.noSets")}</Empty>}
+          {sets?.map((s) => (
+            <MenuItem
+              key={s.id}
+              title={s.name}
+              detail={`${t("library.setChannels", { count: s.post.channelIds.length })}${s.post.content ? ` · ${s.post.content}` : ""}`}
+              onClick={() => {
+                onLoadSet(s);
+                close();
+              }}
+            />
+          ))}
+        </>
+      )}
+    </MenuButton>
+  );
+}
+
+/** "Save as set", with the set's name asked for in place. */
+export function SaveAsSet({ onSaveSet, canSave }: { onSaveSet: (name: string) => Promise<void>; canSave: boolean }) {
+  const [naming, setNaming] = useState(false);
+  const [name, setName] = useState("");
+  const [busy, setBusy] = useState(false);
   const save = async () => {
     if (!name.trim()) return;
     setBusy(true);
@@ -254,107 +336,44 @@ export function LibraryBar({
       await onSaveSet(name.trim());
       setNaming(false);
       setName("");
-      setSets(await api.listSets());
     } finally {
       setBusy(false);
     }
   };
-  return (
-    <div className="-mb-2 flex flex-wrap items-center gap-1">
-      <MenuButton icon={<FileText size={13} aria-hidden />} label={t("library.templates")}>
-        {(close) =>
-          !templates?.length ? (
-            <Empty>{t("library.noTemplates")}</Empty>
-          ) : (
-            templates.map((tpl) => (
-              <MenuItem
-                key={tpl.id}
-                title={tpl.name}
-                detail={tpl.content}
-                onClick={() => {
-                  onInsert(tpl.content, "replace-empty");
-                  close();
-                }}
-              />
-            ))
-          )
-        }
-      </MenuButton>
-      <MenuButton icon={<PenLine size={13} aria-hidden />} label={t("library.signatures")}>
-        {(close) =>
-          !signatures?.length ? (
-            <Empty>{t("library.noSignatures")}</Empty>
-          ) : (
-            signatures.map((s) => (
-              <MenuItem
-                key={s.id}
-                title={s.autoAdd ? t("library.signatureAuto", { name: s.name }) : s.name}
-                detail={t("library.signatureFor", { channel: channelName(s.channelId), content: s.content })}
-                onClick={() => {
-                  onInsert(s.content, "end");
-                  close();
-                }}
-              />
-            ))
-          )
-        }
-      </MenuButton>
-      <MenuButton icon={<Layers size={13} aria-hidden />} label={t("library.sets")}>
-        {(close) =>
-          !sets?.length ? (
-            <Empty>{t("library.noSets")}</Empty>
-          ) : (
-            sets.map((s) => (
-              <MenuItem
-                key={s.id}
-                title={s.name}
-                detail={`${t("library.setChannels", { count: s.post.channelIds.length })}${s.post.content ? ` · ${s.post.content}` : ""}`}
-                onClick={() => {
-                  onLoadSet(s);
-                  close();
-                }}
-              />
-            ))
-          )
-        }
-      </MenuButton>
-      <span className="flex-1" />
-      {naming ? (
-        <form
-          className="flex items-center gap-1"
-          onSubmit={(e) => {
-            e.preventDefault();
-            void save();
-          }}
-        >
-          <input
-            autoFocus
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Escape") {
-                e.stopPropagation();
-                setNaming(false);
-              }
-            }}
-            aria-label={t("library.setName")}
-            placeholder={t("library.setName")}
-            className="h-7 w-44 rounded-[8px] border border-line-strong bg-surface px-2 text-[12px] outline-none focus:border-ink"
-          />
-          <Button size="sm" type="submit" busy={busy} disabled={!name.trim()}>
-            {t("library.saveSet")}
-          </Button>
-          <Button size="sm" variant="ghost" type="button" onClick={() => setNaming(false)}>
-            {t("common.cancel")}
-          </Button>
-        </form>
-      ) : (
-        <Button size="sm" variant="ghost" onClick={() => setNaming(true)} disabled={!canSave} title={canSave ? t("library.saveAsSetTitle") : t("library.chooseChannelsFirst")}>
-          <BookmarkPlus size={13} aria-hidden />
-          {t("library.saveAsSet")}
-        </Button>
-      )}
-    </div>
+  return naming ? (
+    <form
+      className="flex items-center gap-1"
+      onSubmit={(e) => {
+        e.preventDefault();
+        void save();
+      }}
+    >
+      <input
+        autoFocus
+        value={name}
+        onChange={(e) => setName(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Escape") {
+            e.stopPropagation();
+            setNaming(false);
+          }
+        }}
+        aria-label={t("library.setName")}
+        placeholder={t("library.setName")}
+        className="h-7 w-44 rounded-[8px] border border-line-strong bg-surface px-2 text-[12px] outline-none focus:border-ink"
+      />
+      <Button size="sm" type="submit" busy={busy} disabled={!name.trim()}>
+        {t("library.saveSet")}
+      </Button>
+      <Button size="sm" variant="ghost" type="button" onClick={() => setNaming(false)}>
+        {t("common.cancel")}
+      </Button>
+    </form>
+  ) : (
+    <Button size="sm" variant="ghost" onClick={() => setNaming(true)} disabled={!canSave} title={canSave ? t("library.saveAsSetTitle") : t("library.chooseChannelsFirst")}>
+      <BookmarkPlus size={13} aria-hidden />
+      {t("library.saveAsSet")}
+    </Button>
   );
 }
 

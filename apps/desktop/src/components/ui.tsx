@@ -372,7 +372,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
             key={t.id}
             className="anim-pop flex items-center gap-2 rounded-[8px] bg-ink px-3 py-2 text-on-ink shadow-menu"
           >
-            <Check size={14} aria-hidden />
+            <Check size={14} className="toast-check" aria-hidden />
             {t.text}
             {t.action && (
               <button

@@ -1,14 +1,14 @@
 import { ThreadStatusList } from "../components/ThreadStatus";
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
-import { addHours, format, startOfHour } from "date-fns";
+import { format } from "date-fns";
 import { coreMessage, coreText, errorText, t, tr } from "../i18n";
 import { formatDate, formatNumber } from "../i18n/format";
-import { isTodayZoned, isTomorrowZoned, nowZoned, unzoned, zoned } from "../lib/zone";
-import { ArrowDown, ArrowUp, ChartLine, ChevronDown, Cloud, Copy, ExternalLink, Laptop, Plus, RadioTower, Repeat2, Send, Server, Trash2, TriangleAlert, Upload, X } from "lucide-react";
+import { defaultPostTime, isTodayZoned, isTomorrowZoned, nowZoned, unzoned, zoned } from "../lib/zone";
+import { ArrowDown, ArrowUp, ChartLine, Check, ChevronDown, Copy, ExternalLink, Laptop, Plus, Repeat2, Send, Trash2, TriangleAlert, Upload, X } from "lucide-react";
 import * as api from "../lib/api";
 import { navigate, useStore } from "../lib/store";
 import type { Attempt, Channel, ChannelProblem, CopyKind, Media, MediaRef, NewPost, Post, PostMode, PostSet, ProviderInfo, Repeat, SendFrom, Series, SettingField, ThreadEdit } from "../lib/types";
-import { LibraryBar, RepeatDetails, RepeatPicker, TagsField, autoSignature } from "../components/Library";
+import { LibraryInsert, SaveAsSet, useMenu, RepeatDetails, RepeatPicker, TagsField, autoSignature } from "../components/Library";
 import { repeatPhrase, repeatProblem } from "../lib/repeat";
 import { PlatformMark } from "../lib/platforms";
 import { countStored, isBlank, toEditorHtml, type MentionTarget } from "../lib/text";
@@ -47,8 +47,12 @@ const newReply = (content = "", delayMinutes = 0, id: string | null = null, medi
 });
 const replySignature = (rs: Reply[]) => JSON.stringify(rs.map(({ id, content, media, delayMinutes }) => [id, content, media, delayMinutes]));
 
+/** The parts of a post that closing could lose, as one comparable string. */
+const snapshotOf = (content: string, overrides: Record<string, string>, media: string[], replies: Reply[], tags: string[]) =>
+  JSON.stringify([isBlank(content) ? "" : content, Object.entries(overrides).filter(([, v]) => !isBlank(v)), media, replySignature(replies.filter((r) => !isBlank(r.content) || r.media.length)), tags]);
+
 function defaultTime(at?: Date) {
-  return at ?? addHours(startOfHour(nowZoned()), 1);
+  return at ?? defaultPostTime();
 }
 
 function whenLabel(d: Date) {
@@ -65,7 +69,7 @@ function initialSettings(fields: SettingField[]): Settings {
 }
 
 export function Composer({ request, onClose, onOpen }: { request: ComposerRequest; onClose: () => void; onOpen?: (r: ComposerRequest) => void }) {
-  const { channels, providers, provider, postsChanged, postsVersion, inGroup } = useStore();
+  const { channels, providers, provider, postsChanged, postsVersion, inGroup, land } = useStore();
   const toast = useToast();
   const editing = !!request.postId;
 
@@ -105,6 +109,10 @@ export function Composer({ request, onClose, onOpen }: { request: ComposerReques
   const [series, setSeries] = useState<Series | null>(null);
   const [confirmStop, setConfirmStop] = useState(false);
   const autoSigned = useRef(false);
+  /** What the post was when it opened (or got its signature), to tell whether closing would lose work. */
+  const baseline = useRef<string | null>(null);
+  /** Closing was asked for with unsaved changes that can't be kept as a draft; runs `after` on Discard. */
+  const [confirmClose, setConfirmClose] = useState<{ after?: () => void } | null>(null);
 
   // Load an existing post, with the rest of its thread.
   useEffect(() => {
@@ -127,6 +135,7 @@ export function Composer({ request, onClose, onOpen }: { request: ComposerReques
         );
         setReplies(rs);
         loadedReplies.current = replySignature(rs);
+        baseline.current = snapshotOf(p.content, {}, p.media.map((m) => m.id), rs, p.tags ?? []);
         if (p.settings && typeof p.settings === "object" && Object.keys(p.settings).length) setSettings({ [p.channelId]: p.settings as Settings });
         setMode(p.status === "draft" ? "draft" : "schedule");
         setTags(p.tags ?? []);
@@ -157,6 +166,9 @@ export function Composer({ request, onClose, onOpen }: { request: ComposerReques
     [selected, channels],
   );
   const infoFor = (c: Channel): ProviderInfo | undefined => provider(c.provider);
+  const platformOf = (c: Channel): string => infoFor(c)?.name ?? c.provider;
+  /** A channel's short name among the chosen ones: its platform, with its name only when two share a platform. */
+  const shortName = (c: Channel): string => (selectedChannels.filter((o) => o.provider === c.provider).length > 1 ? `${platformOf(c)} · ${c.name}` : platformOf(c));
 
   // A new post starts with the signature set to be added on its own (Postiz's auto-add).
   useEffect(() => {
@@ -166,7 +178,13 @@ export function Composer({ request, onClose, onOpen }: { request: ComposerReques
       .listSignatures()
       .then((sigs) => {
         const sig = autoSignature(sigs, selected);
-        if (sig) setContent((c) => (isBlank(c) ? "<p></p>" + toEditorHtml(sig.content) : c));
+        if (sig)
+          setContent((c) => {
+            if (!isBlank(c)) return c;
+            const signed = "<p></p>" + toEditorHtml(sig.content);
+            baseline.current = snapshotOf(signed, {}, [], [], []);
+            return signed;
+          });
       })
       .catch(() => {});
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -367,6 +385,17 @@ export function Composer({ request, onClose, onOpen }: { request: ComposerReques
   const problems = useDebounced(checking ? postKey : null, (key) => api.problemsByChannel(JSON.parse(key) as NewPost));
   // Where each channel's post would be sent from (predict_send_from).
   const predicted = useDebounced(!readOnly && mode !== "draft" && selected.length > 0 ? postKey : null, (key) => api.predictSendFrom(JSON.parse(key) as NewPost));
+  // Too soon for a platform that holds scheduled posts (Facebook: 10 minutes):
+  // ask again for just past its notice, to say a later time frees the computer.
+  const holdLead = Math.max(0, ...selectedChannels.map((c) => infoFor(c)?.platformScheduling?.minLeadMinutes ?? 0));
+  const minuteNow = Math.floor(Date.now() / 60_000) * 60_000;
+  const lead = unzoned(when).getTime() - minuteNow;
+  const laterKey =
+    !readOnly && mode === "schedule" && holdLead > 0 && lead > 0 && lead < holdLead * 60_000
+      ? JSON.stringify({ ...asNewPost(mode), publishAt: new Date(minuteNow + (holdLead + 2) * 60_000).toISOString() })
+      : null;
+  const predictedLater = useDebounced(laterKey, (key) => api.predictSendFrom(JSON.parse(key) as NewPost));
+  const tooSoon = laterKey && predicted && predictedLater ? selectedChannels.filter((c) => predicted[c.id] === "this_computer" && predictedLater[c.id] === "platform") : [];
 
   // Media hosting: providers whose media must be at a public address (ProviderInfo.needsMediaHost).
   const hosting = useStorageConfigured();
@@ -406,7 +435,11 @@ export function Composer({ request, onClose, onOpen }: { request: ComposerReques
     setError(null);
     setHostingRefused(false);
     try {
+      /** The new or saved first posts, to show them landing on the calendar. */
+      let landedIds: string[] = [];
+      let undo: (() => void) | null = null;
       if (existing) {
+        landedIds = [existing.id];
         // The thread first: if a change can't be saved yet, nothing is written.
         if (replySignature(replies) !== loadedReplies.current) {
           await api.saveThread(
@@ -428,6 +461,17 @@ export function Composer({ request, onClose, onOpen }: { request: ComposerReques
       } else {
         const made = await api.createPost(asNewPost(mode));
         if (tags.length && made[0]) await api.setPostTags(made[0].id, tags);
+        const roots = made.filter((p) => !p.parentId);
+        landedIds = roots.map((p) => p.id);
+        if (mode === "schedule")
+          undo = () => {
+            void Promise.all(roots.map((p) => api.deletePost(p.id)))
+              .then(() => {
+                postsChanged();
+                toast(t("composer.toast.undone"));
+              })
+              .catch((e) => toast(errorText(e)));
+          };
       }
       toast(
         mode === "draft"
@@ -437,8 +481,10 @@ export function Composer({ request, onClose, onOpen }: { request: ComposerReques
             : repeating
               ? t("composer.toast.repeats", { rule: repeatPhrase(repeat!), when: whenLabel(when) })
               : t("composer.toast.scheduled", { when: whenLabel(when) }),
+        undo ? { label: t("common.undo"), onClick: undo } : undefined,
       );
       postsChanged();
+      if (mode !== "draft") land({ ids: landedIds, at: mode === "now" ? nowZoned() : when, seq: Date.now() });
       onClose();
     } catch (e) {
       if (api.errorCode(e) === "media_host_required") setHostingRefused(true);
@@ -521,16 +567,73 @@ export function Composer({ request, onClose, onOpen }: { request: ComposerReques
   const title = editing ? (readOnly ? t("composer.title.published") : t("composer.title.edit")) : t("composer.title.new");
   const loading = editing && !existing && !loadError;
 
+  // Closing never throws work away: a new post with channels is kept as a
+  // draft, anything else asks first. `after` runs once the composer is closed.
+  const snapshot = snapshotOf(content, overrides, media.map((m) => m.id), replies, tags);
+  const dirty = !readOnly && !loading && snapshot !== (baseline.current ?? snapshotOf("", {}, [], [], []));
+  const keepsDraft = !editing && selected.length > 0;
+  const requestClose = (after?: () => void) => {
+    if (saving) return;
+    if (!dirty) {
+      onClose();
+      after?.();
+      return;
+    }
+    if (confirmClose) {
+      setConfirmClose(null);
+      return;
+    }
+    if (!keepsDraft) {
+      setConfirmClose({ after });
+      return;
+    }
+    setSaving(true);
+    api
+      .createPost(asNewPost("draft"))
+      .then(async (made) => {
+        if (tags.length && made[0]) await api.setPostTags(made[0].id, tags).catch(() => {});
+        postsChanged();
+        onClose();
+        after?.();
+        toast(t("composer.toast.keptDraft"), made[0] && onOpen ? { label: t("composer.toast.openDraft"), onClick: () => onOpen({ postId: made[0].id }) } : undefined);
+      })
+      .catch(() => {
+        setSaving(false);
+        setConfirmClose({ after });
+      });
+  };
+  const discard = () => {
+    const after = confirmClose?.after;
+    setConfirmClose(null);
+    onClose();
+    after?.();
+  };
+
+  // ⌘↵ (Ctrl+Enter) schedules, posts or saves, whichever the button says.
+  const submitRef = useRef(submit);
+  submitRef.current = submit;
+  const canSubmit = !readOnly && !blocker && !saving && !loading;
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Enter" || !(e.metaKey || e.ctrlKey) || !canSubmit) return;
+      e.preventDefault();
+      void submitRef.current();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [canSubmit]);
+
   return (
     <>
-      <Modal label={title} onClose={onClose} className="h-[min(800px,100%)] w-[min(1160px,100%)]">
-        <ModalHeader title={title} onClose={onClose}>
+      <Modal label={title} onClose={() => requestClose()} className="h-[min(800px,100%)] w-[min(1160px,100%)]">
+        <ModalHeader title={title} onClose={() => requestClose()}>
           {existing && (
             <span className="flex items-center gap-1.5 text-muted">
               <StatusDot status={existing.status} />
               {statusLabel(existing.status)}
             </span>
           )}
+          {!existing && keepsDraft && dirty && <span className="ms-auto text-[12px] text-muted">{t("composer.escKeepsDraft")}</span>}
         </ModalHeader>
 
         {loading ? (
@@ -565,7 +668,7 @@ export function Composer({ request, onClose, onOpen }: { request: ComposerReques
                   </p>
                 )}
 
-                <ChannelPicker channels={(channels ?? []).filter((c) => inGroup(c) || selected.includes(c.id))} selected={selected} onToggle={toggleChannel} locked={editing} />
+                <ChannelPicker channels={(channels ?? []).filter((c) => inGroup(c) || selected.includes(c.id))} selected={selected} onToggle={toggleChannel} locked={editing} platformOf={platformOf} />
                 {shownProblems.length > 0 && (
                   <ul className="-mt-2 flex flex-col gap-1" aria-label={t("composer.problemsLabel")}>
                     {shownProblems.map(({ channel: c, problem }) => (
@@ -600,20 +703,18 @@ export function Composer({ request, onClose, onOpen }: { request: ComposerReques
                 )}
 
                 {!readOnly && (
-                  <LibraryBar
-                    channels={channels ?? []}
-                    onInsert={insertText}
-                    onLoadSet={loadSet}
-                    canSave={selected.length > 0 && !editing}
-                    onSaveSet={async (name) => {
-                      const { channelIds, content, perChannel, thread, media } = asNewPost("draft");
-                      await api.saveSet({ name, post: { channelIds, content, perChannel, thread, media, tags } });
-                      toast(t("composer.toast.setSaved", { name }));
-                    }}
-                  />
-                )}
-                {!readOnly && (
                   <AiTools
+                    toolbarStart={<LibraryInsert channels={channels ?? []} onInsert={insertText} onLoadSet={loadSet} />}
+                    toolbarEnd={
+                      <SaveAsSet
+                        canSave={selected.length > 0 && !editing}
+                        onSaveSet={async (name) => {
+                          const { channelIds, content, perChannel, thread, media } = asNewPost("draft");
+                          await api.saveSet({ name, post: { channelIds, content, perChannel, thread, media, tags } });
+                          toast(t("composer.toast.setSaved", { name }));
+                        }}
+                      />
+                    }
                     editor={editor}
                     text={activeText}
                     textKey={tab}
@@ -638,10 +739,7 @@ export function Composer({ request, onClose, onOpen }: { request: ComposerReques
                       setReplies(posts.slice(1).map((p) => newReply(p)));
                     }}
                     onPicture={(m) => setMedia((ms) => [...ms, toRef(m)])}
-                    onOpenSettings={() => {
-                      onClose();
-                      navigate({ name: "settings", tab: "ai" });
-                    }}
+                    onOpenSettings={() => requestClose(() => navigate({ name: "settings", tab: "ai" }))}
                   />
                 )}
 
@@ -654,7 +752,7 @@ export function Composer({ request, onClose, onOpen }: { request: ComposerReques
                       {selectedChannels.map((c) => (
                         <TabButton key={c.id} active={tab === c.id} onClick={() => setTab(c.id)}>
                           <PlatformMark provider={c.provider} size={13} />
-                          {c.name}
+                          {shortName(c)}
                           {overrides[c.id] !== undefined && <span className="h-1.5 w-1.5 rounded-full bg-st-scheduled" title={t("composer.hasOwnText")} />}
                         </TabButton>
                       ))}
@@ -721,7 +819,7 @@ export function Composer({ request, onClose, onOpen }: { request: ComposerReques
                     checked={shorten}
                     onChange={setShorten}
                     hasLinks={[content, ...Object.values(overrides), ...replies.map((r) => r.content)].some((text) => linksIn(text).length > 0)}
-                    onLeave={onClose}
+                    onLeave={requestClose}
                   />
                 )}
 
@@ -739,8 +837,7 @@ export function Composer({ request, onClose, onOpen }: { request: ComposerReques
                         className="font-medium text-ink underline underline-offset-2"
                         onClick={(e) => {
                           e.preventDefault();
-                          onClose();
-                          navigate({ name: "settings", tab: "media-hosting" });
+                          requestClose(() => navigate({ name: "settings", tab: "media-hosting" }));
                         }}
                       >
                         {t("composer.setUpHosting")}
@@ -800,23 +897,25 @@ export function Composer({ request, onClose, onOpen }: { request: ComposerReques
 
               {/* ------------------------------------------------ preview */}
               <aside aria-label={t("composer.preview")} className="scroll-quiet flex w-[392px] shrink-0 flex-col gap-3 overflow-y-auto border-s border-line bg-side px-5 py-5">
-                <div className="flex items-center justify-between">
-                  <h3 className="text-[12px] font-medium text-muted">{t("composer.preview")}</h3>
+                {/* A pill per channel wrapped into a blob past two or three channels;
+                    a select stays one line however many are picked. */}
+                <div className="flex items-center justify-between gap-3">
+                  <h3 className="shrink-0 text-[12px] font-medium text-muted">{t("composer.preview")}</h3>
                   {selectedChannels.length > 1 && (
-                    <div className="flex items-center gap-1" role="radiogroup" aria-label={t("composer.previewChannel")}>
-                      {selectedChannels.map((c) => (
-                        <button
-                          key={c.id}
-                          type="button"
-                          role="radio"
-                          aria-checked={previewId === c.id}
-                          aria-label={t("composer.previewFor", { channel: c.name, platform: infoFor(c)?.name ?? c.provider })}
-                          onClick={() => setPreviewChannel(c.id)}
-                          className={`rounded-full p-0.5 ${previewId === c.id ? "ring-1 ring-ink" : "opacity-50 hover:opacity-100"}`}
-                        >
-                          <Avatar channel={c} size={20} />
-                        </button>
-                      ))}
+                    <div className="relative min-w-0">
+                      <select
+                        value={previewId ?? ""}
+                        onChange={(e) => setPreviewChannel(e.target.value)}
+                        aria-label={t("composer.previewChannel")}
+                        className="h-7 w-full max-w-[240px] cursor-default appearance-none truncate rounded-full border border-line-strong bg-surface ps-3 pe-7 text-[12px] text-ink outline-none focus-visible:border-ink"
+                      >
+                        {selectedChannels.map((c) => (
+                          <option key={c.id} value={c.id}>
+                            {c.name} · {platformOf(c)}
+                          </option>
+                        ))}
+                      </select>
+                      <ChevronDown size={14} aria-hidden className="pointer-events-none absolute end-2 top-1/2 -translate-y-1/2 text-faint" />
                     </div>
                   )}
                 </div>
@@ -832,7 +931,7 @@ export function Composer({ request, onClose, onOpen }: { request: ComposerReques
                       settings={settings[preview.id]}
                     />
                     {infoFor(preview) && (
-                      <p className="text-[12px] text-faint">
+                      <p className="text-[12px] text-muted">
                         {t(infoFor(preview)!.supportsThreads ? "composer.previewAllowsPerPost" : "composer.previewAllows", {
                           platform: infoFor(preview)!.name,
                           max: formatNumber(infoFor(preview)!.maxLength),
@@ -847,6 +946,21 @@ export function Composer({ request, onClose, onOpen }: { request: ComposerReques
             </div>
 
             {/* ------------------------------------------------ footer */}
+            {confirmClose ? (
+              <footer role="alertdialog" aria-label={t("composer.discard.title")} className="anim-pop flex min-h-14 shrink-0 items-center gap-3 border-t border-line px-4 py-2.5">
+                <TriangleAlert size={15} className="shrink-0 text-st-review" aria-hidden />
+                <p className="min-w-0 flex-1">
+                  <span className="font-medium">{editing ? t("composer.discard.changes") : t("composer.discard.title")}</span>{" "}
+                  <span className="text-muted">{editing ? t("composer.discard.changesNote") : t("composer.discard.note")}</span>
+                </p>
+                <Button variant="ghost" onClick={() => setConfirmClose(null)} autoFocus>
+                  {t("composer.discard.keep")}
+                </Button>
+                <Button variant="danger" onClick={discard}>
+                  {t("composer.discard.confirm")}
+                </Button>
+              </footer>
+            ) : (
             <footer className="flex min-h-14 shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-t border-line px-4 py-2.5">
               {existing && !readOnly && (
                 <Button variant={confirmDelete ? "danger" : "ghost"} onClick={remove} disabled={saving} onBlur={() => setConfirmDelete(false)}>
@@ -871,7 +985,7 @@ export function Composer({ request, onClose, onOpen }: { request: ComposerReques
               {/* Where the post is sent from, on its own line above the buttons so it can be read whole. */}
               {mode !== "draft" && selectedChannels.length > 0 && (
                 <div className="order-first min-w-0 basis-full">
-                  <SendFromLine channels={selectedChannels} existing={existing} predicted={predicted} mode={mode} when={when} repeating={!!repeat || !!series} />
+                  <SendFromLine channels={selectedChannels} existing={existing} predicted={predicted} mode={mode} when={when} repeating={!!repeat || !!series} tooSoon={tooSoon} />
                 </div>
               )}
               {!readOnly && (
@@ -901,7 +1015,8 @@ export function Composer({ request, onClose, onOpen }: { request: ComposerReques
                 </Button>
               )}
             </footer>
-            {blocker && !readOnly && (selected.length > 0 || editing) && !empty && (
+            )}
+            {blocker && !confirmClose && !readOnly && (selected.length > 0 || editing) && !empty && (
               <p className="-mt-1 px-4 pb-2.5 text-end text-[12px] text-st-failed" role="status">
                 {blocker}
               </p>
@@ -1000,39 +1115,108 @@ function TabButton({ active, onClick, children }: { active: boolean; onClick: ()
   );
 }
 
-function ChannelPicker({ channels, selected, onToggle, locked }: { channels: Channel[]; selected: string[]; onToggle: (id: string) => void; locked: boolean }) {
-  const shown = locked ? channels.filter((c) => selected.includes(c.id)) : channels;
+/** One channel as a chip: its picture, its name and, in grey, its platform, so two accounts with one name differ. */
+function ChannelChip({ channel: c, on, platform, locked, onToggle }: { channel: Channel; on: boolean; platform: string; locked: boolean; onToggle: () => void }) {
+  const note = c.disabled ? t("composer.picker.turnedOff") : c.needsReconnect ? t("composer.picker.needsReconnect") : null;
+  return (
+    <button
+      type="button"
+      aria-pressed={on}
+      disabled={locked || (c.disabled && !on)}
+      onClick={onToggle}
+      title={note ?? undefined}
+      className={`flex h-8 items-center gap-2 rounded-full border py-1 pe-3 ps-1 transition-colors duration-150 ${on ? "border-ink bg-surface" : "border-line text-muted hover:border-line-strong"} ${locked ? "cursor-default" : ""} disabled:opacity-60`}
+    >
+      <span className={on ? "" : "opacity-45 grayscale"}>
+        <Avatar channel={c} size={22} />
+      </span>
+      <span className={on ? "text-ink" : ""}>{c.name}</span>
+      <span className="text-muted">{platform}</span>
+      {note && (
+        <span className={`text-[11px] ${c.needsReconnect ? "text-st-review" : "text-muted"}`}>
+          {c.needsReconnect ? <TriangleAlert size={12} aria-label={note} /> : t("common.off")}
+        </span>
+      )}
+    </button>
+  );
+}
+
+/**
+ * The chosen channels as chips, and a "+ n" menu with every channel to add
+ * or remove one. With none chosen yet, every channel shows as a chip.
+ */
+function ChannelPicker({
+  channels,
+  selected,
+  onToggle,
+  locked,
+  platformOf,
+}: {
+  channels: Channel[];
+  selected: string[];
+  onToggle: (id: string) => void;
+  locked: boolean;
+  platformOf: (c: Channel) => string;
+}) {
+  const chosen = channels.filter((c) => selected.includes(c.id));
+  const showAll = !locked && chosen.length === 0;
+  const others = channels.length - chosen.length;
   return (
     <fieldset className="flex flex-col gap-2">
       <legend className="mb-2 text-[12px] font-medium text-muted">{locked ? t("composer.picker.channel") : t("composer.picker.postTo")}</legend>
       <div className="flex flex-wrap gap-2">
-        {shown.map((c) => {
-          const on = selected.includes(c.id);
-          const note = c.disabled ? t("composer.picker.turnedOff") : c.needsReconnect ? t("composer.picker.needsReconnect") : null;
-          return (
-            <button
-              key={c.id}
-              type="button"
-              aria-pressed={on}
-              disabled={locked || (c.disabled && !on)}
-              onClick={() => onToggle(c.id)}
-              title={note ?? undefined}
-              className={`flex h-9 items-center gap-2 rounded-full border py-1 pe-3 ps-1 transition-colors ${on ? "border-ink bg-surface" : "border-line text-muted hover:border-line-strong"} ${locked ? "cursor-default" : ""} disabled:opacity-60`}
-            >
-              <span className={on ? "" : "opacity-45 grayscale"}>
-                <Avatar channel={c} size={26} />
-              </span>
-              <span className={on ? "text-ink" : ""}>{c.name}</span>
-              {note && (
-                <span className={`text-[11px] ${c.needsReconnect ? "text-st-review" : "text-faint"}`}>
-                  {c.needsReconnect ? <TriangleAlert size={12} aria-label={note} /> : t("common.off")}
-                </span>
-              )}
-            </button>
-          );
-        })}
+        {(showAll ? channels : chosen).map((c) => (
+          <ChannelChip key={c.id} channel={c} on={selected.includes(c.id)} platform={platformOf(c)} locked={locked} onToggle={() => onToggle(c.id)} />
+        ))}
+        {!locked && !showAll && others > 0 && <MoreChannels channels={channels} selected={selected} onToggle={onToggle} platformOf={platformOf} count={others} />}
       </div>
     </fieldset>
+  );
+}
+
+function MoreChannels({ channels, selected, onToggle, platformOf, count }: { channels: Channel[]; selected: string[]; onToggle: (id: string) => void; platformOf: (c: Channel) => string; count: number }) {
+  const { open, setOpen, ref } = useMenu();
+  return (
+    <div ref={ref} className="relative">
+      <button
+        type="button"
+        aria-haspopup="true"
+        aria-expanded={open}
+        aria-label={t("composer.picker.more", { count })}
+        onClick={() => setOpen((o) => !o)}
+        className={`flex h-8 items-center gap-1 rounded-full border border-dashed px-3 text-ink-soft transition-colors duration-150 hover:border-line-strong hover:text-ink ${open ? "border-line-strong bg-hover" : "border-line-strong/70"}`}
+      >
+        <Plus size={14} aria-hidden />
+        <span className="tabular-nums">{count}</span>
+      </button>
+      {open && (
+        <div role="group" aria-label={t("composer.picker.postTo")} className="anim-pop absolute start-0 z-30 mt-1 max-h-80 w-80 overflow-y-auto rounded-[10px] bg-elevated p-1 shadow-menu">
+          {channels.map((c) => {
+            const on = selected.includes(c.id);
+            const off = c.disabled && !on;
+            return (
+              <button
+                key={c.id}
+                type="button"
+                role="menuitemcheckbox"
+                aria-checked={on}
+                disabled={off}
+                onClick={() => onToggle(c.id)}
+                className="flex h-9 w-full items-center gap-2.5 rounded-[6px] px-2 text-start hover:bg-hover focus:bg-hover focus:outline-none disabled:opacity-50"
+              >
+                <Avatar channel={c} size={22} />
+                <span className="min-w-0 truncate">{c.name}</span>
+                <span className="shrink-0 text-muted">{platformOf(c)}</span>
+                <span className="flex-1" />
+                {c.needsReconnect && <TriangleAlert size={12} className="shrink-0 text-st-review" aria-label={t("composer.picker.needsReconnect")} />}
+                {off && <span className="text-[12px] text-muted">{t("common.off")}</span>}
+                <Check size={15} className={`shrink-0 text-accent transition-opacity duration-150 ${on ? "opacity-100" : "opacity-0"}`} aria-hidden />
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -1229,8 +1413,24 @@ function ChannelSettings({
   /** What the core said is wrong with this channel's post, shown in the box too. */
   problem?: ChannelProblem | null;
 }) {
-  const [open, setOpen] = useState(true);
+  // Closed to one line until it matters: a problem opens it, and so does a
+  // platform whose rules ask for the account facts to be on the screen (TikTok).
+  const mustShow = !!info?.tools.some((t) => t.name === "creator_info");
+  const [open, setOpen] = useState(!!problem || mustShow);
+  useEffect(() => {
+    if (problem) setOpen(true);
+  }, [problem]);
   const bodyId = useId();
+  const summary =
+    fields
+      .map((f) => {
+        const v = value[f.key];
+        if (f.kind === "checkbox") return v === true ? f.label : null;
+        if (f.kind === "select") return f.options.find((o) => o.value === v)?.label ?? null;
+        return v != null && v !== "" ? `${f.label}: ${String(v)}` : null;
+      })
+      .filter((x): x is string => !!x)
+      .join(" · ") || t("composer.settings.defaults");
   const set = (k: string, v: unknown) => {
     const next = { ...value };
     if (v === undefined) delete next[k];
@@ -1265,7 +1465,10 @@ function ChannelSettings({
         <span className="font-medium">
           {t("composer.settings.title", { platform: info?.name ?? channel.provider })}
         </span>
-        <span className="truncate text-muted">{t("composer.settings.forChannel", { channel: channel.name })}</span>
+        <span className="min-w-0 truncate text-muted">
+          {t("composer.settings.forChannel", { channel: channel.name })}
+          {!open && ` · ${summary}`}
+        </span>
         <span className="flex-1" />
         <ChevronDown size={15} className={`text-muted transition-transform ${open ? "rotate-180" : ""}`} aria-hidden />
       </button>
@@ -1761,14 +1964,6 @@ function DateTimeInput({ value, onChange, invalid }: { value: Date; onChange: (d
   );
 }
 
-const SEND_FROM: Record<SendFrom, { icon: ReactNode }> = {
-  this_computer: { icon: <Laptop size={14} aria-hidden /> },
-  platform: { icon: <Server size={14} aria-hidden /> },
-  cloud: { icon: <Cloud size={14} aria-hidden /> },
-  relay: { icon: <RadioTower size={14} aria-hidden /> },
-};
-const sendFromPlace = (from: SendFrom): string => t(`composer.sendFrom.place.${from}`);
-
 function SendFromLine({
   channels,
   existing,
@@ -1776,8 +1971,11 @@ function SendFromLine({
   mode,
   when,
   repeating,
+  tooSoon = [],
 }: {
   channels: Channel[];
+  /** Channels whose platform would hold the post if it were a few minutes later. */
+  tooSoon?: Channel[];
   existing: Post | null;
   /** A recurring post: its occurrences are sent from this computer, never the relay. */
   repeating?: boolean;
@@ -1795,19 +1993,21 @@ function SendFromLine({
     const from = existing?.relayState ? "relay" : repeating && guess === "relay" ? "this_computer" : guess;
     groups.set(from, [...(groups.get(from) ?? []), c]);
   }
-  const needsComputer = groups.has("this_computer") && mode === "schedule";
-  const parts = [...groups.entries()].map(([from, list]) => {
-    const names = list.map((c) => provider(c.provider)?.name ?? c.provider);
-    const unique = [...new Set(names)].join(", ");
-    return { from, text: groups.size > 1 ? t("composer.sendFrom.group", { platforms: unique, place: sendFromPlace(from) }) : t("composer.sendFrom.single", { place: sendFromPlace(from) }) };
-  });
+  // Where a post goes from (platform, relay, cloud) is ours to know. The one thing
+  // the person must act on is whether this computer has to be on, so that is all we say.
+  const local = mode === "schedule" ? groups.get("this_computer") ?? [] : [];
+  if (!local.length) return null;
+  const names = [...new Set(local.map((c) => provider(c.provider)?.name ?? c.provider))].join(", ");
   return (
-    <p className="flex min-w-0 items-center gap-2 text-[12px] text-muted" title={groups.size > 1 ? parts.map((p) => p.text).join("; ") : undefined}>
-      <span className="shrink-0">{SEND_FROM[parts[0].from].icon}</span>
+    <p className="flex min-w-0 items-center gap-2 text-[12px] text-muted">
+      <Laptop size={14} aria-hidden className="shrink-0" />
       <span className="line-clamp-2 leading-[1.35]">
-        {groups.size > 1 ? t("composer.sendFrom.several", { parts: parts.map((p) => p.text).join("; ") }) : parts[0].text}
-        {needsComputer && t("composer.sendFrom.keepAwake", { when: whenLabel(when) })}
-        {existing && mode === "schedule" && <RelayReason post={existing} />}
+        {t("composer.sendFrom.needsComputer", { platforms: names, when: whenLabel(when) })}
+        {tooSoon.length > 0 && t("composer.sendFrom.tooSoon", {
+          minutes: Math.max(...tooSoon.map((c) => provider(c.provider)?.platformScheduling?.minLeadMinutes ?? 0)),
+          platforms: [...new Set(tooSoon.map((c) => provider(c.provider)?.name ?? c.provider))].join(", "),
+        })}
+        {existing && <RelayReason post={existing} />}
       </span>
     </p>
   );

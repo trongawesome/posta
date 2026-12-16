@@ -87,7 +87,7 @@ export function Rail({ route, onCalendar }: { route: Route; onCalendar: () => vo
 // ---------------------------------------------------------------- channel pane
 
 export function ChannelPane({ channelFilter, onChannelFilter }: { channelFilter: string | null; onChannelFilter: (id: string | null) => void }) {
-  const { channels, customers, inGroup, status } = useStore();
+  const { channels, customers, inGroup, status, provider } = useStore();
   const groups = byGroup((channels ?? []).filter(inGroup), customers);
 
   return (
@@ -118,13 +118,16 @@ export function ChannelPane({ channelFilter, onChannelFilter }: { channelFilter:
             <CalendarDays size={16} />
           </span>
           <span className="min-w-0 flex-1 truncate">{t("sidebar.allPosts")}</span>
-          {channels && <span className="text-[12px] text-faint tabular-nums">{channels.filter(inGroup).length}</span>}
+          {channels && <span className="text-[12px] text-muted tabular-nums">{channels.filter(inGroup).length}</span>}
         </button>
         {groups.map((g) => (
           <div key={g.id ?? "none"} role="group" aria-label={g.name ?? undefined} className="flex flex-col gap-px">
-            {g.name && groups.length > 1 && <p className="px-2 pb-1 pt-3 text-[12px] text-faint">{g.name}</p>}
+            {g.name && groups.length > 1 && <p className="px-2 pb-1 pt-3 text-[12px] text-muted">{g.name}</p>}
             {g.channels.map((c) => {
               const active = channelFilter === c.id;
+              const platform = provider(c.provider)?.name ?? c.provider;
+              // Under a group of the same name the platform says which one it is; elsewhere it follows the name.
+              const named = !(g.name && groups.length > 1 && c.name === g.name);
               return (
                 <button
                   key={c.id}
@@ -134,14 +137,17 @@ export function ChannelPane({ channelFilter, onChannelFilter }: { channelFilter:
                     navigate({ name: "calendar" });
                   }}
                   aria-pressed={active}
-                  title={active ? t("sidebar.showAllChannels") : t("sidebar.showOnlyChannel", { name: c.name })}
+                  title={active ? t("sidebar.showAllChannels") : t("sidebar.showOnlyChannel", { name: `${c.name} · ${platform}` })}
                   className={`flex h-9 shrink-0 items-center gap-2.5 rounded-[8px] px-2 text-start transition-colors ${active ? "bg-selected" : "hover:bg-hover"}`}
                 >
                   <span className={c.disabled ? "opacity-45 grayscale" : ""}>
                     <Avatar channel={c} size={22} />
                   </span>
-                  <span className={`min-w-0 flex-1 truncate ${c.disabled ? "text-muted" : ""}`}>{c.name}</span>
-                  {c.disabled && !c.needsReconnect && <span className="text-[11px] text-faint">{t("common.off")}</span>}
+                  <span className={`min-w-0 flex-1 truncate ${c.disabled ? "text-muted" : ""}`}>
+                    {named ? c.name : platform}
+                    <span className="ms-1.5 text-[12px] text-muted">{named ? platform : (c.username ?? "")}</span>
+                  </span>
+                  {c.disabled && !c.needsReconnect && <span className="text-[11px] text-muted">{t("common.off")}</span>}
                   {c.needsReconnect && <TriangleAlert size={13} className="text-st-review" aria-label={t("sidebar.needsReconnecting")} />}
                 </button>
               );

@@ -26,7 +26,7 @@ import { SlotChip, type FreeSlot } from "../components/ChannelOrg";
 import { PlatformMark } from "../lib/platforms";
 import { Button, ErrorNote, IconButton, MediaThumb, statusLabel, Segmented, StatusDot, useToast } from "../components/ui";
 import { previewText } from "../lib/text";
-import { isTodayZoned, nowZoned, unzoned, useZoneVersion, zoned } from "../lib/zone";
+import { defaultPostTime, isTodayZoned, nowZoned, unzoned, useZoneVersion, zoned } from "../lib/zone";
 import { MoveDialog, MoveError, PostMenu, canMove, useMovePost } from "../components/MovePost";
 import { listTabs, PostList, type ListTab } from "./PostList";
 import { currentLanguage, errorText, t } from "../i18n";
@@ -136,6 +136,12 @@ export function Calendar({ channelFilter, onCompose }: { channelFilter: string |
   const [dragging, setDragging] = useState<Post | null>(null);
   const [moving, setMoving] = useState<Post | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
+
+  // Show the week (or day, or month) a post was just scheduled in.
+  const { landed } = useStore();
+  useEffect(() => {
+    if (landed && Date.now() - landed.seq < 4000) setCursor(landed.at);
+  }, [landed]);
   const move = useMovePost(setMoveError);
 
   const setView = (v: View) => {
@@ -260,7 +266,7 @@ export function Calendar({ channelFilter, onCompose }: { channelFilter: string |
     view === "list"
       ? t("calendar.titleList")
       : view === "day"
-        ? formatDate(cursor, "EEEE d MMMM yyyy")
+        ? formatDate(cursor, "EEE d MMM yyyy")
         : view === "week"
           ? isSameMonth(range.from, addDays(range.from, 6))
             ? formatDate(range.from, "MMMM yyyy")
@@ -284,27 +290,30 @@ export function Calendar({ channelFilter, onCompose }: { channelFilter: string |
   return (
     <DragCtx.Provider value={drag}>
       <div className="flex min-h-0 flex-1 flex-col">
-        {/* In a narrow window the filters and buttons go on a second line rather than off the edge. */}
-        <header className="flex min-h-12 shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b border-line px-5 py-2">
-          <h1 className="min-w-[120px] truncate text-[15px] font-medium">{title}</h1>
-          {view !== "list" && (
-            <div className="flex shrink-0 items-center gap-1">
-              <Button size="sm" onClick={() => setCursor(nowZoned())}>
-                {t("common.today")}
-              </Button>
-              <IconButton label={unit === "day" ? t("calendar.previousDay") : unit === "week" ? t("calendar.previousWeek") : t("calendar.previousMonth")} onClick={() => step(-1)}>
-                <ChevronLeft size={16} className="rtl:-scale-x-100" />
-              </IconButton>
-              <IconButton label={unit === "day" ? t("calendar.nextDay") : unit === "week" ? t("calendar.nextWeek") : t("calendar.nextMonth")} onClick={() => step(1)}>
-                <ChevronRight size={16} className="rtl:-scale-x-100" />
-              </IconButton>
-            </div>
-          )}
-          {filtered && <span className="truncate text-muted">{t("calendar.showingOnly", { channel: filtered.name })}</span>}
-          <div className="flex-1" />
+        {/* One row, always. Nothing here moves when the view, date or channel changes:
+            the date controls lead (fixed width), the title takes the slack and truncates,
+            and controls a view doesn't use keep their space (invisible) instead of collapsing. */}
+        <header className="@container flex h-12 shrink-0 flex-nowrap items-center gap-3 whitespace-nowrap border-b border-line px-5">
+          <div className={`flex shrink-0 items-center gap-1 ${view === "list" ? "invisible" : ""}`}>
+            <Button size="sm" onClick={() => setCursor(nowZoned())}>
+              {t("common.today")}
+            </Button>
+            <IconButton label={unit === "day" ? t("calendar.previousDay") : unit === "week" ? t("calendar.previousWeek") : t("calendar.previousMonth")} onClick={() => step(-1)}>
+              <ChevronLeft size={16} className="rtl:-scale-x-100" />
+            </IconButton>
+            <IconButton label={unit === "day" ? t("calendar.nextDay") : unit === "week" ? t("calendar.nextWeek") : t("calendar.nextMonth")} onClick={() => step(1)}>
+              <ChevronRight size={16} className="rtl:-scale-x-100" />
+            </IconButton>
+          </div>
+          <h1 className="min-w-0 flex-1 truncate text-[15px] font-medium">
+            {title}
+            {filtered && <span className="ms-2 hidden text-[13px] font-normal text-muted @3xl:inline">{t("calendar.showingOnly", { channel: filtered.name })}</span>}
+          </h1>
           <SearchBox inputRef={searchRef} value={searchInput} onChange={setSearchInput} />
           <TagFilter value={tagFilter} onChange={setTagFilter} />
-          {view !== "list" && <StatusFilter value={statusFilter} onChange={setStatusFilter} />}
+          <div className={`shrink-0 ${view === "list" ? "invisible" : ""}`}>
+            <StatusFilter value={statusFilter} onChange={setStatusFilter} />
+          </div>
           <Segmented
             label={t("calendar.viewLabel")}
             value={view}
@@ -316,9 +325,9 @@ export function Calendar({ channelFilter, onCompose }: { channelFilter: string |
               { value: "list", label: t("calendar.viewList") },
             ]}
           />
-          <Button variant="primary" onClick={() => onCompose({})} className="shrink-0">
+          <Button variant="primary" onClick={() => onCompose({})} className="shrink-0" aria-label={t("calendar.newPost")}>
             <Plus size={14} aria-hidden />
-            {t("calendar.newPost")}
+            <span className="hidden @2xl:inline">{t("calendar.newPost")}</span>
           </Button>
         </header>
 
@@ -641,6 +650,20 @@ function TimeGrid({
     if (el && scrollRef.current) scrollRef.current.scrollTop = el.offsetTop - 8;
   }, [single]);
 
+  // A post just scheduled: bring its hour into view, so it is seen landing.
+  const { landed } = useStore();
+  const dayKey = days.map((d) => format(d, "yyyy-MM-dd")).join();
+  useEffect(() => {
+    if (!landed || Date.now() - landed.seq > 4000 || !days.some((d) => isSameDay(d, landed.at))) return;
+    const box = scrollRef.current;
+    const el = box?.querySelector<HTMLElement>(`[data-hour="${landed.at.getHours()}"]`);
+    if (!box || !el) return;
+    const top = Math.max(0, el.offsetTop - box.clientHeight / 3);
+    const calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    box.scrollTo({ top, behavior: calm ? "auto" : "smooth" });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [landed?.seq, dayKey]);
+
   const byCell = useMemo(() => {
     const m = new Map<string, Post[]>();
     for (const p of posts) {
@@ -817,7 +840,9 @@ function PostCard({ post, replies = [], onOpen, compact, roomy }: { post: Post; 
       className={`absolute z-10 opacity-0 transition-opacity group-focus-within/card:opacity-100 group-hover/card:opacity-100 ${compact ? "top-0 end-0" : "top-1 end-1"}`}
     />
   );
-  const wrap = `group/card relative ${draggable.dragging ? "opacity-40" : ""} ${draggable.props.draggable ? "cursor-grab active:cursor-grabbing" : ""}`;
+  const { landed } = useStore();
+  const justLanded = !!landed && landed.ids.includes(post.id) && Date.now() - landed.seq < 4000;
+  const wrap = `group/card relative ${justLanded ? "anim-land" : ""} ${draggable.dragging ? "opacity-40" : ""} ${draggable.props.draggable ? "cursor-grab active:cursor-grabbing" : ""}`;
 
   if (compact) {
     return (
@@ -985,8 +1010,7 @@ function DayCell({
   const MAX = 3;
   const target = useDropTarget(d, null);
   const past = startOfDay(d) < startOfDay(nowZoned());
-  const slot = isTodayZoned(d) ? addDays(startOfHour(nowZoned()), 0) : setHours(startOfDay(d), 9);
-  if (isTodayZoned(d)) slot.setHours(slot.getHours() + 1);
+  const slot = isTodayZoned(d) ? defaultPostTime() : setHours(startOfDay(d), 9);
   return (
     <div
       {...target.props}

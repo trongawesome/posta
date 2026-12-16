@@ -104,6 +104,18 @@ export function unzoned(wall: Date): Date {
 /** Now, as a wall time in Posta's zone. */
 export const nowZoned = (): Date => zoned(new Date());
 
+/** Where a new post starts: the next full hour, or the one after when it is
+ * under 15 minutes away, so platforms that hold scheduled posts (Facebook
+ * needs 10 minutes) can take it. Wall time in Posta's zone. */
+export const defaultPostTime = (): Date => {
+  const now = nowZoned();
+  const next = new Date(now);
+  next.setMinutes(0, 0, 0);
+  next.setHours(next.getHours() + 1);
+  if (next.getTime() - now.getTime() < 15 * 60_000) next.setHours(next.getHours() + 1);
+  return next;
+};
+
 /** Whether the wall-time Date `d` is today in Posta's zone. */
 export function isTodayZoned(d: Date): boolean {
   const n = nowZoned();

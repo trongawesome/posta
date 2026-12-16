@@ -21,7 +21,7 @@ export function linksIn(stored: string): string[] {
 
 // ---------------------------------------------------------------- shorten option
 
-export function ShortenLinksOption({ checked, onChange, hasLinks, onLeave }: { checked: boolean; onChange: (v: boolean) => void; hasLinks: boolean; onLeave: () => void }) {
+export function ShortenLinksOption({ checked, onChange, hasLinks, onLeave }: { checked: boolean; onChange: (v: boolean) => void; hasLinks: boolean; onLeave: (after: () => void) => void }) {
   const { postsVersion } = useStore();
   const [service, setService] = useState<ShortenerSettings | null | undefined>(undefined);
   useEffect(() => {
@@ -44,8 +44,7 @@ export function ShortenLinksOption({ checked, onChange, hasLinks, onLeave }: { c
                 className="text-ink underline underline-offset-2"
                 onClick={(e) => {
                   e.preventDefault();
-                  onLeave();
-                  navigate({ name: "settings", tab: "links" });
+                  onLeave(() => navigate({ name: "settings", tab: "links" }));
                 }}
               >
                 {t("linkOptions.setupLink")}

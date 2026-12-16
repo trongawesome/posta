@@ -16,6 +16,9 @@ interface Store {
   /** Bumped whenever posts change, so views that list posts can refetch. */
   postsVersion: number;
   postsChanged: () => void;
+  /** Posts just scheduled or saved from the composer, so the calendar can show them landing in their slot. */
+  landed: Landed | null;
+  land: (l: Landed) => void;
   provider: (id: string) => ProviderInfo | undefined;
   channel: (id: string) => Channel | undefined;
   /** Customer groups of channels, by name. */
@@ -25,6 +28,15 @@ interface Store {
   setGroupFilter: (id: string | null) => void;
   /** Whether a channel is in the group filter (always, with no filter). */
   inGroup: (c: Channel) => boolean;
+}
+
+/** Posts that were just scheduled, and when they go out. */
+export interface Landed {
+  ids: string[];
+  /** The publish time, in the user's zone (as the composer shows it). */
+  at: Date;
+  /** Changes every time, so the same post can land twice. */
+  seq: number;
 }
 
 const Ctx = createContext<Store | null>(null);
@@ -38,6 +50,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [status, setStatus] = useState<SchedulerStatus | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [postsVersion, setPostsVersion] = useState(0);
+  const [landed, setLanded] = useState<Landed | null>(null);
   const [groupFilter, setGroupFilterState] = useState<string | null>(() => {
     try {
       return localStorage.getItem(GROUP_KEY);
@@ -110,6 +123,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     reloadStatus,
     postsVersion,
     postsChanged,
+    landed,
+    land: setLanded,
     provider: (id) => providers?.find((p) => p.id === id),
     channel: (id) => channels?.find((c) => c.id === id),
     customers,

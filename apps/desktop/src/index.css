@@ -268,8 +268,34 @@
 }
 .anim-fade { animation: fade-in 120ms ease-out; }
 .anim-pop { animation: pop-in 200ms var(--ease-snap); }
+
+/* A post just scheduled drops into its slot, then a ring of accent fades from it. */
+@keyframes land-in {
+  0% { opacity: 0; transform: translateY(-14px) scale(0.96); }
+  60% { opacity: 1; transform: translateY(1px) scale(1); }
+  100% { opacity: 1; transform: none; }
+}
+@keyframes land-ring {
+  from { box-shadow: 0 0 0 0 color-mix(in oklab, var(--color-accent) 45%, transparent); }
+  to { box-shadow: 0 0 0 10px color-mix(in oklab, var(--color-accent) 0%, transparent); }
+}
+.anim-land {
+  border-radius: 8px;
+  animation: land-in 440ms var(--ease-snap) 250ms both, land-ring 1100ms ease-out 640ms;
+}
+
+/* A toast's check mark draws itself. */
+@keyframes draw-check {
+  from { stroke-dashoffset: 24; }
+  to { stroke-dashoffset: 0; }
+}
+.toast-check path {
+  stroke-dasharray: 24;
+  animation: draw-check 360ms ease-out 140ms both;
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .anim-fade, .anim-pop { animation: none; }
+  .anim-fade, .anim-pop, .anim-land, .toast-check path { animation: none; }
 }
 
 /* ---------------------------------------------------------------- post editor */

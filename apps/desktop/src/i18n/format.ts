@@ -24,6 +24,7 @@ const PATTERNS = {
   "MMM yyyy": [{ month: "short", year: "numeric" }],
   "MMMM yyyy": [{ month: "long", year: "numeric" }],
   "EEE d MMM": [{ weekday: "short", day: "numeric", month: "short" }],
+  "EEE d MMM yyyy": [{ weekday: "short", day: "numeric", month: "short", year: "numeric" }],
   "EEEE d MMMM": [{ weekday: "long", day: "numeric", month: "long" }],
   "EEEE d MMMM yyyy": [{ weekday: "long", day: "numeric", month: "long", year: "numeric" }],
   "EEE HH:mm": [{ weekday: "short", ...time }],

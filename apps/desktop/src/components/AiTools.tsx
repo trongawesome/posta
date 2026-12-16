@@ -13,6 +13,7 @@ import { isBlank, plainToHtml, toPlainText } from "../lib/text";
 import { aiProviderName } from "../screens/AiSettings";
 import { onThisComputer, toolOf, TOOL_VENDOR } from "../lib/aiTypes";
 import { Button, ErrorNote, IconButton, Segmented } from "./ui";
+import { MenuButton, MenuItem } from "./Library";
 import { errorText, t, tr } from "../i18n";
 
 type Tool = "rewrite" | "write" | "thread" | "picture";
@@ -68,7 +69,11 @@ interface Suggestion {
   what: string;
 }
 
-export function AiTools(props: AiToolsProps) {
+/**
+ * The row above the editor: `toolbarStart`, one AI menu, then `toolbarEnd` at
+ * the far end. Picking an AI tool opens its panel under the row.
+ */
+export function AiTools({ toolbarStart, toolbarEnd, ...props }: AiToolsProps & { toolbarStart?: ReactNode; toolbarEnd?: ReactNode }) {
   const [open, setOpen] = useState<Tool | null>(null);
   const [settings, setSettings] = useState<AiSettings | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -94,21 +99,33 @@ export function AiTools(props: AiToolsProps) {
   return (
     <div className="flex flex-col gap-2">
       <div className="flex flex-wrap items-center gap-1" role="toolbar" aria-label={t("aiTools.toolbar")}>
-        <span className="me-1 inline-flex items-center gap-1 text-[12px] font-medium text-muted">
-          <Sparkles size={13} aria-hidden />
-          {t("aiTools.ai")}
-        </span>
-        {tools.map((tool) => (
-          <Button key={tool.id} size="sm" variant="ghost" aria-pressed={open === tool.id} className={open === tool.id ? "bg-hover text-ink" : ""} onClick={() => setOpen((o) => (o === tool.id ? null : tool.id))}>
-            {tool.icon}
-            {tool.label}
-          </Button>
-        ))}
+        {toolbarStart}
+        <MenuButton icon={<Sparkles size={13} className="text-accent" aria-hidden />} label={t("aiTools.ai")} active={!!open}>
+          {(close) =>
+            tools.map((tool) => (
+              <MenuItem
+                key={tool.id}
+                icon={tool.icon}
+                title={tool.label}
+                onClick={() => {
+                  setOpen(tool.id);
+                  close();
+                }}
+              />
+            ))
+          }
+        </MenuButton>
+        <span className="flex-1" />
+        {toolbarEnd}
       </div>
       {open && (
         <section aria-label={tools.find((tool) => tool.id === open)?.label} className="anim-pop rounded-[8px] border border-line bg-side/60 p-3">
           <div className="mb-2 flex items-start gap-2">
-            <p className="flex-1 text-[12px] text-muted">
+            <h3 className="flex items-center gap-1.5 text-[13px] font-medium">
+              {tools.find((tool) => tool.id === open)?.icon}
+              {tools.find((tool) => tool.id === open)?.label}
+            </h3>
+            <p className="flex-1 pt-px text-[12px] text-muted">
               {!settings?.ready
                 ? ""
                 : open === "picture"
