@@ -76,7 +76,7 @@ export function Cover({
     return (
       <span className={`relative flex flex-col gap-2 overflow-hidden rounded-[10px] bg-side p-3 text-start text-ink ${shape} ${className}`}>
         {provider && badges && <PlatformMark provider={provider} size={textSize === "lg" ? 20 : 16} />}
-        <span dir="auto" className={`font-medium tracking-[-0.01em] text-pretty ${size}`}>
+        <span dir="auto" className={`font-medium tracking-[-0.01em] text-pretty wrap-anywhere ${size}`}>
           {text}
         </span>
         {chip && <span className="mt-auto self-start">{chip}</span>}

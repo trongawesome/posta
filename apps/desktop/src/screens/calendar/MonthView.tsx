@@ -1,21 +1,16 @@
-// The Month view: the usual month grid, each day with posts a 3:4 deck of
-// covers and up to two time lines. Covers drag to another day and keep their time.
+// The Month view: the usual month grid, each day with posts a DayCard (the
+// same 9:16 deck and time lines as Weeks). Covers drag to another day and keep their time.
 
-import { useState } from "react";
 import { addDays, isSameMonth, startOfDay } from "date-fns";
 import { Plus } from "lucide-react";
-import { TimeLine } from "../../components/Cover";
 import { IconButton } from "../../components/ui";
-import { dayDeck, startTimeFor, type CoverGroup } from "../../lib/coverGroups";
+import { startTimeFor, type CoverGroup } from "../../lib/coverGroups";
 import { defaultPostTime, isTodayZoned, nowZoned } from "../../lib/zone";
 import type { ComposerRequest } from "../Calendar";
-import { Deck } from "./Deck";
+import { DayCard } from "./DayCard";
 import { onDay, useDropTarget } from "./shared";
 import { t } from "../../i18n";
 import { formatDate } from "../../i18n/format";
-
-/** Time lines under a day's deck before "+N more". */
-const LINES = 2;
 
 export function MonthView({
   from,
@@ -68,9 +63,6 @@ function MonthDay({
   onOpenDay: (d: Date) => void;
 }) {
   const target = useDropTarget(day, null);
-  const [top, setTop] = useState(0);
-  const { shown, more } = dayDeck(groups, LINES);
-  const front = Math.min(top, groups.length - 1);
   const today = isTodayZoned(day);
   const past = startOfDay(day) < startOfDay(nowZoned());
   const at = startTimeFor(day, nowZoned(), defaultPostTime());
@@ -99,25 +91,7 @@ function MonthDay({
         )}
       </div>
       {groups.length > 0 && (
-        <>
-          <Deck groups={groups} front={front} ratio="3/4" onCompose={onCompose} />
-          <div className="@container/times mt-2 flex flex-col gap-0.5">
-            {shown.map((g, i) => (
-              <TimeLine
-                key={g.key}
-                group={g}
-                active={groups.length > 1 && i === front}
-                onFocus={() => setTop(i)}
-                onOpen={() => onCompose({ postId: g.lead.id })}
-              />
-            ))}
-            {more > 0 && (
-              <button type="button" onClick={() => onOpenDay(day)} className="-mx-1.5 h-[26px] self-start rounded-[6px] px-1.5 text-[12px] text-muted hover:bg-hover hover:text-ink">
-                {t("cover.moreInDay", { count: more })}
-              </button>
-            )}
-          </div>
-        </>
+        <DayCard day={day} groups={groups} onCompose={onCompose} onOpenDay={onOpenDay} />
       )}
     </div>
   );
