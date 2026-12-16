@@ -448,6 +448,11 @@ impl Posta {
     {
         self.recover_interrupted().await?;
         self.cleanup_hosted(None).await;
+        // Channel pictures still kept as platform links are saved while they work.
+        {
+            let this = self.clone();
+            tokio::spawn(async move { this.keep_channel_pictures().await });
+        }
         // Feeds are read while the scheduler runs (`automation::feeds`).
         let feeds = {
             let this = self.clone();

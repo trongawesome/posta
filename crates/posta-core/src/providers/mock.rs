@@ -289,7 +289,8 @@ impl Provider for MockProvider {
                 external_id: format!("mock:{name}"),
                 name: name.into(),
                 username: Some(name.to_lowercase()),
-                avatar_url: None,
+                // Tests pass "avatar" to stand in for the platform's picture link.
+                avatar_url: fields.get("avatar").and_then(|v| v.as_str()).map(str::to_string),
             },
             secrets,
         })

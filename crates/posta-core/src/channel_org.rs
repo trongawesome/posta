@@ -189,6 +189,58 @@ impl Posta {
     /// Shows the picture in `path` for the channel in Posta (scaled and
     /// cropped to a square, stored in the database). `None` goes back to
     /// the platform's picture. The platform is not told.
+    /// The platform's picture link as a picture kept in Posta: Facebook,
+    /// Instagram, Threads and TikTok sign their links and they stop working
+    /// after a while. None when it can't be read now (the link is kept).
+    pub(crate) async fn keep_picture(&self, url: &str) -> Option<String> {
+        if url.starts_with("data:") {
+            return Some(url.to_string());
+        }
+        if !(url.starts_with("https://") || url.starts_with("http://")) {
+            return None;
+        }
+        let resp = self
+            .inner
+            .http
+            .send_once(|c| c.get(url).timeout(std::time::Duration::from_secs(10)))
+            .await
+            .ok()?;
+        if resp.status != 200 || resp.body.len() as u64 > MAX_PICTURE_BYTES {
+            return None;
+        }
+        picture_bytes_data_url(&resp.body).ok()
+    }
+
+    /// Keeps every channel picture that is still a platform link, while the
+    /// link works. Run when the scheduler starts; one that fails stays as it
+    /// is (the app shows initials once it expires; reconnecting refreshes it).
+    pub async fn keep_channel_pictures(&self) {
+        let links: Vec<(String, String)> = self
+            .db(|c| {
+                let mut st = c.prepare(
+                    "SELECT id, avatar_url FROM channels \
+                     WHERE avatar_url LIKE 'http%'",
+                )?;
+                let rows = st
+                    .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+                    .collect::<std::result::Result<Vec<_>, _>>()?;
+                Ok(rows)
+            })
+            .unwrap_or_default();
+        for (id, link) in links {
+            if let Some(kept) = self.keep_picture(&link).await {
+                // Only where the link is still the one read: a reconnect meanwhile wins.
+                let _ = self.db(|c| {
+                    c.execute(
+                        "UPDATE channels SET avatar_url = ?2 WHERE id = ?1 AND avatar_url = ?3",
+                        params![id, kept, link],
+                    )?;
+                    Ok(())
+                });
+            }
+        }
+    }
+
     pub async fn set_channel_picture(&self, id: &str, path: Option<&Path>) -> Result<Channel> {
         self.get_channel(id).await?;
         let picture = path.map(picture_data_url).transpose()?;
@@ -457,14 +509,20 @@ fn picture_data_url(path: &Path) -> Result<String> {
         )));
     }
     let bytes = std::fs::read(path)?;
-    let img = image::load_from_memory(&bytes).map_err(|_| {
+    picture_bytes_data_url(&bytes).map_err(|_| {
         Error::Invalid(format!(
             "the file {} isn't a picture Posta can read (JPEG, PNG, GIF or WebP)",
             path.file_name()
                 .map(|n| n.to_string_lossy().into_owned())
                 .unwrap_or_default()
         ))
-    })?;
+    })
+}
+
+/// Picture bytes (JPEG, PNG, GIF or WebP) as a square PNG `data:` URL.
+fn picture_bytes_data_url(bytes: &[u8]) -> Result<String> {
+    let img = image::load_from_memory(bytes)
+        .map_err(|e| Error::Invalid(format!("not a picture: {e}")))?;
     let square = img.resize_to_fill(
         PICTURE_SIZE,
         PICTURE_SIZE,
@@ -501,6 +559,101 @@ mod tests {
             vec![120, 700]
         );
         assert_eq!(parse_time_slots(Some("[]")), Vec::<u16>::new());
+    }
+
+    async fn picture_test_posta(dir: &std::path::Path) -> Posta {
+        use std::sync::Arc;
+        let mut registry = crate::ProviderRegistry::new();
+        registry.register(Arc::new(crate::providers::mock::MockProvider::new()));
+        Posta::open_with(
+            dir,
+            crate::PostaOptions {
+                clock: Arc::new(crate::MockClock::new(Utc::now())),
+                secrets: Box::new(crate::MemorySecretStore::default()),
+                registry,
+                config: crate::SchedulerConfig::default(),
+            },
+        )
+        .unwrap()
+    }
+
+    fn png_bytes() -> Vec<u8> {
+        let mut out = std::io::Cursor::new(Vec::new());
+        image::RgbImage::from_pixel(400, 400, image::Rgb([20, 120, 200]))
+            .write_to(&mut out, image::ImageFormat::Png)
+            .unwrap();
+        out.into_inner()
+    }
+
+    #[tokio::test]
+    async fn platform_picture_is_kept_so_it_cannot_expire() {
+        use wiremock::{Mock, MockServer, ResponseTemplate, matchers::path};
+        let server = MockServer::start().await;
+        Mock::given(path("/pic.png"))
+            .respond_with(ResponseTemplate::new(200).set_body_bytes(png_bytes()))
+            .mount(&server)
+            .await;
+        let dir = tempfile::tempdir().unwrap();
+        let posta = picture_test_posta(dir.path()).await;
+        let mut f = crate::Fields::new();
+        f.insert("name".into(), serde_json::json!("Alice"));
+        f.insert(
+            "avatar".into(),
+            serde_json::json!(format!("{}/pic.png", server.uri())),
+        );
+        let ch = posta.add_channel("mock", f).await.unwrap();
+        let url = ch.avatar_url.unwrap();
+        assert!(
+            url.starts_with("data:image/png;base64,"),
+            "kept as a picture, not a link: {url}"
+        );
+        assert!(!ch.custom_picture, "still the platform's picture");
+    }
+
+    #[tokio::test]
+    async fn platform_picture_link_stays_when_it_cannot_be_fetched() {
+        use wiremock::{Mock, MockServer, ResponseTemplate, matchers::path};
+        let server = MockServer::start().await;
+        Mock::given(path("/gone.png"))
+            .respond_with(ResponseTemplate::new(403))
+            .mount(&server)
+            .await;
+        let dir = tempfile::tempdir().unwrap();
+        let posta = picture_test_posta(dir.path()).await;
+        let link = format!("{}/gone.png", server.uri());
+        let mut f = crate::Fields::new();
+        f.insert("name".into(), serde_json::json!("Bob"));
+        f.insert("avatar".into(), serde_json::json!(link.clone()));
+        let ch = posta.add_channel("mock", f).await.unwrap();
+        assert_eq!(ch.avatar_url.as_deref(), Some(link.as_str()));
+    }
+
+    #[tokio::test]
+    async fn saved_links_are_turned_into_kept_pictures() {
+        use wiremock::{Mock, MockServer, ResponseTemplate, matchers::path};
+        let server = MockServer::start().await;
+        let dir = tempfile::tempdir().unwrap();
+        let posta = picture_test_posta(dir.path()).await;
+        // Connected while the platform's link could not be read; it works now.
+        let mut f = crate::Fields::new();
+        f.insert("name".into(), serde_json::json!("Cleo"));
+        f.insert(
+            "avatar".into(),
+            serde_json::json!(format!("{}/later.png", server.uri())),
+        );
+        let ch = posta.add_channel("mock", f).await.unwrap();
+        assert!(ch.avatar_url.as_deref().unwrap().starts_with("http"));
+        Mock::given(path("/later.png"))
+            .respond_with(ResponseTemplate::new(200).set_body_bytes(png_bytes()))
+            .mount(&server)
+            .await;
+        posta.keep_channel_pictures().await;
+        let got = posta.get_channel(&ch.id).await.unwrap();
+        assert!(
+            got.avatar_url
+                .unwrap()
+                .starts_with("data:image/png;base64,")
+        );
     }
 
     #[tokio::test]

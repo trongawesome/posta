@@ -458,7 +458,11 @@ impl Posta {
         provider: &str,
         connected: providers::Connected,
     ) -> Result<Channel> {
-        let a = connected.account;
+        let mut a = connected.account;
+        // Keep the platform's picture itself: its link expires (channel_org::keep_picture).
+        if let Some(link) = a.avatar_url.take() {
+            a.avatar_url = Some(self.keep_picture(&link).await.unwrap_or(link));
+        }
         let now = ts(self.now());
         // Other ways to connect the same platform (Instagram's methods share
         // one account id): the same account through another method is the
