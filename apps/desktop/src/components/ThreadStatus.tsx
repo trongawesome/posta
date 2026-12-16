@@ -45,39 +45,6 @@ export function repliesByRoot(posts: Post[]): Map<string, Post[]> {
   return out;
 }
 
-/** Small rows under a calendar card: one per reply, with its status. */
-export function ReplyRows({ replies, max = 3 }: { replies: Post[]; max?: number }) {
-  if (!replies.length) return null;
-  return (
-    <ul className="mt-1 flex flex-col gap-0.5 border-t border-line pt-1" aria-label={t("thread.repliesLabel")}>
-      {replies.slice(0, max).map((r, i) => (
-        <li key={r.id} className="flex items-center gap-1.5 text-[11px] text-muted">
-          <StatusDot status={r.status} />
-          <span className="shrink-0">{t("thread.replyN", { n: i + 1 })}</span>
-          <span className="min-w-0 flex-1 truncate">{threadStatusLabel(r.status, true)}</span>
-        </li>
-      ))}
-      {replies.length > max && <li className="text-[11px] text-muted">{t("thread.moreReplies", { count: replies.length - max })}</li>}
-    </ul>
-  );
-}
-
-/** Dots after a compact (month) card: one per reply, in order. */
-export function ReplyDots({ replies }: { replies: Post[] }) {
-  if (!replies.length) return null;
-  const words = replies
-    .map((r, i) => t("thread.replyDot", { n: i + 1, status: r.status === "scheduled" ? t("thread.statusLower.waiting") : t(`thread.statusLower.${r.status}`) }))
-    .join(", ");
-  return (
-    <span className="flex shrink-0 items-center gap-0.5" title={words} aria-label={words}>
-      {replies.slice(0, 4).map((r) => (
-        <StatusDot key={r.id} status={r.status} className="h-[5px] w-[5px]" />
-      ))}
-      {replies.length > 4 && <span className="text-[10px] text-muted">+{replies.length - 4}</span>}
-    </span>
-  );
-}
-
 /** Every post of a thread with its status, for the post view. */
 export function ThreadStatusList({ chain }: { chain: Post[] }) {
   if (chain.length < 2) return null;

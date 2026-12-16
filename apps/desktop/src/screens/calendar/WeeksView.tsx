@@ -123,7 +123,7 @@ function DayColumn({
       {groups.length ? (
         <>
           <Deck groups={groups} front={front} onCompose={onCompose} />
-          <div className="mt-2.5 flex flex-col gap-0.5">
+          <div className="@container/times mt-2.5 flex flex-col gap-0.5">
             {shown.map((g, i) => (
               <TimeLine
                 key={g.key}

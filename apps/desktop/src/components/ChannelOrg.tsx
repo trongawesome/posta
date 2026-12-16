@@ -11,11 +11,10 @@ import * as api from "../lib/api";
 import { useStore } from "../lib/store";
 import type { Channel } from "../lib/types";
 import { DEFAULT_TIME_SLOTS } from "../lib/mock";
-import { Avatar, Button, IconButton, Modal, ModalHeader, TextField, useToast } from "./ui";
+import { Button, IconButton, Modal, ModalHeader, TextField, useToast } from "./ui";
 import { ChannelPlugsDialog, hasLikeRules, usePlugSupport } from "./ChannelPlugs";
 import { ChannelRepliesDialog, hasCommentReplies, useReplySupport } from "./ChannelReplies";
 import { errorText, t } from "../i18n";
-import { formatDate } from "../i18n/format";
 
 /** Closes a popover on an outside click or Esc. */
 export function useDismiss(open: boolean, close: () => void) {
@@ -588,30 +587,3 @@ export interface FreeSlot {
   channels: Channel[];
 }
 
-/** A time slot in the week view (Postiz shows slots in its day view, with the channels' pictures). */
-export function SlotChip({ slot, onCompose }: { slot: FreeSlot; onCompose: (s: FreeSlot) => void }) {
-  const names = slot.channels.map((c) => c.name).join(", ");
-  return (
-    <button
-      type="button"
-      onClick={(e) => {
-        e.stopPropagation();
-        onCompose(slot);
-      }}
-      tabIndex={-1}
-      aria-label={t("channelOrg.slotChip.label", { when: formatDate(slot.at, "EEEE d MMMM 'at' HH:mm"), names })}
-      title={t("channelOrg.slotChip.title", { names })}
-      className="flex h-6 w-full items-center gap-1.5 rounded-[6px] border border-dashed border-line-strong px-1.5 text-start text-[11px] text-muted transition-colors hover:border-ink hover:text-ink"
-    >
-      <span className="tabular-nums">{formatDate(slot.at, "HH:mm")}</span>
-      <span className="flex min-w-0 flex-1 items-center -space-x-1 overflow-hidden">
-        {slot.channels.slice(0, 4).map((c) => (
-          <span key={c.id} className="rounded-full ring-1 ring-surface">
-            <Avatar channel={c} size={14} badge={false} />
-          </span>
-        ))}
-      </span>
-      {slot.channels.length > 4 && <span>+{slot.channels.length - 4}</span>}
-    </button>
-  );
-}

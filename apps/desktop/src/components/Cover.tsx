@@ -176,7 +176,15 @@ export function TimeLine({
       className={`-mx-1.5 flex h-[26px] min-w-0 items-center gap-2 rounded-[6px] px-1.5 text-start whitespace-nowrap transition-colors ${active ? "bg-hover text-ink" : "text-ink-soft hover:bg-hover hover:text-ink"}`}
     >
       <StatusDot status={shown.status} />
-      <span className="min-w-0 truncate tabular-nums">{posted ? t("cover.postedAt", { time }) : time}</span>
+      {posted ? (
+        // "Posted 09:30" where the column has room (a container query on the time lines), "09:30" where it hasn't.
+        <>
+          <span className="min-w-0 truncate tabular-nums @[130px]/times:hidden">{time}</span>
+          <span className="hidden min-w-0 truncate tabular-nums @[130px]/times:inline">{t("cover.postedAt", { time })}</span>
+        </>
+      ) : (
+        <span className="min-w-0 truncate tabular-nums">{time}</span>
+      )}
       {group.mixed && bad > 0 && <span className="shrink-0 text-[12px] text-danger-ink">{t("cover.failedCount", { count: bad })}</span>}
       <span className="ms-auto flex shrink-0">
         <PlatformStack posts={group.posts} />
