@@ -2271,5 +2271,24 @@
     "one": "{count} צריכים אותך",
     "two": "{count} צריכים אותך",
     "other": "{count} צריכים אותך"
+  },
+  "preview.sentTo": {
+    "one": "ערוץ",
+    "two": "נשלח ל-{count} ערוצים",
+    "other": "נשלח ל-{count} ערוצים"
+  },
+  "preview.postAgain": "פרסום מחדש",
+  "preview.duplicate": "שכפול",
+  "preview.edit": "עריכה",
+  "preview.move": "העברה",
+  "preview.sendNow": "שליחה עכשיו",
+  "preview.keepDraft": "שמירה כטיוטה",
+  "preview.open": "פתיחה",
+  "preview.empty": "בחרו פוסט כדי לראות אותו כאן.",
+  "preview.noDate": "עדיין ללא תאריך",
+  "preview.replies": {
+    "one": "{count} תגובות בשרשור",
+    "two": "{count} תגובות בשרשור",
+    "other": "{count} תגובות בשרשור"
   }
 }

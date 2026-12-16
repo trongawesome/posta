@@ -2199,5 +2199,22 @@
   "calendar.countNeedYou": {
     "one": "{count}টিতে আপনাকে দরকার",
     "other": "{count}টিতে আপনাকে দরকার"
+  },
+  "preview.sentTo": {
+    "one": "চ্যানেল",
+    "other": "{count}টি চ্যানেলে পাঠানো"
+  },
+  "preview.postAgain": "আবার পোস্ট করুন",
+  "preview.duplicate": "ডুপ্লিকেট",
+  "preview.edit": "সম্পাদনা",
+  "preview.move": "সরান",
+  "preview.sendNow": "এখনই পাঠান",
+  "preview.keepDraft": "খসড়া হিসেবে রাখুন",
+  "preview.open": "খুলুন",
+  "preview.empty": "এখানে দেখতে একটি পোস্ট বেছে নিন।",
+  "preview.noDate": "এখনও তারিখ নেই",
+  "preview.replies": {
+    "one": "থ্রেডে {count}টি উত্তর",
+    "other": "থ্রেডে {count}টি উত্তর"
   }
 }

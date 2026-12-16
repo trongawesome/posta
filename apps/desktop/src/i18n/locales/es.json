@@ -2271,5 +2271,24 @@
     "many": "{count} te necesitan",
     "one": "{count} te necesita",
     "other": "{count} te necesitan"
+  },
+  "preview.sentTo": {
+    "many": "Enviado a {count} canales",
+    "one": "Canal",
+    "other": "Enviado a {count} canales"
+  },
+  "preview.postAgain": "Publicar de nuevo",
+  "preview.duplicate": "Duplicar",
+  "preview.edit": "Editar",
+  "preview.move": "Mover",
+  "preview.sendNow": "Enviar ahora",
+  "preview.keepDraft": "Guardar como borrador",
+  "preview.open": "Abrir",
+  "preview.empty": "Elige una publicación para verla aquí.",
+  "preview.noDate": "Sin fecha todavía",
+  "preview.replies": {
+    "many": "{count} respuestas en el hilo",
+    "one": "{count} respuesta en el hilo",
+    "other": "{count} respuestas en el hilo"
   }
 }

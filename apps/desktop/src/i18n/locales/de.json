@@ -2199,5 +2199,22 @@
   "calendar.countNeedYou": {
     "one": "{count} brauchen dich",
     "other": "{count} brauchen dich"
+  },
+  "preview.sentTo": {
+    "one": "Kanal",
+    "other": "An {count} Kanäle"
+  },
+  "preview.postAgain": "Erneut posten",
+  "preview.duplicate": "Duplizieren",
+  "preview.edit": "Bearbeiten",
+  "preview.move": "Verschieben",
+  "preview.sendNow": "Jetzt senden",
+  "preview.keepDraft": "Als Entwurf behalten",
+  "preview.open": "Öffnen",
+  "preview.empty": "Wähle einen Beitrag, um ihn hier zu sehen.",
+  "preview.noDate": "Noch kein Datum",
+  "preview.replies": {
+    "one": "{count} Antwort im Thread",
+    "other": "{count} Antworten im Thread"
   }
 }

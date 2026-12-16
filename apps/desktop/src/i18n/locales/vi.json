@@ -2127,5 +2127,20 @@
   },
   "calendar.countNeedYou": {
     "other": "{count} cần bạn xử lý"
+  },
+  "preview.sentTo": {
+    "other": "Gửi tới {count} kênh"
+  },
+  "preview.postAgain": "Đăng lại",
+  "preview.duplicate": "Nhân bản",
+  "preview.edit": "Sửa",
+  "preview.move": "Dời lịch",
+  "preview.sendNow": "Gửi ngay",
+  "preview.keepDraft": "Giữ làm bản nháp",
+  "preview.open": "Mở",
+  "preview.empty": "Chọn một bài để xem ở đây.",
+  "preview.noDate": "Chưa có ngày",
+  "preview.replies": {
+    "other": "{count} trả lời trong chuỗi"
   }
 }

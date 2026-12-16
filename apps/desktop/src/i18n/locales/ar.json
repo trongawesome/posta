@@ -2479,5 +2479,28 @@
     "one": "بحاجة إليك: {count}",
     "two": "بحاجة إليك: {count}",
     "other": "بحاجة إليك: {count}"
+  },
+  "preview.sentTo": {
+    "few": "إلى {count} قنوات",
+    "many": "إلى {count} قنوات",
+    "one": "القناة",
+    "two": "إلى {count} قنوات",
+    "other": "إلى {count} قنوات"
+  },
+  "preview.postAgain": "انشر مجددًا",
+  "preview.duplicate": "تكرار",
+  "preview.edit": "تعديل",
+  "preview.move": "نقل",
+  "preview.sendNow": "أرسل الآن",
+  "preview.keepDraft": "احتفظ بها كمسودة",
+  "preview.open": "فتح",
+  "preview.empty": "اختر منشورًا لعرضه هنا.",
+  "preview.noDate": "بلا تاريخ بعد",
+  "preview.replies": {
+    "few": "الردود في السلسلة: {count}",
+    "many": "الردود في السلسلة: {count}",
+    "one": "الردود في السلسلة: {count}",
+    "two": "الردود في السلسلة: {count}",
+    "other": "الردود في السلسلة: {count}"
   }
 }

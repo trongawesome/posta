@@ -2127,5 +2127,20 @@
   },
   "calendar.countNeedYou": {
     "other": "要対応 {count}"
+  },
+  "preview.sentTo": {
+    "other": "{count}チャンネルに送信"
+  },
+  "preview.postAgain": "もう一度投稿",
+  "preview.duplicate": "複製",
+  "preview.edit": "編集",
+  "preview.move": "移動",
+  "preview.sendNow": "今すぐ送信",
+  "preview.keepDraft": "下書きにする",
+  "preview.open": "開く",
+  "preview.empty": "投稿を選ぶとここに表示されます。",
+  "preview.noDate": "日付未定",
+  "preview.replies": {
+    "other": "スレッド内の返信 {count}件"
   }
 }

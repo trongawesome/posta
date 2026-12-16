@@ -2127,5 +2127,20 @@
   },
   "calendar.countNeedYou": {
     "other": "需要处理 {count}"
+  },
+  "preview.sentTo": {
+    "other": "发送到 {count} 个频道"
+  },
+  "preview.postAgain": "再次发布",
+  "preview.duplicate": "复制",
+  "preview.edit": "编辑",
+  "preview.move": "移动",
+  "preview.sendNow": "立即发送",
+  "preview.keepDraft": "保留为草稿",
+  "preview.open": "打开",
+  "preview.empty": "选择一个帖子在此查看。",
+  "preview.noDate": "尚无日期",
+  "preview.replies": {
+    "other": "串中有 {count} 条回复"
   }
 }

@@ -2127,5 +2127,20 @@
   },
   "calendar.countNeedYou": {
     "other": "확인 필요 {count}"
+  },
+  "preview.sentTo": {
+    "other": "{count}개 채널로 보냄"
+  },
+  "preview.postAgain": "다시 게시",
+  "preview.duplicate": "복제",
+  "preview.edit": "편집",
+  "preview.move": "이동",
+  "preview.sendNow": "지금 보내기",
+  "preview.keepDraft": "초안으로 두기",
+  "preview.open": "열기",
+  "preview.empty": "게시물을 고르면 여기에 표시됩니다.",
+  "preview.noDate": "아직 날짜 없음",
+  "preview.replies": {
+    "other": "스레드 답글 {count}개"
   }
 }

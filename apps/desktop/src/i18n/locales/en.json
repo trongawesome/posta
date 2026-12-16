@@ -2198,5 +2198,22 @@
   "calendar.countNeedYou": {
     "one": "{count} needs you",
     "other": "{count} need you"
+  },
+  "preview.sentTo": {
+    "one": "Channel",
+    "other": "Sent to {count} channels"
+  },
+  "preview.postAgain": "Post again",
+  "preview.duplicate": "Duplicate",
+  "preview.edit": "Edit",
+  "preview.move": "Move",
+  "preview.sendNow": "Send now",
+  "preview.keepDraft": "Keep as draft",
+  "preview.open": "Open",
+  "preview.empty": "Choose a post to see it here.",
+  "preview.noDate": "No date yet",
+  "preview.replies": {
+    "one": "{count} reply in the thread",
+    "other": "{count} replies in the thread"
   }
 }

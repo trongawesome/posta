@@ -2343,5 +2343,26 @@
     "many": "Нужно внимание: {count}",
     "one": "Нужно внимание: {count}",
     "other": "Нужно внимание: {count}"
+  },
+  "preview.sentTo": {
+    "few": "Каналов: {count}",
+    "many": "Каналов: {count}",
+    "one": "Канал",
+    "other": "Каналов: {count}"
+  },
+  "preview.postAgain": "Опубликовать снова",
+  "preview.duplicate": "Дублировать",
+  "preview.edit": "Изменить",
+  "preview.move": "Перенести",
+  "preview.sendNow": "Отправить сейчас",
+  "preview.keepDraft": "Оставить черновиком",
+  "preview.open": "Открыть",
+  "preview.empty": "Выберите публикацию, чтобы увидеть её здесь.",
+  "preview.noDate": "Дата не выбрана",
+  "preview.replies": {
+    "few": "Ответов в ветке: {count}",
+    "many": "Ответов в ветке: {count}",
+    "one": "Ответов в ветке: {count}",
+    "other": "Ответов в ветке: {count}"
   }
 }

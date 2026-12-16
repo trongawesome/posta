@@ -2199,5 +2199,22 @@
   "calendar.countNeedYou": {
     "one": "{count} ilgini bekliyor",
     "other": "{count} ilgini bekliyor"
+  },
+  "preview.sentTo": {
+    "one": "Kanal",
+    "other": "{count} kanala gönderildi"
+  },
+  "preview.postAgain": "Yeniden paylaş",
+  "preview.duplicate": "Çoğalt",
+  "preview.edit": "Düzenle",
+  "preview.move": "Taşı",
+  "preview.sendNow": "Şimdi gönder",
+  "preview.keepDraft": "Taslak olarak tut",
+  "preview.open": "Aç",
+  "preview.empty": "Burada görmek için bir gönderi seç.",
+  "preview.noDate": "Henüz tarih yok",
+  "preview.replies": {
+    "one": "Dizide {count} yanıt",
+    "other": "Dizide {count} yanıt"
   }
 }

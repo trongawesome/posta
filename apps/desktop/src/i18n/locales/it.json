@@ -2271,5 +2271,24 @@
     "many": "{count} richiedono attenzione",
     "one": "{count} richiede attenzione",
     "other": "{count} richiedono attenzione"
+  },
+  "preview.sentTo": {
+    "many": "Inviato a {count} canali",
+    "one": "Canale",
+    "other": "Inviato a {count} canali"
+  },
+  "preview.postAgain": "Pubblica di nuovo",
+  "preview.duplicate": "Duplica",
+  "preview.edit": "Modifica",
+  "preview.move": "Sposta",
+  "preview.sendNow": "Invia ora",
+  "preview.keepDraft": "Tieni come bozza",
+  "preview.open": "Apri",
+  "preview.empty": "Scegli un post per vederlo qui.",
+  "preview.noDate": "Ancora senza data",
+  "preview.replies": {
+    "many": "{count} risposte nel thread",
+    "one": "{count} risposta nel thread",
+    "other": "{count} risposte nel thread"
   }
 }
