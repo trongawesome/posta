@@ -2290,5 +2290,8 @@
     "many": "{count} respuestas en el hilo",
     "one": "{count} respuesta en el hilo",
     "other": "{count} respuestas en el hilo"
-  }
+  },
+  "calendar.nowAt": "Ahora · {time}",
+  "calendar.dayEmpty": "Todavía no hay nada este día.",
+  "calendar.usuallyPosts": "{channel} suele publicar a esta hora"
 }

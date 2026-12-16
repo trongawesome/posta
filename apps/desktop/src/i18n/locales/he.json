@@ -2290,5 +2290,8 @@
     "one": "{count} תגובות בשרשור",
     "two": "{count} תגובות בשרשור",
     "other": "{count} תגובות בשרשור"
-  }
+  },
+  "calendar.nowAt": "עכשיו · {time}",
+  "calendar.dayEmpty": "עדיין אין כלום ביום הזה.",
+  "calendar.usuallyPosts": "{channel} מפרסם בדרך כלל בשעה הזו"
 }

@@ -2142,5 +2142,8 @@
   "preview.noDate": "尚无日期",
   "preview.replies": {
     "other": "串中有 {count} 条回复"
-  }
+  },
+  "calendar.nowAt": "现在 · {time}",
+  "calendar.dayEmpty": "这一天还没有安排。",
+  "calendar.usuallyPosts": "{channel} 通常在此时发布"
 }

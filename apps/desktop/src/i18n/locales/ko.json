@@ -2142,5 +2142,8 @@
   "preview.noDate": "아직 날짜 없음",
   "preview.replies": {
     "other": "스레드 답글 {count}개"
-  }
+  },
+  "calendar.nowAt": "지금 · {time}",
+  "calendar.dayEmpty": "이 날에는 아직 아무것도 없습니다.",
+  "calendar.usuallyPosts": "{channel}은(는) 보통 이 시간에 게시"
 }

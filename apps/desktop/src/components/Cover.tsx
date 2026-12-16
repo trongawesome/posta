@@ -56,6 +56,14 @@ export function Cover({
       </CoverChip>
     ) : null;
 
+  if (kind === "text" && !badges) {
+    // Too small for words: the platform's mark stands for them.
+    return (
+      <span className={`grid place-items-center overflow-hidden rounded-[6px] bg-side ${shape} ${className}`}>
+        {provider && <PlatformMark provider={provider} size={14} />}
+      </span>
+    );
+  }
   if (kind === "text") {
     const size = textSize === "lg" ? "text-[20px] leading-[28px] line-clamp-[12]" : textSize === "sm" ? "text-[12px] leading-[16px] line-clamp-6" : "text-[14px] leading-[20px] line-clamp-[9]";
     return (

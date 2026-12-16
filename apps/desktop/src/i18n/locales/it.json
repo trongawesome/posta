@@ -2290,5 +2290,8 @@
     "many": "{count} risposte nel thread",
     "one": "{count} risposta nel thread",
     "other": "{count} risposte nel thread"
-  }
+  },
+  "calendar.nowAt": "Ora · {time}",
+  "calendar.dayEmpty": "Ancora niente in questo giorno.",
+  "calendar.usuallyPosts": "{channel} di solito pubblica a quest’ora"
 }

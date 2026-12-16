@@ -2216,5 +2216,8 @@
   "preview.replies": {
     "one": "থ্রেডে {count}টি উত্তর",
     "other": "থ্রেডে {count}টি উত্তর"
-  }
+  },
+  "calendar.nowAt": "এখন · {time}",
+  "calendar.dayEmpty": "এই দিনে এখনও কিছু নেই।",
+  "calendar.usuallyPosts": "{channel} সাধারণত এই সময়ে পোস্ট করে"
 }

@@ -2364,5 +2364,8 @@
     "many": "Ответов в ветке: {count}",
     "one": "Ответов в ветке: {count}",
     "other": "Ответов в ветке: {count}"
-  }
+  },
+  "calendar.nowAt": "Сейчас · {time}",
+  "calendar.dayEmpty": "На этот день пока ничего нет.",
+  "calendar.usuallyPosts": "{channel} обычно публикует в это время"
 }

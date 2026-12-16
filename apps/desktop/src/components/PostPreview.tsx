@@ -9,7 +9,7 @@ import { useStore } from "../lib/store";
 import type { Post } from "../lib/types";
 import { toPlainText } from "../lib/text";
 import { zoned } from "../lib/zone";
-import { cantMoveReason } from "./MovePost";
+import { cantMoveReason, isOverdue } from "./MovePost";
 import { Cover, groupTime } from "./Cover";
 import { Avatar, Button, StatusDot, statusLabel } from "./ui";
 import type { CoverGroup } from "../lib/coverGroups";
@@ -40,7 +40,8 @@ export function PostPreview({
   const all = group.posts;
   const at = zoned(group.at);
   const dated = !!p.publishAt;
-  const late = all.filter((x) => x.status === "needs_review");
+  // Due while Posta wasn't running: send now, or keep as a draft (the late notice's choice).
+  const late = all.filter(isOverdue);
   const allPosted = all.every((x) => x.status === "published");
   const moveReason = all.map(cantMoveReason).find(Boolean) ?? null;
 
@@ -119,7 +120,7 @@ export function PostPreview({
               </Button>
               {duplicate}
             </>
-          ) : group.status === "failed" ? (
+          ) : group.status === "failed" || group.status === "needs_review" ? (
             <>
               {edit}
               {duplicate}
@@ -162,7 +163,7 @@ function ChannelRow({ post, onOpen }: { post: Post; onOpen: () => void }) {
         {ch && <Avatar channel={ch} size={28} />}
         <span className="flex min-w-0 flex-col leading-[17px]">
           <span className="truncate font-medium">{ch?.name}</span>
-          <span className="truncate text-[12px] text-faint">{ch?.username ?? ch?.provider}</span>
+          {ch?.username && <span className="truncate text-[12px] text-faint">{ch.username}</span>}
         </span>
         <span className="ms-auto inline-flex shrink-0 items-center gap-1.5 text-muted">
           <StatusDot status={post.status} />

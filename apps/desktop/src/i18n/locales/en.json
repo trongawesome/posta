@@ -2215,5 +2215,8 @@
   "preview.replies": {
     "one": "{count} reply in the thread",
     "other": "{count} replies in the thread"
-  }
+  },
+  "calendar.nowAt": "Now · {time}",
+  "calendar.dayEmpty": "Nothing on this day yet.",
+  "calendar.usuallyPosts": "{channel} usually posts now"
 }

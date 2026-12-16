@@ -2216,5 +2216,8 @@
   "preview.replies": {
     "one": "Dizide {count} yanıt",
     "other": "Dizide {count} yanıt"
-  }
+  },
+  "calendar.nowAt": "Şimdi · {time}",
+  "calendar.dayEmpty": "Bu günde henüz bir şey yok.",
+  "calendar.usuallyPosts": "{channel} genelde bu saatte paylaşır"
 }

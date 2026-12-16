@@ -2502,5 +2502,8 @@
     "one": "الردود في السلسلة: {count}",
     "two": "الردود في السلسلة: {count}",
     "other": "الردود في السلسلة: {count}"
-  }
+  },
+  "calendar.nowAt": "الآن · {time}",
+  "calendar.dayEmpty": "لا شيء في هذا اليوم بعد.",
+  "calendar.usuallyPosts": "تنشر {channel} عادةً في هذا الوقت"
 }

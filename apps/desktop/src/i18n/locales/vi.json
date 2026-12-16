@@ -2142,5 +2142,8 @@
   "preview.noDate": "Chưa có ngày",
   "preview.replies": {
     "other": "{count} trả lời trong chuỗi"
-  }
+  },
+  "calendar.nowAt": "Bây giờ · {time}",
+  "calendar.dayEmpty": "Chưa có gì trong ngày này.",
+  "calendar.usuallyPosts": "{channel} thường đăng giờ này"
 }

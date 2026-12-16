@@ -2290,5 +2290,8 @@
     "many": "{count} respostas no fio",
     "one": "{count} resposta no fio",
     "other": "{count} respostas no fio"
-  }
+  },
+  "calendar.nowAt": "Agora · {time}",
+  "calendar.dayEmpty": "Ainda nada neste dia.",
+  "calendar.usuallyPosts": "{channel} costuma publicar neste horário"
 }

@@ -1,5 +1,5 @@
-import { ReplyDots, ReplyRows, repliesByRoot } from "../components/ThreadStatus";
-import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type RefObject } from "react";
+import { repliesByRoot } from "../components/ThreadStatus";
+import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import {
   addDays,
   addMonths,
@@ -7,31 +7,29 @@ import {
   endOfMonth,
   endOfWeek,
   format,
-  isSameDay,
   isSameMonth,
-  setHours,
   startOfDay,
-  startOfHour,
   startOfMonth,
   startOfWeek,
   subDays,
   subMonths,
   subWeeks,
 } from "date-fns";
-import { Check, ChevronDown, ChevronLeft, ChevronRight, Plus, RadioTower, Repeat2, Search, Tag as TagIcon, X } from "lucide-react";
+import { Check, ChevronDown, ChevronLeft, ChevronRight, Plus, Search, Tag as TagIcon, X } from "lucide-react";
 import * as api from "../lib/api";
 import { useStore } from "../lib/store";
 import type { Channel, Post, PostStatus, SetPost, Tag } from "../lib/types";
-import { SlotChip, type FreeSlot } from "../components/ChannelOrg";
+import type { FreeSlot } from "../components/ChannelOrg";
 import { PlatformMark } from "../lib/platforms";
-import { Button, ErrorNote, IconButton, MediaThumb, statusLabel, Segmented, StatusDot, useToast } from "../components/ui";
+import { Button, ErrorNote, IconButton, statusLabel, Segmented, StatusDot, useToast } from "../components/ui";
 import { previewText } from "../lib/text";
-import { isTodayZoned, nowZoned, unzoned, useZoneVersion, zoned } from "../lib/zone";
-import { MoveDialog, MoveError, PostMenu, canMove, useMoveGroup } from "../components/MovePost";
+import { nowZoned, unzoned, useZoneVersion, zoned } from "../lib/zone";
+import { MoveDialog, MoveError, useMoveGroup } from "../components/MovePost";
 import { listTabs, PostList, type ListTab } from "./PostList";
-import { DragCtx, landing, useDrag, useDropTarget, type Drag } from "./calendar/shared";
+import { DragCtx, landing, type Drag } from "./calendar/shared";
 import { WeeksView } from "./calendar/WeeksView";
 import { MonthView } from "./calendar/MonthView";
+import { DayView } from "./calendar/DayView";
 import { groupPosts, type CoverGroup } from "../lib/coverGroups";
 import { currentLanguage, errorText, t } from "../i18n";
 import { formatDate } from "../i18n/format";
@@ -40,7 +38,6 @@ type View = "day" | "week" | "month" | "list";
 const VIEWS: View[] = ["day", "week", "month", "list"];
 const VIEW_KEY = "posta.calendarView";
 const WEEK = { weekStartsOn: 1 as const };
-const HOURS = Array.from({ length: 24 }, (_, i) => i);
 
 export interface ComposerRequest {
   postId?: string;
@@ -338,14 +335,14 @@ export function Calendar({ channelFilter, onCompose }: { channelFilter: string |
         ) : view === "week" ? (
           <WeeksView from={range.from} groups={groups} slots={freeSlots} loading={posts === null} onCompose={onCompose} onOpenDay={openDay} />
         ) : (
-          <TimeGrid
-            days={[range.from]}
-            posts={visible}
-            replies={replies}
+          <DayView
+            day={range.from}
+            groups={groups}
             slots={freeSlots}
+            replies={replies}
             loading={posts === null}
             onCompose={onCompose}
-            onOpenDay={openDay}
+            onMove={setMoving}
           />
         )}
       </div>
@@ -577,329 +574,7 @@ function LateNotice() {
   );
 }
 
-// ---------------------------------------------------------------- day and week
-
-/** Hours down, one column per day: the week view, or the day view with one column. */
-function TimeGrid({
-  days,
-  posts,
-  replies,
-  slots,
-  loading,
-  onCompose,
-  onOpenDay,
-}: {
-  days: Date[];
-  posts: Post[];
-  replies: Map<string, Post[]>;
-  slots: FreeSlot[];
-  loading: boolean;
-  onCompose: (r: ComposerRequest) => void;
-  onOpenDay: (d: Date) => void;
-}) {
-  const scrollRef = useRef<HTMLDivElement>(null);
-  const nowHour = startOfHour(nowZoned());
-  const single = days.length === 1;
-
-  useEffect(() => {
-    // Start the view at 7:00, where the working day begins.
-    const el = scrollRef.current?.querySelector<HTMLElement>('[data-hour="7"]');
-    if (el && scrollRef.current) scrollRef.current.scrollTop = el.offsetTop - 8;
-  }, [single]);
-
-  // A post just scheduled: bring its hour into view, so it is seen landing.
-  const { landed } = useStore();
-  const dayKey = days.map((d) => format(d, "yyyy-MM-dd")).join();
-  useEffect(() => {
-    if (!landed || Date.now() - landed.seq > 4000 || !days.some((d) => isSameDay(d, landed.at))) return;
-    const box = scrollRef.current;
-    const el = box?.querySelector<HTMLElement>(`[data-hour="${landed.at.getHours()}"]`);
-    if (!box || !el) return;
-    const top = Math.max(0, el.offsetTop - box.clientHeight / 3);
-    const calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    box.scrollTo({ top, behavior: calm ? "auto" : "smooth" });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [landed?.seq, dayKey]);
-
-  const byCell = useMemo(() => {
-    const m = new Map<string, Post[]>();
-    for (const p of posts) {
-      const d = zoned(p.publishAt ?? p.createdAt);
-      const key = `${format(d, "yyyy-MM-dd")}:${d.getHours()}`;
-      m.set(key, [...(m.get(key) ?? []), p]);
-    }
-    return m;
-  }, [posts]);
-  const slotsByCell = useMemo(() => {
-    const m = new Map<string, FreeSlot[]>();
-    for (const s of slots) {
-      const key = `${format(s.at, "yyyy-MM-dd")}:${s.at.getHours()}`;
-      m.set(key, [...(m.get(key) ?? []), s]);
-    }
-    return m;
-  }, [slots]);
-
-  const cols = single ? "grid-cols-[56px_minmax(0,1fr)]" : "grid-cols-[56px_repeat(7,minmax(0,1fr))]";
-
-  return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <div className={`grid ${cols} shrink-0 overflow-hidden border-b border-line [scrollbar-gutter:stable]`}>
-        <div />
-        {days.map((d) => {
-          const label = (
-            <>
-              <span className="text-[12px] text-muted">{formatDate(d, single ? "EEEE" : "EEE")}</span>
-              <span
-                className={`flex h-6 min-w-6 items-center justify-center rounded-full px-1 text-[13px] font-medium ${isTodayZoned(d) ? "bg-accent text-on-accent" : "text-ink"}`}
-                aria-current={isTodayZoned(d) ? "date" : undefined}
-              >
-                {formatDate(d, "d")}
-              </span>
-            </>
-          );
-          return single ? (
-            <div key={d.toISOString()} className="flex items-center gap-1.5 border-s border-line px-2.5 py-2">
-              {label}
-            </div>
-          ) : (
-            <button
-              key={d.toISOString()}
-              type="button"
-              onClick={() => onOpenDay(d)}
-              aria-label={t("calendar.showDay", { day: formatDate(d, "EEEE d MMMM") })}
-              className="flex items-center gap-1.5 border-s border-line px-2.5 py-2 text-start hover:bg-hover"
-            >
-              {label}
-            </button>
-          );
-        })}
-      </div>
-
-      <div ref={scrollRef} className="scroll-quiet relative min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]" aria-busy={loading}>
-        {HOURS.map((h) => (
-          <div key={h} data-hour={h} className={`grid ${cols} border-b border-line`}>
-            <div className="pt-1.5 pe-2 text-end text-[11px] text-faint">{formatDate(setHours(startOfDay(days[0]), h), "HH:mm")}</div>
-            {days.map((d) => (
-              <HourCell
-                key={d.toISOString()}
-                day={d}
-                hour={h}
-                past={setHours(startOfDay(d), h) < nowHour}
-                posts={byCell.get(`${format(d, "yyyy-MM-dd")}:${h}`) ?? []}
-                free={slotsByCell.get(`${format(d, "yyyy-MM-dd")}:${h}`) ?? []}
-                replies={replies}
-                roomy={single}
-                onCompose={onCompose}
-              />
-            ))}
-          </div>
-        ))}
-      </div>
-    </div>
-  );
-}
-
-function HourCell({
-  day,
-  hour,
-  past,
-  posts,
-  free,
-  replies,
-  roomy,
-  onCompose,
-}: {
-  day: Date;
-  hour: number;
-  past: boolean;
-  posts: Post[];
-  free: FreeSlot[];
-  replies: Map<string, Post[]>;
-  roomy: boolean;
-  onCompose: (r: ComposerRequest) => void;
-}) {
-  const slot = setHours(startOfDay(day), hour);
-  const target = useDropTarget(day, hour);
-  const filled = posts.length || free.length;
-  return (
-    <div
-      {...target.props}
-      className={`group relative flex min-h-[52px] flex-col gap-1 border-s border-line p-1 transition-colors ${past ? "bg-subtle" : ""} ${target.over ? "bg-drop outline-1 -outline-offset-1 outline-st-scheduled outline-dashed" : ""}`}
-    >
-      <div className={roomy ? "grid grid-cols-[repeat(auto-fill,minmax(260px,1fr))] gap-1" : "flex flex-col gap-1"}>
-        {posts.map((p) => (
-          <PostCard key={p.id} post={p} replies={replies.get(p.id)} roomy={roomy} onOpen={() => onCompose({ postId: p.id })} />
-        ))}
-      </div>
-      {free.map((s) => (
-        <SlotChip key={s.at.toISOString()} slot={s} onCompose={(x) => onCompose({ at: x.at, channelIds: x.channels.map((c) => c.id) })} />
-      ))}
-      {!past && (
-        <button
-          type="button"
-          onClick={() => onCompose({ at: slot })}
-          // 168 empty slots would swamp Tab order; keyboard users use "New post" or N.
-          tabIndex={-1}
-          aria-label={t("calendar.newPostOn", { when: formatDate(slot, "EEEE d MMMM 'at' HH:mm") })}
-          className={`flex min-h-[20px] flex-1 items-center justify-center gap-1 rounded-[6px] text-[12px] text-faint opacity-0 transition-opacity group-hover:opacity-100 hover:bg-hover hover:text-muted focus-visible:opacity-100 ${filled ? "" : "min-h-[42px]"} ${target.active ? "invisible" : ""}`}
-        >
-          <Plus size={12} aria-hidden />
-          {filled ? "" : formatDate(slot, "HH:mm")}
-        </button>
-      )}
-    </div>
-  );
-}
-
-/** Props that let a card be dragged to another time, when its post can move. */
-function useDraggable(post: Post) {
-  const drag = useDrag();
-  const solo = useMemo(() => groupPosts([post], [])[0], [post]);
-  const movable = canMove(post);
-  return {
-    dragging: drag.dragging?.lead.id === post.id,
-    props: movable
-      ? {
-          draggable: true,
-          onDragStart: (e: DragEvent) => {
-            e.dataTransfer.effectAllowed = "move";
-            e.dataTransfer.setData("text/plain", post.id);
-            drag.start(solo);
-          },
-          onDragEnd: () => drag.end(),
-        }
-      : {},
-  };
-}
-
-function PostCard({ post, replies = [], onOpen, compact, roomy }: { post: Post; replies?: Post[]; onOpen: () => void; compact?: boolean; roomy?: boolean }) {
-  const { channel } = useStore();
-  const drag = useDrag();
-  const draggable = useDraggable(post);
-  const ch = channel(post.channelId);
-  const when = zoned(post.publishAt ?? post.createdAt);
-  const thumb = post.media[0];
-  const thread = replies.length
-    ? t("calendar.cardThread", {
-        count: replies.length,
-        replies: replies.map((r, i) => t("calendar.cardReply", { number: i + 1, state: r.status === "scheduled" ? t("calendar.replyState.waiting") : t(`calendar.replyState.${r.status}`) })).join(", "),
-      })
-    : "";
-  const repeating = (post.seriesId ? t("calendar.cardRepeating") : "") + (post.relayState ? t("calendar.cardRelay") : "");
-  const tags = post.tags?.length ? t("calendar.cardTagged", { tags: post.tags.join(", ") }) : "";
-  const time = formatDate(when, "HH:mm");
-  const head = ch ? t("calendar.cardLabelChannel", { status: statusLabel(post.status), channel: ch.name, time }) : t("calendar.cardLabel", { status: statusLabel(post.status), time });
-  const label = t("calendar.cardText", { label: `${head}${repeating}${tags}${thread}`, text: previewText(post.content) });
-  const menu = (
-    <PostMenu
-      post={post}
-      onOpen={onOpen}
-      onMove={() => drag.moveTo(groupPosts([post], [])[0])}
-      className={`absolute z-10 opacity-0 transition-opacity group-focus-within/card:opacity-100 group-hover/card:opacity-100 ${compact ? "top-0 end-0" : "top-1 end-1"}`}
-    />
-  );
-  const { landed } = useStore();
-  const justLanded = !!landed && landed.ids.includes(post.id) && Date.now() - landed.seq < 4000;
-  const wrap = `group/card relative ${justLanded ? "anim-land" : ""} ${draggable.dragging ? "opacity-40" : ""} ${draggable.props.draggable ? "cursor-grab active:cursor-grabbing" : ""}`;
-
-  if (compact) {
-    return (
-      <div {...draggable.props} className={wrap}>
-        <button
-          type="button"
-          onClick={(e) => {
-            e.stopPropagation();
-            onOpen();
-          }}
-          aria-label={label}
-          className="flex h-6 w-full items-center gap-1.5 rounded-[6px] px-1.5 text-start text-[12px] hover:bg-hover"
-        >
-          <StatusDot status={post.status} />
-          {ch && <PlatformMark provider={ch.provider} size={12} />}
-          <span className="shrink-0 text-muted tabular-nums">{formatDate(when, "HH:mm")}</span>
-          {post.seriesId && <Repeat2 size={11} className="shrink-0 text-muted" aria-hidden />}
-          {post.relayState && <RadioTower size={11} className="shrink-0 text-muted" aria-hidden />}
-          <span dir="auto" className="min-w-0 flex-1 truncate">{previewText(post.content)}</span>
-          <ReplyDots replies={replies} />
-        </button>
-        {menu}
-      </div>
-    );
-  }
-
-  return (
-    <div {...draggable.props} className={wrap}>
-      <button
-        type="button"
-        onClick={onOpen}
-        aria-label={label}
-        className={`flex w-full items-start gap-1.5 rounded-[8px] border bg-surface p-1.5 text-start transition-colors hover:border-line-strong hover:bg-subtle ${post.status === "failed" ? "border-danger-line" : "border-line"} ${post.status === "draft" ? "border-dashed" : ""}`}
-      >
-        <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-1.5">
-            {ch && <PlatformMark provider={ch.provider} size={13} />}
-            <span className="text-[11px] text-muted tabular-nums">{formatDate(when, "HH:mm")}</span>
-            {roomy && ch && <span className="min-w-0 truncate text-[11px] text-muted">{ch.name}</span>}
-            {post.seriesId && <Repeat2 size={11} className="text-muted" aria-hidden />}
-            {post.relayState && <RadioTower size={11} className="text-muted" aria-hidden />}
-            <span className="flex-1" />
-            <TagDots names={post.tags ?? []} />
-            <StatusDot status={post.status} />
-          </div>
-          <p dir="auto" className={`mt-1 text-[12px] leading-[1.35] ${roomy ? "line-clamp-3" : "truncate"}`}>{previewText(post.content)}</p>
-          <ReplyRows replies={replies} />
-        </div>
-        {thumb && <MediaThumb media={thumb} className={`${roomy ? "h-[52px] w-[52px]" : "h-[34px] w-[34px]"} shrink-0 rounded-[4px] object-cover`} />}
-      </button>
-      {menu}
-    </div>
-  );
-}
-
-
-/** One small dot per tag, in the tag's colour. */
-function TagDots({ names }: { names: string[] }) {
-  const { postsVersion } = useStore();
-  const colors = useTagColors(postsVersion);
-  if (!names.length) return null;
-  return (
-    <span className="me-0.5 flex items-center gap-0.5" title={t("calendar.tagsTitle", { tags: names.join(", ") })}>
-      {names.slice(0, 3).map((n) => (
-        <span key={n} className="h-[5px] w-2.5 rounded-[2px]" style={{ background: colors[n] ?? "#a1a1aa" }} aria-hidden />
-      ))}
-    </span>
-  );
-}
-
-let tagColorCache: { version: number; colors: Record<string, string> } | null = null;
-let tagColorLoad: Promise<void> | null = null;
-
-/** Tag name to colour, read once per change of the posts. */
-function useTagColors(version: number): Record<string, string> {
-  const [colors, setColors] = useState<Record<string, string>>(tagColorCache?.colors ?? {});
-  useEffect(() => {
-    if (tagColorCache?.version === version) {
-      setColors(tagColorCache.colors);
-      return;
-    }
-    let live = true;
-    tagColorLoad ??= api
-      .listTags()
-      .then((t) => {
-        tagColorCache = { version, colors: Object.fromEntries(t.map((x) => [x.name, x.color])) };
-      })
-      .catch(() => {})
-      .finally(() => {
-        tagColorLoad = null;
-      });
-    void tagColorLoad.then(() => live && tagColorCache && setColors(tagColorCache.colors));
-    return () => {
-      live = false;
-    };
-  }, [version]);
-  return colors;
-}
-
+// ---------------------------------------------------------------- free time slots
 
 /** Every channel's time slots from `from` to `to`, after `now`, that none of that channel's posts is at, grouped by time. */
 function timeSlotsBetween(channels: Channel[], posts: Post[], from: Date, to: Date, now: Date): FreeSlot[] {

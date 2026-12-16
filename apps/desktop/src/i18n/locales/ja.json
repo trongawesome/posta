@@ -2142,5 +2142,8 @@
   "preview.noDate": "日付未定",
   "preview.replies": {
     "other": "スレッド内の返信 {count}件"
-  }
+  },
+  "calendar.nowAt": "現在 · {time}",
+  "calendar.dayEmpty": "この日にはまだ何もありません。",
+  "calendar.usuallyPosts": "{channel} はいつもこの時間に投稿"
 }
