@@ -35,8 +35,8 @@ export function MonthView({
   const days: Date[] = [];
   for (let d = from; d < to; d = addDays(d, 1)) days.push(d);
   return (
-    <div className={`min-h-0 flex-1 overflow-y-auto px-6 pt-3 pb-8 transition-opacity ${loading ? "opacity-60" : ""}`}>
-      <div className="sticky top-0 z-10 -mx-6 mb-2 grid grid-cols-7 gap-4 bg-surface px-6 py-2">
+    <div className={`min-h-0 flex-1 overflow-y-auto px-6 pb-8 transition-opacity ${loading ? "opacity-60" : ""}`}>
+      <div className="sticky top-0 z-10 -mx-6 mb-2 grid grid-cols-7 gap-4 bg-surface px-6 pt-5 pb-2">
         {days.slice(0, 7).map((d) => (
           <div key={d.toISOString()} className="text-[12px] text-faint">
             {formatDate(d, "EEE")}
