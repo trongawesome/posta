@@ -177,6 +177,13 @@ impl Provider for Seeded {
     fn analytics_unavailable(&self) -> Option<String> {
         self.inner.analytics_unavailable()
     }
+    async fn granted_now(
+        &self,
+        ctx: &ProviderContext,
+        secrets: &Secrets,
+    ) -> Result<Option<Vec<String>>, ProviderError> {
+        self.inner.granted_now(ctx, secrets).await
+    }
     async fn channel_analytics(
         &self,
         ctx: &ProviderContext,
@@ -607,6 +614,55 @@ async fn facebook_without_read_insights_asks_to_reconnect_with_the_choice() {
 }
 
 #[tokio::test]
+async fn facebook_check_again_asks_facebook_for_the_permissions() {
+    let fake = Fake::start().await;
+    let mut secrets = fb_secrets(&FB_GRANTED[..3]);
+    secrets["userAccessToken"] = json!("user-tok");
+    let e = env(fb(&fake), secrets).await;
+    // Still not granted: the answer stands, and Facebook was asked.
+    fake.on(
+        "/me/permissions",
+        200,
+        json!({"data": [{"permission": "pages_show_list", "status": "granted"},
+                        {"permission": "read_insights", "status": "declined"}]}),
+    );
+    let a = e
+        .posta
+        .channel_analytics(&e.channel.id, 30, true)
+        .await
+        .unwrap();
+    assert_eq!(a.status, AnalyticsStatus::NeedsPermission);
+    assert_eq!(fake.requests().len(), 1);
+
+    // Granted since (another sign-in to the same app): statistics are read,
+    // and the new list is kept.
+    let fake = Fake::start().await;
+    let mut secrets = fb_secrets(&FB_GRANTED[..3]);
+    secrets["userAccessToken"] = json!("user-tok");
+    let e = env(fb(&fake), secrets).await;
+    fake.on(
+        "/me/permissions",
+        200,
+        json!({"data": FB_GRANTED.iter().map(|p| json!({"permission": p, "status": "granted"})).collect::<Vec<_>>()}),
+    );
+    fake.on("/insights", 200, json!({"data": []}));
+    let a = e
+        .posta
+        .channel_analytics(&e.channel.id, 7, true)
+        .await
+        .unwrap();
+    assert_eq!(a.status, AnalyticsStatus::Ok, "{:?}", a.reason);
+    // Kept: an ordinary read no longer asks for the permissions.
+    let before = fake.requests().len();
+    assert_eq!(e.channel(30).await.status, AnalyticsStatus::Ok);
+    assert!(
+        !fake.requests()[before..]
+            .iter()
+            .any(|r| r.contains("/me/permissions"))
+    );
+}
+
+#[tokio::test]
 async fn facebook_refusing_the_permission_says_so() {
     let fake = Fake::start().await;
     fake.on(
@@ -963,6 +1019,34 @@ async fn instagram_facebook_empty_rate_limited_and_expired() {
     let e = env(igf(&fake), igf_secrets(IGF_GRANTED)).await;
     assert_eq!(e.channel(7).await.status, AnalyticsStatus::NeedsReconnect);
     assert!(e.needs_reconnect().await);
+}
+
+/// Meta's "Object with ID ... does not exist, cannot be loaded due to
+/// missing permissions" (code 100, subcode 33) names permissions without one
+/// missing: the account (or post) is out of the sign-in's reach.
+#[tokio::test]
+async fn instagram_facebook_unreachable_account_is_not_a_permission() {
+    let gone = json!({"error": {"code": 100, "error_subcode": 33, "type": "GraphMethodException",
+        "message": "Unsupported get request. Object with ID '17841401281463454' does not exist, cannot be loaded due to missing permissions, or does not support this operation. Please read the Graph API documentation at https://developers.facebook.com/docs/graph-api"}});
+    let fake = Fake::start().await;
+    fake.on("/insights", 400, gone.clone());
+    let e = env(igf(&fake), igf_secrets(IGF_GRANTED)).await;
+    let a = e.channel(7).await;
+    assert_eq!(a.status, AnalyticsStatus::NeedsReconnect);
+    assert!(a.permission.is_none());
+    let reason = a.reason.unwrap();
+    assert!(reason.contains("can't reach this account"), "{reason}");
+    assert!(reason.contains("Object with ID"), "{reason}");
+    // A statistics read doesn't mark the channel; posting finds out itself.
+    assert!(!e.needs_reconnect().await);
+
+    let fake = Fake::start().await;
+    let e = env(igf(&fake), igf_secrets(IGF_GRANTED)).await;
+    let post = e.published("media1").await;
+    fake.on("/media1", 400, gone);
+    let p = e.post(&post.id).await;
+    assert_eq!(p.status, AnalyticsStatus::NotAvailable);
+    assert!(p.reason.unwrap().contains("can't find this post"));
 }
 
 // ------------------------------------------------ Instagram Login

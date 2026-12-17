@@ -180,6 +180,7 @@ function ChannelStats({ channel, postId }: { channel: Channel; postId?: string }
             provider={channel.provider}
             channelId={channel.id}
             platform={platform}
+            answer={typeof data.reasonCoded?.params?.answer === "string" ? data.reasonCoded.params.answer : null}
             onRetry={() => void load(true)}
           />
         )}

@@ -74,6 +74,7 @@ export function PostStatistics({ post, channel, platform, onClose }: { post: Pos
               provider={data.provider}
               channelId={data.channelId}
               platform={platform}
+              answer={typeof data.reasonCoded?.params?.answer === "string" ? data.reasonCoded.params.answer : null}
               onRetry={() => void load(true)}
             />
           )}

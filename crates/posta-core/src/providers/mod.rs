@@ -1020,6 +1020,18 @@ pub trait Provider: Send + Sync {
         crate::analytics::lacking_granted(channel, needed)
     }
 
+    /// The permissions the platform grants this channel's sign-in now, asked
+    /// again (for "Check again" after a permission was added elsewhere), as
+    /// the list `analytics_missing` reads; saved under `GRANTED_SCOPES`.
+    /// `None`: this platform can't be asked; the recorded list stands.
+    async fn granted_now(
+        &self,
+        _ctx: &ProviderContext,
+        _secrets: &Secrets,
+    ) -> Result<Option<Vec<String>>, ProviderError> {
+        Ok(None)
+    }
+
     /// The permissions the platform reported as granted at sign-in, from a
     /// channel's (or a fresh sign-in's) secrets; `None` when the provider
     /// does not record them. Default: the `grantedScopes` list. Used to

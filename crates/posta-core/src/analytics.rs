@@ -278,6 +278,9 @@ pub enum AnalyticsError {
     /// Not available for this post or channel (a sentence), for example a
     /// TikTok draft that has no public post yet.
     NotAvailable(String),
+    /// The platform can't find what was asked about with this sign-in (its
+    /// message): a deleted post, or an account the sign-in no longer reaches.
+    Unreachable(String),
     /// Anything else, classified like publishing errors.
     Provider(ProviderError),
 }
@@ -389,6 +392,16 @@ fn full_sentence(m: &str) -> String {
     }
 }
 
+/// What one statistics read is for.
+#[derive(Debug, Clone, Copy)]
+struct Read {
+    /// Asked for again ("Check again", the refresh button): recorded
+    /// permissions are checked with the platform too.
+    refresh: bool,
+    /// A post's statistics, not the channel's.
+    post: bool,
+}
+
 fn day(d: DateTime<Utc>) -> String {
     d.format("%Y-%m-%d").to_string()
 }
@@ -475,6 +488,7 @@ impl Posta {
         &self,
         p: &std::sync::Arc<dyn Provider>,
         channel_id: &str,
+        read: Read,
         f: F,
     ) -> Result<Outcome>
     where
@@ -491,10 +505,34 @@ impl Posta {
                 ),
             ));
         };
-        let missing = {
-            let needed = p.analytics().map(|s| s.permissions).unwrap_or_default();
-            p.analytics_missing(&secrets, &needed)
-        };
+        let needed = p.analytics().map(|s| s.permissions).unwrap_or_default();
+        let mut missing = p.analytics_missing(&secrets, &needed);
+        // "Check again": the list recorded at sign-in may be out of date (the
+        // permission granted since, in another sign-in to the same app), so
+        // the platform is asked again where it can be.
+        if !missing.is_empty() && read.refresh {
+            let ctx = self.provider_ctx(p.as_ref());
+            match p.granted_now(&ctx, &secrets).await {
+                Ok(Some(granted)) => {
+                    let mut updated = secrets.clone();
+                    updated.insert(
+                        GRANTED_SCOPES.into(),
+                        Value::Array(granted.into_iter().map(Value::String).collect()),
+                    );
+                    missing = p.analytics_missing(&updated, &needed);
+                    if updated != secrets {
+                        self.inner.secrets.set(channel_id, &updated)?;
+                        self.changed();
+                    }
+                }
+                Ok(None) => {}
+                Err(e) => {
+                    tracing::warn!(
+                        "channel {channel_id}: could not ask for its permissions again: {e}"
+                    );
+                }
+            }
+        }
         if !missing.is_empty() {
             return Ok(Outcome::Status(
                 AnalyticsStatus::NeedsPermission,
@@ -503,7 +541,7 @@ impl Posta {
         }
         let mut secrets = match self.fresh_secrets(p, channel_id, secrets).await {
             Ok(s) => s,
-            Err(e) => return self.analytics_failure(p.as_ref(), channel_id, e.into()),
+            Err(e) => return self.analytics_failure(p.as_ref(), channel_id, read, e.into()),
         };
         let mut refreshed = false;
         loop {
@@ -514,10 +552,12 @@ impl Posta {
                     refreshed = true;
                     secrets = match self.refreshed_secrets(p, channel_id, &secrets).await {
                         Ok(s) => s,
-                        Err(e) => return self.analytics_failure(p.as_ref(), channel_id, e.into()),
+                        Err(e) => {
+                            return self.analytics_failure(p.as_ref(), channel_id, read, e.into());
+                        }
                     };
                 }
-                Err(e) => return self.analytics_failure(p.as_ref(), channel_id, e),
+                Err(e) => return self.analytics_failure(p.as_ref(), channel_id, read, e),
             }
         }
     }
@@ -526,6 +566,7 @@ impl Posta {
         &self,
         p: &dyn Provider,
         channel_id: &str,
+        read: Read,
         e: AnalyticsError,
     ) -> Result<Outcome> {
         let name = p.info().name;
@@ -537,6 +578,26 @@ impl Posta {
             AnalyticsError::TryLater(m) => {
                 Outcome::Status(AnalyticsStatus::TryLater, full_sentence(&m))
             }
+            // A post: deleted or hidden on the platform. The channel: its
+            // account is out of this sign-in's reach (unlinked from the Page,
+            // access removed); a new sign-in is the way back, but posting is
+            // left to find out for itself (the channel is not marked).
+            AnalyticsError::Unreachable(m) if read.post => Outcome::Status(
+                AnalyticsStatus::NotAvailable,
+                crate::messages::Msg::StatsPostGone {
+                    platform: name.clone(),
+                    answer: m,
+                }
+                .to_string(),
+            ),
+            AnalyticsError::Unreachable(m) => Outcome::Status(
+                AnalyticsStatus::NeedsReconnect,
+                crate::messages::Msg::StatsAccountUnreachable {
+                    platform: name.clone(),
+                    answer: m,
+                }
+                .to_string(),
+            ),
             AnalyticsError::NotAvailable(m) => {
                 Outcome::Status(AnalyticsStatus::NotAvailable, full_sentence(&m))
             }
@@ -631,10 +692,18 @@ impl Posta {
             return Ok(out);
         }
         let current = self
-            .run_analytics(&p, &ch.id, |ctx, s| {
-                let p = p.clone();
-                async move { p.channel_analytics(&ctx, &s, days, 0).await }
-            })
+            .run_analytics(
+                &p,
+                &ch.id,
+                Read {
+                    refresh,
+                    post: false,
+                },
+                |ctx, s| {
+                    let p = p.clone();
+                    async move { p.channel_analytics(&ctx, &s, days, 0).await }
+                },
+            )
             .await?;
         let metrics = match current {
             Outcome::Metrics(m) => m,
@@ -652,10 +721,18 @@ impl Posta {
         // its failure leaves the comparison out.
         let previous = if support.previous_period && !metrics.is_empty() {
             match self
-                .run_analytics(&p, &ch.id, |ctx, s| {
-                    let p = p.clone();
-                    async move { p.channel_analytics(&ctx, &s, days, days).await }
-                })
+                .run_analytics(
+                    &p,
+                    &ch.id,
+                    Read {
+                        refresh: false,
+                        post: false,
+                    },
+                    |ctx, s| {
+                        let p = p.clone();
+                        async move { p.channel_analytics(&ctx, &s, days, days).await }
+                    },
+                )
                 .await
             {
                 Ok(Outcome::Metrics(m)) => m,
@@ -746,11 +823,19 @@ impl Posta {
             return Ok(out);
         }
         let outcome = self
-            .run_analytics(&p, &ch.id, |ctx, s| {
-                let p = p.clone();
-                let release = release.clone();
-                async move { p.post_analytics(&ctx, &s, &release).await }
-            })
+            .run_analytics(
+                &p,
+                &ch.id,
+                Read {
+                    refresh,
+                    post: true,
+                },
+                |ctx, s| {
+                    let p = p.clone();
+                    let release = release.clone();
+                    async move { p.post_analytics(&ctx, &s, &release).await }
+                },
+            )
             .await?;
         match outcome {
             Outcome::Metrics(m) => {

@@ -965,14 +965,13 @@ pub(crate) async fn pages(
             None => break,
         }
     }
-    // Seen live (2026-12-10): with Facebook Login for Business,
-    // `/me/accounts` can come back empty although the sign-in covers a Page.
-    // The token's own description (`debug_token` `granular_scopes`) still
-    // names the Pages it covers, and each can be read by id. Any failure
-    // here leaves the list as Facebook gave it.
-    if !out.is_empty() {
-        return Ok(out);
-    }
+    // Seen live: `/me/accounts` can leave out Pages the sign-in covers. With
+    // Facebook Login for Business it came back empty (2026-12-10); with six
+    // Pages ticked in the dialog it listed three, leaving out the ones held
+    // through a business portfolio (2026-12-17). The token's own description
+    // (`debug_token` `granular_scopes`) names every Page it covers, and each
+    // can be read by id, so the missing ones are added. Any failure here
+    // leaves the list as Facebook gave it.
     let debug = graph_get(
         http,
         classify,
@@ -1648,6 +1647,19 @@ impl Provider for Facebook {
 
     /// Postiz `refreshToken` returns empty tokens: Facebook sign-ins can't be
     /// renewed without the person, so the channel needs a reconnect.
+    /// `/me/permissions` with the person's token kept at sign-in (a Page
+    /// token can't list them).
+    async fn granted_now(
+        &self,
+        _ctx: &ProviderContext,
+        secrets: &Secrets,
+    ) -> Result<Option<Vec<String>>, ProviderError> {
+        let Some(token) = secrets.get("userAccessToken").and_then(Value::as_str) else {
+            return Ok(None);
+        };
+        Ok(Some(granted_permissions(&self.http, &self.hosts, token).await?))
+    }
+
     async fn refresh_with(
         &self,
         _ctx: &ProviderContext,

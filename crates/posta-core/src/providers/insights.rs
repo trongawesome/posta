@@ -24,6 +24,9 @@ use crate::analytics::{
 pub(crate) enum Kind {
     Permission,
     RateLimit,
+    /// The sign-in can't reach the object asked about (it was deleted, or
+    /// the account is no longer reachable with this sign-in).
+    Unreachable,
 }
 
 /// Looks at an error body (and status) for the statistics-specific classes.
@@ -37,6 +40,11 @@ pub(crate) type Pre = fn(&str, u16) -> Option<Kind>;
 /// - Permissions: codes 10 and 200-299 ("Permission denied" range in Meta's
 ///   error reference), or a message about a permission, except token errors
 ///   (code 190), which the provider classifier turns into a reconnect.
+/// - Unreachable: code 100 subcode 33, "Unsupported get request. Object with
+///   ID ... does not exist, cannot be loaded due to missing permissions, or
+///   does not support this operation". Meta's catch-all for an object this
+///   sign-in can't see (deleted, unlinked from the Page, access removed); it
+///   names permissions without one missing, so it is not `Permission`.
 pub(crate) fn meta_pre(body: &str, status: u16) -> Option<Kind> {
     let v: Value = serde_json::from_str(body).unwrap_or(Value::Null);
     let code = v["error"]["code"].as_i64().unwrap_or(-1);
@@ -50,6 +58,10 @@ pub(crate) fn meta_pre(body: &str, status: u16) -> Option<Kind> {
         .as_str()
         .unwrap_or_default()
         .to_lowercase();
+    let subcode = v["error"]["error_subcode"].as_i64().unwrap_or(-1);
+    if code == 100 && (subcode == 33 || message.contains("does not exist, cannot be loaded")) {
+        return Some(Kind::Unreachable);
+    }
     if code == 10 || (200..300).contains(&code) || message.contains("permission") {
         return Some(Kind::Permission);
     }
@@ -87,6 +99,9 @@ pub(crate) fn error_of(
         }
         Some(Kind::Permission) => {
             return AnalyticsError::MissingPermission(platform_message(body));
+        }
+        Some(Kind::Unreachable) => {
+            return AnalyticsError::Unreachable(platform_message(body));
         }
         None => {}
     }
@@ -700,5 +715,20 @@ mod tests {
             None
         );
         assert_eq!(meta_pre("{}", 429), Some(Kind::RateLimit));
+        // Meta's catch-all names permissions, but none is missing.
+        assert_eq!(
+            meta_pre(
+                r#"{"error":{"code":100,"error_subcode":33,"message":"Unsupported get request. Object with ID '17841401281463454' does not exist, cannot be loaded due to missing permissions, or does not support this operation."}}"#,
+                400
+            ),
+            Some(Kind::Unreachable)
+        );
+        assert_eq!(
+            meta_pre(
+                r#"{"error":{"code":100,"message":"(#100) This endpoint requires the 'read_insights' permission"}}"#,
+                400
+            ),
+            Some(Kind::Permission)
+        );
     }
 }

@@ -502,8 +502,8 @@ async fn sign_in_exchanges_for_a_long_lived_token_and_stores_the_page_token() {
         ])
     );
     assert_eq!(q(&pages[1])["after"], "cursor2");
-    // A non-empty list: no debug_token request.
-    assert!(fb.requests("GET", "/v27.0/debug_token").await.is_empty());
+    // The token's description is read too (it names no other Page here).
+    assert_eq!(fb.requests("GET", "/v27.0/debug_token").await.len(), 1);
 }
 
 #[tokio::test]
@@ -523,7 +523,7 @@ async fn chosen_page_becomes_a_channel_with_its_page_token() {
     assert_eq!(s["app"]["client_secret"], json!("app-secret"));
     // select_account looked the Page up again (Postiz 543-545).
     assert_eq!(fb.requests("GET", "/v27.0/me/accounts").await.len(), 4);
-    assert!(fb.requests("GET", "/v27.0/debug_token").await.is_empty());
+    assert_eq!(fb.requests("GET", "/v27.0/debug_token").await.len(), 2);
 }
 
 #[tokio::test]
@@ -849,6 +849,66 @@ async fn empty_page_list_falls_back_to_the_pages_the_sign_in_covers() {
         .remove(0);
     assert_eq!(ch.name, "Lindqvist Studio");
     assert_eq!(fb.secrets(&ch.id)["accessToken"], json!(PAGE_TOKEN));
+}
+
+/// Seen live: Pages held through a business portfolio were ticked in the
+/// dialog but left out of `/me/accounts`; the token still covers them.
+#[tokio::test]
+async fn pages_left_out_of_the_page_list_are_added_from_the_sign_in() {
+    let fb = Fb::new().await;
+    fb.mount_sign_in(&[
+        "pages_show_list",
+        "pages_manage_posts",
+        "pages_read_engagement",
+    ])
+    .await;
+    // The sign-in's Page list names p1 and p2; the token covers p9 too.
+    mount_debug_token(
+        &fb,
+        json!([
+            {"scope": "pages_show_list", "target_ids": ["p1", "p9"]},
+            {"scope": "public_profile"},
+        ]),
+    )
+    .await;
+    Mock::given(method("GET"))
+        .and(path("/v27.0/p9"))
+        .and(query_param("fields", PAGE_FIELDS))
+        .respond_with(ok(json!({"id": "p9", "name": "Portfolio Page",
+            "access_token": "page-9-token"})))
+        .mount(&fb.graph)
+        .await;
+    let sid = match fb.sign_in().await.0.unwrap() {
+        ConnectOutcome::ChooseAccount {
+            session_id,
+            accounts,
+            ..
+        } => {
+            assert_eq!(
+                accounts
+                    .iter()
+                    .map(|a| (a.id.as_str(), a.name.as_str()))
+                    .collect::<Vec<_>>(),
+                [
+                    ("p1", "Lindqvist Studio"),
+                    ("p2", "Not Granted"),
+                    ("p9", "Portfolio Page")
+                ]
+            );
+            session_id
+        }
+        other => panic!("{other:?}"),
+    };
+    // p1 was listed already: only p9 is read by id.
+    assert!(fb.requests("GET", "/v27.0/p1").await.is_empty());
+    let ch = fb
+        .posta
+        .choose_accounts(&sid, vec!["p9".into()])
+        .await
+        .unwrap()
+        .remove(0);
+    assert_eq!(ch.name, "Portfolio Page");
+    assert_eq!(fb.secrets(&ch.id)["accessToken"], json!("page-9-token"));
 }
 
 #[tokio::test]

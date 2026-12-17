@@ -619,8 +619,8 @@ async fn sign_in_lists_the_linked_instagram_accounts_and_keeps_both_tokens() {
     );
 
     let log = e.fake.log();
-    // A non-empty Page list: no debug_token request.
-    assert_eq!(log.len(), 6, "{log:#?}");
+    // The Page list is checked against the token's description too.
+    assert_eq!(log.len(), 7, "{log:#?}");
     // 1-2. Code, then long-lived token (instagram.ts:521-543).
     assert_eq!(log[0].path, "/v27.0/oauth/access_token");
     let mut keys: Vec<&str> = log[0].query.keys().map(String::as_str).collect();
@@ -654,7 +654,8 @@ async fn sign_in_lists_the_linked_instagram_accounts_and_keeps_both_tokens() {
         &[("fields", "id,name,picture")],
         Value::Null,
     );
-    // 5. Pages (instagram.ts:597-599); 6. the linked account (642-646).
+    // 5. Pages (instagram.ts:597-599); 6. the Pages the sign-in covers;
+    // 7. the linked account (642-646).
     assert_graph(
         &log[4],
         "GET",
@@ -669,8 +670,9 @@ async fn sign_in_lists_the_linked_instagram_accounts_and_keeps_both_tokens() {
         ],
         Value::Null,
     );
+    assert_eq!(log[5].path, "/v27.0/debug_token");
     assert_graph(
-        &log[5],
+        &log[6],
         "GET",
         &format!("/v27.0/{IG}"),
         USER,
@@ -688,13 +690,14 @@ async fn sign_in_lists_the_linked_instagram_accounts_and_keeps_both_tokens() {
     assert_eq!(ch.provider, "instagram-facebook");
     assert_eq!(ch.name, "Maya Makes");
     assert_eq!(ch.username.as_deref(), Some("maya.makes"));
-    // fetchPageInformation (instagram.ts:661-691): Pages again, the Page
-    // token, the account.
+    // fetchPageInformation (instagram.ts:661-691): Pages again (and the
+    // Pages the sign-in covers), the Page token, the account.
     let log = e.fake.log();
-    assert_eq!(log.len(), 3, "{log:#?}");
+    assert_eq!(log.len(), 4, "{log:#?}");
     assert_eq!(log[0].path, "/v27.0/me/accounts");
+    assert_eq!(log[1].path, "/v27.0/debug_token");
     assert_graph(
-        &log[1],
+        &log[2],
         "GET",
         "/v27.0/p1",
         USER,
@@ -702,7 +705,7 @@ async fn sign_in_lists_the_linked_instagram_accounts_and_keeps_both_tokens() {
         Value::Null,
     );
     assert_graph(
-        &log[2],
+        &log[3],
         "GET",
         &format!("/v27.0/{IG}"),
         USER,

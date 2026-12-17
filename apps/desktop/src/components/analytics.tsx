@@ -231,10 +231,13 @@ export function StatusPanel({
   provider,
   channelId,
   platform,
+  answer,
   onRetry,
 }: {
   status: Exclude<AnalyticsStatus, "ok">;
   reason: string | null;
+  /** The platform's own words, when it answered (`reasonCoded.params.answer`). */
+  answer?: string | null;
   permission: PermissionHint | null;
   provider: string;
   channelId: string;
@@ -293,6 +296,7 @@ export function StatusPanel({
         </ol>
       )}
       {permission && <p className="mt-3 text-[12px] text-muted">{t("analytics.permissionNotOffered", { platform, permission: permission.permissions.join(t("analytics.permissionAnd")) })}</p>}
+      {permission && answer && <p className="mt-3 text-[12px] text-muted">{t("analytics.platformSaid", { platform, answer })}</p>}
       <div className="mt-5 flex gap-2">
         <Button variant="primary" onClick={reconnect}>
           {t("analytics.reconnectChannel")}
