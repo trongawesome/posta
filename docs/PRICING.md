@@ -50,7 +50,19 @@ AI is never part of it. The heavy work (editing, media, the database) stays on t
 | Apple Developer Program (signing and notarising the Mac app) | $99/year (not re-checked) |
 | Azure Artifact Signing (signing the Windows app) | $9.99/month, 5,000 signatures |
 
-### Per paid user, per month
+### The other platforms' APIs: free, but limited
+
+Only X charges per post. The others charge nothing; the cost is time (reviews) and limits.
+
+| Platform | API price | Gate | Limits that matter for a shared app |
+|---|---|---|---|
+| TikTok | Free | Audit of the app; until then posts are private only and about 5 users a day | About 15 posts a day per creator, shared across every app using Direct Post (TikTok says it varies); 6 post starts a minute per user |
+| Meta (Instagram, Facebook, Threads) | Free | App review per permission, and business verification (needs a registered business) | Instagram: 50 API posts per account per rolling 24 hours (one Meta page says 100), 400 containers a day; per-app call limits scale with the number of users |
+| LinkedIn | Free | Personal posting is open; company pages need LinkedIn's approval of the app | Daily call limits per member and per app |
+| Bluesky, Mastodon | Free | None | Server rate limits |
+
+For Posta these limits are per account, so a solo user never meets them. The real costs are one-off: the time to pass each review, and a registered company for Meta's business verification.
+
 
 Assumed "typical solo user": 5 channels, 60 scheduled posts a month (300 platform sends), 3 GB of media passing through, 2 GB of synced data, 30 of the posts going to X (10 with a link).
 
@@ -113,4 +125,4 @@ Price risks:
 
 ## Sources
 
-Postiz: [Socialync](https://www.socialync.io/compare/postiz.md), [Toolradar](https://toolradar.com/tools/postiz/pricing). Buffer: [official](https://buffer.com/pricing.md), [SocialPilot](https://www.socialpilot.co/insights/buffer-pricing). TryPost: [aisotools](https://aisotools.com/pricing/trypost). Mixpost: [Blotato](https://www.blotato.com/blog/mixpost-vs-postiz), [unsubbed](https://unsubbed.pages.dev/tools/mixpost/). Later and Hootsuite: [timetopost](https://timetopost.co/compare/later-vs-hootsuite/), [SocialPilot](https://www.socialpilot.co/insights/hootsuite-pricing). Sprout: [NapoleonCat](https://napoleoncat.com/blog/sprout-social-pricing/). Metricool: [Buffer's comparison](https://buffer.com/resources/buffer-vs-metricool/). Publer: [Capterra](https://www.capterra.com/p/143492/Buffer/pricing/). Cloudflare: [Durable Objects](https://developers.cloudflare.com/durable-objects/platform/pricing), [R2](https://developers.cloudflare.com/r2/pricing/index.md), [Workers](https://developers.cloudflare.com/workers/platform/pricing/). X: [official pricing](https://docs.x.com/x-api/getting-started/pricing). Paddle: [checkoutpage](https://checkoutpage.com/blog/paddle-pricing). Lemon Squeezy: [beancount](https://beancount.io/blog/2026/11/22/paddle-vs-lemon-squeezy-vs-gumroad-merchant-of-record-guide). Azure signing: [Microsoft](https://azure.microsoft.com/en-us/pricing/details/trusted-signing/).
+Postiz: [Socialync](https://www.socialync.io/compare/postiz.md), [Toolradar](https://toolradar.com/tools/postiz/pricing). Buffer: [official](https://buffer.com/pricing.md), [SocialPilot](https://www.socialpilot.co/insights/buffer-pricing). TryPost: [aisotools](https://aisotools.com/pricing/trypost). Mixpost: [Blotato](https://www.blotato.com/blog/mixpost-vs-postiz), [unsubbed](https://unsubbed.pages.dev/tools/mixpost/). Later and Hootsuite: [timetopost](https://timetopost.co/compare/later-vs-hootsuite/), [SocialPilot](https://www.socialpilot.co/insights/hootsuite-pricing). Sprout: [NapoleonCat](https://napoleoncat.com/blog/sprout-social-pricing/). Metricool: [Buffer's comparison](https://buffer.com/resources/buffer-vs-metricool/). Publer: [Capterra](https://www.capterra.com/p/143492/Buffer/pricing/). Cloudflare: [Durable Objects](https://developers.cloudflare.com/durable-objects/platform/pricing), [R2](https://developers.cloudflare.com/r2/pricing/index.md), [Workers](https://developers.cloudflare.com/workers/platform/pricing/). X: [official pricing](https://docs.x.com/x-api/getting-started/pricing). Paddle: [checkoutpage](https://checkoutpage.com/blog/paddle-pricing). Lemon Squeezy: [beancount](https://beancount.io/blog/2026/11/22/paddle-vs-lemon-squeezy-vs-gumroad-merchant-of-record-guide). TikTok: [content sharing guidelines](https://developers.tiktok.com/doc/content-sharing-guidelines), [Socialync guide](https://www.socialync.io/blog/tiktok-content-posting-api-guide-2026). Instagram: [publishing limit](https://developers.facebook.com/docs/instagram-platform/instagram-graph-api/reference/ig-user/content_publishing_limit), [content publishing](https://developers.facebook.com/docs/instagram-platform/content-publishing/). Azure signing: [Microsoft](https://azure.microsoft.com/en-us/pricing/details/trusted-signing/).
