@@ -446,8 +446,8 @@
         "fix": "The address in Valid OAuth redirect URIs differs from Posta's. Copy {{redirect_uri}} from Posta again and paste it exactly."
       },
       {
-        "problem": "Your Page is not in the list during sign-in",
-        "fix": "Sign in again and select the Page on Facebook's screen. You need permission to create content on that Page."
+        "problem": "Your Page is not in the list during sign-in, or fewer Pages than you ticked",
+        "fix": "Facebook remembers which Pages you chose for your app last time and reuses that choice. Sign in again, click **Edit settings** (or **Edit previous settings**) on Facebook's first screen and tick the Page. If Facebook skips the Pages step, change it on Facebook instead: **Settings & privacy**, then **Settings**, then **Business integrations**, your app, **View and edit**. Posta lists every Page the sign-in covers, including Pages held through a business portfolio, which Facebook's own Page list can leave out. You need permission to create content on the Page."
       },
       {
         "problem": "Facebook shows \"Invalid Scopes\" followed by a permission name when you sign in",
@@ -475,7 +475,7 @@
       },
       {
         "problem": "Analytics says statistics need one more permission",
-        "fix": "The channel was connected without \"Also read statistics (Analytics)\". Add `read_insights` to your app, then reconnect the channel in Posta with that choice turned on."
+        "fix": "The channel was connected without \"Also read statistics (Analytics)\", so Facebook never granted `read_insights` (without it Facebook answers with empty statistics, so Posta checks first). Adding the permission to your app does not change a channel that is already connected. Add `read_insights` to your app, click **Reconnect channel** on the Analytics screen (the choice is turned on for you), approve every permission, then click **Check again**. **Check again** asks Facebook for the channel's permissions again."
       }
     ]
   },
@@ -844,7 +844,15 @@
       },
       {
         "problem": "Analytics says statistics need one more permission",
-        "fix": "The channel was connected without \"Also read statistics (Analytics)\". Add `instagram_manage_insights` to your app, then reconnect the channel in Posta with that choice turned on."
+        "fix": "The channel was connected without \"Also read statistics (Analytics)\". Adding the permission to your app does not change a channel that is already connected. Add `instagram_manage_insights` to your app, click **Reconnect channel** on the Analytics screen (the choice is turned on for you), approve every permission, then click **Check again**."
+      },
+      {
+        "problem": "Analytics says Instagram can't reach this account",
+        "fix": "Meta answered \"Object with ID ... does not exist, cannot be loaded due to missing permissions, or does not support this operation\". Despite the words, no permission is missing: the sign-in no longer reaches the account. Meta sometimes answers this for a while and then works again, so click **Check again** first. If it stays, check that the Instagram account is still linked to its Page and that the Page and the account are still ticked for your app (**Business integrations**, as above), then reconnect."
+      },
+      {
+        "problem": "Analytics shows a small Follower Count",
+        "fix": "It is the number of new followers each day, as Instagram reports it, not your total."
       }
     ]
   },
@@ -985,7 +993,11 @@
       },
       {
         "problem": "Analytics says statistics need one more permission",
-        "fix": "Add instagram_manage_insights to your configuration (Edit permissions), then reconnect the channel."
+        "fix": "Your configuration does not ask for `instagram_manage_insights`. Adding it to the app's **Permissions** list is not enough: with Unified login, Meta asks only for what the configuration lists. In Meta's dashboard, open **Facebook Login for Business**, then **Configurations**, click **Edit** on the configuration whose ID you gave Posta, tick `instagram_manage_insights` on the permissions step and save (the ID stays the same). Then click **Reconnect channel** for each Instagram channel signed in with it: a sign-in keeps the permissions it was given."
+      },
+      {
+        "problem": "Analytics shows a small Follower Count",
+        "fix": "It is the number of new followers each day, as Instagram reports it, not your total."
       },
       {
         "problem": "Posta cannot post an image",

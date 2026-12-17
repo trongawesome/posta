@@ -114,7 +114,9 @@ These are the same values as for Facebook Pages. Do not use an Instagram App ID:
 | Posta cannot post an image | Check your storage bucket in Posta. The image must be reachable at a public address. |
 | Posta asks you to reconnect after about two months | Facebook sign-ins last about 60 days. Reconnect the channel from Posta's Channels screen. |
 | "access_denied" | You cancelled the Facebook screen. Start again and approve. |
-| Analytics says statistics need one more permission | The channel was connected without "Also read statistics (Analytics)". Add `instagram_manage_insights` to your app, then reconnect the channel in Posta with that choice turned on. |
+| Analytics says statistics need one more permission | The channel was connected without "Also read statistics (Analytics)". Adding the permission to your app does not change a channel that is already connected. Add `instagram_manage_insights` to your app, click **Reconnect channel** on the Analytics screen (the choice is turned on for you), approve every permission, then click **Check again**. |
+| Analytics says Instagram can't reach this account | Meta answered "Object with ID ... does not exist, cannot be loaded due to missing permissions, or does not support this operation". Despite the words, no permission is missing: the sign-in no longer reaches the account. Meta sometimes answers this for a while and then works again, so click **Check again** first. If it stays, check that the Instagram account is still linked to its Page and that the Page and the account are still ticked for your app (**Business integrations**, as above), then reconnect. |
+| Analytics shows a small Follower Count | It is the number of new followers each day, as Instagram reports it, not your total. |
 
 ## Sources
 

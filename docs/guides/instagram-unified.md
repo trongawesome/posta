@@ -75,7 +75,8 @@ The permissions come from your configuration, so this method has no "Comments" o
 | "Meta shared no Instagram account with Posta" | Sign in again and pick your Instagram account. It must be Business or Creator, in the portfolio you approve. |
 | "The sign-in didn't grant ..." | Add that permission to your configuration (Edit permissions), then sign in again. |
 | Posta asks you to reconnect | The sign-in ended, or the app was removed from your business portfolio. Reconnect from Channels. |
-| Analytics needs one more permission | Add `instagram_manage_insights` to the configuration, then reconnect. |
+| Analytics says statistics need one more permission | Your configuration does not ask for `instagram_manage_insights`. Adding it to the app's **Permissions** list is not enough: with Unified login, Meta asks only for what the configuration lists. In Meta's dashboard, open **Facebook Login for Business**, then **Configurations**, click **Edit** on the configuration whose ID you gave Posta, tick `instagram_manage_insights` on the permissions step and save (the ID stays the same). Then click **Reconnect channel** for each Instagram channel signed in with it: a sign-in keeps the permissions it was given. |
+| Analytics shows a small Follower Count | It is the number of new followers each day, as Instagram reports it, not your total. |
 | Posta can't post an image | Check the storage bucket; images must be JPEG at a public address. |
 
 ## How it works (for the curious)
