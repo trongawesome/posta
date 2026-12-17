@@ -12,6 +12,7 @@ Status of this page (2026-12-11): the free column describes what is built. The p
 | Live with what platforms allow an unreviewed app to do | Use Posta's reviewed apps, with full features |
 | Set up their own storage bucket for some media | Nothing to set up |
 | Keep the computer awake, or set up their own Cloudflare relay | Posts go out from Posta's servers |
+| Set up their own relay to use the workspace on several computers | Sync works after signing in |
 | Work alone | Share with a team or a client |
 
 ## 1. Connecting a channel
@@ -88,11 +89,21 @@ These cannot be done by an app on one computer. They are not built, and there is
 
 A comment inbox is deliberately not planned.
 
-## What the paid service is made of
+## 6. One workspace on several computers
+
+Decided by the owner (2026-12-17): sync through the person's own relay is free and open source; sync on Posta's servers is the paid version. Design: `superpowers/specs/2026-12-17-multi-device-sync-design.md` (not built).
+
+| | Free (planned) | Paid |
+|---|---|---|
+| Same workspace on work, home and travel computers | Through the person's own relay: a Cloudflare account, the relay and its R2 bucket, then one pairing code per computer. Everything is encrypted with a key Cloudflare never sees | Hosted sync (*proposal*): the same protocol on Posta's servers, end-to-end encrypted, nothing to set up |
+
+Why free: it follows the rule of this page (free = your own setup, paid = Posta does it), Posta's code stays open under the AGPL, and a browser-based competitor works on every computer at no extra cost.
+
 
 1. **Connect with Posta**: sign-in through Posta's reviewed apps.
 2. **Media relay**: short-lived public links, on a domain verified with TikTok.
 3. **Cloud send**: scheduled posts published from Posta's servers.
+4. **Hosted sync** (*proposal*): the multi-device sync protocol on Posta's servers, end-to-end encrypted.
 
 The items in section 5 (teams, client links, auto-replies) are possible additions, not decided. AI is not part of the paid service.
 
