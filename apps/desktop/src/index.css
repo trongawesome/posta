@@ -138,10 +138,12 @@
    * page     inset of headers and content, left/right and top/bottom
    * gutter   gap between columns, and between blocks side by side
    * section  gap between stacked sections of a page
+   * frame    gap between the sheet and the window's edge, as Dia's 5pt
    */
   --spacing-page: 24px;
   --spacing-gutter: 24px;
   --spacing-section: 32px;
+  --spacing-frame: 5px;
   --container-page: 1104px;
 }
 

@@ -19,7 +19,7 @@ export const IS_MAC = typeof navigator !== "undefined" && /Mac/.test(navigator.u
 // ---------------------------------------------------------------- title bar
 
 export function TitleBar({ title, onNewPost }: { title: string; onNewPost?: () => void }) {
-  if (!IS_MAC) return <div className="h-2 shrink-0" />;
+  if (!IS_MAC) return <div className="h-frame shrink-0" />;
   return (
     <div data-tauri-drag-region className="flex h-12 shrink-0 items-center gap-1 ps-[84px] pe-3 select-none">
       {onNewPost && (

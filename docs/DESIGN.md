@@ -19,7 +19,7 @@ so light and dark both follow from that file.
   (`src/lib/tint.ts`, `components/WindowColour.tsx`). It sets `window`,
   `window-bg` and the accent family; the sheet stays white. Pick it in
   Settings → Appearance or from the swatch at the right of the title bar.
-- **Sheet**: the page on white, radius 12, hairline edge, inset 8px from the
+- **Sheet**: the page on white, radius 12, hairline edge, inset 5px (`frame`) from the
   window. Panes inside it are split by 1px `line` borders; every pane header
   is 48px (title 14px medium, actions on the right as 28px icon buttons).
 - The calendar's sheet starts with the **channel pane** (232px).
