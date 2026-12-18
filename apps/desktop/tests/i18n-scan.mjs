@@ -86,6 +86,8 @@ export const ALLOW = new Set([
 /** Attributes whose value is never shown as text. */
 const SKIP_ATTRS = new Set([
   "className",
+  // CSS values ("bottom right"), never read as text.
+  "style",
   "key",
   "aria-labelledby",
   "aria-describedby",
