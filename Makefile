@@ -8,7 +8,7 @@ DESKTOP := apps/desktop
 
 .DEFAULT_GOAL := help
 
-.PHONY: help setup dev test test-rust test-frontend lint fmt fmt-check clippy typecheck build package clean
+.PHONY: help setup dev dev-app test test-rust test-frontend lint fmt fmt-check clippy typecheck build package clean
 
 help: ## List the available commands
 	@grep -E '^[a-zA-Z_-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "}; {printf "  %-14s %s\n", $$1, $$2}'
@@ -26,6 +26,12 @@ $(DESKTOP)/node_modules:
 
 dev: $(DESKTOP)/node_modules ## Run the desktop app with live reload
 	cd $(DESKTOP) && pnpm tauri dev
+
+dev-app: $(DESKTOP)/node_modules ## Build a debug Posta.app, signed with .dev-signing-identity if present, and open it
+	cd $(DESKTOP) && id="$$(head -n 1 ../../.dev-signing-identity 2>/dev/null)"; \
+	  if [ -n "$$id" ]; then export APPLE_SIGNING_IDENTITY="$$id"; fi; \
+	  pnpm tauri build --debug --bundles app
+	open target/debug/bundle/macos/Posta.app
 
 test: test-rust test-frontend ## Run all tests and the frontend type-check
 

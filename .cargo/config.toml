@@ -1,0 +1,7 @@
+# Signs Posta's programs before `cargo run` / `pnpm tauri dev` starts them, when
+# a development certificate is set (see scripts/dev-run.sh). No effect without one.
+[target.aarch64-apple-darwin]
+runner = "scripts/dev-run.sh"
+
+[target.x86_64-apple-darwin]
+runner = "scripts/dev-run.sh"

@@ -12,3 +12,6 @@ dist
 
 # The Apple Intelligence helper, built by apps/desktop/src-tauri/build.rs
 apps/desktop/src-tauri/binaries/
+
+# The developer's own code-signing certificate (scripts/dev-run.sh)
+/.dev-signing-identity
