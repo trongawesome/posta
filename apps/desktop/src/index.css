@@ -208,9 +208,16 @@
 }
 
 /*
- * Platform previews keep each platform's own (light) look on a dark page:
- * the light tokens again, inside the preview only.
+ * Platform previews keep each platform's own look: white, whatever the
+ * window colour, and the light tokens again on a dark page.
  */
+.light-scope {
+  --color-surface: #ffffff;
+  --color-side: #f7f7f7;
+  --color-subtle: #fafafa;
+  --color-muted: #5f5f5f;
+  --color-faint: #757575;
+}
 .dark .light-scope {
   color-scheme: light;
   color: #1b1b1b;

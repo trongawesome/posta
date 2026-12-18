@@ -17,7 +17,7 @@ so light and dark both follow from that file.
 - **Window colour**: the window (title bar and rail) can take one of Dia's
   eight theme presets, at an intensity from 0 to 10 set with a dial
   (`src/lib/tint.ts`, `components/WindowColour.tsx`). It sets `window`,
-  `window-bg` and the accent family; the sheet stays white. Pick it in
+  `window-bg`, the accent family, and the sheet: the window shows through it as through Dia's content layer (white at 80%, dark at 60%), mixed to a solid colour so fields and cards on it match. Pick it in
   Settings → Appearance or from the swatch at the right of the title bar.
 - **Sheet**: the page on white, radius 12, hairline edge, inset 5px (`frame`) from the
   window. Panes inside it are split by 1px `line` borders; every pane header

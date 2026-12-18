@@ -103,7 +103,20 @@ const VARS = [
   "--color-link",
   "--color-selection",
   "--color-mention-bg",
+  "--color-surface",
+  "--color-side",
+  "--color-subtle",
+  "--color-muted",
+  "--color-faint",
 ] as const;
+
+/**
+ * How much of the window shows through the page, as Dia's content layer:
+ * white at 80% over the window in light, #121212 at 60% in dark. Mixed to
+ * a solid colour rather than made transparent, so fields, cards and sticky
+ * headers painted in the page's colour still match it.
+ */
+const SHOW_THROUGH = { light: 0.2, dark: 0.4 };
 
 /** The CSS variables for a tint in one theme. "None" sets nothing: index.css has those colours. */
 export function tintVars(tint: Tint, dark: boolean): Record<string, string> {
@@ -114,8 +127,15 @@ export function tintVars(tint: Tint, dark: boolean): Record<string, string> {
   const accent = untilContrast(c, "#000000", "#ffffff", 4.5);
   if (!dark) {
     const window = mix("#f2f2f2", c, 0.04 + 0.22 * k);
+    const surface = mix("#ffffff", window, SHOW_THROUGH.light);
     return {
       "--color-window": window,
+      "--color-surface": surface,
+      "--color-side": mix("#f2f2f2", window, SHOW_THROUGH.light),
+      "--color-subtle": mix("#f8f8f8", window, SHOW_THROUGH.light),
+      // Secondary text keeps AA on the tinted page.
+      "--color-muted": untilContrast("#6f6f6f", "#000000", surface, 4.5),
+      "--color-faint": untilContrast("#757575", "#000000", surface, 4.5),
       // Lighter at the top, as Dia's window wash.
       "--window-bg": `linear-gradient(180deg, ${mix(window, "#ffffff", 0.4)} 0%, ${window} 60%)`,
       "--color-accent": accent,
@@ -130,9 +150,15 @@ export function tintVars(tint: Tint, dark: boolean): Record<string, string> {
     };
   }
   const window = mix("#0c0c0c", c, 0.03 + 0.17 * k);
-  const ink = untilContrast(c, "#ffffff", "#141414", 4.5);
+  const surface = mix("#141414", window, SHOW_THROUGH.dark);
+  const ink = untilContrast(c, "#ffffff", surface, 4.5);
   return {
     "--color-window": window,
+    "--color-surface": surface,
+    "--color-side": mix("#0c0c0c", window, SHOW_THROUGH.dark),
+    "--color-subtle": mix("#171717", window, SHOW_THROUGH.dark),
+    "--color-muted": untilContrast("#979797", "#ffffff", surface, 4.5),
+    "--color-faint": untilContrast("#808080", "#ffffff", surface, 4.5),
     "--window-bg": `linear-gradient(180deg, ${mix(window, c, 0.08)} 0%, ${window} 60%)`,
     "--color-accent": accent,
     "--color-accent-hover": mix(accent, "#ffffff", 0.1),
