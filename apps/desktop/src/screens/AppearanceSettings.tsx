@@ -6,6 +6,7 @@ import { setThemePref, themePref } from "../lib/theme";
 import type { Theme, TimeZoneSetting } from "../lib/types";
 import { setZone, zoneAbbreviation } from "../lib/zone";
 import { ErrorNote, Segmented, useToast } from "../components/ui";
+import { WindowColourPicker } from "../components/WindowColour";
 import { LANGUAGES, currentLanguage, languagePref, setLanguagePref, systemLanguage, t, tr, type LanguageCode } from "../i18n";
 
 /** Where the catalogues live, for "Help improve them". */
@@ -87,6 +88,9 @@ export function AppearanceSettings() {
     <>
       <SettingsSection title={t("appearance.theme")} description={t("appearance.themeHelp")}>
         <Segmented label={t("appearance.theme")} value={theme} onChange={changeTheme} options={themes()} />
+      </SettingsSection>
+      <SettingsSection title={t("appearance.windowColour")} description={t("appearance.windowColourHelp")}>
+        <WindowColourPicker />
       </SettingsSection>
       <LanguageSection />
       <SettingsSection title={t("appearance.timeZone")} description={t("appearance.timeZoneHelp")}>

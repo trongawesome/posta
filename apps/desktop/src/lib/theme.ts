@@ -7,6 +7,7 @@
 // tokens under it, so every screen follows without per-component styles.
 
 import type { Theme } from "./types";
+import { applyTint } from "./tint";
 
 export const THEME_KEY = "posta.theme";
 
@@ -34,6 +35,8 @@ export function applyTheme(pref: Theme = themePref()) {
   root.style.colorScheme = dark ? "dark" : "light";
   // index.html paints the background before the styles load; the styles take over now.
   root.style.backgroundColor = "";
+  // The window colour has a light and a dark version.
+  applyTint();
 }
 
 /** Saves and applies a choice. */
