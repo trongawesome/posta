@@ -8,11 +8,11 @@
 - Post up to 250 times in 24 hours, plus up to 1,000 replies. Those are Threads' limits for posts made through its API.
 - Post text without a storage bucket.
 - Reply to your post by itself once it has the number of likes you choose (channel menu, "Repost or reply after likes"). Reading likes needs the statistics choice when you connect.
+- Reach the public while your app is unreviewed (Meta's test state): a post sent this way showed to people who weren't logged in to Threads (checked 2026-12-18). Only you and other testers on your app can connect, as Meta says an unapproved app can "only post on behalf of Threads testers on your app".
 
 ## What you won't
 
 - Post photos or videos without a storage bucket (online file storage Threads can fetch from). Threads only takes media from a public web address. Set up a bucket first: see [storage-bucket.md](storage-bucket.md).
-- Count on the public seeing your posts. Your app stays unreviewed (Meta's test state). Meta says an unapproved app can "only post on behalf of Threads testers on your app"; it does not say whether those posts are public.
 - Post when your computer is off, unless you set up Posta Relay (Settings → Computer off). Threads has no way to hold a post until later, so otherwise Posta sends it at the scheduled time from your computer.
 - Put more than 5 links in one post, or add polls, topic tags, link previews or location tags.
 

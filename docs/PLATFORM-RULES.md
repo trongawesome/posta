@@ -42,6 +42,6 @@ Only Facebook Pages (`scheduled_publish_time`, 10 minutes to 30 days ahead). Ins
 | LinkedIn profile | Works; needs a client secret and probably an HTTPS bounce page |
 | LinkedIn company page | Not realistic |
 | Facebook Page | Posts are probably visible only to the app's own role users until the app is reviewed |
-| Instagram | Works for role users; images need a public URL; public visibility in development mode not documented |
-| Threads | Same as Instagram |
+| Instagram | Works for role users; images need a public URL. Not documented by Meta, but a post sent through Facebook Login from a development-mode app showed to logged-out visitors (checked 2026-12-18); the other two sign-ins not checked |
+| Threads | Works for role users (testers); media needs a public URL. A post from an unreviewed app showed to logged-out visitors (checked 2026-12-18) |
 | TikTok | Private posts only, on a private account; drafts possibly usable |
