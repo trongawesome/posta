@@ -44,13 +44,10 @@
    *         through it a little
    * field   inputs, selects and other form controls; always neutral, so
    *         what you type sits on plain white
-   * bubble  your own messages in the assistant: a light neutral grey, so
-   *         they don't read as buttons
    * hover / selected are translucent, so they read on both side and surface
    */
   --color-surface: #ffffff;
   --color-field: #ffffff;
-  --color-bubble: #efefef;
   --color-elevated: #fafbff;
   --color-ink: #171717;
   --color-ink-soft: #393939;
@@ -162,7 +159,6 @@
 .dark {
   --color-surface: #141414;
   --color-field: #141414;
-  --color-bubble: #262626;
   --color-elevated: #1c1c1e;
   --color-ink: #eeeeee;
   --color-ink-soft: #c2c2c2;
