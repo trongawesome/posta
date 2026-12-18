@@ -2,7 +2,7 @@
 // grey window, and the page on a white sheet beside them. The calendar's
 // sheet starts with a pane listing the channels (a filter).
 
-import { ChartLine, CalendarDays, Image, Plus, Settings, Sparkles, TriangleAlert, AtSign } from "lucide-react";
+import { Add01Icon, Alert02Icon, AtIcon, BubbleChatIcon, Calendar03Icon, ChartLineData01Icon, Image01Icon, Settings02Icon } from "./icons";
 import { t } from "../i18n";
 import { formatDate } from "../i18n/format";
 import { isTodayZoned, isTomorrowZoned, zoned } from "../lib/zone";
@@ -30,7 +30,7 @@ export function TitleBar({ title, onNewPost }: { title: string; onNewPost?: () =
           title={t("titleBar.newPostShortcut")}
           className="flex h-7 w-7 items-center justify-center rounded-btn text-muted transition-colors hover:bg-hover hover:text-ink"
         >
-          <Plus size={16} />
+          <Add01Icon size={20} />
         </button>
       )}
       <p data-tauri-drag-region className="ms-2 min-w-0 flex-1 truncate text-[13px] font-medium text-ink-soft">
@@ -75,13 +75,13 @@ export function Rail({ route, onCalendar }: { route: Route; onCalendar: () => vo
       <div className="mb-2">
         <WorkspaceSwitcher />
       </div>
-      <RailItem href={routeHref({ name: "calendar" })} active={route.name === "calendar"} label={t("nav.calendar")} icon={<CalendarDays size={18} />} onClick={onCalendar} />
-      <RailItem href={routeHref({ name: "media" })} active={route.name === "media"} label={t("nav.media")} icon={<Image size={18} />} />
-      <RailItem href={routeHref({ name: "assistant" })} active={route.name === "assistant"} label={t("nav.assistant")} icon={<Sparkles size={18} />} />
-      <RailItem href={routeHref({ name: "analytics" })} active={route.name === "analytics"} label={t("nav.analytics")} icon={<ChartLine size={18} />} />
-      <RailItem href={routeHref({ name: "channels" })} active={channelsActive} label={reconnect ? `${t("nav.channels")}: ${t("sidebar.needsReconnecting")}` : t("nav.channels")} icon={<AtSign size={18} />} dot={reconnect} />
+      <RailItem href={routeHref({ name: "calendar" })} active={route.name === "calendar"} label={t("nav.calendar")} icon={<Calendar03Icon size={20} />} onClick={onCalendar} />
+      <RailItem href={routeHref({ name: "media" })} active={route.name === "media"} label={t("nav.media")} icon={<Image01Icon size={20} />} />
+      <RailItem href={routeHref({ name: "assistant" })} active={route.name === "assistant"} label={t("nav.assistant")} icon={<BubbleChatIcon size={20} />} />
+      <RailItem href={routeHref({ name: "analytics" })} active={route.name === "analytics"} label={t("nav.analytics")} icon={<ChartLineData01Icon size={20} />} />
+      <RailItem href={routeHref({ name: "channels" })} active={channelsActive} label={reconnect ? `${t("nav.channels")}: ${t("sidebar.needsReconnecting")}` : t("nav.channels")} icon={<AtIcon size={20} />} dot={reconnect} />
       <div className="flex-1" />
-      <RailItem href={routeHref({ name: "settings", tab: "general" })} active={route.name === "settings"} label={t("nav.settings")} icon={<Settings size={18} />} />
+      <RailItem href={routeHref({ name: "settings", tab: "general" })} active={route.name === "settings"} label={t("nav.settings")} icon={<Settings02Icon size={20} />} />
     </nav>
   );
 }
@@ -104,7 +104,7 @@ export function ChannelPane({ channelFilter, onChannelFilter }: { channelFilter:
           title={t("sidebar.addChannel")}
           className="flex h-7 w-7 items-center justify-center rounded-btn text-muted hover:bg-hover hover:text-ink"
         >
-          <Plus size={16} />
+          <Add01Icon size={20} />
         </a>
       </div>
       <GroupFilter />
@@ -117,7 +117,7 @@ export function ChannelPane({ channelFilter, onChannelFilter }: { channelFilter:
           className={`flex h-9 shrink-0 items-center gap-2.5 rounded-btn px-2 text-start transition-colors ${!channelFilter ? "bg-selected" : "hover:bg-hover"}`}
         >
           <span className="flex h-[22px] w-[22px] items-center justify-center text-muted">
-            <CalendarDays size={16} />
+            <Calendar03Icon size={20} />
           </span>
           <span className="min-w-0 flex-1 truncate">{t("sidebar.allPosts")}</span>
           {channels && <span className="text-[12px] text-muted tabular-nums">{channels.filter(inGroup).length}</span>}
@@ -150,7 +150,7 @@ export function ChannelPane({ channelFilter, onChannelFilter }: { channelFilter:
                     <span className="ms-1.5 text-[12px] text-muted">{named ? platform : (c.username ?? "")}</span>
                   </span>
                   {c.disabled && !c.needsReconnect && <span className="text-[11px] text-muted">{t("common.off")}</span>}
-                  {c.needsReconnect && <TriangleAlert size={13} className="text-st-review" aria-label={t("sidebar.needsReconnecting")} />}
+                  {c.needsReconnect && <Alert02Icon size={13} className="text-st-review" aria-label={t("sidebar.needsReconnecting")} />}
                 </button>
               );
             })}

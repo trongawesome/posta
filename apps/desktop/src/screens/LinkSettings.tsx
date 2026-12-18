@@ -2,7 +2,7 @@
 // The key goes into the system keychain through the core and never comes back.
 
 import { useEffect, useState } from "react";
-import { Check, ExternalLink } from "lucide-react";
+import { LinkSquare02Icon, Tick02Icon } from "../components/icons";
 import * as links from "../lib/composerApi";
 import { useStore } from "../lib/store";
 import type { ShortenerService, ShortenerSettings } from "../lib/composerTypes";
@@ -129,7 +129,7 @@ export function LinkSettings() {
         </p>
         {saved && (
           <p className="mt-3 flex items-center gap-1.5 text-[13px]">
-            <Check size={14} className="text-st-published" aria-hidden />
+            <Tick02Icon size={14} className="text-st-published" aria-hidden />
             {t("links.using", { name: saved.name, domain: saved.domain })}
           </p>
         )}
@@ -150,7 +150,7 @@ export function LinkSettings() {
             <>
               {t("links.keptInKeychain")}{" "}
               <a href={service.keys} target="_blank" rel="noreferrer" className="inline-flex items-center gap-0.5 text-ink underline underline-offset-2">
-                {t("links.getKey", { name: service.name })} <ExternalLink size={11} aria-hidden />
+                {t("links.getKey", { name: service.name })} <LinkSquare02Icon size={11} aria-hidden />
               </a>
             </>
           }
@@ -176,7 +176,7 @@ export function LinkSettings() {
       {result &&
         (result.ok ? (
           <div role="status" className="flex items-start gap-3 rounded-btn border border-ok-line bg-ok-bg px-3 py-2.5">
-            <Check size={14} className="mt-0.5 shrink-0 text-st-published" aria-hidden />
+            <Tick02Icon size={14} className="mt-0.5 shrink-0 text-st-published" aria-hidden />
             <p className="min-w-0 flex-1 break-words text-ok-ink">{result.message}</p>
           </div>
         ) : (

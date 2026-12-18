@@ -451,12 +451,20 @@ fn tweet_body(text: &str, settings: &Value, media_ids: &[String], reply_to: Opti
     Value::Object(b)
 }
 
-/// Postiz `handleErrors` (x.provider.ts:160-308), in the same order. One
-/// change: a suspended account disconnects the channel (Postiz fails the
-/// post with "please reconnect with another account").
-pub fn classify(body: &str, _status: u16) -> Option<Classified> {
+/// Postiz `handleErrors` (x.provider.ts:160-308), in the same order. Two
+/// changes: depleted credits (402) are explained first, and a suspended
+/// account disconnects the channel (Postiz fails the post with "please
+/// reconnect with another account").
+pub fn classify(body: &str, status: u16) -> Option<Classified> {
     let bad = |m: &str| Some(Classified::BadBody(m.into()));
     let has = |s: &str| body.contains(s);
+    // Not in Postiz: pay-per-use X answers 402 Payment Required when the
+    // prepaid API balance is used up.
+    if status == 402 || body.to_ascii_lowercase().contains("credits depleted") {
+        return bad(
+            "Your X API credits have run out. Buy credits or raise your spending limit in the X Developer Console (Billing, then Credits), then try again",
+        );
+    }
     if has("You are not permitted to perform this action") {
         return bad(
             "There is a problem posting, please edit your post and check character count and media attachments",

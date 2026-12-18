@@ -7,7 +7,7 @@
 import { useEffect, useId, useState } from "react";
 import { coreMessage, errorText, t, type MessageKey } from "../i18n";
 import { formatDate } from "../i18n/format";
-import { ChevronDown, Repeat2 } from "lucide-react";
+import { ArrowDown01Icon, RepeatIcon } from "./icons";
 import { cancelPlug, postPlugs } from "../lib/plugApi";
 import { PLUGS_SETTING, type PlugActivity, type PostPlug } from "../lib/plugTypes";
 import { PlatformMark } from "../lib/platforms";
@@ -71,7 +71,7 @@ export function PostPlugs({ channel, settings, onChange }: { channel: Channel; s
         <span className="font-medium">{t("postPlugs.otherAccounts")}</span>
         <span className="truncate text-muted">{count ? t("postPlugs.chosen", { count }) : t("postPlugs.summary", { channel: channel.name })}</span>
         <span className="flex-1" />
-        <ChevronDown size={15} className={`text-muted transition-transform ${open ? "rotate-180" : ""}`} aria-hidden />
+        <ArrowDown01Icon size={15} className={`text-muted transition-transform ${open ? "rotate-180" : ""}`} aria-hidden />
       </button>
       {open && (
         <div id={bodyId} className="flex flex-col gap-4 border-t border-line px-3.5 py-3.5">
@@ -204,7 +204,7 @@ export function PostPlugsStatus({ postId }: { postId: string }) {
   return (
     <section aria-labelledby="post-plugs-h" className="flex flex-col gap-1.5">
       <h3 id="post-plugs-h" className="flex items-center gap-1.5 text-[12px] font-medium text-muted">
-        <Repeat2 size={13} aria-hidden />
+        <RepeatIcon size={13} aria-hidden />
         {t("postPlugs.state.planned")}
       </h3>
       <ul className="flex flex-col divide-y divide-line rounded-btn border border-line">

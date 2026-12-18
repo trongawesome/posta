@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { isToday, isYesterday, startOfDay } from "date-fns";
-import { Film, ImagePlus, Link2, Search, Trash2, Upload, X } from "lucide-react";
+import { Cancel01Icon, Delete02Icon, ImageAdd01Icon, Link01Icon, Search01Icon, Upload04Icon, Video01Icon } from "../components/icons";
 import * as api from "../lib/api";
 import type { Media as MediaItem } from "../lib/types";
 import { Button, EmptyState, ErrorNote, IconButton, MediaThumb, PageHeader, Segmented, Spinner, useToast } from "../components/ui";
@@ -159,7 +159,7 @@ export function Media() {
     >
       <PageHeader title={t("media.title")} description={t("media.description")}>
         <div className="relative flex h-8 w-[200px] items-center rounded-btn border border-line-strong bg-surface focus-within:border-ink">
-          <Search size={14} className="pointer-events-none absolute start-2.5 text-faint" aria-hidden />
+          <Search01Icon size={14} className="pointer-events-none absolute start-2.5 text-faint" aria-hidden />
           <input
             type="search"
             value={searchInput}
@@ -182,7 +182,7 @@ export function Media() {
               onClick={() => setSearchInput("")}
               className="absolute end-1 flex h-6 w-6 items-center justify-center rounded-[4px] text-muted hover:bg-hover hover:text-ink"
             >
-              <X size={13} />
+              <Cancel01Icon size={13} />
             </button>
           )}
         </div>
@@ -197,11 +197,11 @@ export function Media() {
           ]}
         />
         <Button onClick={() => setFromUrl(true)} disabled={fromUrl}>
-          <Link2 size={14} aria-hidden />
+          <Link01Icon size={14} aria-hidden />
           {t("media.fromUrl")}
         </Button>
         <Button variant="primary" busy={uploading} onClick={() => void pick()}>
-          <Upload size={14} aria-hidden />
+          <Upload04Icon size={14} aria-hidden />
           {t("media.upload")}
         </Button>
       </PageHeader>
@@ -218,7 +218,7 @@ export function Media() {
         ) : groups.length === 0 && search ? (
           <div className="rounded-btn border border-dashed border-line-strong">
             <EmptyState
-              icon={<Search size={28} />}
+              icon={<Search01Icon size={28} />}
               title={t("media.noMatches", { search })}
               body={t("media.noMatchesBody")}
               action={<Button onClick={() => setSearchInput("")}>{t("media.clearSearch")}</Button>}
@@ -227,7 +227,7 @@ export function Media() {
         ) : groups.length === 0 ? (
           <div className="rounded-btn border border-dashed border-line-strong">
             <EmptyState
-              icon={<ImagePlus size={28} />}
+              icon={<ImageAdd01Icon size={28} />}
               title={items.length ? (kind === "image" ? t("media.noImages") : t("media.noVideos")) : t("media.empty")}
               body={t("media.emptyBody")}
             />
@@ -246,7 +246,7 @@ export function Media() {
                           <MediaThumb media={m} alt={m.alt ?? ""} className="h-full w-full object-cover" />
                           {m.mime.startsWith("video/") && (
                             <span className="absolute bottom-2 start-2 flex items-center gap-1 rounded-[4px] bg-black/60 px-1.5 py-0.5 text-[11px] text-white">
-                              <Film size={11} aria-hidden /> {t("media.video")}
+                              <Video01Icon size={11} aria-hidden /> {t("media.video")}
                             </span>
                           )}
                           <div className="absolute top-1.5 end-1.5 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100">
@@ -256,7 +256,7 @@ export function Media() {
                               </Button>
                             ) : (
                               <IconButton label={t("media.deleteItem", { name })} onClick={() => remove(m)} className="bg-surface/90 text-ink hover:bg-surface">
-                                <Trash2 size={14} />
+                                <Delete02Icon size={14} />
                               </IconButton>
                             )}
                           </div>

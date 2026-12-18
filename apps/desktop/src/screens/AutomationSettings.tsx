@@ -2,7 +2,7 @@
 // webhooks that tell other apps what happened, and the local HTTP API.
 
 import { useEffect, useState, type ReactNode } from "react";
-import { Check, Copy, Pencil, Rss, Trash2, Webhook as WebhookIcon } from "lucide-react";
+import { Copy01Icon, Delete02Icon, PencilEdit02Icon, RssIcon, Tick02Icon, WebhookIcon } from "../components/icons";
 import * as api from "../lib/api";
 import { useStore } from "../lib/store";
 import { PlatformMark } from "../lib/platforms";
@@ -73,7 +73,7 @@ function RemoveButton({ label, onRemove }: { label: string; onRemove: () => Prom
     );
   return (
     <IconButton label={label} onClick={() => setConfirm(true)}>
-      <Trash2 size={14} />
+      <Delete02Icon size={14} />
     </IconButton>
   );
 }
@@ -97,7 +97,7 @@ function CopyField({ label, value, mono = true }: { label: string; value: string
             }
           }}
         >
-          {copied ? <Check size={14} /> : <Copy size={14} />}
+          {copied ? <Tick02Icon size={14} /> : <Copy01Icon size={14} />}
         </IconButton>
       </div>
     </div>
@@ -123,7 +123,7 @@ function ChannelChoice({ value, onChange, label, hint }: { value: string[]; onCh
                 className={`flex h-7 cursor-pointer items-center gap-1.5 rounded-full border px-2.5 text-[12px] transition-colors has-focus-visible:ring-2 has-focus-visible:ring-ink/20 ${on ? "border-ink bg-hover font-medium" : "border-line-strong bg-surface text-muted hover:bg-hover hover:text-ink"}`}
               >
                 <input type="checkbox" className="sr-only" checked={on} onChange={() => onChange(on ? value.filter((x) => x !== c.id) : [...value, c.id])} />
-                {on && <Check size={12} aria-hidden />}
+                {on && <Tick02Icon size={12} aria-hidden />}
                 <PlatformMark provider={c.provider} size={12} />
                 {c.name}
               </label>
@@ -257,7 +257,7 @@ function Feeds() {
           {(items ?? []).map((f) => (
             <Row key={f.id}>
               <div className="flex items-start gap-3">
-                <Rss size={15} className={`mt-0.5 shrink-0 ${f.enabled ? "text-muted" : "text-faint"}`} aria-hidden />
+                <RssIcon size={15} className={`mt-0.5 shrink-0 ${f.enabled ? "text-muted" : "text-faint"}`} aria-hidden />
                 <div className="min-w-0 flex-1">
                   <p className={`truncate ${f.enabled ? "" : "text-muted"}`}>
                     {f.title || f.url}
@@ -296,7 +296,7 @@ function Feeds() {
                         })
                       }
                     >
-                      <Pencil size={14} />
+                      <PencilEdit02Icon size={14} />
                     </IconButton>
                     <RemoveButton
                       label={f.title ? t("automation.feed.removeNamed", { name: f.title }) : t("automation.feed.remove")}
@@ -624,7 +624,7 @@ function Webhooks() {
                         })
                       }
                     >
-                      <Pencil size={14} />
+                      <PencilEdit02Icon size={14} />
                     </IconButton>
                     <RemoveButton
                       label={t("automation.webhook.removeNamed", { name: h.name })}

@@ -2,7 +2,7 @@
 // Instagram channel: rules (keywords and a reply), and what was answered.
 
 import { useEffect, useId, useState } from "react";
-import { ExternalLink } from "lucide-react";
+import { LinkSquare02Icon } from "./icons";
 import { replyActivity, replyRules, replyStatus, replySupport, removeReplyRule, saveReplyRule, setReplyRelay } from "../lib/replyApi";
 import type { ReplyActivity, ReplyRule, ReplyStatus, ReplySupport } from "../lib/replyTypes";
 import * as api from "../lib/api";
@@ -223,7 +223,7 @@ export function ChannelRepliesDialog({ channel, onClose }: { channel: Channel; o
                     </span>
                     {a.mediaUrl && (
                       <button type="button" onClick={() => void api.openExternal(a.mediaUrl!)} className="inline-flex items-center gap-1 text-muted hover:text-ink" aria-label={t("channelReplies.openPost")}>
-                        <ExternalLink size={12} aria-hidden />
+                        <LinkSquare02Icon size={12} aria-hidden />
                       </button>
                     )}
                   </div>

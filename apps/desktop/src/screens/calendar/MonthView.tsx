@@ -2,7 +2,7 @@
 // same 3:4 deck and time lines as Weeks). Covers drag to another day and keep their time.
 
 import { addDays, isSameMonth, startOfDay } from "date-fns";
-import { Plus } from "lucide-react";
+import { Add01Icon } from "../../components/icons";
 import { IconButton } from "../../components/ui";
 import { startTimeFor, type CoverGroup } from "../../lib/coverGroups";
 import { defaultPostTime, isTodayZoned, nowZoned } from "../../lib/zone";
@@ -97,7 +97,7 @@ function MonthDay({
             onClick={() => onCompose({ at })}
             className="h-6 w-6 opacity-0 group-hover/day:opacity-100 focus-visible:opacity-100"
           >
-            <Plus size={13} />
+            <Add01Icon size={13} />
           </IconButton>
         )}
       </div>

@@ -3,7 +3,7 @@ import { unzoned, zoned } from "../lib/zone";
 // (tags, templates, signatures, sets).
 
 import { useEffect, useState, type ReactNode } from "react";
-import { Pencil, Repeat2, Trash2 } from "lucide-react";
+import { Delete02Icon, PencilEdit02Icon, RepeatIcon } from "../components/icons";
 import * as api from "../lib/api";
 import { useStore } from "../lib/store";
 import { REPEAT_PRESETS, describeRepeat, presetLabel, weekdays, repeatProblem } from "../lib/repeat";
@@ -74,7 +74,7 @@ function DeleteButton({ label, onDelete }: { label: string; onDelete: () => Prom
     );
   return (
     <IconButton label={label} onClick={() => setConfirm(true)}>
-      <Trash2 size={14} />
+      <Delete02Icon size={14} />
     </IconButton>
   );
 }
@@ -105,7 +105,7 @@ export function RecurringPosts() {
 
   const card = (s: Series) => (
     <Row key={s.id}>
-      <Repeat2 size={15} className="mt-0.5 shrink-0 text-muted" aria-hidden />
+      <RepeatIcon size={15} className="mt-0.5 shrink-0 text-muted" aria-hidden />
       <div className="min-w-0 flex-1">
         <p dir="auto" className="truncate">{previewText(s.post.content) || t("librarySettings.noText")}</p>
         <p className="mt-0.5 flex flex-wrap items-center gap-x-2 text-[12px] text-muted">
@@ -145,7 +145,7 @@ export function RecurringPosts() {
       {!s.stoppedAt && editing !== s.id && (
         <div className="flex shrink-0 items-center gap-1">
           <IconButton label={t("librarySettings.editRecurring")} onClick={() => setEditing(s.id)}>
-            <Pencil size={14} />
+            <PencilEdit02Icon size={14} />
           </IconButton>
           <StopButton onStop={() => stop(s)} />
         </div>
@@ -350,7 +350,7 @@ function Tags() {
               )}
             </div>
             <IconButton label={t("librarySettings.renameItem", { name: tag.name })} onClick={() => setRenaming({ id: tag.id, name: tag.name })}>
-              <Pencil size={14} />
+              <PencilEdit02Icon size={14} />
             </IconButton>
             <DeleteButton label={t("librarySettings.deleteItem", { name: tag.name })} onDelete={() => run(() => api.deleteTag(tag.id))} />
           </Row>
@@ -473,7 +473,7 @@ function Templates() {
                 <p dir="auto" className="truncate text-[12px] text-muted">{tpl.content}</p>
               </div>
               <IconButton label={t("librarySettings.editItem", { name: tpl.name })} onClick={() => setOpen(tpl)}>
-                <Pencil size={14} />
+                <PencilEdit02Icon size={14} />
               </IconButton>
               <DeleteButton
                 label={t("librarySettings.deleteItem", { name: tpl.name })}
@@ -571,7 +571,7 @@ function Signatures() {
                 </p>
               </div>
               <IconButton label={t("librarySettings.editItem", { name: s.name })} onClick={() => start(s)}>
-                <Pencil size={14} />
+                <PencilEdit02Icon size={14} />
               </IconButton>
               <DeleteButton
                 label={t("librarySettings.deleteItem", { name: s.name })}

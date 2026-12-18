@@ -3,21 +3,7 @@
 // No platform artwork beyond the simple marks in ../lib/platforms.tsx.
 
 import { createContext, useContext, type ReactNode } from "react";
-import {
-  BarChart2,
-  Bookmark,
-  Ellipsis,
-  Globe,
-  Heart,
-  MessageCircle,
-  MessageSquare,
-  Music2,
-  Repeat2,
-  Send,
-  Share,
-  Share2,
-  ThumbsUp,
-} from "lucide-react";
+import { Bookmark02Icon, BubbleChatIcon, ChartColumnIcon, Comment01Icon, FavouriteIcon, Globe02Icon, MoreHorizontalIcon, MusicNote01Icon, RepeatIcon, SentIcon, Share01Icon, Share08Icon, ThumbsUpIcon } from "./icons";
 import type { Channel, MediaRef, ProviderInfo } from "../lib/types";
 import { toPlainText, type MentionTarget } from "../lib/text";
 import { PlatformMark } from "../lib/platforms";
@@ -155,7 +141,7 @@ function XPost({ channel, text, media, when, line, first }: { channel: Channel; 
           <span className="truncate text-muted">{handleFor(channel)}</span>
           <span className="shrink-0 text-muted">· {formatDate(when, "d MMM")}</span>
           <span className="flex-1" />
-          <Ellipsis size={16} className="text-muted" aria-hidden />
+          <MoreHorizontalIcon size={16} className="text-muted" aria-hidden />
         </div>
         <Body stored={text} className="mt-0.5 text-[14.5px] leading-[1.4]" placeholder={first ? t("preview.emptyPost") : t("preview.emptyReply")} />
         {media.length > 0 && (
@@ -164,13 +150,13 @@ function XPost({ channel, text, media, when, line, first }: { channel: Channel; 
           </div>
         )}
         <div className="mt-3 flex items-center justify-between pe-4" aria-hidden>
-          <Action icon={<MessageCircle size={16} strokeWidth={1.6} />} />
-          <Action icon={<Repeat2 size={17} strokeWidth={1.6} />} />
-          <Action icon={<Heart size={16} strokeWidth={1.6} />} />
-          <Action icon={<BarChart2 size={16} strokeWidth={1.6} />} />
+          <Action icon={<BubbleChatIcon size={16} strokeWidth={1.5} />} />
+          <Action icon={<RepeatIcon size={17} strokeWidth={1.5} />} />
+          <Action icon={<FavouriteIcon size={16} strokeWidth={1.5} />} />
+          <Action icon={<ChartColumnIcon size={16} strokeWidth={1.5} />} />
           <span className="flex gap-3">
-            <Action icon={<Bookmark size={16} strokeWidth={1.6} />} />
-            <Action icon={<Share size={16} strokeWidth={1.6} />} />
+            <Action icon={<Bookmark02Icon size={16} strokeWidth={1.5} />} />
+            <Action icon={<Share08Icon size={16} strokeWidth={1.5} />} />
           </span>
         </div>
       </div>
@@ -212,10 +198,10 @@ function LinkedInPreview({ channel, text, media, thread }: PreviewProps) {
           <p className="truncate text-[14px] font-semibold">{channel.name}</p>
           <p className="truncate text-[12px] text-muted">{channel.username ? `linkedin.com/in/${channel.username}` : t("preview.linkedin.member")}</p>
           <p className="flex items-center gap-1 text-[12px] text-muted">
-            {t("preview.linkedin.now")} <Globe size={11} aria-label={t("preview.linkedin.anyone")} />
+            {t("preview.linkedin.now")} <Globe02Icon size={11} aria-label={t("preview.linkedin.anyone")} />
           </p>
         </div>
-        <Ellipsis size={18} className="text-muted" aria-hidden />
+        <MoreHorizontalIcon size={18} className="text-muted" aria-hidden />
       </div>
       <Body stored={text} className="px-3 pt-2 pb-2 text-[14px] leading-[1.45]" tint="#0a66c2" limit={210} />
       {media.length > 0 && <MediaGrid media={media} rounded="" border={false} single="aspect-[1.2/1]" />}
@@ -223,17 +209,17 @@ function LinkedInPreview({ channel, text, media, thread }: PreviewProps) {
       <div className="mx-3 flex items-center justify-between border-b border-line py-1.5 text-[12px] text-muted" aria-hidden>
         <span className="flex items-center gap-1">
           <span className="flex h-4 w-4 items-center justify-center rounded-full bg-[#378fe9] text-white">
-            <ThumbsUp size={9} />
+            <ThumbsUpIcon size={9} />
           </span>
           0
         </span>
         <span>{thread[0] ? t("preview.oneComment") : ""}</span>
       </div>
       <div className="flex items-center justify-around px-2 py-1.5" aria-hidden>
-        <Action icon={<ThumbsUp size={16} strokeWidth={1.6} />} label={t("preview.linkedin.like")} />
-        <Action icon={<MessageSquare size={16} strokeWidth={1.6} />} label={t("preview.linkedin.comment")} />
-        <Action icon={<Repeat2 size={17} strokeWidth={1.6} />} label={t("preview.linkedin.repost")} />
-        <Action icon={<Send size={16} strokeWidth={1.6} />} label={t("preview.linkedin.send")} />
+        <Action icon={<ThumbsUpIcon size={16} strokeWidth={1.5} />} label={t("preview.linkedin.like")} />
+        <Action icon={<Comment01Icon size={16} strokeWidth={1.5} />} label={t("preview.linkedin.comment")} />
+        <Action icon={<RepeatIcon size={17} strokeWidth={1.5} />} label={t("preview.linkedin.repost")} />
+        <Action icon={<SentIcon size={16} strokeWidth={1.5} />} label={t("preview.linkedin.send")} />
       </div>
       {thread[0] !== undefined && <Comment channel={channel} text={thread[0]} />}
     </Frame>
@@ -250,26 +236,26 @@ function FacebookPreview({ channel, text, media, thread }: PreviewProps) {
         <div className="min-w-0 flex-1 leading-tight">
           <p className="truncate text-[14px] font-semibold">{channel.name}</p>
           <p className="flex items-center gap-1 text-[12px] text-muted">
-            {t("preview.facebook.justNow")} <Globe size={11} aria-label={t("preview.facebook.public")} />
+            {t("preview.facebook.justNow")} <Globe02Icon size={11} aria-label={t("preview.facebook.public")} />
           </p>
         </div>
-        <Ellipsis size={18} className="text-muted" aria-hidden />
+        <MoreHorizontalIcon size={18} className="text-muted" aria-hidden />
       </div>
       <Body stored={text} className="px-3 pt-2 pb-2.5 text-[14.5px] leading-[1.4]" tint="#1877f2" limit={480} />
       {media.length > 0 && <MediaGrid media={media} rounded="" border={false} single="aspect-[4/5]" />}
       <div className="mx-3 flex items-center justify-between border-b border-line py-1.5 text-[12px] text-muted" aria-hidden>
         <span className="flex items-center gap-1">
           <span className="flex h-4 w-4 items-center justify-center rounded-full bg-[#1877f2] text-white">
-            <ThumbsUp size={9} />
+            <ThumbsUpIcon size={9} />
           </span>
           0
         </span>
         <span>{thread[0] ? t("preview.oneComment") : ""}</span>
       </div>
       <div className="flex items-center justify-around px-2 py-1.5" aria-hidden>
-        <Action icon={<ThumbsUp size={16} strokeWidth={1.6} />} label={t("preview.facebook.like")} />
-        <Action icon={<MessageCircle size={16} strokeWidth={1.6} />} label={t("preview.facebook.comment")} />
-        <Action icon={<Share2 size={16} strokeWidth={1.6} />} label={t("preview.facebook.share")} />
+        <Action icon={<ThumbsUpIcon size={16} strokeWidth={1.5} />} label={t("preview.facebook.like")} />
+        <Action icon={<BubbleChatIcon size={16} strokeWidth={1.5} />} label={t("preview.facebook.comment")} />
+        <Action icon={<Share01Icon size={16} strokeWidth={1.5} />} label={t("preview.facebook.share")} />
       </div>
       {thread[0] !== undefined && <Comment channel={channel} text={thread[0]} />}
     </Frame>
@@ -293,7 +279,7 @@ function InstagramPreview({ channel, text, media, thread, settings }: PreviewPro
           </span>
         </span>
         <p className="min-w-0 flex-1 truncate text-[13px] font-semibold">{username}</p>
-        <Ellipsis size={18} aria-hidden />
+        <MoreHorizontalIcon size={18} aria-hidden />
       </div>
       {media.length > 0 ? (
         <div className="relative">
@@ -308,9 +294,9 @@ function InstagramPreview({ channel, text, media, thread, settings }: PreviewPro
         </div>
       )}
       <div className="relative flex items-center gap-3.5 px-3 pt-2.5" aria-hidden>
-        <Heart size={22} strokeWidth={1.6} />
-        <MessageCircle size={22} strokeWidth={1.6} className="-scale-x-100" />
-        <Send size={21} strokeWidth={1.6} />
+        <FavouriteIcon size={22} strokeWidth={1.5} />
+        <BubbleChatIcon size={22} strokeWidth={1.5} className="-scale-x-100" />
+        <SentIcon size={21} strokeWidth={1.5} />
         <span className="flex-1" />
         {media.length > 1 && (
           <span className="absolute left-1/2 flex -translate-x-1/2 gap-1">
@@ -319,7 +305,7 @@ function InstagramPreview({ channel, text, media, thread, settings }: PreviewPro
             ))}
           </span>
         )}
-        <Bookmark size={21} strokeWidth={1.6} />
+        <Bookmark02Icon size={21} strokeWidth={1.5} />
       </div>
       <p className="px-3 pt-2 pb-3 text-[13px] leading-[1.4] break-words whitespace-pre-wrap">
         <span className="font-semibold">{username}</span>{" "}
@@ -356,16 +342,16 @@ function TikTokPreview({ channel, text, media }: PreviewProps) {
           <Avatar channel={channel} size={36} badge={false} />
         </span>
         <span className="flex flex-col items-center gap-0.5">
-          <Heart size={26} strokeWidth={1.6} />0
+          <FavouriteIcon size={26} strokeWidth={1.5} />0
         </span>
         <span className="flex flex-col items-center gap-0.5">
-          <MessageCircle size={25} strokeWidth={1.6} />0
+          <BubbleChatIcon size={25} strokeWidth={1.5} />0
         </span>
         <span className="flex flex-col items-center gap-0.5">
-          <Bookmark size={24} strokeWidth={1.6} />0
+          <Bookmark02Icon size={24} strokeWidth={1.5} />0
         </span>
         <span className="flex flex-col items-center gap-0.5">
-          <Share size={24} strokeWidth={1.6} />
+          <Share08Icon size={24} strokeWidth={1.5} />
           {t("preview.tiktok.share")}
         </span>
       </div>
@@ -373,7 +359,7 @@ function TikTokPreview({ channel, text, media }: PreviewProps) {
         <p className="text-[14px] font-semibold">{username}</p>
         <Body stored={text} className="mt-1 text-[13px] leading-[1.35] text-white" tint="#ffffff" limit={90} placeholder={t("preview.emptyCaption")} />
         <p className="mt-2 flex items-center gap-1.5 text-[12px] text-white/90">
-          <Music2 size={12} aria-hidden /> {t("preview.tiktok.originalSound", { username })}
+          <MusicNote01Icon size={12} aria-hidden /> {t("preview.tiktok.originalSound", { username })}
         </p>
       </div>
     </article>
@@ -409,10 +395,10 @@ function GenericPreview({ channel, info, text, media, thread, when }: PreviewPro
               </div>
             )}
             <div className="mt-3 flex items-center gap-8" aria-hidden>
-              <Action icon={<MessageCircle size={15} strokeWidth={1.6} />} />
-              <Action icon={<Repeat2 size={16} strokeWidth={1.6} />} />
-              <Action icon={<Heart size={15} strokeWidth={1.6} />} />
-              <Action icon={<Ellipsis size={15} strokeWidth={1.6} />} />
+              <Action icon={<BubbleChatIcon size={15} strokeWidth={1.5} />} />
+              <Action icon={<RepeatIcon size={16} strokeWidth={1.5} />} />
+              <Action icon={<FavouriteIcon size={15} strokeWidth={1.5} />} />
+              <Action icon={<MoreHorizontalIcon size={15} strokeWidth={1.5} />} />
             </div>
             {!isComment &&
               thread.map((reply, i) => (

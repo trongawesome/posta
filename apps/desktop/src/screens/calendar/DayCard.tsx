@@ -4,7 +4,7 @@
 
 import { useState } from "react";
 import { isSameDay } from "date-fns";
-import { Plus } from "lucide-react";
+import { Add01Icon } from "../../components/icons";
 import { PlatformMark } from "../../lib/platforms";
 import type { FreeSlot } from "../../components/ChannelOrg";
 import { defaultPostTime, nowZoned } from "../../lib/zone";
@@ -75,7 +75,7 @@ export function OpenSlot({ day, slot, onCompose }: { day: Date; slot?: FreeSlot;
         className="absolute inset-0 flex w-full flex-col items-center justify-center gap-1.5 rounded-item border border-dashed border-line-strong text-[12px] text-faint transition-colors hover:border-ink hover:text-ink"
       >
         <span className="mb-1 grid h-7 w-7 place-items-center rounded-full shadow-control">
-          <Plus size={14} aria-hidden />
+          <Add01Icon size={14} aria-hidden />
         </span>
         {slot ? (
           <>

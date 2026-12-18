@@ -6,7 +6,7 @@
 // only while this screen is open or when Rescan is pressed.
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { Check, Cpu, ExternalLink, KeyRound, RefreshCw, ShieldCheck, SquareTerminal } from "lucide-react";
+import { ComputerTerminal01Icon, CpuIcon, Key01Icon, LinkSquare02Icon, RefreshIcon, Shield01Icon, Tick02Icon } from "../components/icons";
 import * as api from "../lib/api";
 import { routeHref, useStore } from "../lib/store";
 import {
@@ -62,7 +62,7 @@ function Outcome({ result }: { result: { ok: boolean; message: string } | null }
   if (!result) return null;
   return result.ok ? (
     <div role="status" className="flex items-start gap-3 rounded-btn border border-ok-line bg-ok-bg px-3 py-2.5">
-      <Check size={14} className="mt-0.5 shrink-0 text-st-published" aria-hidden />
+      <Tick02Icon size={14} className="mt-0.5 shrink-0 text-st-published" aria-hidden />
       <p className="min-w-0 flex-1 break-words text-ok-ink">{result.message}</p>
     </div>
   ) : (
@@ -74,7 +74,7 @@ function Outcome({ result }: { result: { ok: boolean; message: string } | null }
 export function AiPrivacyNote({ text }: { text: string }) {
   return (
     <div className="flex items-start gap-2.5 rounded-btn border border-line bg-side px-3 py-2.5" role="note">
-      <ShieldCheck size={14} className="mt-0.5 shrink-0" aria-hidden />
+      <Shield01Icon size={14} className="mt-0.5 shrink-0" aria-hidden />
       <p className="flex-1 text-ink-soft">{text}</p>
     </div>
   );
@@ -229,7 +229,7 @@ export function FoundOnComputer({
   const appleReason = scan.apple && !scan.apple.available && scan.apple.reason && !appleHidden(scan.apple.reason) ? t(APPLE_REASON[scan.apple.reason]) : null;
   const link = (href: string, label: string) => (
     <a href={href} target="_blank" rel="noreferrer" className="inline-flex items-center gap-0.5 text-ink underline underline-offset-2">
-      {label} <ExternalLink size={11} aria-hidden />
+      {label} <LinkSquare02Icon size={11} aria-hidden />
     </a>
   );
   return (
@@ -237,7 +237,7 @@ export function FoundOnComputer({
       <div className="flex items-center justify-between gap-2">
         <h3 className="text-[13px] font-medium">{t("ai.foundTitle")}</h3>
         <Button size="sm" variant="ghost" onClick={() => void rescan()} busy={scan.busy}>
-          <RefreshCw size={12} aria-hidden />
+          <RefreshIcon size={12} aria-hidden />
           {t("ai.rescan")}
         </Button>
       </div>
@@ -252,7 +252,7 @@ export function FoundOnComputer({
               key={f.tool}
               selected={p === providerOf(f.tool)}
               onSelect={() => onPickTool(f)}
-              icon={<SquareTerminal size={14} />}
+              icon={<ComputerTerminal01Icon size={14} />}
               title={f.name}
               detail={toolDetail(f)}
               note={toolNote(f, !firstRun)}
@@ -264,7 +264,7 @@ export function FoundOnComputer({
               key={s.baseUrl}
               selected={p === "local" && selected.localBase === s.baseUrl}
               onSelect={() => onPickLocal(s)}
-              icon={<Cpu size={14} />}
+              icon={<CpuIcon size={14} />}
               title={s.name}
               detail={localDetail(s)}
               badge={suggestion && "server" in suggestion && suggestion.server.baseUrl === s.baseUrl ? t("ai.suggested") : undefined}
@@ -275,7 +275,7 @@ export function FoundOnComputer({
             <ChoiceRow
               selected={p === "apple"}
               onSelect={onPickApple}
-              icon={<Cpu size={14} />}
+              icon={<CpuIcon size={14} />}
               title={t("ai.appleName")}
               detail={t("ai.appleDetail")}
               badge={suggestion?.provider === "apple" ? t("ai.suggested") : undefined}
@@ -335,7 +335,7 @@ function ChoiceRow({
         {note && <span className="block text-[12px] text-ink-soft">{note}</span>}
       </span>
       <span className="mt-1 grid h-4 w-4 shrink-0 place-items-center" aria-hidden>
-        {selected && <Check size={14} />}
+        {selected && <Tick02Icon size={14} />}
       </span>
     </button>
   );
@@ -505,7 +505,7 @@ function TextForm({ saved, onSaved }: { saved: AiSettings; onSaved: (s: AiSettin
 
   const link = (href: string, label: string) => (
     <a href={href} target="_blank" rel="noreferrer" className="inline-flex items-center gap-0.5 text-ink underline underline-offset-2">
-      {label} <ExternalLink size={11} aria-hidden />
+      {label} <LinkSquare02Icon size={11} aria-hidden />
     </a>
   );
 
@@ -530,7 +530,7 @@ function TextForm({ saved, onSaved }: { saved: AiSettings; onSaved: (s: AiSettin
           <ChoiceRow
             selected={p === "local" && form.localBase === saved.baseUrl}
             onSelect={() => set("provider")("local")}
-            icon={<Cpu size={14} />}
+            icon={<CpuIcon size={14} />}
             title={saved.model}
             detail={t("ai.localNotRunning", { where: hostPort(saved.baseUrl!) })}
           />
@@ -539,8 +539,8 @@ function TextForm({ saved, onSaved }: { saved: AiSettings; onSaved: (s: AiSettin
 
       <div className="flex flex-col gap-2" role="radiogroup" aria-label={t("ai.keyChoicesTitle")}>
         <h3 className="text-[13px] font-medium">{t("ai.keyChoicesTitle")}</h3>
-        <ChoiceRow selected={anthropic} onSelect={() => set("provider")("anthropic")} icon={<KeyRound size={14} />} title={t("ai.serviceAnthropic")} detail={t("ai.anthropicDetail")} />
-        <ChoiceRow selected={p === "openai"} onSelect={() => set("provider")("openai")} icon={<KeyRound size={14} />} title={t("ai.serviceOther")} detail={t("ai.otherDetail")} />
+        <ChoiceRow selected={anthropic} onSelect={() => set("provider")("anthropic")} icon={<Key01Icon size={14} />} title={t("ai.serviceAnthropic")} detail={t("ai.anthropicDetail")} />
+        <ChoiceRow selected={p === "openai"} onSelect={() => set("provider")("openai")} icon={<Key01Icon size={14} />} title={t("ai.serviceOther")} detail={t("ai.otherDetail")} />
       </div>
 
       <p className="text-[12px] text-muted">

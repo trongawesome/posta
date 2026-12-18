@@ -6,7 +6,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { coreMessage, errorText, t } from "../i18n";
 import { formatDate } from "../i18n/format";
-import { ChartLine } from "lucide-react";
+import { ChartLineData01Icon } from "../components/icons";
 import * as api from "../lib/api";
 import { navigate, useStore } from "../lib/store";
 import type { AnalyticsMetric, Channel, ChannelAnalytics, Post } from "../lib/types";
@@ -186,7 +186,7 @@ function ChannelStats({ channel, postId }: { channel: Channel; postId?: string }
         )}
         {data?.status === "ok" && metrics.length === 0 && (
           <EmptyState
-            icon={<ChartLine size={22} />}
+            icon={<ChartLineData01Icon size={22} />}
             title={t("analytics.noStatsPeriod")}
             body={t("analytics.noStatsPeriodBody", { platform, count: days })}
           />
@@ -253,7 +253,7 @@ export function Analytics({ channelId, postId }: { channelId?: string; postId?: 
     return (
       <div className="flex flex-1 flex-col">
         <PageHeader title={t("analytics.title")} />
-        <EmptyState icon={<ChartLine size={22} />} title={t("analytics.noChannels")} body={t("analytics.noChannelsBody")} />
+        <EmptyState icon={<ChartLineData01Icon size={22} />} title={t("analytics.noChannels")} body={t("analytics.noChannelsBody")} />
       </div>
     );
 

@@ -1363,6 +1363,18 @@ fn classifier_maps_postiz_texts() {
     assert_eq!(x::classify("{}", 400), None);
 }
 
+#[test]
+fn classifier_explains_depleted_credits() {
+    use posta_core::providers::http::Classified;
+    let want = Some(Classified::BadBody(
+        "Your X API credits have run out. Buy credits or raise your spending limit in the X Developer Console (Billing, then Credits), then try again".into(),
+    ));
+    // X answers 402 Payment Required; the body's wording is not documented.
+    assert_eq!(x::classify("{\"detail\":\"credits depleted\"}", 402), want);
+    assert_eq!(x::classify("{}", 402), want);
+    assert_eq!(x::classify("Credits Depleted", 403), want);
+}
+
 #[tokio::test]
 async fn premium_length_applies_to_thread_replies() {
     let e = XEnv::new().await;

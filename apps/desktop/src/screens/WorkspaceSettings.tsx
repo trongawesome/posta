@@ -2,7 +2,7 @@
 // media and settings. New, edit, switch, delete (typing the name).
 
 import { useState } from "react";
-import { Check, Plus } from "lucide-react";
+import { Add01Icon, Tick02Icon } from "../components/icons";
 import { createWorkspace, deleteWorkspace, requestSwitch, updateWorkspace, useWorkspaces } from "../lib/workspaceApi";
 import { WORKSPACE_COLORS, type Workspace, type WorkspaceColor, type WorkspaceInput } from "../lib/workspaceTypes";
 import { WorkspaceMark } from "../components/WorkspaceSwitcher";
@@ -81,7 +81,7 @@ export function WorkspaceSettings() {
         )}
         <div className="mt-4">
           <Button onClick={() => setEditing("new")}>
-            <Plus size={14} aria-hidden />
+            <Add01Icon size={14} aria-hidden />
             {t("workspaces.newMenu")}
           </Button>
         </div>
@@ -164,7 +164,7 @@ function WorkspaceDialog({ workspace, onClose }: { workspace: Workspace | null; 
                     onClick={() => setForm({ ...form, color: on ? null : (c.id as WorkspaceColor) })}
                     className={`flex h-7 w-7 items-center justify-center rounded-full ${c.dot} ${on ? "ring-2 ring-ink ring-offset-2 ring-offset-surface" : ""}`}
                   >
-                    {on && <Check size={13} className="text-on-ink" aria-hidden />}
+                    {on && <Tick02Icon size={13} className="text-on-ink" aria-hidden />}
                   </button>
                 );
               })}

@@ -253,10 +253,6 @@
     font-variation-settings: "ROND" 25;
     font-feature-settings: "liga" 1, "calt" 1, "ss01" 1, "ss03" 1;
   }
-  /* Lucide draws on 24; this gives Pond's ~1.25px line at 16px instead of 1.33-1.67px. */
-  svg.lucide {
-    stroke-width: 1.75;
-  }
   ::selection {
     background: var(--color-selection);
   }

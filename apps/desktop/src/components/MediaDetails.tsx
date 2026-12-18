@@ -3,7 +3,7 @@
 // Saved on the library item, so the next post that uses it has them too.
 
 import { useEffect, useId, useMemo, useRef, useState } from "react";
-import { ImageIcon } from "lucide-react";
+import { Image01Icon } from "./icons";
 import * as api from "../lib/api";
 import { mediaSupport, setMediaDetails } from "../lib/composerApi";
 import type { MediaSupport } from "../lib/composerTypes";
@@ -203,7 +203,7 @@ export function MediaDetails({
                 <Spinner />
               ) : pictures.length === 0 ? (
                 <p className="flex items-center gap-2 text-muted">
-                  <ImageIcon size={14} aria-hidden /> {t("mediaDetails.addPicture")}
+                  <Image01Icon size={14} aria-hidden /> {t("mediaDetails.addPicture")}
                 </p>
               ) : (
                 <div className="grid grid-cols-[repeat(auto-fill,minmax(64px,1fr))] gap-1.5" role="radiogroup" aria-label={t("mediaDetails.coverPictureLabel")}>

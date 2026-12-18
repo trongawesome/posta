@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { Check, ChevronDown, ChevronRight, Copy, ExternalLink, KeyRound, Loader2, Lock, Plus, Sparkles } from "lucide-react";
+import { Add01Icon, ArrowDown01Icon, ArrowRight01Icon, Copy01Icon, Key01Icon, LinkSquare02Icon, Loading03Icon, SparklesIcon, SquareLock02Icon, Tick02Icon } from "../components/icons";
 import * as api from "../lib/api";
 import { navigate, routeHref, useStore } from "../lib/store";
 import type { Channel, DeclinedOption, PickableAccount, ProviderInfo, ScopeOption, SignInSession } from "../lib/types";
@@ -87,7 +87,7 @@ function AddChannelMenu({ providers }: { providers: ProviderInfo[] }) {
   return (
     <div ref={ref} className="relative">
       <Button variant="primary" aria-haspopup="dialog" aria-expanded={open} onClick={() => (open ? close() : setOpen(true))}>
-        <Plus size={15} aria-hidden />
+        <Add01Icon size={15} aria-hidden />
         {t("channels.addChannel")}
       </Button>
       {open && (
@@ -118,7 +118,7 @@ function AddChannelMenu({ providers }: { providers: ProviderInfo[] }) {
                   >
                     <PlatformMark provider={p.id} size={18} />
                     <span className="flex-1">{p.name}</span>
-                    <ChevronRight size={14} className="text-faint rtl:-scale-x-100" aria-hidden />
+                    <ArrowRight01Icon size={14} className="text-faint rtl:-scale-x-100" aria-hidden />
                   </a>
                 ))}
               </div>
@@ -215,7 +215,7 @@ function ChannelRow({ channel }: { channel: Channel }) {
           {status.label}
         </span>
         <div className="flex w-[124px] shrink-0 items-center justify-end gap-1">
-          {busy === "toggle" && <Loader2 size={14} className="animate-spin text-muted" aria-label={t("common.loading")} />}
+          {busy === "toggle" && <Loading03Icon size={14} className="animate-spin text-muted" aria-label={t("common.loading")} />}
           {channel.needsReconnect && (
             <Button size="sm" variant="primary" onClick={() => navigate({ name: "channel-setup", provider: channel.provider, reconnect: channel.id })}>
               {t("channels.row.reconnect")}
@@ -285,7 +285,7 @@ export function PlatformList({ providers }: { providers: ProviderInfo[] }) {
               <span className="block font-medium">{p.name}</span>
               <span className="block truncate text-[12px] text-muted">{platformMeta(p.id).effort || (p.authKind === "fields" ? t("platform.effort.twoMinutes") : t("platform.effort.developerApp"))}</span>
             </span>
-            <ChevronRight size={16} className="text-faint rtl:-scale-x-100" aria-hidden />
+            <ArrowRight01Icon size={16} className="text-faint rtl:-scale-x-100" aria-hidden />
           </a>
         </li>
       ))}
@@ -339,7 +339,7 @@ export function ChannelSetup({ providerId, reconnect, options }: { providerId: s
           <a href={routeHref({ name: "channels" })} className="text-muted hover:text-ink">
             {t("channels.title")}
           </a>
-          <ChevronRight size={14} className="text-faint rtl:-scale-x-100" aria-hidden />
+          <ArrowRight01Icon size={14} className="text-faint rtl:-scale-x-100" aria-hidden />
           <h1 className="flex items-center gap-2 font-medium">
             <PlatformMark provider={info.id} size={18} />
             {reconnecting ? t("channels.setup.reconnectTitle", { name: reconnecting.name }) : t("channels.setup.connectTitle", { platform: info.name })}
@@ -664,7 +664,7 @@ function ServerSignInSetup({ info, reconnecting }: { info: ProviderInfo; reconne
           <ul aria-labelledby={scopesH} className="mt-2 flex flex-col gap-1.5">
             {ssi.scopes.map((s) => (
               <li key={s} className="flex items-start gap-2">
-                <Check size={14} className="mt-0.5 shrink-0 text-muted" aria-hidden />
+                <Tick02Icon size={14} className="mt-0.5 shrink-0 text-muted" aria-hidden />
                 <span>
                   {SCOPE_TEXT[s] ? t(SCOPE_TEXT[s]) : s} <code className="ms-1 rounded-[4px] bg-hover px-1 py-px font-mono text-[11px] text-muted">{s}</code>
                 </span>
@@ -724,7 +724,7 @@ function ServerSignInSetup({ info, reconnecting }: { info: ProviderInfo; reconne
             )}
           </div>
           <p className="mt-3 flex items-start gap-1.5 px-1 text-[12px] text-muted">
-            <Lock size={12} className="mt-0.5 shrink-0" aria-hidden />
+            <SquareLock02Icon size={12} className="mt-0.5 shrink-0" aria-hidden />
             {t("channels.server.staysHere", { platform: info.name })}
           </p>
         </section>
@@ -738,12 +738,12 @@ function ServerSignInSetup({ info, reconnecting }: { info: ProviderInfo; reconne
           onClick={() => setAdvanced((o) => !o)}
           className="flex w-full items-start gap-3 rounded-btn px-4 py-3.5 text-start hover:bg-subtle"
         >
-          <KeyRound size={15} className="mt-0.5 shrink-0 text-muted" aria-hidden />
+          <Key01Icon size={15} className="mt-0.5 shrink-0 text-muted" aria-hidden />
           <span className="flex-1">
             <span className="block font-medium">{t("channels.server.advancedTitle")}</span>
             <span className="mt-0.5 block text-muted">{t("channels.server.advancedNote", { platform: info.name })}</span>
           </span>
-          <ChevronDown size={16} className={`mt-0.5 shrink-0 text-muted transition-transform ${advanced ? "rotate-180" : ""}`} aria-hidden />
+          <ArrowDown01Icon size={16} className={`mt-0.5 shrink-0 text-muted transition-transform ${advanced ? "rotate-180" : ""}`} aria-hidden />
         </button>
         {advanced && (
           <div id="server-token" className="border-t border-line px-4 py-5">
@@ -800,7 +800,7 @@ function OAuthSetup({ info, reconnecting, options }: { info: ProviderInfo; recon
             {meta.portal && (
               <a href={meta.portal.url} target="_blank" rel="noreferrer" className="inline-flex h-8 items-center gap-1.5 rounded-full bg-elevated px-3.5 font-medium shadow-control hover:bg-subtle">
                 {t("channels.setup.openPortal", { portal: meta.portal.label })}
-                <ExternalLink size={13} aria-hidden />
+                <LinkSquare02Icon size={13} aria-hidden />
               </a>
             )}
           </div>
@@ -1188,7 +1188,7 @@ function OwnKeys({
           )}
         </div>
         <p className="mt-3 flex items-start gap-1.5 px-1 text-[12px] text-muted">
-          <Lock size={12} className="mt-0.5 shrink-0" aria-hidden />
+          <SquareLock02Icon size={12} className="mt-0.5 shrink-0" aria-hidden />
           {t("channels.setup.keysAndSignInStay", { recipient: keysGoTo(info) })}
         </p>
       </section>
@@ -1271,7 +1271,7 @@ function ScopeChoice({
           {option.guideAnchor && (
             <a href={GUIDES_URL + option.guideAnchor} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 self-start text-[12px] text-ink underline underline-offset-2">
               {t("channels.scope.guideLink")}
-              <ExternalLink size={11} aria-hidden />
+              <LinkSquare02Icon size={11} aria-hidden />
             </a>
           )}
           <label className="flex items-center gap-2 border-t border-line-strong pt-2.5 font-medium">
@@ -1304,7 +1304,7 @@ function PermissionChip({ name }: { name: string }) {
       className="inline-flex h-6 items-center gap-1 rounded-inner border border-line-strong bg-surface px-1.5 font-mono text-[11.5px] text-ink hover:bg-hover"
     >
       {name}
-      {copied ? <Check size={11} aria-hidden /> : <Copy size={11} className="text-muted" aria-hidden />}
+      {copied ? <Tick02Icon size={11} aria-hidden /> : <Copy01Icon size={11} className="text-muted" aria-hidden />}
     </button>
   );
 }
@@ -1385,7 +1385,7 @@ function PlatformGlyphOnDark({ provider }: { provider: string }) {
 function ComingLater({ info }: { info: ProviderInfo }) {
   return (
     <p className="flex items-center gap-2.5 rounded-item bg-side px-3.5 py-2.5 text-ink-soft">
-      <Sparkles size={15} className="shrink-0 text-muted" aria-hidden />
+      <SparklesIcon size={15} className="shrink-0 text-muted" aria-hidden />
       <span className="min-w-0 flex-1">{t("channels.setup.comingLater", { reviewer: keysGoTo(info) })}</span>
       <span className="shrink-0 rounded-full border border-line-strong px-2 py-px text-[11px] font-medium text-muted">{t("channels.setup.comingSoon")}</span>
     </p>
@@ -1402,7 +1402,7 @@ function PortalLink({ meta }: { meta: ReturnType<typeof platformMeta> }) {
       className="mt-3 inline-flex h-8 items-center gap-1.5 rounded-btn border border-line-strong px-3 font-medium hover:bg-hover"
     >
       {t("channels.setup.openPortal", { portal: meta.portal.label })}
-      <ExternalLink size={13} aria-hidden />
+      <LinkSquare02Icon size={13} aria-hidden />
     </a>
   );
 }
@@ -1450,7 +1450,7 @@ function Waiting({
   return (
     <div className="flex flex-col gap-4 p-5" role="status" aria-live="polite">
       <div className="flex items-start gap-3">
-        <Loader2 size={18} className="mt-0.5 shrink-0 animate-spin text-muted" aria-hidden />
+        <Loading03Icon size={18} className="mt-0.5 shrink-0 animate-spin text-muted" aria-hidden />
         <div>
           <p className="font-medium">{t("channels.waiting.title")}</p>
           <p className="mt-0.5 text-muted">{t("channels.waiting.body", { site: signInSite(info) })}</p>
@@ -1459,7 +1459,7 @@ function Waiting({
       <div className="flex gap-2">
         <Button onClick={() => void api.openSignInPage(session)}>
           {t("channels.waiting.openAgain")}
-          <ExternalLink size={13} aria-hidden />
+          <LinkSquare02Icon size={13} aria-hidden />
         </Button>
         <Button variant="ghost" onClick={onCancel}>
           {t("common.cancel")}
@@ -1632,7 +1632,7 @@ function Connected({ info, channels, reconnected, declined = [] }: { info: Provi
   return (
     <div className="flex flex-col items-center gap-3 px-6 py-10 text-center" role="status">
       <span className="flex h-10 w-10 items-center justify-center rounded-full bg-ok-bg text-st-published">
-        <Check size={20} aria-hidden />
+        <Tick02Icon size={20} aria-hidden />
       </span>
       <div>
         <p className="font-medium">
