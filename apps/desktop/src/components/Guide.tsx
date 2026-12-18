@@ -238,7 +238,7 @@ function GuideParts({
                       setDone((d) => (d.includes(i) ? d : [...d, i]));
                       setOpen(i + 1);
                     }}
-                    className="ms-9 mt-4 inline-flex h-8 items-center gap-1.5 rounded-full bg-elevated px-3.5 font-medium shadow-control hover:bg-subtle"
+                    className="ms-9 mt-4 inline-flex h-8 items-center gap-1.5 rounded-full px-3.5 font-medium shadow-control hover:bg-hover"
                   >
                     {t("guide.nextPart", { part: parts[i + 1].title })}
                   </button>

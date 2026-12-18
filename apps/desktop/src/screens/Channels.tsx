@@ -798,7 +798,7 @@ function OAuthSetup({ info, reconnecting, options }: { info: ProviderInfo; recon
               <p className="mt-0.5 text-muted">{meta.portal ? t("channels.setup.ownAppNoteAt", { portal: meta.portal.label }) : t("channels.setup.ownAppNote")}</p>
             </div>
             {meta.portal && (
-              <a href={meta.portal.url} target="_blank" rel="noreferrer" className="inline-flex h-8 items-center gap-1.5 rounded-full bg-elevated px-3.5 font-medium shadow-control hover:bg-subtle">
+              <a href={meta.portal.url} target="_blank" rel="noreferrer" className="inline-flex h-8 items-center gap-1.5 rounded-full px-3.5 font-medium shadow-control hover:bg-hover">
                 {t("channels.setup.openPortal", { portal: meta.portal.label })}
                 <LinkSquare02Icon size={13} aria-hidden />
               </a>

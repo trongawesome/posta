@@ -12,7 +12,7 @@ type Variant = "primary" | "secondary" | "ghost" | "danger";
 const variants: Record<Variant, string> = {
   // After Pond: a blue pill for the one main action, a white pill with a hairline edge for the rest.
   primary: "bg-accent text-on-accent shadow-accent hover:bg-accent-hover disabled:bg-ink-disabled disabled:shadow-none",
-  secondary: "bg-elevated text-ink shadow-control hover:bg-subtle disabled:text-faint",
+  secondary: "bg-transparent text-ink shadow-control hover:bg-hover disabled:text-faint",
   ghost: "text-ink hover:bg-hover disabled:text-faint",
   danger: "bg-danger text-on-accent shadow-accent hover:brightness-95 disabled:opacity-50",
 };

@@ -352,7 +352,7 @@ function Conversation({
                     key={k}
                     type="button"
                     onClick={() => void send(t(k))}
-                    className="rounded-item bg-elevated px-3 py-2.5 text-start text-[13px] text-ink-soft shadow-control transition-colors hover:bg-subtle"
+                    className="rounded-item px-3 py-2.5 text-start text-[13px] text-ink-soft shadow-control transition-colors hover:bg-hover"
                   >
                     {t(k)}
                   </button>
@@ -396,7 +396,7 @@ function Conversation({
         {attached.length > 0 && (
           <ul aria-label={t("assistant.attached")} className="mx-auto mb-2 flex w-full max-w-[720px] flex-wrap gap-2">
             {attached.map((m) => (
-              <li key={m.id} className="flex items-center gap-2 rounded-item bg-elevated py-1 ps-1 pe-1.5 shadow-control">
+              <li key={m.id} className="flex items-center gap-2 rounded-item py-1 ps-1 pe-1.5 shadow-control">
                 <MediaThumb media={m} className="h-8 w-8 rounded-inner object-cover" />
                 <span className="max-w-[180px] truncate text-[12px]">{m.name || fileName(m.path)}</span>
                 <IconButton label={t("assistant.removeAttachment", { name: m.name || fileName(m.path) })} className="h-6 w-6" onClick={() => setAttached((xs) => xs.filter((x) => x.id !== m.id))}>
@@ -407,7 +407,7 @@ function Conversation({
           </ul>
         )}
         <form
-          className="mx-auto flex w-full max-w-[720px] items-end gap-2 rounded-[22px] bg-elevated p-1.5 shadow-control focus-within:shadow-[0_0_0_1px_var(--color-accent),0_0_0_4px_var(--color-accent-tint)]"
+          className="mx-auto flex w-full max-w-[720px] items-end gap-2 rounded-[22px] bg-field p-1.5 shadow-control focus-within:shadow-[0_0_0_1px_var(--color-accent),0_0_0_4px_var(--color-accent-tint)]"
           onSubmit={(e) => {
             e.preventDefault();
             void send(draft);
