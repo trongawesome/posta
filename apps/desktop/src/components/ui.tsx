@@ -187,7 +187,7 @@ export function Modal({
 
   return (
     <div
-      className="anim-fade fixed inset-0 z-40 flex items-center justify-center bg-scrim p-6"
+      className="anim-fade fixed inset-0 z-40 flex items-center justify-center bg-scrim p-12"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
