@@ -488,7 +488,7 @@ function ItemView({
       const [said, files] = splitAttached(item.text);
       return (
         <div className="flex flex-col items-end gap-1.5">
-          {said && <p className="max-w-[80%] whitespace-pre-wrap rounded-[18px] bg-accent px-3.5 py-2 text-on-accent">{said}</p>}
+          {said && <p className="max-w-[80%] whitespace-pre-wrap rounded-[18px] bg-bubble px-3.5 py-2 text-ink">{said}</p>}
           {files.length > 0 && (
             <p className="inline-flex max-w-[80%] items-center gap-1.5 text-[12px] text-muted">
               <Attachment01Icon size={12} />
