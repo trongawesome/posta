@@ -7,7 +7,7 @@ import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { format, isSameYear } from "date-fns";
 import { errorText, t } from "../i18n";
 import { formatDate } from "../i18n/format";
-import { Ellipsis } from "lucide-react";
+import { MoreHorizontalIcon } from "./icons";
 import * as api from "../lib/api";
 import { useStore } from "../lib/store";
 import type { Post } from "../lib/types";
@@ -142,7 +142,7 @@ export function PostMenu({ post, onOpen, onMove, reason: groupReason, className 
         onClick={() => setOpen((o) => !o)}
         className="h-6 w-6 bg-surface/90 hover:bg-hover"
       >
-        <Ellipsis size={14} />
+        <MoreHorizontalIcon size={14} />
       </IconButton>
       {open && (
         <div role="menu" aria-label={t("movePost.options")} className="anim-pop absolute end-0 z-30 mt-1 w-56 rounded-[10px] bg-elevated p-1 text-[13px] shadow-menu">

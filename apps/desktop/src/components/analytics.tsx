@@ -11,7 +11,7 @@ import { useId, useMemo, useState } from "react";
 import { parseISO } from "date-fns";
 import { t, tr } from "../i18n";
 import { formatDate, formatNumber } from "../i18n/format";
-import { ArrowDownRight, ArrowUpRight, RefreshCw } from "lucide-react";
+import { ArrowDownRight01Icon, ArrowUpRight01Icon, RefreshIcon } from "./icons";
 import type { AnalyticsBreakdown, AnalyticsMetric, AnalyticsStatus, PermissionHint } from "../lib/types";
 import { navigate } from "../lib/store";
 import { Button, EmptyState, IconButton } from "./ui";
@@ -99,8 +99,8 @@ export function MetricCard({
         )}
       </div>
       <p className={`mt-1 flex items-center gap-1 text-[12px] ${up ? "text-st-published" : down ? "text-st-failed" : "text-muted"}`} title={c.title}>
-        {up && <ArrowUpRight size={13} aria-hidden />}
-        {down && <ArrowDownRight size={13} aria-hidden />}
+        {up && <ArrowUpRight01Icon size={13} aria-hidden />}
+        {down && <ArrowDownRight01Icon size={13} aria-hidden />}
         {c.change !== undefined && <span className="sr-only">{up ? t("analytics.up") : t("analytics.down")}</span>}
         {c.text}
       </p>
@@ -256,7 +256,7 @@ export function StatusPanel({
         body={reason ?? undefined}
         action={
           <Button onClick={onRetry}>
-            <RefreshCw size={13} aria-hidden /> {t("common.tryAgain")}
+            <RefreshIcon size={13} aria-hidden /> {t("common.tryAgain")}
           </Button>
         }
       />
@@ -312,7 +312,7 @@ export function StatusPanel({
 export function RefreshButton({ busy, onClick, label = t("analytics.readAgain") }: { busy: boolean; onClick: () => void; label?: string }) {
   return (
     <IconButton label={label} onClick={onClick} disabled={busy}>
-      <RefreshCw size={14} className={busy ? "animate-spin" : ""} />
+      <RefreshIcon size={14} className={busy ? "animate-spin" : ""} />
     </IconButton>
   );
 }

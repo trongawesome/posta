@@ -2,7 +2,7 @@
 // with the person's own mail server, emails, for the same four events.
 
 import { useEffect, useState } from "react";
-import { Bell } from "lucide-react";
+import { Notification02Icon } from "../components/icons";
 import * as api from "../lib/api";
 import type { EmailSettings, NoticeKinds, NotificationSettings as Settings, SmtpSecurity } from "../lib/types";
 import { Button, ErrorNote, Modal, ModalHeader, Spinner, TextField, Toggle, useToast } from "../components/ui";
@@ -147,7 +147,7 @@ export function NotificationSettings() {
           <ModalHeader title={t("notifications.turnOnTitle")} onClose={() => setAsking(null)} />
           <div className="flex flex-col gap-3 px-5 py-4">
             <span className="flex h-9 w-9 items-center justify-center rounded-full bg-hover text-ink" aria-hidden>
-              <Bell size={16} />
+              <Notification02Icon size={16} />
             </span>
             <p>{t("notifications.turnOnBody")}</p>
             <p className="text-muted">{t("notifications.turnOnSaidNo")}</p>

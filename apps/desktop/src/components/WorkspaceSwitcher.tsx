@@ -4,7 +4,7 @@
 // restarts into the other workspace.
 
 import { useEffect, useRef, useState } from "react";
-import { Check, Loader2, Settings2 } from "lucide-react";
+import { Loading03Icon, SlidersHorizontalIcon, Tick02Icon } from "./icons";
 import { routeHref } from "../lib/store";
 import { requestSwitch, setSwitchHost, switchWorkspace, useWorkspaces, type SwitchRequest } from "../lib/workspaceApi";
 import { colorDot, type Workspace } from "../lib/workspaceTypes";
@@ -93,7 +93,7 @@ export function WorkspaceSwitcher() {
             >
               <WorkspaceMark workspace={w} size={18} />
               <span className="min-w-0 flex-1 truncate">{w.name}</span>
-              {w.current && <Check size={14} className="shrink-0 text-ink" aria-hidden />}
+              {w.current && <Tick02Icon size={14} className="shrink-0 text-ink" aria-hidden />}
             </button>
           ))}
           <div className="my-1 border-t border-line" />
@@ -103,7 +103,7 @@ export function WorkspaceSwitcher() {
             onClick={() => setOpen(false)}
             className="flex h-8 items-center gap-2 rounded-[8px] px-2 text-ink-soft hover:bg-hover"
           >
-            <Settings2 size={14} className="text-muted" aria-hidden />
+            <SlidersHorizontalIcon size={14} className="text-muted" aria-hidden />
             {t("workspaceSwitcher.manage")}
           </a>
         </div>
@@ -173,7 +173,7 @@ export function WorkspaceSwitchHost({ editorOpen }: { editorOpen: boolean }) {
         <div role="status" className="anim-fade fixed inset-0 z-50 flex flex-col items-center justify-center gap-3 bg-surface">
           <WorkspaceMark workspace={opening} size={32} />
           <p className="flex items-center gap-2 text-[14px] font-medium">
-            <Loader2 size={14} className="animate-spin text-muted" aria-hidden />
+            <Loading03Icon size={14} className="animate-spin text-muted" aria-hidden />
             {t("workspaceSwitcher.opening", { name: opening.name })}
           </p>
         </div>

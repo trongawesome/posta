@@ -3,7 +3,7 @@
 // the right with what can be done next.
 
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
-import { Plus } from "lucide-react";
+import { Add01Icon } from "../../components/icons";
 import { Cover, PlatformStack, groupTime, shownStatus } from "../../components/Cover";
 import { PostPreview } from "../../components/PostPreview";
 import { Button, StatusDot } from "../../components/ui";
@@ -88,7 +88,7 @@ export function DayView({
 
   return (
     <div className="flex min-h-0 flex-1">
-      <div ref={listRef} className={`flex w-[400px] shrink-0 flex-col overflow-y-auto border-e border-line px-3 pt-5 pb-8 transition-opacity ${loading ? "opacity-60" : ""}`}>
+      <div ref={listRef} className={`flex w-[clamp(300px,36%,400px)] shrink-0 flex-col overflow-y-auto border-e border-line px-3 pt-5 pb-8 transition-opacity ${loading ? "opacity-60" : ""}`}>
         <div className="mb-3 px-3">
           <h2 className="text-[17px] font-medium tracking-[-0.01em]">{formatDate(day, "EEEE d MMMM")}</h2>
           <p className="text-[12px] text-muted tabular-nums">{countsOf(groups)}</p>
@@ -97,7 +97,7 @@ export function DayView({
           <div className="flex flex-col items-start gap-3 px-3 py-6 text-muted">
             {t("calendar.dayEmpty")}
             <Button size="sm" onClick={() => onCompose({ at: startTimeFor(day, nowZoned(), defaultPostTime()) })}>
-              <Plus size={13} aria-hidden />
+              <Add01Icon size={13} aria-hidden />
               {t("calendar.newPost")}
             </Button>
           </div>
@@ -163,7 +163,7 @@ function SlotRow({ slot, onCompose }: { slot: FreeSlot; onCompose: (r: ComposerR
     >
       <span className="w-11 shrink-0 tabular-nums">{formatDate(slot.at, "HH:mm")}</span>
       <span className="grid h-[71px] w-10 shrink-0 place-items-center rounded-[6px] border border-dashed border-line-strong group-hover/slot:border-ink">
-        <Plus size={14} aria-hidden />
+        <Add01Icon size={14} aria-hidden />
       </span>
       <span className="flex min-w-0 flex-col gap-1">
         <span>{t("calendar.openSlot")}</span>

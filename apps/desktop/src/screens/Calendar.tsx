@@ -15,7 +15,7 @@ import {
   subMonths,
   subWeeks,
 } from "date-fns";
-import { Check, ChevronDown, ChevronLeft, ChevronRight, Plus, Search, Tag as TagIcon, X } from "lucide-react";
+import { Add01Icon, ArrowDown01Icon, ArrowLeft01Icon, ArrowRight01Icon, Cancel01Icon, Search01Icon, Tag01Icon, Tick02Icon } from "../components/icons";
 import * as api from "../lib/api";
 import { useStore } from "../lib/store";
 import type { Channel, Post, PostStatus, SetPost, Tag } from "../lib/types";
@@ -251,10 +251,10 @@ export function Calendar({ channelFilter, onCompose }: { channelFilter: string |
               {t("common.today")}
             </Button>
             <IconButton label={unit === "day" ? t("calendar.previousDay") : unit === "week" ? t("calendar.previousWeek") : t("calendar.previousMonth")} onClick={() => step(-1)}>
-              <ChevronLeft size={16} className="rtl:-scale-x-100" />
+              <ArrowLeft01Icon size={20} className="rtl:-scale-x-100" />
             </IconButton>
             <IconButton label={unit === "day" ? t("calendar.nextDay") : unit === "week" ? t("calendar.nextWeek") : t("calendar.nextMonth")} onClick={() => step(1)}>
-              <ChevronRight size={16} className="rtl:-scale-x-100" />
+              <ArrowRight01Icon size={20} className="rtl:-scale-x-100" />
             </IconButton>
           </div>
           <h1 className="min-w-0 flex-1 truncate text-[15px] font-medium">
@@ -278,7 +278,7 @@ export function Calendar({ channelFilter, onCompose }: { channelFilter: string |
             ]}
           />
           <Button variant="primary" onClick={() => onCompose({})} className="shrink-0" aria-label={t("calendar.newPost")}>
-            <Plus size={14} aria-hidden />
+            <Add01Icon size={20} aria-hidden />
             <span className="hidden @2xl:inline">{t("calendar.newPost")}</span>
           </Button>
         </header>
@@ -288,7 +288,7 @@ export function Calendar({ channelFilter, onCompose }: { channelFilter: string |
         {(schedStatus?.lateCount ?? 0) > 0 && <LateNotice />}
         {view !== "list" && search && (
           <div className="flex items-center gap-2 border-b border-line bg-side px-6 py-2 text-[12px] text-muted" role="status">
-            <Search size={13} aria-hidden />
+            <Search01Icon size={13} aria-hidden />
             <span className="min-w-0 truncate">
               {visible.length === 0
                 ? unit === "day"
@@ -354,7 +354,7 @@ export function Calendar({ channelFilter, onCompose }: { channelFilter: string |
 function SearchBox({ value, onChange, inputRef }: { value: string; onChange: (v: string) => void; inputRef: RefObject<HTMLInputElement | null> }) {
   return (
     <div className="relative flex h-8 w-[190px] min-w-[120px] shrink items-center rounded-[8px] border border-line-strong bg-surface focus-within:border-ink">
-      <Search size={14} className="pointer-events-none absolute start-2.5 text-faint" aria-hidden />
+      <Search01Icon size={20} className="pointer-events-none absolute start-2 text-faint" aria-hidden />
       <input
         ref={inputRef}
         type="search"
@@ -370,7 +370,7 @@ function SearchBox({ value, onChange, inputRef }: { value: string; onChange: (v:
         placeholder={t("calendar.searchPosts")}
         aria-label={t("calendar.searchPosts")}
         spellCheck={false}
-        className="h-full min-w-0 flex-1 bg-transparent pe-7 ps-8 text-[13px] outline-none placeholder:text-faint [&::-webkit-search-cancel-button]:hidden"
+        className="h-full min-w-0 flex-1 bg-transparent pe-7 ps-[34px] text-[13px] outline-none placeholder:text-faint [&::-webkit-search-cancel-button]:hidden"
       />
       {value && (
         <button
@@ -382,7 +382,7 @@ function SearchBox({ value, onChange, inputRef }: { value: string; onChange: (v:
           }}
           className="absolute end-1 flex h-6 w-6 items-center justify-center rounded-[4px] text-muted hover:bg-hover hover:text-ink"
         >
-          <X size={13} />
+          <Cancel01Icon size={13} />
         </button>
       )}
     </div>
@@ -412,7 +412,7 @@ function StatusFilter({ value, onChange }: { value: PostStatus | null; onChange:
       <Button size="sm" onClick={() => setOpen((o) => !o)} aria-haspopup="menu" aria-expanded={open} className="h-8 max-w-full">
         {value && <StatusDot status={value} />}
         <span className="truncate">{value ? statusLabel(value) : t("calendar.allStatuses")}</span>
-        <ChevronDown size={14} className="text-muted" aria-hidden />
+        <ArrowDown01Icon size={14} className="text-muted" aria-hidden />
       </Button>
       {open && (
         <div role="menu" aria-label={t("calendar.filterByStatus")} className="anim-pop absolute end-0 z-30 mt-1 w-48 rounded-[10px] bg-elevated p-1 shadow-menu">
@@ -431,7 +431,7 @@ function StatusFilter({ value, onChange }: { value: PostStatus | null; onChange:
             >
               {o ? <StatusDot status={o} /> : <span className="w-[7px]" />}
               <span className="flex-1">{o ? statusLabel(o) : t("calendar.allStatuses")}</span>
-              {value === o && <Check size={14} aria-hidden />}
+              {value === o && <Tick02Icon size={14} aria-hidden />}
             </button>
           ))}
         </div>
@@ -479,9 +479,9 @@ function TagFilter({ value, onChange }: { value: string | null; onChange: (v: st
   return (
     <div ref={ref} className="relative min-w-0 shrink-[0.01]">
       <Button size="sm" onClick={() => setOpen((o) => !o)} aria-haspopup="menu" aria-expanded={open} className="h-8 max-w-full">
-        {current ? <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: current.color }} aria-hidden /> : <TagIcon size={13} className="shrink-0 text-muted" aria-hidden />}
+        {current ? <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: current.color }} aria-hidden /> : <Tag01Icon size={20} className="shrink-0 text-muted" aria-hidden />}
         <span className="truncate">{value ?? t("calendar.allTags")}</span>
-        <ChevronDown size={14} className="text-muted" aria-hidden />
+        <ArrowDown01Icon size={14} className="text-muted" aria-hidden />
       </Button>
       {open && (
         <div role="menu" aria-label={t("calendar.filterByTag")} className="anim-pop absolute end-0 z-30 mt-1 max-h-80 w-52 overflow-y-auto rounded-[10px] bg-elevated p-1 shadow-menu">
@@ -501,7 +501,7 @@ function TagFilter({ value, onChange }: { value: string | null; onChange: (v: st
               {tg ? <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: tg.color }} aria-hidden /> : <span className="w-2" />}
               <span className="min-w-0 flex-1 truncate">{tg ? tg.name : t("calendar.allTags")}</span>
               {tg && <span className="text-[11px] text-faint tabular-nums">{tg.posts}</span>}
-              {value === (tg?.name ?? null) && <Check size={14} aria-hidden />}
+              {value === (tg?.name ?? null) && <Tick02Icon size={14} aria-hidden />}
             </button>
           ))}
         </div>

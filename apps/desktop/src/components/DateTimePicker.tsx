@@ -4,7 +4,7 @@
 
 import { useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { addDays, addMonths, isSameDay, isSameMonth, startOfDay, startOfMonth, startOfWeek } from "date-fns";
-import { ChevronLeft, ChevronRight, Clock, Globe } from "lucide-react";
+import { ArrowLeft01Icon, ArrowRight01Icon, Clock01Icon, Globe02Icon } from "./icons";
 import { t } from "../i18n";
 import { formatDate } from "../i18n/format";
 import { currentZone, nowZoned, zoneAbbreviation } from "../lib/zone";
@@ -31,7 +31,7 @@ export function DateTimePicker({ value, onChange, invalid }: { value: Date; onCh
         onClick={() => menu.setOpen((o) => !o)}
         className={`flex h-8 items-center gap-2 rounded-[8px] border bg-surface px-2.5 text-[13px] tabular-nums transition-colors hover:border-ink ${invalid ? "border-st-failed" : menu.open ? "border-ink" : "border-line-strong"}`}
       >
-        <Clock size={14} className="text-muted" aria-hidden />
+        <Clock01Icon size={14} className="text-muted" aria-hidden />
         {formatDate(value, "EEE d MMM, HH:mm")}
       </button>
       {menu.open && <Panel value={value} onChange={onChange} />}
@@ -78,11 +78,11 @@ function Panel({ value, onChange }: { value: Date; onChange: (d: Date) => void }
         <div className="w-[268px] p-3">
           <div className="mb-2 flex items-center justify-between">
             <NavButton label={t("calendar.previousMonth")} onClick={() => setMonth((m) => addMonths(m, -1))} disabled={month <= startOfMonth(today)}>
-              <ChevronLeft size={15} className="rtl:rotate-180" aria-hidden />
+              <ArrowLeft01Icon size={15} className="rtl:rotate-180" aria-hidden />
             </NavButton>
             <span className="text-[13px] font-medium">{formatDate(month, "MMMM yyyy")}</span>
             <NavButton label={t("calendar.nextMonth")} onClick={() => setMonth((m) => addMonths(m, 1))}>
-              <ChevronRight size={15} className="rtl:rotate-180" aria-hidden />
+              <ArrowRight01Icon size={15} className="rtl:rotate-180" aria-hidden />
             </NavButton>
           </div>
           <div ref={grid} role="grid" aria-label={formatDate(month, "MMMM yyyy")} onKeyDown={onGridKey} className="grid grid-cols-7 gap-y-0.5">
@@ -119,7 +119,7 @@ function Panel({ value, onChange }: { value: Date; onChange: (d: Date) => void }
         <Times minutes={minutes} onPick={pickTime} />
       </div>
       <p className="flex items-center justify-center gap-1.5 border-t border-line py-2 text-[11px] text-faint">
-        <Globe size={12} aria-hidden />
+        <Globe02Icon size={12} aria-hidden />
         {zone.split("/").pop()?.replace(/_/g, " ")} <span className="tabular-nums">{zoneAbbreviation(zone)}</span>
       </p>
     </div>

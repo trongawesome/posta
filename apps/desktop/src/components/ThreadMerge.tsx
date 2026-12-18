@@ -2,7 +2,7 @@
 // text first; after merging, a toast offers Undo.
 
 import { useState } from "react";
-import { Merge } from "lucide-react";
+import { GitMergeIcon } from "./icons";
 import { isBlank, toEditorHtml, toPlainText } from "../lib/text";
 import { Button } from "./ui";
 import { t } from "../i18n";
@@ -48,7 +48,7 @@ export function ThreadMerge({
         onClick={() => setOpen(true)}
         className="flex h-8 items-center gap-1.5 self-start rounded-[8px] px-2 text-muted hover:bg-hover hover:text-ink"
       >
-        <Merge size={14} aria-hidden />
+        <GitMergeIcon size={14} aria-hidden />
         {t("thread.mergeButton")}
       </button>
     );

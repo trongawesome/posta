@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Check, Copy } from "lucide-react";
+import { Copy01Icon, Tick02Icon } from "../components/icons";
 import * as api from "../lib/api";
 import { routeHref, useStore, type SettingsTab as Tab } from "../lib/store";
 import type { StorageSettings } from "../lib/types";
@@ -430,7 +430,7 @@ function MediaHosting() {
           {test &&
             (test.ok ? (
               <div role="status" className="flex items-start gap-3 rounded-[8px] border border-ok-line bg-ok-bg px-3 py-2.5">
-                <Check size={14} className="mt-0.5 shrink-0 text-st-published" aria-hidden />
+                <Tick02Icon size={14} className="mt-0.5 shrink-0 text-st-published" aria-hidden />
                 <p className="min-w-0 flex-1 break-words text-ok-ink">{test.message}</p>
               </div>
             ) : (
@@ -490,7 +490,7 @@ function CopyBlock({ label, code }: { label: string; code: string }) {
             }
           }}
         >
-          {copied ? <Check size={14} /> : <Copy size={14} />}
+          {copied ? <Tick02Icon size={14} /> : <Copy01Icon size={14} />}
         </IconButton>
       </div>
     </div>

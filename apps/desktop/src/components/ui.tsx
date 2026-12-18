@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from "react";
-import { Check, Eye, EyeOff, Film, Loader2, X } from "lucide-react";
+import { Cancel01Icon, Loading03Icon, Tick02Icon, Video01Icon, ViewIcon, ViewOffSlashIcon } from "./icons";
 import type { Channel, PostStatus } from "../lib/types";
 import { PlatformMark } from "../lib/platforms";
 import { mediaUrl } from "../lib/api";
@@ -33,7 +33,7 @@ export function Button({
       disabled={rest.disabled || busy}
       className={`inline-flex items-center justify-center gap-1.5 rounded-full font-medium whitespace-nowrap transition-[background-color,filter,color] duration-150 ${sizing} ${variants[variant]} ${className}`}
     >
-      {busy && <Loader2 size={14} className="animate-spin" aria-hidden />}
+      {busy && <Loading03Icon size={14} className="animate-spin" aria-hidden />}
       {children}
     </button>
   );
@@ -212,7 +212,7 @@ export function ModalHeader({ title, onClose, children }: { title: string; onClo
       <h2 className="text-[14px] font-medium">{title}</h2>
       <div className="flex flex-1 items-center gap-2">{children}</div>
       <IconButton label={t("common.close")} onClick={onClose}>
-        <X size={16} />
+        <Cancel01Icon size={16} />
       </IconButton>
     </div>
   );
@@ -264,7 +264,7 @@ export function TextField({
         />
         {kind === "password" && (
           <IconButton label={shown ? t("ui.hideField", { field: label }) : t("ui.showField", { field: label })} onClick={() => setShown((s) => !s)}>
-            {shown ? <EyeOff size={15} /> : <Eye size={15} />}
+            {shown ? <ViewOffSlashIcon size={15} /> : <ViewIcon size={15} />}
           </IconButton>
         )}
       </div>
@@ -315,7 +315,7 @@ export function Toggle({
 export function Spinner({ label = t("common.loading") }: { label?: string }) {
   return (
     <div className="flex items-center gap-2 text-muted" role="status">
-      <Loader2 size={14} className="animate-spin" aria-hidden />
+      <Loading03Icon size={14} className="animate-spin" aria-hidden />
       <span>{label}…</span>
     </div>
   );
@@ -376,7 +376,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
             key={t.id}
             className="anim-pop flex items-center gap-2 rounded-[8px] bg-ink px-3 py-2 text-on-ink shadow-menu"
           >
-            <Check size={14} className="toast-check" aria-hidden />
+            <Tick02Icon size={14} className="toast-check" aria-hidden />
             {t.text}
             {t.action && (
               <button
@@ -421,7 +421,7 @@ export function MediaThumb({
   if (isVideo && broken) {
     return (
       <span className={`flex flex-col items-center justify-center gap-1 bg-[#2b2b2b] text-[11px] text-white/80 ${className}`} role="img" aria-label={alt || t("media.video")}>
-        <Film size={16} aria-hidden />
+        <Video01Icon size={16} aria-hidden />
         {t("media.video")}
       </span>
     );

@@ -7,7 +7,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { addDays, startOfDay } from "date-fns";
 import { isTodayZoned, isTomorrowZoned, zoned } from "../lib/zone";
-import { Search } from "lucide-react";
+import { Search01Icon } from "../components/icons";
 import * as api from "../lib/api";
 import { useStore } from "../lib/store";
 import type { Post, PostQuery } from "../lib/types";
@@ -154,7 +154,7 @@ export function PostList({
 
   return (
     <div className="flex min-h-0 flex-1">
-      <div className="flex w-[400px] shrink-0 flex-col border-e border-line">
+      <div className="flex w-[clamp(300px,36%,400px)] shrink-0 flex-col border-e border-line">
         <div role="tablist" aria-label={t("calendar.listShow")} className="flex shrink-0 flex-wrap gap-1 px-3 pt-4 pb-2">
           {listTabs().map((o) => (
             <button
@@ -184,7 +184,7 @@ export function PostList({
             <div className="mt-2 rounded-[8px] border border-dashed border-line-strong">
               {search ? (
                 <EmptyState
-                  icon={<Search size={24} />}
+                  icon={<Search01Icon size={24} />}
                   title={t("postList.noMatchTitle", { search })}
                   body={t("postList.noMatchBody")}
                   action={<Button onClick={onSearchClear}>{t("calendar.clearSearch")}</Button>}

@@ -4,7 +4,7 @@
 // click Apply. Conversations are kept in the workspace (posta-core assistant.rs).
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { ArrowUp, Check, ChevronRight, CircleAlert, ExternalLink, Paperclip, Plus, Sparkles, Square, Trash2, X } from "lucide-react";
+import { Add01Icon, AlertCircleIcon, ArrowRight01Icon, ArrowUp02Icon, Attachment01Icon, BubbleChatIcon, Cancel01Icon, Delete02Icon, LinkSquare02Icon, SquareIcon, Tick02Icon } from "../components/icons";
 import { Button, IconButton, MediaThumb, useToast } from "../components/ui";
 import { agentApply, agentInfo, agentThread, agentThreads, agentTurn, aiCancel, deleteAgentThread, listMedia, onAgentProgress, pickAndImportMedia, saveAgentThread } from "../lib/api";
 import type { Media, SetPost } from "../lib/types";
@@ -149,7 +149,7 @@ export function Assistant({ onCompose }: { onCompose: (r: ComposerRequest) => vo
         <div className="flex h-12 shrink-0 items-center justify-between ps-4 pe-2">
           <h1 className="text-[14px] font-medium">{t("nav.assistant")}</h1>
           <IconButton label={t("assistant.newConversation")} onClick={() => void pick(null)}>
-            <Plus size={16} />
+            <Add01Icon size={16} />
           </IconButton>
         </div>
         <div className="scroll-quiet flex min-h-0 flex-1 flex-col gap-px overflow-y-auto px-2 pb-2">
@@ -161,7 +161,7 @@ export function Assistant({ onCompose }: { onCompose: (r: ComposerRequest) => vo
                 <span className="text-[12px] leading-[16px] text-faint">{formatDate(new Date(th.updatedAt), "d MMM, HH:mm")}</span>
               </button>
               <IconButton label={t("assistant.deleteConversation")} className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100" onClick={() => void remove(th.id)}>
-                <Trash2 size={14} />
+                <Delete02Icon size={14} />
               </IconButton>
             </div>
           ))}
@@ -340,7 +340,7 @@ function Conversation({
           {empty && info?.ready && (
             <div className="flex flex-col items-center gap-5 pt-16 text-center">
               <span className="flex h-12 w-12 items-center justify-center rounded-full bg-accent-tint text-accent-ink">
-                <Sparkles size={22} />
+                <BubbleChatIcon size={22} />
               </span>
               <div>
                 <p className="text-[16px] font-medium">{t("assistant.emptyTitle")}</p>
@@ -385,7 +385,7 @@ function Conversation({
 
           {error && (
             <div role="alert" className="flex items-start gap-2 rounded-[10px] border border-danger-line bg-danger-bg px-3 py-2.5 text-danger-ink">
-              <CircleAlert size={15} className="mt-[2px] shrink-0" />
+              <AlertCircleIcon size={15} className="mt-[2px] shrink-0" />
               <p className="min-w-0 flex-1 break-words">{error}</p>
             </div>
           )}
@@ -400,7 +400,7 @@ function Conversation({
                 <MediaThumb media={m} className="h-8 w-8 rounded-[6px] object-cover" />
                 <span className="max-w-[180px] truncate text-[12px]">{m.name || fileName(m.path)}</span>
                 <IconButton label={t("assistant.removeAttachment", { name: m.name || fileName(m.path) })} className="h-6 w-6" onClick={() => setAttached((xs) => xs.filter((x) => x.id !== m.id))}>
-                  <X size={13} />
+                  <Cancel01Icon size={13} />
                 </IconButton>
               </li>
             ))}
@@ -421,7 +421,7 @@ function Conversation({
             title={t("assistant.attach")}
             className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-muted transition-colors hover:bg-hover hover:text-ink disabled:opacity-40"
           >
-            <Paperclip size={16} />
+            <Attachment01Icon size={16} />
           </button>
           <textarea
             ref={input}
@@ -441,7 +441,7 @@ function Conversation({
           />
           {busy ? (
             <button type="button" onClick={stop} aria-label={t("assistant.stop")} title={t("assistant.stop")} className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-ink text-on-ink">
-              <Square size={12} fill="currentColor" />
+              <SquareIcon size={12} fill="currentColor" />
             </button>
           ) : (
             <button
@@ -451,7 +451,7 @@ function Conversation({
               title={t("assistant.send")}
               className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-accent text-on-accent transition-colors hover:bg-accent-hover disabled:bg-ink-disabled"
             >
-              <ArrowUp size={16} />
+              <ArrowUp02Icon size={16} />
             </button>
           )}
         </form>
@@ -491,7 +491,7 @@ function ItemView({
           {said && <p className="max-w-[80%] whitespace-pre-wrap rounded-[18px] bg-accent px-3.5 py-2 text-on-accent">{said}</p>}
           {files.length > 0 && (
             <p className="inline-flex max-w-[80%] items-center gap-1.5 text-[12px] text-muted">
-              <Paperclip size={12} />
+              <Attachment01Icon size={12} />
               <span className="truncate">{files.join(", ")}</span>
             </p>
           )}
@@ -519,9 +519,9 @@ function ToolLine({ item }: { item: Extract<AgentItem, { kind: "tool" }> }) {
   return (
     <div className="-my-1 text-[12px] text-muted">
       <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} className="inline-flex items-center gap-1.5 rounded-[6px] py-0.5 pe-1 hover:text-ink">
-        {item.ok ? <Check size={13} className="text-st-published" /> : <X size={13} className="text-st-failed" />}
+        {item.ok ? <Tick02Icon size={13} className="text-st-published" /> : <Cancel01Icon size={13} className="text-st-failed" />}
         {item.ok ? t("assistant.looked", { tool: item.title }) : t("assistant.lookFailed", { tool: item.title })}
-        <ChevronRight size={12} className={`transition-transform ${open ? "rotate-90" : ""}`} />
+        <ArrowRight01Icon size={12} className={`transition-transform ${open ? "rotate-90" : ""}`} />
       </button>
       {open && <pre className="scroll-quiet mt-1 max-h-56 overflow-auto rounded-[8px] bg-subtle p-2.5 font-mono text-[11px] leading-[16px] whitespace-pre-wrap break-words text-ink-soft">{pretty(item.result)}</pre>}
     </div>
@@ -556,7 +556,7 @@ function ProposalCard({
     <div className="overflow-hidden rounded-[12px] bg-elevated shadow-raised">
       <div className="flex items-start gap-3 p-4">
         <span className="mt-[1px] flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-accent-tint text-accent-ink">
-          <Sparkles size={13} />
+          <BubbleChatIcon size={13} />
         </span>
         <div className="min-w-0 flex-1">
           <p className="text-[12px] text-muted">{item.title}</p>
@@ -565,7 +565,7 @@ function ProposalCard({
           {when && <p className="mt-2 text-[12px] text-muted">{formatDate(zoned(when), "EEE d MMM yyyy, HH:mm")}</p>}
           <button type="button" onClick={() => setDetails((d) => !d)} aria-expanded={details} className="mt-2 inline-flex items-center gap-1 text-[12px] text-muted hover:text-ink">
             {t("assistant.details")}
-            <ChevronRight size={12} className={`transition-transform ${details ? "rotate-90" : ""}`} />
+            <ArrowRight01Icon size={12} className={`transition-transform ${details ? "rotate-90" : ""}`} />
           </button>
           {details && <pre className="scroll-quiet mt-1 max-h-56 overflow-auto rounded-[8px] bg-subtle p-2.5 font-mono text-[11px] leading-[16px] whitespace-pre-wrap break-words text-ink-soft">{JSON.stringify(args, null, 2)}</pre>}
         </div>
@@ -597,19 +597,19 @@ function ProposalCard({
         {item.status === "applied" && (
           <>
             {madeMedia && <MediaThumb media={madeMedia} className="h-10 w-10 rounded-[6px] object-cover" />}
-            <Check size={14} className="text-st-published" />
+            <Tick02Icon size={14} className="text-st-published" />
             <span className="text-[12px] text-ink-soft">{t("assistant.done")}</span>
             {postId && (
               <button type="button" onClick={() => onCompose({ postId })} className="ms-auto inline-flex items-center gap-1 text-[12px] text-accent-ink hover:underline">
                 {t("assistant.openPost")}
-                <ExternalLink size={12} />
+                <LinkSquare02Icon size={12} />
               </button>
             )}
           </>
         )}
         {item.status === "failed" && (
           <div className="flex min-w-0 flex-1 items-start gap-2 text-[12px] text-danger-ink">
-            <CircleAlert size={14} className="mt-[2px] shrink-0" />
+            <AlertCircleIcon size={14} className="mt-[2px] shrink-0" />
             <p className="min-w-0 flex-1 break-words">{item.result}</p>
             <Button size="sm" busy={busy} onClick={onApply}>
               {t("assistant.tryAgain")}
@@ -623,7 +623,7 @@ function ProposalCard({
             {draft && (
               <button type="button" onClick={() => onCompose(draft)} className="ms-auto inline-flex items-center gap-1 text-[12px] text-accent-ink hover:underline">
                 {t("assistant.openAgain")}
-                <ExternalLink size={12} />
+                <LinkSquare02Icon size={12} />
               </button>
             )}
           </>

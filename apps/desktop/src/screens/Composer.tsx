@@ -3,7 +3,7 @@ import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "rea
 import { coreMessage, coreText, errorText, t, tr } from "../i18n";
 import { formatDate, formatNumber } from "../i18n/format";
 import { defaultPostTime, isTodayZoned, isTomorrowZoned, nowZoned, unzoned, zoned } from "../lib/zone";
-import { ArrowDown, ArrowUp, ChartLine, Check, ChevronDown, Copy, ExternalLink, Film, Laptop, Plus, Repeat2, Send, Trash2, TriangleAlert, Upload, X } from "lucide-react";
+import { Add01Icon, Alert02Icon, ArrowDown01Icon, ArrowDown02Icon, ArrowUp02Icon, Cancel01Icon, ChartLineData01Icon, Copy01Icon, Delete02Icon, LaptopIcon, LinkSquare02Icon, RepeatIcon, SentIcon, Tick02Icon, Upload04Icon, Video01Icon } from "../components/icons";
 import * as api from "../lib/api";
 import { navigate, useStore } from "../lib/store";
 import type { Attempt, Channel, ChannelProblem, CopyKind, Media, MediaRef, NewPost, Post, PostMode, PostSet, ProviderInfo, Repeat, SendFrom, Series, SettingField, ThreadEdit } from "../lib/types";
@@ -656,12 +656,12 @@ export function Composer({ request, onClose, onOpen }: { request: ComposerReques
                     {t("composer.liveNote")}
                     {existing?.releaseUrl && (
                       <a href={existing.releaseUrl} target="_blank" rel="noreferrer" className="ms-2 inline-flex items-center gap-1 text-ink underline underline-offset-2">
-                        {t("composer.viewPost")} <ExternalLink size={12} aria-hidden />
+                        {t("composer.viewPost")} <LinkSquare02Icon size={12} aria-hidden />
                       </a>
                     )}
                     {canShowStats && (
                       <button type="button" onClick={() => setShowStats(true)} className="ms-3 inline-flex items-center gap-1 text-ink underline underline-offset-2">
-                        <ChartLine size={12} aria-hidden /> {t("composer.statistics")}
+                        <ChartLineData01Icon size={12} aria-hidden /> {t("composer.statistics")}
                       </button>
                     )}
                     {existing && <EditLivePost post={existing} onChanged={platformChanged} />}
@@ -689,7 +689,7 @@ export function Composer({ request, onClose, onOpen }: { request: ComposerReques
 
                 {series && (
                   <div className="flex items-center gap-2.5 rounded-[8px] border border-line bg-side px-3 py-2.5" role="note">
-                    <Repeat2 size={14} className="shrink-0" aria-hidden />
+                    <RepeatIcon size={14} className="shrink-0" aria-hidden />
                     <p className="flex-1 text-ink-soft">
                       {series.stoppedAt ? t("composer.series.stopped") : t("composer.series.partOf", { rule: repeatPhrase(series.repeat) })}{" "}
                       {!series.stoppedAt && !readOnly && t("composer.series.thisOnly")}
@@ -829,7 +829,7 @@ export function Composer({ request, onClose, onOpen }: { request: ComposerReques
 
                 {needsHosting.length > 0 && (
                   <div className="flex items-start gap-2.5 rounded-[8px] border border-line bg-side px-3 py-2.5" role="note">
-                    <TriangleAlert size={14} className="mt-0.5 shrink-0 text-st-review" aria-hidden />
+                    <Alert02Icon size={14} className="mt-0.5 shrink-0 text-st-review" aria-hidden />
                     <p className="flex-1 text-ink-soft">
                       {t("composer.needsHosting", { count: needsHosting.length, platforms: [...new Set(needsHosting.map((c) => infoFor(c)?.name ?? c.provider))].join(t("composer.listAnd")) })}{" "}
                       <a
@@ -935,7 +935,7 @@ export function Composer({ request, onClose, onOpen }: { request: ComposerReques
             {/* ------------------------------------------------ footer */}
             {confirmClose ? (
               <footer role="alertdialog" aria-label={t("composer.discard.title")} className="anim-pop flex min-h-14 shrink-0 items-center gap-3 border-t border-line px-4 py-2.5">
-                <TriangleAlert size={15} className="shrink-0 text-st-review" aria-hidden />
+                <Alert02Icon size={15} className="shrink-0 text-st-review" aria-hidden />
                 <p className="min-w-0 flex-1">
                   <span className="font-medium">{editing ? t("composer.discard.changes") : t("composer.discard.title")}</span>{" "}
                   <span className="text-muted">{editing ? t("composer.discard.changesNote") : t("composer.discard.note")}</span>
@@ -951,19 +951,19 @@ export function Composer({ request, onClose, onOpen }: { request: ComposerReques
             <footer className="flex min-h-14 shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-t border-line px-4 py-2.5">
               {existing && !readOnly && (
                 <Button variant={confirmDelete ? "danger" : "ghost"} onClick={remove} disabled={saving} onBlur={() => setConfirmDelete(false)}>
-                  <Trash2 size={14} aria-hidden />
+                  <Delete02Icon size={14} aria-hidden />
                   {confirmDelete ? (replies.length ? t("composer.confirmDeleteThread") : t("composer.confirmDelete")) : t("common.delete")}
                 </Button>
               )}
               {existing && (
                 <>
                   <Button variant="ghost" onClick={() => void copy("duplicate")} disabled={saving} title={t("composer.duplicateTitle")}>
-                    <Copy size={14} aria-hidden />
+                    <Copy01Icon size={14} aria-hidden />
                     {t("composer.duplicate")}
                   </Button>
                   {["published", "failed", "needs_review"].includes(existing.status) && (
                     <Button variant="ghost" onClick={() => void copy("republish")} disabled={saving} title={t("composer.republishTitle")}>
-                      <Send size={14} aria-hidden />
+                      <SentIcon size={14} aria-hidden />
                       {t("composer.republish")}
                     </Button>
                   )}
@@ -1134,7 +1134,7 @@ function ChannelChip({ channel: c, on, platform, locked, onToggle }: { channel: 
       <span className="text-muted">{platform}</span>
       {note && (
         <span className={`text-[11px] ${c.needsReconnect ? "text-st-review" : "text-muted"}`}>
-          {c.needsReconnect ? <TriangleAlert size={12} aria-label={note} /> : t("common.off")}
+          {c.needsReconnect ? <Alert02Icon size={12} aria-label={note} /> : t("common.off")}
         </span>
       )}
     </button>
@@ -1187,7 +1187,7 @@ function MoreChannels({ channels, selected, onToggle, platformOf, count }: { cha
         onClick={() => setOpen((o) => !o)}
         className={`flex h-8 items-center gap-1 rounded-full border border-dashed px-3 text-ink-soft transition-colors duration-150 hover:border-line-strong hover:text-ink ${open ? "border-line-strong bg-hover" : "border-line-strong/70"}`}
       >
-        <Plus size={14} aria-hidden />
+        <Add01Icon size={14} aria-hidden />
         <span className="tabular-nums">{count}</span>
       </button>
       {open && (
@@ -1209,9 +1209,9 @@ function MoreChannels({ channels, selected, onToggle, platformOf, count }: { cha
                 <span className="min-w-0 truncate">{c.name}</span>
                 <span className="shrink-0 text-muted">{platformOf(c)}</span>
                 <span className="flex-1" />
-                {c.needsReconnect && <TriangleAlert size={12} className="shrink-0 text-st-review" aria-label={t("composer.picker.needsReconnect")} />}
+                {c.needsReconnect && <Alert02Icon size={12} className="shrink-0 text-st-review" aria-label={t("composer.picker.needsReconnect")} />}
                 {off && <span className="text-[12px] text-muted">{t("common.off")}</span>}
-                <Check size={15} className={`shrink-0 text-accent transition-opacity duration-150 ${on ? "opacity-100" : "opacity-0"}`} aria-hidden />
+                <Tick02Icon size={15} className={`shrink-0 text-accent transition-opacity duration-150 ${on ? "opacity-100" : "opacity-0"}`} aria-hidden />
               </button>
             );
           })}
@@ -1306,7 +1306,7 @@ function ThreadSection({
           onClick={() => onChange([...replies, newReply("", replies.length ? replies[replies.length - 1].delayMinutes : 0)])}
           className="flex h-8 items-center gap-1.5 self-start rounded-[8px] px-2 text-muted hover:bg-hover hover:text-ink"
         >
-          <Plus size={14} aria-hidden />
+          <Add01Icon size={14} aria-hidden />
           {replies.length ? t("composer.thread.addAnother") : t("composer.thread.addSecond")}
         </button>
       ) : (
@@ -1364,13 +1364,13 @@ function ReplyEditor({
         <span className="flex-1" />
         <span className={`text-[12px] tabular-nums ${limit && n > limit ? "font-medium text-st-failed" : "text-faint"}`}>{limit ? t("composer.countOfLimit", { n: String(n), limit: formatNumber(limit) }) : n}</span>
         <IconButton label={t("composer.reply.moveUp", { n: index + 2 })} disabled={index === 0} onClick={() => onMove(-1)}>
-          <ArrowUp size={14} />
+          <ArrowUp02Icon size={14} />
         </IconButton>
         <IconButton label={t("composer.reply.moveDown", { n: index + 2 })} disabled={index === count - 1} onClick={() => onMove(1)}>
-          <ArrowDown size={14} />
+          <ArrowDown02Icon size={14} />
         </IconButton>
         <IconButton label={t("composer.reply.remove", { n: index + 2 })} onClick={onRemove}>
-          <X size={14} />
+          <Cancel01Icon size={14} />
         </IconButton>
       </div>
       <PostEditor
@@ -1471,7 +1471,7 @@ function ChannelSettings({
           {!open && ` · ${summary}`}
         </span>
         <span className="flex-1" />
-        <ChevronDown size={15} className={`text-muted transition-transform ${open ? "rotate-180" : ""}`} aria-hidden />
+        <ArrowDown01Icon size={15} className={`text-muted transition-transform ${open ? "rotate-180" : ""}`} aria-hidden />
       </button>
       {open && (
         <div id={bodyId} className="flex flex-col gap-3.5 ps-9 pe-3.5 pt-0.5 pb-4">
@@ -1765,7 +1765,7 @@ function ProblemPanel({ post }: { post: Post }) {
           className="flex h-6 shrink-0 items-center gap-1 rounded-[6px] px-1.5 text-[12px] font-medium text-danger-ink hover:bg-danger-hover"
         >
           {log ? t("composer.problem.attemptCount", { count: log.length }) : t("composer.problem.attempts")}
-          <ChevronDown size={13} className={`transition-transform ${open ? "rotate-180" : ""}`} aria-hidden />
+          <ArrowDown01Icon size={13} className={`transition-transform ${open ? "rotate-180" : ""}`} aria-hidden />
         </button>
       </div>
       {open && (
@@ -1857,7 +1857,7 @@ function MediaSection({
                 onClick={() => onChange(media.filter((x) => x.id !== m.id))}
                 className="absolute -top-1.5 -end-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-ink text-on-ink opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
               >
-                <X size={11} />
+                <Cancel01Icon size={11} />
               </button>
             )}
           </div>
@@ -1870,7 +1870,7 @@ function MediaSection({
             aria-label={t("composer.media.add")}
             className="flex h-[72px] w-[72px] flex-col items-center justify-center gap-1 rounded-[8px] border border-dashed border-line-strong text-[11px] text-muted hover:border-ink hover:text-ink"
           >
-            <Plus size={16} aria-hidden />
+            <Add01Icon size={16} aria-hidden />
             {t("common.add")}
           </button>
         )}
@@ -1880,7 +1880,7 @@ function MediaSection({
           <div className="mb-2 flex items-center justify-between">
             <p className="text-[12px] text-muted">{t("composer.media.fromLibrary")}</p>
             <Button size="sm" variant="ghost" onClick={() => void upload()}>
-              <Upload size={13} aria-hidden />
+              <Upload04Icon size={13} aria-hidden />
               {t("composer.media.upload")}
             </Button>
           </div>
@@ -1964,7 +1964,7 @@ function SendFromLine({
   const names = [...new Set(local.map((c) => provider(c.provider)?.name ?? c.provider))].join(", ");
   return (
     <p className="flex min-w-0 items-center gap-2 text-[12px] text-muted">
-      <Laptop size={14} aria-hidden className="shrink-0" />
+      <LaptopIcon size={14} aria-hidden className="shrink-0" />
       <span className="line-clamp-2 leading-[1.35]">
         {t("composer.sendFrom.needsComputer", { platforms: names, when: whenLabel(when) })}
         {tooSoon.length > 0 && t("composer.sendFrom.tooSoon", {
@@ -2036,7 +2036,7 @@ function PreviewPicker({ channels, current, platformOf, onPick }: { channels: Ch
 function VideoBadge({ className }: { className: string }) {
   return (
     <span className={`absolute grid h-[18px] w-[18px] place-items-center rounded-[4px] bg-black/60 text-white ${className}`} aria-hidden>
-      <Film size={11} />
+      <Video01Icon size={11} />
     </span>
   );
 }

@@ -5,7 +5,7 @@ import { zoned } from "../lib/zone";
 
 import { formatDate } from "../i18n/format";
 import { coreMessage, t } from "../i18n";
-import { ExternalLink } from "lucide-react";
+import { LinkSquare02Icon } from "./icons";
 import type { Post, PostStatus } from "../lib/types";
 import { statusLabel, StatusDot } from "./ui";
 
@@ -66,7 +66,7 @@ export function ThreadStatusList({ chain }: { chain: Post[] }) {
               </span>
               {p.releaseUrl && (
                 <a href={p.releaseUrl} target="_blank" rel="noreferrer" className="inline-flex shrink-0 items-center gap-1 text-ink underline underline-offset-2">
-                  {t("thread.view")} <ExternalLink size={11} aria-hidden />
+                  {t("thread.view")} <LinkSquare02Icon size={11} aria-hidden />
                 </a>
               )}
             </li>

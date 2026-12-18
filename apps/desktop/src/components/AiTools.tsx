@@ -5,7 +5,7 @@
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { Editor } from "@tiptap/react";
-import { ImagePlus, ListOrdered, PenLine, Sparkles, Wand2, X } from "lucide-react";
+import { Cancel01Icon, ImageAdd01Icon, LeftToRightListNumberIcon, MagicWand01Icon, PencilEdit01Icon, SparklesIcon } from "./icons";
 import * as api from "../lib/api";
 import type { AiDraft, AiSettings, AiThread, AiTone, RewriteAction } from "../lib/aiTypes";
 import type { Media } from "../lib/types";
@@ -90,17 +90,17 @@ export function AiTools({ toolbarStart, toolbarEnd, ...props }: AiToolsProps & {
   }, [open]);
 
   const tools: { id: Tool; label: string; icon: ReactNode }[] = [
-    { id: "rewrite", label: t("aiTools.rewrite"), icon: <Wand2 size={13} aria-hidden /> },
-    { id: "write", label: t("aiTools.writePost"), icon: <PenLine size={13} aria-hidden /> },
-    { id: "thread", label: t("aiTools.makeThread"), icon: <ListOrdered size={13} aria-hidden /> },
-    { id: "picture", label: t("aiTools.makePicture"), icon: <ImagePlus size={13} aria-hidden /> },
+    { id: "rewrite", label: t("aiTools.rewrite"), icon: <MagicWand01Icon size={13} aria-hidden /> },
+    { id: "write", label: t("aiTools.writePost"), icon: <PencilEdit01Icon size={13} aria-hidden /> },
+    { id: "thread", label: t("aiTools.makeThread"), icon: <LeftToRightListNumberIcon size={13} aria-hidden /> },
+    { id: "picture", label: t("aiTools.makePicture"), icon: <ImageAdd01Icon size={13} aria-hidden /> },
   ];
 
   return (
     <div className="flex flex-col gap-2">
       <div className="flex flex-wrap items-center gap-1" role="toolbar" aria-label={t("aiTools.toolbar")}>
         {toolbarStart}
-        <MenuButton icon={<Sparkles size={13} className="text-accent" aria-hidden />} label={t("aiTools.ai")} active={!!open}>
+        <MenuButton icon={<SparklesIcon size={13} className="text-accent" aria-hidden />} label={t("aiTools.ai")} active={!!open}>
           {(close) =>
             tools.map((tool) => (
               <MenuItem
@@ -137,7 +137,7 @@ export function AiTools({ toolbarStart, toolbarEnd, ...props }: AiToolsProps & {
                     : t("aiTools.sentOnlyHere", { provider: aiProviderName(settings) })}
             </p>
             <IconButton label={t("aiTools.close")} onClick={() => setOpen(null)}>
-              <X size={14} />
+              <Cancel01Icon size={14} />
             </IconButton>
           </div>
           {loadError ? (

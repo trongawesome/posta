@@ -6,7 +6,7 @@ import { currentZone, zoned } from "../lib/zone";
 // slot" (GET /posts/find-slot).
 
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
-import { Check, ChevronDown, Clock, Ellipsis, Plus, Trash2, Users } from "lucide-react";
+import { Add01Icon, ArrowDown01Icon, Clock01Icon, Delete02Icon, MoreHorizontalIcon, Tick02Icon, UserGroupIcon } from "./icons";
 import * as api from "../lib/api";
 import { useStore } from "../lib/store";
 import type { Channel } from "../lib/types";
@@ -81,7 +81,7 @@ export function ChannelMenu({ channel, extra = [] }: { channel: Channel; extra?:
   return (
     <div ref={ref} className="relative">
       <IconButton label={t("channelOrg.menu.moreFor", { name: channel.name })} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
-        <Ellipsis size={16} />
+        <MoreHorizontalIcon size={16} />
       </IconButton>
       {open && (
         <div role="menu" aria-label={t("channelOrg.menu.options", { name: channel.name })} className={MENU}>
@@ -255,7 +255,7 @@ function TimeSlotsDialog({ channel, onClose }: { channel: Channel; onClose: () =
             </select>
           </div>
           <Button onClick={add} className="h-9">
-            <Plus size={14} aria-hidden />
+            <Add01Icon size={14} aria-hidden />
             {t("common.add")}
           </Button>
         </div>
@@ -271,10 +271,10 @@ function TimeSlotsDialog({ channel, onClose }: { channel: Channel; onClose: () =
             <ul className="scroll-quiet flex max-h-[240px] flex-col divide-y divide-line overflow-y-auto rounded-[8px] border border-line" aria-label={t("channelOrg.slots.title")}>
               {slots.map((m) => (
                 <li key={m} className="flex h-10 items-center gap-2.5 px-3">
-                  <Clock size={14} className="text-faint" aria-hidden />
+                  <Clock01Icon size={14} className="text-faint" aria-hidden />
                   <span className="flex-1 font-medium tabular-nums">{api.formatSlot(m)}</span>
                   <IconButton label={t("channelOrg.slots.remove", { time: api.formatSlot(m) })} onClick={() => setSlots((s) => s.filter((x) => x !== m))}>
-                    <Trash2 size={14} />
+                    <Delete02Icon size={14} />
                   </IconButton>
                 </li>
               ))}
@@ -418,9 +418,9 @@ export function GroupFilter() {
         aria-label={current ? t("channelOrg.filter.groupLabel", { group: current.name }) : t("channelOrg.filter.groupLabelAll")}
         className="flex h-8 w-full items-center gap-2 rounded-[8px] border border-line bg-surface px-2 text-start hover:border-line-strong"
       >
-        <Users size={14} className="text-muted" aria-hidden />
+        <UserGroupIcon size={14} className="text-muted" aria-hidden />
         <span className="min-w-0 flex-1 truncate">{current?.name ?? t("channelOrg.filter.allChannels")}</span>
-        <ChevronDown size={14} className="text-muted" aria-hidden />
+        <ArrowDown01Icon size={14} className="text-muted" aria-hidden />
       </button>
       {open && (
         <div role="menu" aria-label={t("channelOrg.filter.showChannelsOf")} className={`${MENU} start-2 end-2 min-w-0`}>
@@ -438,7 +438,7 @@ export function GroupFilter() {
               className={ITEM}
             >
               <span className="min-w-0 flex-1 truncate">{o.name}</span>
-              {groupFilter === o.id && <Check size={14} aria-hidden />}
+              {groupFilter === o.id && <Tick02Icon size={14} aria-hidden />}
             </button>
           ))}
         </div>
@@ -529,7 +529,7 @@ export function GroupsSection() {
               </form>
             ) : (
               <>
-                <Users size={15} className="text-muted" aria-hidden />
+                <UserGroupIcon size={15} className="text-muted" aria-hidden />
                 <span className="min-w-0 flex-1 truncate font-medium">{g.name}</span>
                 <span className="text-[12px] text-muted">{t("channelOrg.groups.channelCount", { count: g.channelCount })}</span>
                 <Button
@@ -574,7 +574,7 @@ export function NextFreeSlotButton({ channelIds, onPick }: { channelIds: string[
   };
   return (
     <Button size="sm" variant="ghost" busy={busy} onClick={pick} title={error ?? t("channelOrg.nextFree.hint")} aria-label={error ? t("channelOrg.nextFree.labelError", { error }) : t("channelOrg.nextFree.label")}>
-      {!busy && <Clock size={14} aria-hidden />}
+      {!busy && <Clock01Icon size={14} aria-hidden />}
       {t("channelOrg.nextFree.label")}
     </Button>
   );

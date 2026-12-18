@@ -4,7 +4,7 @@
 // the person most. A post sent to several channels is one cover (lib/coverGroups).
 
 import type { ReactNode } from "react";
-import { Layers, Play } from "lucide-react";
+import { Layers01Icon, PlayIcon } from "./icons";
 import { useStore } from "../lib/store";
 import type { Post, PostStatus } from "../lib/types";
 import { isOverdue } from "./MovePost";
@@ -93,10 +93,10 @@ export function Cover({
       {badges && (kind === "video" || p.media.length > 1) && (
         <span className="absolute end-2 top-2 inline-flex h-[22px] min-w-[22px] items-center justify-center gap-1 rounded-full bg-black/45 px-1.5 text-[11px] font-medium text-white backdrop-blur-md">
           {kind === "video" ? (
-            <Play size={11} fill="currentColor" aria-label={t("cover.video")} />
+            <PlayIcon size={11} fill="currentColor" aria-label={t("cover.video")} />
           ) : (
             <>
-              <Layers size={12} aria-hidden />
+              <Layers01Icon size={12} aria-hidden />
               <span aria-label={t("cover.photos", { count: p.media.length })}>{p.media.length}</span>
             </>
           )}
