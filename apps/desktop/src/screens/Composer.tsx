@@ -972,7 +972,7 @@ export function Composer({ request, onClose, onOpen }: { request: ComposerReques
               {/* Where the post is sent from, on its own line above the buttons so it can be read whole. */}
               {mode !== "draft" && selectedChannels.length > 0 && (
                 <div className="anim-fade order-first min-w-0 basis-full">
-                  <SendFromLine channels={selectedChannels} existing={existing} predicted={predicted} mode={mode} when={when} repeating={!!repeat || !!series} tooSoon={tooSoon} />
+                  <SendFromLine channels={selectedChannels} existing={existing} predicted={predicted} mode={mode} when={when} repeating={!!repeat || !!series} tooSoon={tooSoon} empty={empty} />
                 </div>
               )}
               {!readOnly && (
@@ -1934,8 +1934,13 @@ function SendFromLine({
   when,
   repeating,
   tooSoon = [],
+  empty,
 }: {
   channels: Channel[];
+  /** Nothing written or attached yet. The relay can't plan an empty post, so the
+   * prediction would say "this computer" for channels it will take once there is
+   * something to send: say nothing until then. */
+  empty?: boolean;
   /** Channels whose platform would hold the post if it were a few minutes later. */
   tooSoon?: Channel[];
   existing: Post | null;
@@ -1947,7 +1952,7 @@ function SendFromLine({
   when: Date;
 }) {
   const { provider } = useStore();
-  if (mode === "draft" || !channels.length) return null;
+  if (mode === "draft" || !channels.length || empty) return null;
   // A post already sent (or being sent, or waiting to be checked) needs nothing more from this computer.
   if (existing && (existing.status === "published" || existing.status === "publishing" || existing.status === "needs_review")) return null;
   const groups = new Map<SendFrom, Channel[]>();
