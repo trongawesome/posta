@@ -185,7 +185,7 @@ function RenameDialog({ channel, onClose }: { channel: Channel; onClose: () => v
 
 const HOURS = Array.from({ length: 24 }, (_, i) => i);
 const MINUTES = Array.from({ length: 12 }, (_, i) => i * 5);
-const SELECT = "h-9 rounded-btn border border-line-strong bg-surface px-2 text-[13px] tabular-nums outline-none focus:border-ink";
+const SELECT = "h-9 rounded-btn border border-line-strong bg-field px-2 text-[13px] tabular-nums outline-none focus:border-ink";
 
 /** Postiz "Edit Time Slots" (time.table.tsx): the channel's preferred posting times, in this computer's time zone. */
 function TimeSlotsDialog({ channel, onClose }: { channel: Channel; onClose: () => void }) {
@@ -357,7 +357,7 @@ function GroupDialog({ channel, onClose }: { channel: Channel; onClose: () => vo
           <label htmlFor={inputId} className="text-[13px] font-medium">
             {t("channelOrg.group.label")}
           </label>
-          <div className="flex h-9 items-center rounded-btn border border-line-strong bg-surface transition-colors focus-within:border-ink">
+          <div className="flex h-9 items-center rounded-btn border border-line-strong bg-field transition-colors focus-within:border-ink">
             <input
               id={inputId}
               list={listId}
@@ -416,7 +416,7 @@ export function GroupFilter() {
         aria-haspopup="menu"
         aria-expanded={open}
         aria-label={current ? t("channelOrg.filter.groupLabel", { group: current.name }) : t("channelOrg.filter.groupLabelAll")}
-        className="flex h-8 w-full items-center gap-2 rounded-btn border border-line bg-surface px-2 text-start hover:border-line-strong"
+        className="flex h-8 w-full items-center gap-2 rounded-btn border border-line bg-field px-2 text-start hover:border-line-strong"
       >
         <UserGroupIcon size={14} className="text-muted" aria-hidden />
         <span className="min-w-0 flex-1 truncate">{current?.name ?? t("channelOrg.filter.allChannels")}</span>
@@ -518,7 +518,7 @@ export function GroupsSection() {
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   autoFocus
-                  className="h-8 min-w-0 flex-1 rounded-btn border border-line-strong bg-surface px-2.5 outline-none focus:border-ink"
+                  className="h-8 min-w-0 flex-1 rounded-btn border border-line-strong bg-field px-2.5 outline-none focus:border-ink"
                 />
                 <Button size="sm" variant="primary" type="submit">
                   {t("common.save")}

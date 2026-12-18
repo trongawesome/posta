@@ -353,7 +353,7 @@ export function Calendar({ channelFilter, onCompose }: { channelFilter: string |
 /** Finds posts by words in their text, a reply's text, the channel's name or a tag (case ignored). Esc clears it. */
 function SearchBox({ value, onChange, inputRef }: { value: string; onChange: (v: string) => void; inputRef: RefObject<HTMLInputElement | null> }) {
   return (
-    <div className="relative flex h-8 w-[190px] min-w-[120px] shrink items-center rounded-btn border border-line-strong bg-surface focus-within:border-ink">
+    <div className="relative flex h-8 w-[190px] min-w-[120px] shrink items-center rounded-btn border border-line-strong bg-field focus-within:border-ink">
       <Search01Icon size={20} className="pointer-events-none absolute start-2 text-faint" aria-hidden />
       <input
         ref={inputRef}

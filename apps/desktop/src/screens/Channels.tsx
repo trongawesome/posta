@@ -102,7 +102,7 @@ function AddChannelMenu({ providers }: { providers: ProviderInfo[] }) {
             placeholder={t("channels.searchPlatforms")}
             aria-label={t("channels.searchPlatforms")}
             aria-controls={listId}
-            className="mb-1 h-8 w-full rounded-btn border border-line-strong bg-surface px-2.5 outline-none focus:border-accent focus:shadow-[0_0_0_3px_var(--color-accent-tint)]"
+            className="mb-1 h-8 w-full rounded-btn border border-line-strong bg-field px-2.5 outline-none focus:border-accent focus:shadow-[0_0_0_3px_var(--color-accent-tint)]"
           />
           <div id={listId} className="scroll-quiet max-h-[min(420px,60vh)] overflow-y-auto">
             {sections.length === 0 && <p className="px-2.5 py-2 text-muted">{t("channels.noPlatformMatch")}</p>}
@@ -1495,7 +1495,7 @@ function Waiting({
               placeholder={`${session.redirectUri}?code=…`}
               spellCheck={false}
               aria-invalid={!!error || undefined}
-              className={`h-9 rounded-btn border bg-surface px-3 font-mono text-[12px] outline-none focus:border-ink ${error ? "border-st-failed" : "border-line-strong"}`}
+              className={`h-9 rounded-btn border bg-field px-3 font-mono text-[12px] outline-none focus:border-ink ${error ? "border-st-failed" : "border-line-strong"}`}
             />
             {error && <ErrorNote message={error} />}
             <div>

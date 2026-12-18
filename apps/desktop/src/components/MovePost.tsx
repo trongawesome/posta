@@ -202,7 +202,7 @@ export function MoveDialog({
   const dateId = useId();
   const timeId = useId();
   const past = (future || post.status === "scheduled") && unzoned(value).getTime() < Date.now();
-  const cls = `h-9 rounded-btn border bg-surface px-2.5 text-[13px] outline-none focus:border-ink ${past ? "border-st-failed" : "border-line-strong"}`;
+  const cls = `h-9 rounded-btn border bg-field px-2.5 text-[13px] outline-none focus:border-ink ${past ? "border-st-failed" : "border-line-strong"}`;
   const submit = async () => {
     if (past) return;
     setBusy(true);

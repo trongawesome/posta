@@ -104,8 +104,6 @@ const VARS = [
   "--color-selection",
   "--color-mention-bg",
   "--color-surface",
-  "--color-side",
-  "--color-subtle",
   "--color-muted",
   "--color-faint",
 ] as const;
@@ -113,8 +111,9 @@ const VARS = [
 /**
  * How much of the window shows through the page, as Dia's content layer:
  * white at 80% over the window in light, #121212 at 60% in dark. Mixed to
- * a solid colour rather than made transparent, so fields, cards and sticky
- * headers painted in the page's colour still match it.
+ * a solid colour rather than made transparent, so cards and sticky headers
+ * painted in the page's colour still match it. Form fields (field) and grey
+ * fills (side, subtle) stay neutral.
  */
 const SHOW_THROUGH = { light: 0.2, dark: 0.4 };
 
@@ -131,8 +130,6 @@ export function tintVars(tint: Tint, dark: boolean): Record<string, string> {
     return {
       "--color-window": window,
       "--color-surface": surface,
-      "--color-side": mix("#f2f2f2", window, SHOW_THROUGH.light),
-      "--color-subtle": mix("#f8f8f8", window, SHOW_THROUGH.light),
       // Secondary text keeps AA on the tinted page.
       "--color-muted": untilContrast("#6f6f6f", "#000000", surface, 4.5),
       "--color-faint": untilContrast("#757575", "#000000", surface, 4.5),
@@ -155,8 +152,6 @@ export function tintVars(tint: Tint, dark: boolean): Record<string, string> {
   return {
     "--color-window": window,
     "--color-surface": surface,
-    "--color-side": mix("#0c0c0c", window, SHOW_THROUGH.dark),
-    "--color-subtle": mix("#171717", window, SHOW_THROUGH.dark),
     "--color-muted": untilContrast("#979797", "#ffffff", surface, 4.5),
     "--color-faint": untilContrast("#808080", "#ffffff", surface, 4.5),
     "--window-bg": `linear-gradient(180deg, ${mix(window, c, 0.08)} 0%, ${window} 60%)`,

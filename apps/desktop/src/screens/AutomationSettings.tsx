@@ -120,7 +120,7 @@ function ChannelChoice({ value, onChange, label, hint }: { value: string[]; onCh
             return (
               <label
                 key={c.id}
-                className={`flex h-7 cursor-pointer items-center gap-1.5 rounded-full border px-2.5 text-[12px] transition-colors has-focus-visible:ring-2 has-focus-visible:ring-ink/20 ${on ? "border-ink bg-hover font-medium" : "border-line-strong bg-surface text-muted hover:bg-hover hover:text-ink"}`}
+                className={`flex h-7 cursor-pointer items-center gap-1.5 rounded-full border px-2.5 text-[12px] transition-colors has-focus-visible:ring-2 has-focus-visible:ring-ink/20 ${on ? "border-ink bg-hover font-medium" : "border-line-strong bg-field text-muted hover:bg-hover hover:text-ink"}`}
               >
                 <input type="checkbox" className="sr-only" checked={on} onChange={() => onChange(on ? value.filter((x) => x !== c.id) : [...value, c.id])} />
                 {on && <Tick02Icon size={12} aria-hidden />}
@@ -370,7 +370,7 @@ function FeedEditor({ initial, onCancel, onSaved }: { initial: FeedForm; onCance
       <ChannelChoice label={t("automation.feed.postTo")} value={f.channelIds} onChange={(v) => set("channelIds", v)} />
       <label className="flex flex-col gap-1.5">
         <span className="text-[13px] font-medium">{t("automation.feed.textOfPost")}</span>
-        <textarea value={f.template} onChange={(e) => set("template", e.target.value)} rows={3} className="rounded-btn border border-line-strong bg-surface px-3 py-2 outline-none focus:border-ink" />
+        <textarea value={f.template} onChange={(e) => set("template", e.target.value)} rows={3} className="rounded-btn border border-line-strong bg-field px-3 py-2 outline-none focus:border-ink" />
         <span className="text-[12px] text-muted">
           {tr("automation.feed.templateHelp", { title: mono("{title}"), link: mono("{link}"), summary: mono("{summary}") })}
         </span>
@@ -397,7 +397,7 @@ function FeedEditor({ initial, onCancel, onSaved }: { initial: FeedForm; onCance
         <select
           value={f.intervalMinutes}
           onChange={(e) => set("intervalMinutes", Number(e.target.value))}
-          className="h-8 rounded-btn border border-line-strong bg-surface px-2 outline-none focus:border-ink"
+          className="h-8 rounded-btn border border-line-strong bg-field px-2 outline-none focus:border-ink"
         >
           {intervals.map((m) => (
             <option key={m} value={m}>

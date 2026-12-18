@@ -1125,7 +1125,7 @@ function ChannelChip({ channel: c, on, platform, locked, onToggle }: { channel: 
       disabled={locked || (c.disabled && !on)}
       onClick={onToggle}
       title={note ?? undefined}
-      className={`flex h-8 items-center gap-2 rounded-full border py-1 pe-3 ps-1 transition-colors duration-150 ${on ? "border-ink bg-surface" : "border-line text-muted hover:border-line-strong"} ${locked ? "cursor-default" : ""} disabled:opacity-60`}
+      className={`flex h-8 items-center gap-2 rounded-full border py-1 pe-3 ps-1 transition-colors duration-150 ${on ? "border-ink bg-field" : "border-line text-muted hover:border-line-strong"} ${locked ? "cursor-default" : ""} disabled:opacity-60`}
     >
       <span className={on ? "" : "opacity-45 grayscale"}>
         <Avatar channel={c} size={22} />
@@ -1661,7 +1661,7 @@ function SettingInput({
     );
   }
   const text = value === undefined || value === null ? "" : String(value);
-  const inputCls = `w-full max-w-[320px] rounded-btn border ${invalid ? "border-st-failed" : "border-line-strong"} bg-surface px-2 outline-none focus:border-ink`;
+  const inputCls = `w-full max-w-[320px] rounded-btn border ${invalid ? "border-st-failed" : "border-line-strong"} bg-field px-2 outline-none focus:border-ink`;
   let control: ReactNode;
   if (field.kind === "select") {
     const options = field.optionsTool ? (tool.options ?? []) : field.options;

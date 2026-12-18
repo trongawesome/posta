@@ -315,7 +315,7 @@ function RuleEditor({
           onChange={(e) => onChange({ ...draft, keywords: e.target.value })}
           placeholder={t("channelReplies.keywordsPlaceholder")}
           data-autofocus=""
-          className="h-8 rounded-btn border border-line-strong bg-surface px-2 outline-none focus:border-ink"
+          className="h-8 rounded-btn border border-line-strong bg-field px-2 outline-none focus:border-ink"
         />
         <p className="text-[12px] text-muted">{t("channelReplies.keywordsHint")}</p>
       </div>
@@ -329,7 +329,7 @@ function RuleEditor({
           value={draft.reply}
           onChange={(e) => onChange({ ...draft, reply: e.target.value })}
           placeholder={t("channelReplies.replyPlaceholder")}
-          className="resize-none rounded-btn border border-line-strong bg-surface px-2.5 py-2 outline-none focus:border-ink"
+          className="resize-none rounded-btn border border-line-strong bg-field px-2.5 py-2 outline-none focus:border-ink"
         />
         <p className={`text-end text-[12px] tabular-nums ${count > maxChars ? "text-st-failed" : "text-muted"}`}>{t("channelReplies.chars", { used: count, max: maxChars })}</p>
         <p className="text-[12px] text-muted">{t("channelReplies.publicNote")}</p>

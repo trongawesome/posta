@@ -248,7 +248,7 @@ export function TextField({
         {label}
       </label>
       <div
-        className={`flex h-9 items-center rounded-item border bg-surface pe-1 transition-[border-color,box-shadow] duration-150 focus-within:border-accent focus-within:shadow-[0_0_0_3px_var(--color-accent-tint)] ${invalid ? "border-st-failed" : "border-line-strong"}`}
+        className={`flex h-9 items-center rounded-item border bg-field pe-1 transition-[border-color,box-shadow] duration-150 focus-within:border-accent focus-within:shadow-[0_0_0_3px_var(--color-accent-tint)] ${invalid ? "border-st-failed" : "border-line-strong"}`}
       >
         <input
           id={id}

@@ -114,7 +114,7 @@ export function MediaDetails({
               rows={3}
               data-autofocus=""
               placeholder={isVideo ? t("mediaDetails.altPlaceholderVideo") : t("mediaDetails.altPlaceholderPicture")}
-              className={`resize-none rounded-btn border bg-surface px-3 py-2 outline-none placeholder:text-faint focus:border-ink ${over ? "border-st-failed" : "border-line-strong"}`}
+              className={`resize-none rounded-btn border bg-field px-3 py-2 outline-none placeholder:text-faint focus:border-ink ${over ? "border-st-failed" : "border-line-strong"}`}
               aria-describedby={`${altId}-limits`}
             />
             <div id={`${altId}-limits`} className="flex flex-col gap-1 text-[12px]">

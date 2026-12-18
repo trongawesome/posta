@@ -128,7 +128,7 @@ function General() {
             value={lateWindow ?? ""}
             disabled={lateWindow === null}
             onChange={(e) => void changeLateWindow(Number(e.target.value))}
-            className="h-8 rounded-btn border border-line-strong bg-surface px-2 outline-none focus:border-ink"
+            className="h-8 rounded-btn border border-line-strong bg-field px-2 outline-none focus:border-ink"
           >
             {lateWindow === null && <option value="">{t("common.loading")}</option>}
             {choices.map((m) => (

@@ -103,7 +103,7 @@ export function PostPlugs({ channel, settings, onChange }: { channel: Channel; s
                       aria-label={kind === "repost" ? t("postPlugs.whenRepost") : t("postPlugs.whenComment")}
                       value={c.delayMinutes}
                       onChange={(e) => update(kind, { delayMinutes: Number(e.target.value) })}
-                      className="h-9 w-fit rounded-btn border border-line-strong bg-surface px-2 text-[13px] outline-none focus:border-ink"
+                      className="h-9 w-fit rounded-btn border border-line-strong bg-field px-2 text-[13px] outline-none focus:border-ink"
                     >
                       {DELAYS.map((m) => (
                         <option key={m} value={m}>
@@ -118,7 +118,7 @@ export function PostPlugs({ channel, settings, onChange }: { channel: Channel; s
                         value={c.text ?? ""}
                         onChange={(e) => update(kind, { text: e.target.value })}
                         placeholder={t("postPlugs.commentPlaceholder")}
-                        className="resize-none rounded-btn border border-line-strong bg-surface px-2.5 py-2 outline-none focus:border-ink"
+                        className="resize-none rounded-btn border border-line-strong bg-field px-2.5 py-2 outline-none focus:border-ink"
                       />
                     )}
                   </div>

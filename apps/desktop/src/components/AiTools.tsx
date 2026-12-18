@@ -339,7 +339,7 @@ function Rewrite({ editor, text, textKey, limit, platforms }: AiToolsProps) {
           id="ai-language"
           value={language}
           onChange={(e) => setLanguage(e.target.value)}
-          className="h-7 rounded-btn border border-line-strong bg-surface px-2 text-[12px] outline-none focus:border-ink"
+          className="h-7 rounded-btn border border-line-strong bg-field px-2 text-[12px] outline-none focus:border-ink"
         >
           {LANGUAGES.map((l) => (
             <option key={l} value={l}>
@@ -431,7 +431,7 @@ function Write({ channelIds, text, hasOwnTexts, onUseDraft }: AiToolsProps) {
           onChange={(e) => setTopic(e.target.value)}
           rows={2}
           placeholder={t("aiTools.topicPlaceholder")}
-          className="resize-y rounded-btn border border-line-strong bg-surface px-3 py-2 outline-none placeholder:text-faint focus:border-ink"
+          className="resize-y rounded-btn border border-line-strong bg-field px-3 py-2 outline-none placeholder:text-faint focus:border-ink"
         />
       </div>
       <div className="flex flex-wrap items-end gap-3">
@@ -448,7 +448,7 @@ function Write({ channelIds, text, hasOwnTexts, onUseDraft }: AiToolsProps) {
             value={audience}
             onChange={(e) => setAudience(e.target.value)}
             placeholder={t("aiTools.audiencePlaceholder")}
-            className="h-8 rounded-btn border border-line-strong bg-surface px-2.5 outline-none placeholder:text-faint focus:border-ink"
+            className="h-8 rounded-btn border border-line-strong bg-field px-2.5 outline-none placeholder:text-faint focus:border-ink"
           />
         </div>
         <Button type="submit" size="sm" variant="primary" disabled={!topic.trim() || req.busy}>
@@ -604,7 +604,7 @@ function Picture({ onPicture }: AiToolsProps) {
           onChange={(e) => setPrompt(e.target.value)}
           rows={2}
           placeholder={t("aiTools.picturePlaceholder")}
-          className="resize-y rounded-btn border border-line-strong bg-surface px-3 py-2 outline-none placeholder:text-faint focus:border-ink"
+          className="resize-y rounded-btn border border-line-strong bg-field px-3 py-2 outline-none placeholder:text-faint focus:border-ink"
         />
       </div>
       <div className="flex items-center gap-2">

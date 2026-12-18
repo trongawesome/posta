@@ -255,7 +255,7 @@ function EmailForm({
             id="smtp-security"
             value={form.security}
             onChange={(e) => set({ security: e.target.value as SmtpSecurity, port: 0 })}
-            className="h-9 rounded-btn border border-line-strong bg-surface px-2 outline-none focus:border-ink"
+            className="h-9 rounded-btn border border-line-strong bg-field px-2 outline-none focus:border-ink"
           >
             {SECURITY.map((s) => (
               <option key={s.value} value={s.value}>

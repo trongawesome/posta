@@ -29,7 +29,7 @@ export function DateTimePicker({ value, onChange, invalid }: { value: Date; onCh
         aria-expanded={menu.open}
         aria-label={`${t("composer.whenToPost")}: ${formatDate(value, "EEEE d MMMM 'at' HH:mm")}`}
         onClick={() => menu.setOpen((o) => !o)}
-        className={`flex h-8 items-center gap-2 rounded-btn border bg-surface px-2.5 text-[13px] tabular-nums transition-colors hover:border-ink ${invalid ? "border-st-failed" : menu.open ? "border-ink" : "border-line-strong"}`}
+        className={`flex h-8 items-center gap-2 rounded-btn border bg-field px-2.5 text-[13px] tabular-nums transition-colors hover:border-ink ${invalid ? "border-st-failed" : menu.open ? "border-ink" : "border-line-strong"}`}
       >
         <Clock01Icon size={14} className="text-muted" aria-hidden />
         {formatDate(value, "EEE d MMM, HH:mm")}

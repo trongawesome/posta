@@ -111,7 +111,7 @@ export function RepeatPicker({ value, onChange, first }: { value: Repeat | null;
           else if (v === "weekly") onChange({ kind: "weekly", weekdays: [weekdayOf(first)] });
           else onChange(REPEAT_PRESETS[Number(v)].repeat);
         }}
-        className="h-8 rounded-btn border border-line-strong bg-surface px-1.5 text-[13px] outline-none focus:border-ink"
+        className="h-8 rounded-btn border border-line-strong bg-field px-1.5 text-[13px] outline-none focus:border-ink"
       >
         <option value="none">{t("library.doesntRepeat")}</option>
         {REPEAT_PRESETS.map((p, i) => (
@@ -146,7 +146,7 @@ export function RepeatDetails({ value, onChange, first }: { value: Repeat; onCha
                 aria-pressed={on}
                 aria-label={weekdays()[i]}
                 onClick={() => onChange({ kind: "weekly", weekdays: on ? value.weekdays.filter((x) => x !== i) : [...value.weekdays, i].sort() })}
-                className={`h-7 w-10 rounded-btn border text-[12px] ${on ? "border-accent bg-accent text-on-accent" : "border-line-strong bg-surface hover:bg-hover"}`}
+                className={`h-7 w-10 rounded-btn border text-[12px] ${on ? "border-accent bg-accent text-on-accent" : "border-line-strong bg-field hover:bg-hover"}`}
               >
                 {d}
               </button>
@@ -390,7 +390,7 @@ export function SaveAsSet({ onSaveSet, canSave }: { onSaveSet: (name: string) =>
         }}
         aria-label={t("library.setName")}
         placeholder={t("library.setName")}
-        className="h-7 w-44 rounded-btn border border-line-strong bg-surface px-2 text-[12px] outline-none focus:border-ink"
+        className="h-7 w-44 rounded-btn border border-line-strong bg-field px-2 text-[12px] outline-none focus:border-ink"
       />
       <Button size="sm" type="submit" busy={busy} disabled={!name.trim()}>
         {t("library.saveSet")}

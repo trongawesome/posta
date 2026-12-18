@@ -348,7 +348,7 @@ export function EditLivePost({ post, onChanged }: { post: Post; onChanged: (p: P
               }}
               rows={6}
               aria-label={t("platformPosts.editLabel")}
-              className="w-full resize-y rounded-btn border border-line-strong bg-surface px-3 py-2 text-[13px] text-ink outline-none focus:border-ink"
+              className="w-full resize-y rounded-btn border border-line-strong bg-field px-3 py-2 text-[13px] text-ink outline-none focus:border-ink"
             />
             {error && <ErrorNote message={error} />}
             {confirming ? (

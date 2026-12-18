@@ -58,7 +58,7 @@ function TextArea({ label, value, onChange, rows = 3 }: { label: string; value: 
         value={value}
         onChange={(e) => onChange(e.target.value)}
         rows={rows}
-        className="rounded-btn border border-line-strong bg-surface px-3 py-2 outline-none focus:border-ink"
+        className="rounded-btn border border-line-strong bg-field px-3 py-2 outline-none focus:border-ink"
       />
     </label>
   );
@@ -226,7 +226,7 @@ function SeriesEditor({ series, onDone }: { series: Series; onDone: () => void }
         <select
           value={repeat.kind === "weekly" ? "weekly" : String(presetIndex)}
           onChange={(e) => setRepeat(e.target.value === "weekly" ? { kind: "weekly", weekdays: repeat.kind === "weekly" ? repeat.weekdays : [0] } : REPEAT_PRESETS[Number(e.target.value)].repeat)}
-          className="h-8 rounded-btn border border-line-strong bg-surface px-1.5 outline-none focus:border-ink"
+          className="h-8 rounded-btn border border-line-strong bg-field px-1.5 outline-none focus:border-ink"
         >
           {presetIndex < 0 && repeat.kind !== "weekly" && <option value="-1">{describeRepeat(repeat)}</option>}
           {REPEAT_PRESETS.map((p, i) => (
@@ -248,7 +248,7 @@ function SeriesEditor({ series, onDone }: { series: Series; onDone: () => void }
                 aria-pressed={on}
                 aria-label={weekdays()[i]}
                 onClick={() => setRepeat({ kind: "weekly", weekdays: on ? repeat.weekdays.filter((x) => x !== i) : [...repeat.weekdays, i].sort() })}
-                className={`h-7 w-10 rounded-btn border text-[12px] ${on ? "border-accent bg-accent text-on-accent" : "border-line-strong bg-surface hover:bg-hover"}`}
+                className={`h-7 w-10 rounded-btn border text-[12px] ${on ? "border-accent bg-accent text-on-accent" : "border-line-strong bg-field hover:bg-hover"}`}
               >
                 {d}
               </button>
@@ -368,7 +368,7 @@ function Tags() {
           placeholder={t("librarySettings.newTag")}
           value={name}
           onChange={(e) => setName(e.target.value)}
-          className="h-8 flex-1 rounded-btn border border-line-strong bg-surface px-2.5 outline-none focus:border-ink"
+          className="h-8 flex-1 rounded-btn border border-line-strong bg-field px-2.5 outline-none focus:border-ink"
         />
         <Button size="sm" type="submit" disabled={!name.trim()}>
           {t("librarySettings.addTag")}
@@ -500,7 +500,7 @@ function SignatureExtra({ channelId, autoAdd, onChange }: { channelId: string | 
         <select
           value={channelId ?? ""}
           onChange={(e) => onChange({ channelId: e.target.value || null, autoAdd })}
-          className="h-8 rounded-btn border border-line-strong bg-surface px-1.5 outline-none focus:border-ink"
+          className="h-8 rounded-btn border border-line-strong bg-field px-1.5 outline-none focus:border-ink"
         >
           <option value="">{t("librarySettings.everyChannelOption")}</option>
           {(channels ?? []).map((c) => (

@@ -569,7 +569,7 @@ function TextForm({ saved, onSaved }: { saved: AiSettings; onSaved: (s: AiSettin
                   id="ai-local-model"
                   value={form.localModel}
                   onChange={(e) => set("localModel")(e.target.value)}
-                  className="h-9 rounded-btn border border-line-strong bg-surface px-2.5 outline-none focus:border-ink"
+                  className="h-9 rounded-btn border border-line-strong bg-field px-2.5 outline-none focus:border-ink"
                 >
                   {server.models.map((m) => (
                     <option key={m.id} value={m.id}>
@@ -582,7 +582,7 @@ function TextForm({ saved, onSaved }: { saved: AiSettings; onSaved: (s: AiSettin
                   id="ai-local-model"
                   value={form.localModel}
                   onChange={(e) => set("localModel")(e.target.value)}
-                  className="h-9 rounded-btn border border-line-strong bg-surface px-2.5 outline-none focus:border-ink"
+                  className="h-9 rounded-btn border border-line-strong bg-field px-2.5 outline-none focus:border-ink"
                 />
               )}
               <p className="text-[12px] text-muted">{server && !server.models.length ? t("ai.localNoModelsHint", { app: server.name }) : t("ai.localModelHint")}</p>
@@ -617,7 +617,7 @@ function TextForm({ saved, onSaved }: { saved: AiSettings; onSaved: (s: AiSettin
                 id="ai-model"
                 value={form.model}
                 onChange={(e) => set("model")(e.target.value)}
-                className="h-9 rounded-btn border border-line-strong bg-surface px-2.5 outline-none focus:border-ink"
+                className="h-9 rounded-btn border border-line-strong bg-field px-2.5 outline-none focus:border-ink"
               >
                 {saved.models.map((m) => (
                   <option key={m.id} value={m.id}>
