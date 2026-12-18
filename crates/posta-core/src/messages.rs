@@ -477,6 +477,14 @@ messages! {
     AcceptedUnexpectedResponse { error: String } = "accepted_unexpected_response" => "the platform accepted the post but returned an unexpected response: {error}";
     InvalidRequest { error: String } = "invalid_request" => "invalid request: {error}";
     PlatformUnreachable { error: String } = "platform_unreachable" => "could not reach the platform: {error}";
+    /// A channel connected with Posta's app, without a licence (or with one
+    /// the broker refused).
+    BrokerLicenceNeeded = "broker_licence_needed" => "Connect with Posta needs an active licence. Add yours in Settings";
+    BrokerRefused { answer: String } = "broker_refused" => "Posta's sign-in service refused the request: {answer}";
+    BrokerUnreachable { error: String } = "broker_unreachable" => "could not reach Posta's sign-in service: {error}";
+    /// A channel connected with Posta's app stays on this computer: the
+    /// person's own relay can't renew its sign-in.
+    RelayPostaApp { platform: String } = "relay_posta_app" => "{platform} channels connected with Posta's app are sent from this computer for now";
     ConnectionFailedSending { error: String } = "connection_failed_sending" => "the connection failed while sending the post: {error}";
     SearchRateLimited { platform: String } = "search_rate_limited" => "{platform} is limiting searches right now. Wait a minute, then type again";
     SearchRefused { platform: String, answer: String } = "search_refused" => "{platform} refused the search: {answer}";

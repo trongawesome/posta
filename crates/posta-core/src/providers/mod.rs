@@ -1311,6 +1311,9 @@ pub trait Provider: Send + Sync {
 #[derive(Clone, Default)]
 pub struct ProviderRegistry {
     map: BTreeMap<String, Arc<dyn Provider>>,
+    /// The broker settings of the HTTP client the built-in providers share
+    /// (`with_env`), so Posta can give them the licence.
+    broker: Option<crate::broker::Broker>,
 }
 
 impl ProviderRegistry {
@@ -1332,7 +1335,20 @@ impl ProviderRegistry {
         for p in builtin(env) {
             r.register(p);
         }
+        r.broker = Some(env.http.broker().clone());
         r
+    }
+
+    /// Shares `broker` (an HTTP client's [`http::HttpClient::broker`]) with
+    /// Posta, for providers registered one by one (tests).
+    pub fn set_broker(&mut self, broker: crate::broker::Broker) {
+        self.broker = Some(broker);
+    }
+
+    /// The broker settings shared by the built-in providers, if this
+    /// registry was built with them.
+    pub fn broker(&self) -> Option<&crate::broker::Broker> {
+        self.broker.as_ref()
     }
 
     pub fn register(&mut self, p: Arc<dyn Provider>) {

@@ -107,5 +107,5 @@ jobs:
         run: pnpm exec tsc -b
       - name: Build
         run: pnpm build
-      - name: Test (front end and relay Worker)
+      - name: Test (front end, relay Worker and sign-in broker)
         run: pnpm test

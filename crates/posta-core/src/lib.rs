@@ -10,6 +10,7 @@ pub mod analytics;
 pub mod appearance;
 pub mod assistant;
 pub mod automation;
+pub mod broker;
 pub mod calendar;
 pub mod channel_org;
 pub mod clock;
@@ -260,7 +261,7 @@ impl Posta {
         std::fs::create_dir_all(&media_dir)?;
         clean_temp_dir(&d.join(TEMP_DIR));
         let conn = db::open(&d.join("posta.db"))?;
-        Ok(Self {
+        let posta = Self {
             inner: Arc::new(Inner {
                 conn: Mutex::new(conn),
                 media_dir,
@@ -288,7 +289,9 @@ impl Posta {
                 apple_bridge: Mutex::new(None),
                 cli_env: Mutex::new(None),
             }),
-        })
+        };
+        posta.load_licence();
+        Ok(posta)
     }
 
     pub(crate) fn now(&self) -> DateTime<Utc> {

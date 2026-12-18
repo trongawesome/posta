@@ -129,6 +129,9 @@ pub struct HttpClient {
     sleeper: Arc<dyn Sleeper>,
     retry_wait: Duration,
     max_retries: u32,
+    /// Where requests carrying Posta's app-secret placeholder go
+    /// ([`crate::broker`]). Shared by every clone.
+    broker: crate::broker::Broker,
 }
 
 impl Default for HttpClient {
@@ -150,7 +153,29 @@ impl HttpClient {
             sleeper,
             retry_wait: Duration::from_secs(5),
             max_retries: 3,
+            broker: crate::broker::Broker::default(),
         }
+    }
+
+    /// The broker settings this client (and its clones) use.
+    pub fn broker(&self) -> &crate::broker::Broker {
+        &self.broker
+    }
+
+    /// Sends one request. A request carrying Posta's app-secret placeholder
+    /// goes to Posta's broker instead of the platform ([`crate::broker`]);
+    /// every other request is sent as it is. `transport` maps a failure to
+    /// reach the platform.
+    async fn execute(
+        &self,
+        builder: reqwest::RequestBuilder,
+        transport: impl Fn(&reqwest::Error) -> ProviderError,
+    ) -> Result<reqwest::Response, ProviderError> {
+        let mut req = builder.build().map_err(|e| transport(&e))?;
+        if let Some(body) = crate::broker::needs_broker(&mut req).await {
+            return crate::broker::forward(&self.client, &self.broker, req, body).await;
+        }
+        self.client.execute(req).await.map_err(|e| transport(&e))
     }
 
     pub fn with_retry_wait(mut self, d: Duration) -> Self {
@@ -182,10 +207,9 @@ impl HttpClient {
         let mut retries = 0u32;
         let mut last_message = String::from("Unknown Error");
         loop {
-            let resp = build(&self.client)
-                .send()
-                .await
-                .map_err(|e| transport_error(&e, effect))?;
+            let resp = self
+                .execute(build(&self.client), |e| transport_error(e, effect))
+                .await?;
             let status = resp.status().as_u16();
             let headers = resp.headers().clone();
             let body = match resp.bytes().await {
@@ -408,23 +432,25 @@ impl HttpClient {
     where
         F: FnOnce(&reqwest::Client) -> reqwest::RequestBuilder,
     {
-        let resp = build(&self.client).send().await.map_err(|e| {
-            if e.is_builder() {
-                ProviderError::BadBody(
-                    Msg::InvalidRequest {
-                        error: e.to_string(),
-                    }
-                    .into(),
-                )
-            } else {
-                ProviderError::Retryable(
-                    Msg::PlatformUnreachable {
-                        error: e.to_string(),
-                    }
-                    .into(),
-                )
-            }
-        })?;
+        let resp = self
+            .execute(build(&self.client), |e| {
+                if e.is_builder() {
+                    ProviderError::BadBody(
+                        Msg::InvalidRequest {
+                            error: e.to_string(),
+                        }
+                        .into(),
+                    )
+                } else {
+                    ProviderError::Retryable(
+                        Msg::PlatformUnreachable {
+                            error: e.to_string(),
+                        }
+                        .into(),
+                    )
+                }
+            })
+            .await?;
         let status = resp.status().as_u16();
         let headers = resp.headers().clone();
         let body = resp.bytes().await.map(|b| b.to_vec()).unwrap_or_default();
@@ -450,10 +476,9 @@ impl HttpClient {
     where
         F: FnOnce(&reqwest::Client) -> reqwest::RequestBuilder,
     {
-        let resp = build(&self.client)
-            .send()
-            .await
-            .map_err(|e| transport_error(&e, effect))?;
+        let resp = self
+            .execute(build(&self.client), |e| transport_error(e, effect))
+            .await?;
         let status = resp.status().as_u16();
         let headers = resp.headers().clone();
         let body = match resp.bytes().await {

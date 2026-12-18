@@ -142,6 +142,28 @@ impl Posta {
         app_fields: Fields,
         options: &[String],
     ) -> Result<ConnectStart> {
+        self.begin_connect_inner(provider, Some(app_fields), options)
+            .await
+    }
+
+    /// Starts a browser sign-in with Posta's own app for `provider`
+    /// ("Connect with Posta", [`crate::broker`]): no developer app of the
+    /// person's own. Needs Posta's app for that platform and a licence.
+    pub async fn begin_posta_connect(
+        &self,
+        provider: &str,
+        options: &[String],
+    ) -> Result<ConnectStart> {
+        self.begin_connect_inner(provider, None, options).await
+    }
+
+    /// `app_fields` `None`: Posta's own app.
+    async fn begin_connect_inner(
+        &self,
+        provider: &str,
+        app_fields: Option<Fields>,
+        options: &[String],
+    ) -> Result<ConnectStart> {
         let p = self.provider(provider)?;
         let info = p.info();
         let mut spec = p.oauth().ok_or_else(|| {
@@ -185,6 +207,30 @@ impl Posta {
                 *url = page;
             }
         }
+        let Some(app_fields) = app_fields else {
+            let fields = crate::broker::posta_app_fields(provider).ok_or_else(|| {
+                Error::Invalid(format!(
+                    "Connect with Posta is not available for {} yet",
+                    info.name
+                ))
+            })?;
+            if self.licence()?.is_none() {
+                return Err(Error::Invalid(
+                    crate::messages::Msg::BrokerLicenceNeeded.into(),
+                ));
+            }
+            return self
+                .start_session(
+                    provider,
+                    p.as_ref(),
+                    spec,
+                    AppCredentials { fields },
+                    format!("oauth-app:posta:{provider}"),
+                    false,
+                    chosen,
+                )
+                .await;
+        };
         let mut fields = match self.inner.secrets.get(&app_key(provider))? {
             Some(f) => f,
             // Nothing saved yet: the credentials saved for a provider that

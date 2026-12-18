@@ -1543,3 +1543,164 @@ async fn container_already_published_after_a_crash_is_not_published_again() {
     );
     assert!(log.iter().all(|r| !r.path.ends_with("threads_publish")));
 }
+
+// ------------------------------------------------ Connect with Posta (broker)
+
+/// A stand-in for Posta's broker (`server/broker`): checks the licence and
+/// the placeholder, then answers the two token requests as Threads would.
+/// Records every forward it receives.
+async fn fake_broker(fake: &Fake, licence: &'static str) -> (MockServer, Arc<Mutex<Vec<Value>>>) {
+    let server = MockServer::start().await;
+    let seen = Arc::new(Mutex::new(Vec::<Value>::new()));
+    let (st, log) = (fake.st.clone(), seen.clone());
+    Mock::given(wiremock::matchers::method("POST"))
+        .and(wiremock::matchers::path("/broker/forward"))
+        .respond_with(move |req: &Request| {
+            let f: Value = serde_json::from_slice(&req.body).unwrap();
+            log.lock().unwrap().push(f.clone());
+            if f["licence"] != licence {
+                return err(401, json!({"error": "licence_invalid", "message": "the licence key is not valid"}));
+            }
+            let url = reqwest::Url::parse(f["url"].as_str().unwrap()).unwrap();
+            let body = base64::Engine::decode(
+                &base64::engine::general_purpose::STANDARD,
+                f["body"].as_str().unwrap_or(""),
+            )
+            .unwrap();
+            let body = String::from_utf8_lossy(&body).into_owned();
+            let platform = |status: u16, v: Value| {
+                ok(json!({"status": status, "contentType": "application/json", "body": v.to_string()}))
+            };
+            match url.path() {
+                "/oauth/access_token" => {
+                    assert!(body.contains(posta_core::broker::PLACEHOLDER));
+                    let code = body
+                        .split("name=\"code\"\r\n\r\n")
+                        .nth(1)
+                        .and_then(|r| r.split("\r\n").next())
+                        .unwrap_or("")
+                        .to_string();
+                    if !st.lock().unwrap().codes.remove(&code) {
+                        return platform(400, json!({"error_message": "Matching code was not found or was already used"}));
+                    }
+                    platform(200, json!({"access_token": "short-1", "token_type": "bearer", "user_id": 26000000000000001u64}))
+                }
+                "/access_token" => {
+                    let q: HashMap<String, String> = url.query_pairs().into_owned().collect();
+                    assert_eq!(q["client_secret"], posta_core::broker::PLACEHOLDER);
+                    let mut s = st.lock().unwrap();
+                    s.generation += 1;
+                    s.token = format!("long-{}", s.generation);
+                    platform(200, json!({"access_token": s.token, "token_type": "bearer", "expires_in": LIFE}))
+                }
+                other => panic!("the broker was sent {other}"),
+            }
+        })
+        .mount(&server)
+        .await;
+    (server, seen)
+}
+
+const LICENCE: &str = "posta_abcdefghijklmnopqrstuvwxyz";
+
+/// Posta with the Threads stand-in, its HTTP client pointed at `broker`.
+fn open_with_broker(dir: &std::path::Path, fake: &Fake, broker: &MockServer) -> Posta {
+    let http = HttpClient::new(Arc::new(RecordingSleeper::new()));
+    http.broker().set_url(&format!("{}/broker", broker.uri()));
+    let provider = Threads::new(http.clone())
+        .with_base(&fake.server.uri())
+        .with_redirect(RedirectStyle::Bounce {
+            url: BOUNCE.into(),
+            path: "/callback".into(),
+        });
+    let mut registry = ProviderRegistry::new();
+    registry.register(Arc::new(provider));
+    registry.set_broker(http.broker().clone());
+    Posta::open_with(
+        dir,
+        PostaOptions {
+            clock: Arc::new(MockClock::new(t0())),
+            secrets: Box::new(FileSecretStore::new(dir.join("secrets.json"))),
+            registry,
+            config: SchedulerConfig::default(),
+        },
+    )
+    .unwrap()
+}
+
+#[tokio::test]
+async fn connect_with_posta_signs_in_through_the_broker_without_the_secret() {
+    // SAFETY: only this test reads POSTA_APP_THREADS.
+    unsafe { std::env::set_var("POSTA_APP_THREADS", r#"{"client_id":"posta-threads-app"}"#) };
+    let fake = Fake::start().await;
+    let (broker, seen) = fake_broker(&fake, LICENCE).await;
+    let dir = tempfile::tempdir().unwrap();
+    let posta = open_with_broker(dir.path(), &fake, &broker);
+
+    // No licence yet: Posta says so before opening the browser.
+    let e = posta.begin_posta_connect("threads", &[]).await.unwrap_err();
+    assert!(e.to_string().contains("needs an active licence"), "{e}");
+    assert!(posta.set_licence("not-a-key").is_err());
+    let status = posta.set_licence(LICENCE).unwrap();
+    assert!(status.saved);
+    assert_eq!(status.ends_with.as_deref(), Some("wxyz"));
+
+    let start = posta.begin_posta_connect("threads", &[]).await.unwrap();
+    let q = query_of(&start.auth_url);
+    assert_eq!(q["client_id"], "posta-threads-app", "Posta's app signs in");
+    let code = "code-posta-1".to_string();
+    fake.set(|s| {
+        s.codes.insert(code.clone());
+    });
+    let p = posta.clone();
+    let sid = start.session_id.clone();
+    let waiting = tokio::spawn(async move { p.finish_connect(&sid).await });
+    redirect(&q, &[("code", &code), ("state", &q["state"])]).await;
+    let channel = match waiting.await.unwrap().unwrap() {
+        ConnectOutcome::Connected { channel, .. } => channel,
+        other => panic!("expected a channel, got {other:?}"),
+    };
+    assert_eq!(channel.name, "Maya Makes");
+
+    // Both token requests went through the broker with the licence...
+    let forwards = seen.lock().unwrap().clone();
+    assert_eq!(forwards.len(), 2);
+    assert!(forwards.iter().all(|f| f["licence"] == LICENCE));
+    // ...and none reached Threads directly; the profile read did.
+    let paths: Vec<String> = fake.log().into_iter().map(|r| r.path).collect();
+    assert!(
+        !paths.iter().any(|p| p.ends_with("access_token")),
+        "{paths:?}"
+    );
+    assert!(paths.contains(&"/v1.0/me".to_string()), "{paths:?}");
+    // The channel keeps the placeholder, never a secret.
+    let all: HashMap<String, serde_json::Map<String, Value>> =
+        serde_json::from_slice(&std::fs::read(dir.path().join("secrets.json")).unwrap()).unwrap();
+    assert_eq!(
+        all[&channel.id]["app"]["client_secret"],
+        posta_core::broker::PLACEHOLDER
+    );
+    // The person's own app settings for Threads are untouched.
+    assert!(!all.contains_key("oauth-app:threads"));
+}
+
+#[tokio::test]
+async fn a_refused_licence_is_a_sentence_not_a_disconnect() {
+    unsafe { std::env::set_var("POSTA_APP_THREADS", r#"{"client_id":"posta-threads-app"}"#) };
+    let fake = Fake::start().await;
+    let (broker, _) = fake_broker(&fake, "posta_zzzzzzzzzzzzzzzzzzzzzzzzzz").await;
+    let dir = tempfile::tempdir().unwrap();
+    let posta = open_with_broker(dir.path(), &fake, &broker);
+    posta.set_licence(LICENCE).unwrap();
+    let start = posta.begin_posta_connect("threads", &[]).await.unwrap();
+    let q = query_of(&start.auth_url);
+    fake.set(|s| {
+        s.codes.insert("c".into());
+    });
+    let p = posta.clone();
+    let sid = start.session_id.clone();
+    let waiting = tokio::spawn(async move { p.finish_connect(&sid).await });
+    redirect(&q, &[("code", "c"), ("state", &q["state"])]).await;
+    let e = waiting.await.unwrap().unwrap_err();
+    assert!(e.to_string().contains("needs an active licence"), "{e}");
+}

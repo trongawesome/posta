@@ -376,6 +376,14 @@ impl Posta {
                 delay_minutes: post.delay_minutes,
             })
             .collect();
+        // The person's own relay can't renew a sign-in made with Posta's
+        // app: the app secret stays on Posta's broker.
+        if crate::broker::uses_posta_app(&secrets) {
+            return Err(crate::messages::Msg::RelayPostaApp {
+                platform: p.info().name,
+            }
+            .into());
+        }
         let has_media = posts.iter().any(|x| !x.media.is_empty());
         let media = if has_media {
             self.relay_media_gate().await

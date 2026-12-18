@@ -113,6 +113,35 @@ For a non-technical user who wants these five platforms and cannot keep a machin
 
 Longest lead time in the plan: TikTok and Meta app reviews. Start them as soon as a composer exists to record.
 
+### Launch order: own apps first, Connect with Posta later
+
+Owner's decision, 2026-12-18: version 1 launches with the free route only. People connect channels with their own developer apps, as today; no payment, no Posta server, no platform review, no registered business. "Connect with Posta" comes later, as a separate launch.
+
+Why "Connect with Posta" needs a server even though Posta is open source: the platforms require the app secret for every sign-in and token refresh, and anything in an open-source app is readable by anyone. A leaked Meta app secret lets anyone act as Posta's app, and Meta can disable the app for every user. The secret therefore lives only on the sign-in broker (`server/broker`, design in `docs/superpowers/specs/2026-12-18-connect-with-posta-broker-design.md`). The broker and the app's side of it are built and tested but not deployed; without Posta's own platform apps they are never used.
+
+### When Connect with Posta is taken up
+
+What is left, in order. Two tracks run in parallel and meet at the review submission.
+
+**Open decision**: who may use it. Free invite keys (the broker's licence keys, handed out; you can switch one person off) or open to anyone with Posta (limits per IP address only). Payment, if ever, comes after that.
+
+**Business track (owner)**
+
+1. Confirm that Meta's Business Verification accepts the planned entity's registration document for its country (Business Manager → Security Center lists the accepted documents by country).
+2. Register the business entity.
+3. Meta Business Verification: the same legal name everywhere, confirmed through the `undivided.app` domain.
+
+**Product track**
+
+1. Sign-in broker: built and tested (`server/broker`); still to add, the Settings and Connect screens for it. Reviewers test this real sign-in flow.
+2. Code signing and notarisation (phase 6 work, brought forward): reviewers need a signed build they can download and run.
+3. Privacy policy and terms name the business as the operator.
+4. Reviewer pack: a written use case and a screencast for each permission, plus test instructions.
+
+**First Meta submission, kept small**: publishing only. Facebook Pages (`pages_show_list`, `pages_read_engagement`, `pages_manage_posts`), one Instagram login path, and Threads (`threads_basic`, `threads_content_publish`). Insights, comments and `business_management` go in a second review after launch; adding permissions later does not take the live app down.
+
+**Then**: Meta App Review (plan for two rounds) and TikTok's review in the same window. Deploy the broker (`server/broker/README.md`) with Posta's app secrets, set by the owner, never pasted into a chat or a file. Launch Connect with Posta when both reviews have passed.
+
 ## 7. What we will not build
 
 - Comment and DM auto-replies (need a public address for incoming calls)
@@ -148,7 +177,7 @@ After launch: watch Postiz's provider files for upstream fixes and port the rele
 | 2. Interface | Calendar, composer with previews, channels with guided key setup, media library, settings | A post can be written, scheduled and published end to end |
 | 3. Assistants | CLI and MCP server on the same core; one-click setup for Claude Code and Codex | An assistant can draft and schedule a week of posts |
 | 4. Five platforms | X, LinkedIn, Facebook, Instagram (with bucket), TikTok (drafts and private) | Request parity cases and nightly live run pass for each |
-| 5. Paid service | Connection broker, media relay, cloud send. Platform app reviews submitted during phase 2 | TikTok and Meta reviews passed |
+| 5. Connect with Posta, then paid service | Sign-in broker (built, not deployed), media relay, cloud send. Platform app reviews submitted once the broker and a signed build exist (see "When Connect with Posta is taken up") | TikTok and Meta reviews passed. Not required for version 1 |
 | 6. Distribution | Auto-update, Apple notarisation, Windows code signing, Linux packages | Installable by a non-technical user on all three systems |
 
 Phases 1 to 3 do not depend on any platform rule and can proceed while Phase 0 findings come in.
