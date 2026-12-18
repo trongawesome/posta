@@ -3,7 +3,7 @@
 // Saved on the library item, so the next post that uses it has them too.
 
 import { useEffect, useId, useMemo, useRef, useState } from "react";
-import { ImageIcon } from "lucide-react";
+import { Image01Icon } from "./icons";
 import * as api from "../lib/api";
 import { mediaSupport, setMediaDetails } from "../lib/composerApi";
 import type { MediaSupport } from "../lib/composerTypes";
@@ -102,7 +102,7 @@ export function MediaDetails({
       <ModalHeader title={isVideo ? t("mediaDetails.videoTitle") : t("mediaDetails.pictureTitle")} onClose={onClose} />
       <div className="scroll-quiet flex min-h-0 flex-col gap-5 overflow-y-auto px-5 py-5">
         <div className="flex gap-4">
-          <MediaThumb media={media} className="h-[96px] w-[96px] shrink-0 rounded-[8px] border border-line object-cover" alt={media.alt ?? ""} />
+          <MediaThumb media={media} className="h-[96px] w-[96px] shrink-0 rounded-btn border border-line object-cover" alt={media.alt ?? ""} />
           <div className="flex min-w-0 flex-1 flex-col gap-1.5">
             <label htmlFor={altId} className="text-[13px] font-medium">
               {t("mediaDetails.altText")}
@@ -114,7 +114,7 @@ export function MediaDetails({
               rows={3}
               data-autofocus=""
               placeholder={isVideo ? t("mediaDetails.altPlaceholderVideo") : t("mediaDetails.altPlaceholderPicture")}
-              className={`resize-none rounded-[8px] border bg-surface px-3 py-2 outline-none placeholder:text-faint focus:border-ink ${over ? "border-st-failed" : "border-line-strong"}`}
+              className={`resize-none rounded-btn border bg-field px-3 py-2 outline-none placeholder:text-faint focus:border-ink ${over ? "border-st-failed" : "border-line-strong"}`}
               aria-describedby={`${altId}-limits`}
             />
             <div id={`${altId}-limits`} className="flex flex-col gap-1 text-[12px]">
@@ -174,7 +174,7 @@ export function MediaDetails({
                   muted
                   playsInline
                   preload="auto"
-                  className="max-h-[220px] w-full rounded-[8px] bg-[#2b2b2b] object-contain"
+                  className="max-h-[220px] w-full rounded-btn bg-[#2b2b2b] object-contain"
                   onLoadedMetadata={(e) => {
                     const d = e.currentTarget.duration;
                     if (Number.isFinite(d)) setDuration(d * 1000);
@@ -203,7 +203,7 @@ export function MediaDetails({
                 <Spinner />
               ) : pictures.length === 0 ? (
                 <p className="flex items-center gap-2 text-muted">
-                  <ImageIcon size={14} aria-hidden /> {t("mediaDetails.addPicture")}
+                  <Image01Icon size={14} aria-hidden /> {t("mediaDetails.addPicture")}
                 </p>
               ) : (
                 <div className="grid grid-cols-[repeat(auto-fill,minmax(64px,1fr))] gap-1.5" role="radiogroup" aria-label={t("mediaDetails.coverPictureLabel")}>
@@ -215,7 +215,7 @@ export function MediaDetails({
                       aria-checked={pictureId === p.id}
                       aria-label={p.alt ?? p.name ?? t("mediaDetails.picture")}
                       onClick={() => setPictureId(p.id)}
-                      className={`aspect-square overflow-hidden rounded-[8px] ${pictureId === p.id ? "ring-2 ring-ink ring-offset-1 ring-offset-surface" : "hover:opacity-80"}`}
+                      className={`aspect-square overflow-hidden rounded-btn ${pictureId === p.id ? "ring-2 ring-ink ring-offset-1 ring-offset-surface" : "hover:opacity-80"}`}
                     >
                       <MediaThumb media={p} className="h-full w-full object-cover" />
                     </button>

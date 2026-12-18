@@ -6,7 +6,7 @@ import { currentZone, zoned } from "../lib/zone";
 // slot" (GET /posts/find-slot).
 
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
-import { Check, ChevronDown, Clock, Ellipsis, Plus, Trash2, Users } from "lucide-react";
+import { Add01Icon, ArrowDown01Icon, Clock01Icon, Delete02Icon, MoreHorizontalIcon, Tick02Icon, UserGroupIcon } from "./icons";
 import * as api from "../lib/api";
 import { useStore } from "../lib/store";
 import type { Channel } from "../lib/types";
@@ -33,8 +33,8 @@ export function useDismiss(open: boolean, close: () => void) {
   return ref;
 }
 
-const MENU = "anim-pop absolute right-0 z-30 mt-1 min-w-52 rounded-[10px] bg-elevated p-1 shadow-menu";
-const ITEM = "flex min-h-8 py-1.5 w-full items-center gap-2 rounded-[6px] px-2 text-left hover:bg-hover focus:bg-hover focus:outline-none";
+const MENU = "anim-pop absolute right-0 z-30 mt-1 min-w-52 rounded-popover bg-elevated p-1 shadow-menu";
+const ITEM = "flex min-h-8 py-1.5 w-full items-center gap-2 rounded-inner px-2 text-left hover:bg-hover focus:bg-hover focus:outline-none";
 
 // ---------------------------------------------------------------- channel menu
 
@@ -81,7 +81,7 @@ export function ChannelMenu({ channel, extra = [] }: { channel: Channel; extra?:
   return (
     <div ref={ref} className="relative">
       <IconButton label={t("channelOrg.menu.moreFor", { name: channel.name })} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
-        <Ellipsis size={16} />
+        <MoreHorizontalIcon size={16} />
       </IconButton>
       {open && (
         <div role="menu" aria-label={t("channelOrg.menu.options", { name: channel.name })} className={MENU}>
@@ -109,7 +109,7 @@ export function ChannelMenu({ channel, extra = [] }: { channel: Channel; extra?:
         </div>
       )}
       {error && (
-        <p role="alert" className="absolute end-0 mt-1 w-64 rounded-[8px] border border-danger-line bg-danger-bg px-2.5 py-1.5 text-[12px] text-danger-ink">
+        <p role="alert" className="absolute end-0 mt-1 w-64 rounded-btn border border-danger-line bg-danger-bg px-2.5 py-1.5 text-[12px] text-danger-ink">
           {error}
         </p>
       )}
@@ -185,7 +185,7 @@ function RenameDialog({ channel, onClose }: { channel: Channel; onClose: () => v
 
 const HOURS = Array.from({ length: 24 }, (_, i) => i);
 const MINUTES = Array.from({ length: 12 }, (_, i) => i * 5);
-const SELECT = "h-9 rounded-[8px] border border-line-strong bg-surface px-2 text-[13px] tabular-nums outline-none focus:border-ink";
+const SELECT = "h-9 rounded-btn border border-line-strong bg-field px-2 text-[13px] tabular-nums outline-none focus:border-ink";
 
 /** Postiz "Edit Time Slots" (time.table.tsx): the channel's preferred posting times, in this computer's time zone. */
 function TimeSlotsDialog({ channel, onClose }: { channel: Channel; onClose: () => void }) {
@@ -255,7 +255,7 @@ function TimeSlotsDialog({ channel, onClose }: { channel: Channel; onClose: () =
             </select>
           </div>
           <Button onClick={add} className="h-9">
-            <Plus size={14} aria-hidden />
+            <Add01Icon size={14} aria-hidden />
             {t("common.add")}
           </Button>
         </div>
@@ -266,15 +266,15 @@ function TimeSlotsDialog({ channel, onClose }: { channel: Channel; onClose: () =
             {isDefault && ` · ${t("channelOrg.slots.defaults")}`}
           </p>
           {slots.length === 0 ? (
-            <p className="rounded-[8px] border border-dashed border-line px-3 py-6 text-center text-muted">{t("channelOrg.slots.empty")}</p>
+            <p className="rounded-btn border border-dashed border-line px-3 py-6 text-center text-muted">{t("channelOrg.slots.empty")}</p>
           ) : (
-            <ul className="scroll-quiet flex max-h-[240px] flex-col divide-y divide-line overflow-y-auto rounded-[8px] border border-line" aria-label={t("channelOrg.slots.title")}>
+            <ul className="scroll-quiet flex max-h-[240px] flex-col divide-y divide-line overflow-y-auto rounded-btn border border-line" aria-label={t("channelOrg.slots.title")}>
               {slots.map((m) => (
                 <li key={m} className="flex h-10 items-center gap-2.5 px-3">
-                  <Clock size={14} className="text-faint" aria-hidden />
+                  <Clock01Icon size={14} className="text-faint" aria-hidden />
                   <span className="flex-1 font-medium tabular-nums">{api.formatSlot(m)}</span>
                   <IconButton label={t("channelOrg.slots.remove", { time: api.formatSlot(m) })} onClick={() => setSlots((s) => s.filter((x) => x !== m))}>
-                    <Trash2 size={14} />
+                    <Delete02Icon size={14} />
                   </IconButton>
                 </li>
               ))}
@@ -357,7 +357,7 @@ function GroupDialog({ channel, onClose }: { channel: Channel; onClose: () => vo
           <label htmlFor={inputId} className="text-[13px] font-medium">
             {t("channelOrg.group.label")}
           </label>
-          <div className="flex h-9 items-center rounded-[8px] border border-line-strong bg-surface transition-colors focus-within:border-ink">
+          <div className="flex h-9 items-center rounded-btn border border-line-strong bg-field transition-colors focus-within:border-ink">
             <input
               id={inputId}
               list={listId}
@@ -416,11 +416,11 @@ export function GroupFilter() {
         aria-haspopup="menu"
         aria-expanded={open}
         aria-label={current ? t("channelOrg.filter.groupLabel", { group: current.name }) : t("channelOrg.filter.groupLabelAll")}
-        className="flex h-8 w-full items-center gap-2 rounded-[8px] border border-line bg-surface px-2 text-start hover:border-line-strong"
+        className="flex h-8 w-full items-center gap-2 rounded-btn border border-line bg-field px-2 text-start hover:border-line-strong"
       >
-        <Users size={14} className="text-muted" aria-hidden />
+        <UserGroupIcon size={14} className="text-muted" aria-hidden />
         <span className="min-w-0 flex-1 truncate">{current?.name ?? t("channelOrg.filter.allChannels")}</span>
-        <ChevronDown size={14} className="text-muted" aria-hidden />
+        <ArrowDown01Icon size={14} className="text-muted" aria-hidden />
       </button>
       {open && (
         <div role="menu" aria-label={t("channelOrg.filter.showChannelsOf")} className={`${MENU} start-2 end-2 min-w-0`}>
@@ -438,7 +438,7 @@ export function GroupFilter() {
               className={ITEM}
             >
               <span className="min-w-0 flex-1 truncate">{o.name}</span>
-              {groupFilter === o.id && <Check size={14} aria-hidden />}
+              {groupFilter === o.id && <Tick02Icon size={14} aria-hidden />}
             </button>
           ))}
         </div>
@@ -502,7 +502,7 @@ export function GroupsSection() {
       </h2>
       <p className="mb-3 text-muted">{t("channelOrg.groups.description")}</p>
       {error && <p className="mb-2 text-[12px] text-st-failed">{error}</p>}
-      <ul className="divide-y divide-line rounded-[8px] border border-line">
+      <ul className="divide-y divide-line rounded-btn border border-line">
         {customers.map((g) => (
           <li key={g.id} className="flex h-12 items-center gap-3 px-4">
             {editing === g.id ? (
@@ -518,7 +518,7 @@ export function GroupsSection() {
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   autoFocus
-                  className="h-8 min-w-0 flex-1 rounded-[8px] border border-line-strong bg-surface px-2.5 outline-none focus:border-ink"
+                  className="h-8 min-w-0 flex-1 rounded-btn border border-line-strong bg-field px-2.5 outline-none focus:border-ink"
                 />
                 <Button size="sm" variant="primary" type="submit">
                   {t("common.save")}
@@ -529,7 +529,7 @@ export function GroupsSection() {
               </form>
             ) : (
               <>
-                <Users size={15} className="text-muted" aria-hidden />
+                <UserGroupIcon size={15} className="text-muted" aria-hidden />
                 <span className="min-w-0 flex-1 truncate font-medium">{g.name}</span>
                 <span className="text-[12px] text-muted">{t("channelOrg.groups.channelCount", { count: g.channelCount })}</span>
                 <Button
@@ -574,7 +574,7 @@ export function NextFreeSlotButton({ channelIds, onPick }: { channelIds: string[
   };
   return (
     <Button size="sm" variant="ghost" busy={busy} onClick={pick} title={error ?? t("channelOrg.nextFree.hint")} aria-label={error ? t("channelOrg.nextFree.labelError", { error }) : t("channelOrg.nextFree.label")}>
-      {!busy && <Clock size={14} aria-hidden />}
+      {!busy && <Clock01Icon size={14} aria-hidden />}
       {t("channelOrg.nextFree.label")}
     </Button>
   );

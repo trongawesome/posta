@@ -5,7 +5,7 @@ import { zoned } from "../lib/zone";
 
 import { formatDate } from "../i18n/format";
 import { coreMessage, t } from "../i18n";
-import { ExternalLink } from "lucide-react";
+import { LinkSquare02Icon } from "./icons";
 import type { Post, PostStatus } from "../lib/types";
 import { statusLabel, StatusDot } from "./ui";
 
@@ -49,7 +49,7 @@ export function repliesByRoot(posts: Post[]): Map<string, Post[]> {
 export function ThreadStatusList({ chain }: { chain: Post[] }) {
   if (chain.length < 2) return null;
   return (
-    <section aria-labelledby="thread-status-h" className="rounded-[8px] border border-line">
+    <section aria-labelledby="thread-status-h" className="rounded-btn border border-line">
       <h3 id="thread-status-h" className="border-b border-line px-3 py-2 text-[12px] font-medium text-muted">
         {t("thread.statusTitle")}
       </h3>
@@ -66,7 +66,7 @@ export function ThreadStatusList({ chain }: { chain: Post[] }) {
               </span>
               {p.releaseUrl && (
                 <a href={p.releaseUrl} target="_blank" rel="noreferrer" className="inline-flex shrink-0 items-center gap-1 text-ink underline underline-offset-2">
-                  {t("thread.view")} <ExternalLink size={11} aria-hidden />
+                  {t("thread.view")} <LinkSquare02Icon size={11} aria-hidden />
                 </a>
               )}
             </li>

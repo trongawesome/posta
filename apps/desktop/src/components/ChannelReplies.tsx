@@ -2,7 +2,7 @@
 // Instagram channel: rules (keywords and a reply), and what was answered.
 
 import { useEffect, useId, useState } from "react";
-import { ExternalLink } from "lucide-react";
+import { LinkSquare02Icon } from "./icons";
 import { replyActivity, replyRules, replyStatus, replySupport, removeReplyRule, saveReplyRule, setReplyRelay } from "../lib/replyApi";
 import type { ReplyActivity, ReplyRule, ReplyStatus, ReplySupport } from "../lib/replyTypes";
 import * as api from "../lib/api";
@@ -120,12 +120,12 @@ export function ChannelRepliesDialog({ channel, onClose }: { channel: Channel; o
       <ModalHeader title={t("channelOrg.menu.replies")} onClose={onClose} />
       <div className="flex max-h-[72vh] flex-col gap-4 overflow-y-auto px-4 py-4">
         <p className="text-muted">{t("channelReplies.description", { name: channel.name })}</p>
-        <p className="rounded-[8px] border border-line bg-warn-bg px-3 py-2 text-[12px] text-ink-soft">
+        <p className="rounded-btn border border-line bg-warn-bg px-3 py-2 text-[12px] text-ink-soft">
           {t("channelReplies.onlyWhileOpen", { minutes: limits?.checkEveryMinutes ?? 5, posts: limits?.maxPosts ?? 10 })}
         </p>
 
         {stopped ? (
-          <div className="flex flex-col gap-2 rounded-[8px] border border-line px-3.5 py-3">
+          <div className="flex flex-col gap-2 rounded-btn border border-line px-3.5 py-3">
             <p className="font-medium">{status.needsPermission ? t("channelReplies.needsPermissionTitle") : t("channelReplies.needsReconnectTitle")}</p>
             <p className="text-[12px] text-muted">{status.needsPermission ? t("channelReplies.needsPermissionBody", { choice }) : status.message ? coreMessage(status.message, status.messageCoded) : ""}</p>
             <div>
@@ -171,7 +171,7 @@ export function ChannelRepliesDialog({ channel, onClose }: { channel: Channel; o
                       <RuleEditor draft={draft} maxChars={limits?.maxReplyChars ?? 300} busy={busy} onChange={setDraft} onSave={() => void saveDraft()} onCancel={() => setDraft(null)} />
                     </li>
                   ) : (
-                    <li key={r.id} className="flex flex-col gap-2 rounded-[8px] border border-line px-3.5 py-3">
+                    <li key={r.id} className="flex flex-col gap-2 rounded-btn border border-line px-3.5 py-3">
                       <Toggle checked={r.enabled} disabled={busy} onChange={(on) => void toggle(r, on)} label={t("channelReplies.whenAComment", { keywords: r.keywords.map((k) => `“${k}”`).join(t("channelReplies.or")) })} />
                       <p className="whitespace-pre-wrap text-ink-soft">{r.reply}</p>
                       <div className="flex gap-2">
@@ -209,7 +209,7 @@ export function ChannelRepliesDialog({ channel, onClose }: { channel: Channel; o
           {activity.length === 0 ? (
             <p className="text-[12px] text-muted">{t("channelReplies.noActivity")}</p>
           ) : (
-            <ul className="flex flex-col divide-y divide-line rounded-[8px] border border-line">
+            <ul className="flex flex-col divide-y divide-line rounded-btn border border-line">
               {activity.map((a) => (
                 <li key={a.id} className="flex flex-col gap-1 px-3 py-2 text-[12px]">
                   <div className="flex items-center gap-2">
@@ -223,7 +223,7 @@ export function ChannelRepliesDialog({ channel, onClose }: { channel: Channel; o
                     </span>
                     {a.mediaUrl && (
                       <button type="button" onClick={() => void api.openExternal(a.mediaUrl!)} className="inline-flex items-center gap-1 text-muted hover:text-ink" aria-label={t("channelReplies.openPost")}>
-                        <ExternalLink size={12} aria-hidden />
+                        <LinkSquare02Icon size={12} aria-hidden />
                       </button>
                     )}
                   </div>
@@ -270,7 +270,7 @@ function RelaySwitch({ status, busy, onChange }: { status: ReplyStatus; busy: bo
   const who = r.answerer === "relay" ? t("channelReplies.relay.atRelay") : r.answerer === "handing" ? t("channelReplies.relay.handing") : null;
   const why = !r.available && !r.wanted && r.reason ? coreMessage(r.reason, r.reasonCoded) : null;
   return (
-    <div className="flex flex-col gap-1.5 rounded-[8px] border border-line px-3.5 py-3">
+    <div className="flex flex-col gap-1.5 rounded-btn border border-line px-3.5 py-3">
       <Toggle
         checked={r.wanted}
         disabled={busy || (!r.available && !r.wanted)}
@@ -304,7 +304,7 @@ function RuleEditor({
   const count = [...draft.reply.trim()].length;
   const ready = splitKeywords(draft.keywords).length > 0 && count > 0 && count <= maxChars;
   return (
-    <div className="flex flex-col gap-2.5 rounded-[8px] border border-line-strong px-3.5 py-3">
+    <div className="flex flex-col gap-2.5 rounded-btn border border-line-strong px-3.5 py-3">
       <div className="flex flex-col gap-1">
         <label htmlFor={`${id}-k`} className="text-[12px] font-medium">
           {t("channelReplies.keywords")}
@@ -315,7 +315,7 @@ function RuleEditor({
           onChange={(e) => onChange({ ...draft, keywords: e.target.value })}
           placeholder={t("channelReplies.keywordsPlaceholder")}
           data-autofocus=""
-          className="h-8 rounded-[8px] border border-line-strong bg-surface px-2 outline-none focus:border-ink"
+          className="h-8 rounded-btn border border-line-strong bg-field px-2 outline-none focus:border-ink"
         />
         <p className="text-[12px] text-muted">{t("channelReplies.keywordsHint")}</p>
       </div>
@@ -329,7 +329,7 @@ function RuleEditor({
           value={draft.reply}
           onChange={(e) => onChange({ ...draft, reply: e.target.value })}
           placeholder={t("channelReplies.replyPlaceholder")}
-          className="resize-none rounded-[8px] border border-line-strong bg-surface px-2.5 py-2 outline-none focus:border-ink"
+          className="resize-none rounded-btn border border-line-strong bg-field px-2.5 py-2 outline-none focus:border-ink"
         />
         <p className={`text-end text-[12px] tabular-nums ${count > maxChars ? "text-st-failed" : "text-muted"}`}>{t("channelReplies.chars", { used: count, max: maxChars })}</p>
         <p className="text-[12px] text-muted">{t("channelReplies.publicNote")}</p>

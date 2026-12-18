@@ -5,7 +5,7 @@
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { Editor } from "@tiptap/react";
-import { ImagePlus, ListOrdered, PenLine, Sparkles, Wand2, X } from "lucide-react";
+import { Cancel01Icon, ImageAdd01Icon, LeftToRightListNumberIcon, MagicWand01Icon, PencilEdit01Icon, SparklesIcon } from "./icons";
 import * as api from "../lib/api";
 import type { AiDraft, AiSettings, AiThread, AiTone, RewriteAction } from "../lib/aiTypes";
 import type { Media } from "../lib/types";
@@ -90,17 +90,17 @@ export function AiTools({ toolbarStart, toolbarEnd, ...props }: AiToolsProps & {
   }, [open]);
 
   const tools: { id: Tool; label: string; icon: ReactNode }[] = [
-    { id: "rewrite", label: t("aiTools.rewrite"), icon: <Wand2 size={13} aria-hidden /> },
-    { id: "write", label: t("aiTools.writePost"), icon: <PenLine size={13} aria-hidden /> },
-    { id: "thread", label: t("aiTools.makeThread"), icon: <ListOrdered size={13} aria-hidden /> },
-    { id: "picture", label: t("aiTools.makePicture"), icon: <ImagePlus size={13} aria-hidden /> },
+    { id: "rewrite", label: t("aiTools.rewrite"), icon: <MagicWand01Icon size={13} aria-hidden /> },
+    { id: "write", label: t("aiTools.writePost"), icon: <PencilEdit01Icon size={13} aria-hidden /> },
+    { id: "thread", label: t("aiTools.makeThread"), icon: <LeftToRightListNumberIcon size={13} aria-hidden /> },
+    { id: "picture", label: t("aiTools.makePicture"), icon: <ImageAdd01Icon size={13} aria-hidden /> },
   ];
 
   return (
     <div className="flex flex-col gap-2">
       <div className="flex flex-wrap items-center gap-1" role="toolbar" aria-label={t("aiTools.toolbar")}>
         {toolbarStart}
-        <MenuButton icon={<Sparkles size={13} className="text-accent" aria-hidden />} label={t("aiTools.ai")} active={!!open}>
+        <MenuButton icon={<SparklesIcon size={13} className="text-accent" aria-hidden />} label={t("aiTools.ai")} active={!!open}>
           {(close) =>
             tools.map((tool) => (
               <MenuItem
@@ -119,7 +119,7 @@ export function AiTools({ toolbarStart, toolbarEnd, ...props }: AiToolsProps & {
         {toolbarEnd}
       </div>
       {open && (
-        <section aria-label={tools.find((tool) => tool.id === open)?.label} className="anim-pop rounded-[8px] border border-line bg-side/60 p-3">
+        <section aria-label={tools.find((tool) => tool.id === open)?.label} className="anim-pop rounded-btn border border-line bg-side/60 p-3">
           <div className="mb-2 flex items-start gap-2">
             <h3 className="flex items-center gap-1.5 text-[13px] font-medium">
               {tools.find((tool) => tool.id === open)?.icon}
@@ -137,7 +137,7 @@ export function AiTools({ toolbarStart, toolbarEnd, ...props }: AiToolsProps & {
                     : t("aiTools.sentOnlyHere", { provider: aiProviderName(settings) })}
             </p>
             <IconButton label={t("aiTools.close")} onClick={() => setOpen(null)}>
-              <X size={14} />
+              <Cancel01Icon size={14} />
             </IconButton>
           </div>
           {loadError ? (
@@ -339,7 +339,7 @@ function Rewrite({ editor, text, textKey, limit, platforms }: AiToolsProps) {
           id="ai-language"
           value={language}
           onChange={(e) => setLanguage(e.target.value)}
-          className="h-7 rounded-[8px] border border-line-strong bg-surface px-2 text-[12px] outline-none focus:border-ink"
+          className="h-7 rounded-btn border border-line-strong bg-field px-2 text-[12px] outline-none focus:border-ink"
         >
           {LANGUAGES.map((l) => (
             <option key={l} value={l}>
@@ -380,7 +380,7 @@ function Rewrite({ editor, text, textKey, limit, platforms }: AiToolsProps) {
 
 function Column({ title, children, highlight, footer, over }: { title: string; children: ReactNode; highlight?: boolean; footer?: string; over?: boolean }) {
   return (
-    <div className={`flex min-w-0 flex-col rounded-[8px] border bg-surface ${highlight ? "border-ink/25" : "border-line"}`}>
+    <div className={`flex min-w-0 flex-col rounded-btn border bg-surface ${highlight ? "border-ink/25" : "border-line"}`}>
       <p className="border-b border-line px-3 py-1.5 text-[12px] font-medium text-muted">{title}</p>
       <p className="max-h-56 flex-1 overflow-y-auto px-3 py-2 text-[13px] leading-[1.55] break-words whitespace-pre-wrap">{children}</p>
       {footer && <p className={`border-t border-line px-3 py-1 text-[11px] ${over ? "text-st-failed" : "text-muted"}`}>{footer}</p>}
@@ -431,7 +431,7 @@ function Write({ channelIds, text, hasOwnTexts, onUseDraft }: AiToolsProps) {
           onChange={(e) => setTopic(e.target.value)}
           rows={2}
           placeholder={t("aiTools.topicPlaceholder")}
-          className="resize-y rounded-[8px] border border-line-strong bg-surface px-3 py-2 outline-none placeholder:text-faint focus:border-ink"
+          className="resize-y rounded-btn border border-line-strong bg-field px-3 py-2 outline-none placeholder:text-faint focus:border-ink"
         />
       </div>
       <div className="flex flex-wrap items-end gap-3">
@@ -448,7 +448,7 @@ function Write({ channelIds, text, hasOwnTexts, onUseDraft }: AiToolsProps) {
             value={audience}
             onChange={(e) => setAudience(e.target.value)}
             placeholder={t("aiTools.audiencePlaceholder")}
-            className="h-8 rounded-[8px] border border-line-strong bg-surface px-2.5 outline-none placeholder:text-faint focus:border-ink"
+            className="h-8 rounded-btn border border-line-strong bg-field px-2.5 outline-none placeholder:text-faint focus:border-ink"
           />
         </div>
         <Button type="submit" size="sm" variant="primary" disabled={!topic.trim() || req.busy}>
@@ -468,7 +468,7 @@ function Write({ channelIds, text, hasOwnTexts, onUseDraft }: AiToolsProps) {
             </p>
           )}
           {drafts.map((d) => (
-            <div key={d.platform} className="flex flex-col rounded-[8px] border border-line bg-surface">
+            <div key={d.platform} className="flex flex-col rounded-btn border border-line bg-surface">
               <p className="flex items-center justify-between gap-2 border-b border-line px-3 py-1.5 text-[12px] font-medium text-muted">
                 <span>{d.platform}</span>
                 {d.maxLength && <span className="font-normal">{t("aiTools.countOfMax", { count: d.count, max: d.maxLength })}</span>}
@@ -533,7 +533,7 @@ function Thread({ text, shared, canThread, threadNote, hasReplies, hasOwnTexts, 
         <div className="flex flex-col gap-2">
           <ol className="flex flex-col gap-1.5">
             {thread.posts.map((p, i) => (
-              <li key={i} className="rounded-[8px] border border-line bg-surface px-3 py-2">
+              <li key={i} className="rounded-btn border border-line bg-surface px-3 py-2">
                 <p className="mb-1 flex justify-between text-[11px] text-muted">
                   <span>{t("aiTools.postOfTotal", { n: i + 1, total: thread.posts.length })}</span>
                   <span>
@@ -604,7 +604,7 @@ function Picture({ onPicture }: AiToolsProps) {
           onChange={(e) => setPrompt(e.target.value)}
           rows={2}
           placeholder={t("aiTools.picturePlaceholder")}
-          className="resize-y rounded-[8px] border border-line-strong bg-surface px-3 py-2 outline-none placeholder:text-faint focus:border-ink"
+          className="resize-y rounded-btn border border-line-strong bg-field px-3 py-2 outline-none placeholder:text-faint focus:border-ink"
         />
       </div>
       <div className="flex items-center gap-2">

@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from "react";
-import { Check, Eye, EyeOff, Film, Loader2, X } from "lucide-react";
+import { Cancel01Icon, Loading03Icon, Tick02Icon, Video01Icon, ViewIcon, ViewOffSlashIcon } from "./icons";
 import type { Channel, PostStatus } from "../lib/types";
 import { PlatformMark } from "../lib/platforms";
 import { mediaUrl } from "../lib/api";
@@ -12,7 +12,7 @@ type Variant = "primary" | "secondary" | "ghost" | "danger";
 const variants: Record<Variant, string> = {
   // After Pond: a blue pill for the one main action, a white pill with a hairline edge for the rest.
   primary: "bg-accent text-on-accent shadow-accent hover:bg-accent-hover disabled:bg-ink-disabled disabled:shadow-none",
-  secondary: "bg-elevated text-ink shadow-control hover:bg-subtle disabled:text-faint",
+  secondary: "bg-transparent text-ink shadow-control hover:bg-hover disabled:text-faint",
   ghost: "text-ink hover:bg-hover disabled:text-faint",
   danger: "bg-danger text-on-accent shadow-accent hover:brightness-95 disabled:opacity-50",
 };
@@ -33,7 +33,7 @@ export function Button({
       disabled={rest.disabled || busy}
       className={`inline-flex items-center justify-center gap-1.5 rounded-full font-medium whitespace-nowrap transition-[background-color,filter,color] duration-150 ${sizing} ${variants[variant]} ${className}`}
     >
-      {busy && <Loader2 size={14} className="animate-spin" aria-hidden />}
+      {busy && <Loading03Icon size={14} className="animate-spin" aria-hidden />}
       {children}
     </button>
   );
@@ -46,7 +46,7 @@ export function IconButton({ label, children, className = "", ...rest }: ButtonH
       aria-label={label}
       title={label}
       {...rest}
-      className={`inline-flex h-7 w-7 items-center justify-center rounded-[8px] text-muted transition-colors hover:bg-hover hover:text-ink disabled:opacity-40 ${className}`}
+      className={`inline-flex h-7 w-7 items-center justify-center rounded-btn text-muted transition-colors hover:bg-hover hover:text-ink disabled:opacity-40 ${className}`}
     >
       {children}
     </button>
@@ -187,7 +187,7 @@ export function Modal({
 
   return (
     <div
-      className="anim-fade fixed inset-0 z-40 flex items-center justify-center bg-scrim p-6"
+      className="anim-fade fixed inset-0 z-40 flex items-center justify-center bg-scrim p-12"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -198,7 +198,7 @@ export function Modal({
         aria-modal="true"
         aria-label={label}
         tabIndex={-1}
-        className={`anim-pop flex max-h-full flex-col overflow-hidden rounded-[14px] bg-elevated shadow-dialog outline-none ${className}`}
+        className={`anim-pop flex max-h-full flex-col overflow-hidden rounded-dialog bg-elevated shadow-dialog outline-none ${className}`}
       >
         {children}
       </div>
@@ -212,7 +212,7 @@ export function ModalHeader({ title, onClose, children }: { title: string; onClo
       <h2 className="text-[14px] font-medium">{title}</h2>
       <div className="flex flex-1 items-center gap-2">{children}</div>
       <IconButton label={t("common.close")} onClick={onClose}>
-        <X size={16} />
+        <Cancel01Icon size={16} />
       </IconButton>
     </div>
   );
@@ -248,7 +248,7 @@ export function TextField({
         {label}
       </label>
       <div
-        className={`flex h-9 items-center rounded-[10px] border bg-surface pe-1 transition-[border-color,box-shadow] duration-150 focus-within:border-accent focus-within:shadow-[0_0_0_3px_var(--color-accent-tint)] ${invalid ? "border-st-failed" : "border-line-strong"}`}
+        className={`flex h-9 items-center rounded-item border bg-field pe-1 transition-[border-color,box-shadow] duration-150 focus-within:border-accent focus-within:shadow-[0_0_0_3px_var(--color-accent-tint)] ${invalid ? "border-st-failed" : "border-line-strong"}`}
       >
         <input
           id={id}
@@ -264,7 +264,7 @@ export function TextField({
         />
         {kind === "password" && (
           <IconButton label={shown ? t("ui.hideField", { field: label }) : t("ui.showField", { field: label })} onClick={() => setShown((s) => !s)}>
-            {shown ? <EyeOff size={15} /> : <Eye size={15} />}
+            {shown ? <ViewOffSlashIcon size={15} /> : <ViewIcon size={15} />}
           </IconButton>
         )}
       </div>
@@ -315,7 +315,7 @@ export function Toggle({
 export function Spinner({ label = t("common.loading") }: { label?: string }) {
   return (
     <div className="flex items-center gap-2 text-muted" role="status">
-      <Loader2 size={14} className="animate-spin" aria-hidden />
+      <Loading03Icon size={14} className="animate-spin" aria-hidden />
       <span>{label}…</span>
     </div>
   );
@@ -334,7 +334,7 @@ export function EmptyState({ title, body, action, icon }: { title: string; body?
 
 export function ErrorNote({ message, onRetry }: { message: string; onRetry?: () => void }) {
   return (
-    <div role="alert" className="flex items-start gap-3 rounded-[8px] border border-danger-line bg-danger-bg px-3 py-2.5">
+    <div role="alert" className="flex items-start gap-3 rounded-btn border border-danger-line bg-danger-bg px-3 py-2.5">
       <span className="mt-[5px] h-[7px] w-[7px] shrink-0 rounded-full bg-st-failed" aria-hidden />
       <p className="min-w-0 flex-1 break-words text-danger-ink">{message}</p>
       {onRetry && (
@@ -374,9 +374,9 @@ export function ToastProvider({ children }: { children: ReactNode }) {
         {toasts.map((t) => (
           <div
             key={t.id}
-            className="anim-pop flex items-center gap-2 rounded-[8px] bg-ink px-3 py-2 text-on-ink shadow-menu"
+            className="anim-pop flex items-center gap-2 rounded-btn bg-ink px-3 py-2 text-on-ink shadow-menu"
           >
-            <Check size={14} className="toast-check" aria-hidden />
+            <Tick02Icon size={14} className="toast-check" aria-hidden />
             {t.text}
             {t.action && (
               <button
@@ -385,7 +385,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
                   setToasts((all) => all.filter((x) => x.id !== t.id));
                   t.action!.onClick();
                 }}
-                className="pointer-events-auto -my-1 ms-1 rounded-[6px] px-2 py-1 font-medium text-on-ink underline-offset-2 hover:bg-on-ink/15 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-white"
+                className="pointer-events-auto -my-1 ms-1 rounded-inner px-2 py-1 font-medium text-on-ink underline-offset-2 hover:bg-on-ink/15 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-white"
               >
                 {t.action.label}
               </button>
@@ -421,7 +421,7 @@ export function MediaThumb({
   if (isVideo && broken) {
     return (
       <span className={`flex flex-col items-center justify-center gap-1 bg-[#2b2b2b] text-[11px] text-white/80 ${className}`} role="img" aria-label={alt || t("media.video")}>
-        <Film size={16} aria-hidden />
+        <Video01Icon size={16} aria-hidden />
         {t("media.video")}
       </span>
     );

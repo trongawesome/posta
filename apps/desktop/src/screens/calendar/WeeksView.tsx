@@ -107,7 +107,7 @@ function DayColumn({
   return (
     <div
       {...target.props}
-      className={`flex min-w-0 flex-1 basis-0 flex-col rounded-[12px] transition-colors ${target.over ? "bg-drop outline-1 outline-offset-4 outline-st-scheduled outline-dashed" : ""}`}
+      className={`flex min-w-0 flex-1 basis-0 flex-col rounded-card transition-colors ${target.over ? "bg-drop outline-1 outline-offset-4 outline-st-scheduled outline-dashed" : ""}`}
     >
       <DayLabel day={day} onOpen={() => onOpenDay(day)} />
       {groups.length ? (

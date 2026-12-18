@@ -2,7 +2,7 @@
 // with the person's own mail server, emails, for the same four events.
 
 import { useEffect, useState } from "react";
-import { Bell } from "lucide-react";
+import { Notification02Icon } from "../components/icons";
 import * as api from "../lib/api";
 import type { EmailSettings, NoticeKinds, NotificationSettings as Settings, SmtpSecurity } from "../lib/types";
 import { Button, ErrorNote, Modal, ModalHeader, Spinner, TextField, Toggle, useToast } from "../components/ui";
@@ -147,7 +147,7 @@ export function NotificationSettings() {
           <ModalHeader title={t("notifications.turnOnTitle")} onClose={() => setAsking(null)} />
           <div className="flex flex-col gap-3 px-5 py-4">
             <span className="flex h-9 w-9 items-center justify-center rounded-full bg-hover text-ink" aria-hidden>
-              <Bell size={16} />
+              <Notification02Icon size={16} />
             </span>
             <p>{t("notifications.turnOnBody")}</p>
             <p className="text-muted">{t("notifications.turnOnSaidNo")}</p>
@@ -199,7 +199,7 @@ function EmailForm({
   if (saved && !editing) {
     return (
       <div className="flex flex-col gap-4">
-        <div className="flex items-start justify-between gap-4 rounded-[8px] border border-line px-4 py-3">
+        <div className="flex items-start justify-between gap-4 rounded-btn border border-line px-4 py-3">
           <div className="min-w-0">
             <p className="font-medium">{t("notifications.email.goTo", { to: saved.to })}</p>
             <p className="mt-0.5 truncate text-muted">
@@ -255,7 +255,7 @@ function EmailForm({
             id="smtp-security"
             value={form.security}
             onChange={(e) => set({ security: e.target.value as SmtpSecurity, port: 0 })}
-            className="h-9 rounded-[8px] border border-line-strong bg-surface px-2 outline-none focus:border-ink"
+            className="h-9 rounded-btn border border-line-strong bg-field px-2 outline-none focus:border-ink"
           >
             {SECURITY.map((s) => (
               <option key={s.value} value={s.value}>

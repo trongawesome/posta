@@ -6,6 +6,8 @@ import { setThemePref, themePref } from "../lib/theme";
 import type { Theme, TimeZoneSetting } from "../lib/types";
 import { setZone, zoneAbbreviation } from "../lib/zone";
 import { ErrorNote, Segmented, useToast } from "../components/ui";
+import { WindowColourPicker } from "../components/WindowColour";
+import { onTextSizeChange, setTextSize, textSizePref, TEXT_SIZES, type TextSize } from "../lib/textSize";
 import { LANGUAGES, currentLanguage, languagePref, setLanguagePref, systemLanguage, t, tr, type LanguageCode } from "../i18n";
 
 /** Where the catalogues live, for "Help improve them". */
@@ -88,6 +90,10 @@ export function AppearanceSettings() {
       <SettingsSection title={t("appearance.theme")} description={t("appearance.themeHelp")}>
         <Segmented label={t("appearance.theme")} value={theme} onChange={changeTheme} options={themes()} />
       </SettingsSection>
+      <SettingsSection title={t("appearance.windowColour")} description={t("appearance.windowColourHelp")}>
+        <WindowColourPicker />
+      </SettingsSection>
+      <TextSizeSection />
       <LanguageSection />
       <SettingsSection title={t("appearance.timeZone")} description={t("appearance.timeZoneHelp")}>
         <label htmlFor="time-zone" className="font-medium">
@@ -99,7 +105,7 @@ export function AppearanceSettings() {
             value={zone?.zone ?? ""}
             disabled={!zone || saving}
             onChange={(e) => void changeZone(e.target.value)}
-            className="h-8 max-w-[320px] rounded-[8px] border border-line-strong bg-surface px-2 outline-none focus:border-ink"
+            className="h-8 max-w-[320px] rounded-btn border border-line-strong bg-field px-2 outline-none focus:border-ink"
           >
             {!zone && <option value="">{t("common.loading")}</option>}
             {zone && <option value="">{t("appearance.computerZone", { zone: zone.computer })}</option>}
@@ -129,6 +135,27 @@ export function AppearanceSettings() {
   );
 }
 
+/** Text size: the whole interface, bigger or smaller. The keys change it too, so it follows them. */
+function TextSizeSection() {
+  const [size, setSize] = useState<TextSize>(textSizePref);
+  useEffect(() => onTextSizeChange(() => setSize(textSizePref())), []);
+  const mac = /Mac/.test(navigator.userAgent);
+  const percent = new Intl.NumberFormat(currentLanguage(), { style: "percent" });
+  return (
+    <SettingsSection
+      title={t("appearance.textSize")}
+      description={t("appearance.textSizeHelp", { bigger: mac ? "⌘+" : "Ctrl +", smaller: mac ? "⌘−" : "Ctrl −", reset: mac ? "⌘0" : "Ctrl 0" })}
+    >
+      <Segmented
+        label={t("appearance.textSize")}
+        value={String(size)}
+        onChange={(v) => setTextSize(Number(v) as TextSize)}
+        options={TEXT_SIZES.map((s) => ({ value: String(s), label: percent.format(s) }))}
+      />
+    </SettingsSection>
+  );
+}
+
 /** The interface language: the computer's, or one picked from the list. Changing it reloads the window. */
 function LanguageSection() {
   const [pref, setPref] = useState<LanguageCode | "system">(languagePref);
@@ -148,7 +175,7 @@ function LanguageSection() {
           id="language"
           value={pref}
           onChange={(e) => change(e.target.value)}
-          className="h-8 max-w-[320px] rounded-[8px] border border-line-strong bg-surface px-2 outline-none focus:border-ink"
+          className="h-8 max-w-[320px] rounded-btn border border-line-strong bg-field px-2 outline-none focus:border-ink"
         >
           <option value="system">{t("appearance.languageSystem", { language: system })}</option>
           {LANGUAGES.map((l) => (

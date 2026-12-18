@@ -3,7 +3,7 @@ import { unzoned, zoned } from "../lib/zone";
 // (tags, templates, signatures, sets).
 
 import { useEffect, useState, type ReactNode } from "react";
-import { Pencil, Repeat2, Trash2 } from "lucide-react";
+import { Delete02Icon, PencilEdit02Icon, RepeatIcon } from "../components/icons";
 import * as api from "../lib/api";
 import { useStore } from "../lib/store";
 import { REPEAT_PRESETS, describeRepeat, presetLabel, weekdays, repeatProblem } from "../lib/repeat";
@@ -58,7 +58,7 @@ function TextArea({ label, value, onChange, rows = 3 }: { label: string; value: 
         value={value}
         onChange={(e) => onChange(e.target.value)}
         rows={rows}
-        className="rounded-[8px] border border-line-strong bg-surface px-3 py-2 outline-none focus:border-ink"
+        className="rounded-btn border border-line-strong bg-field px-3 py-2 outline-none focus:border-ink"
       />
     </label>
   );
@@ -74,7 +74,7 @@ function DeleteButton({ label, onDelete }: { label: string; onDelete: () => Prom
     );
   return (
     <IconButton label={label} onClick={() => setConfirm(true)}>
-      <Trash2 size={14} />
+      <Delete02Icon size={14} />
     </IconButton>
   );
 }
@@ -105,7 +105,7 @@ export function RecurringPosts() {
 
   const card = (s: Series) => (
     <Row key={s.id}>
-      <Repeat2 size={15} className="mt-0.5 shrink-0 text-muted" aria-hidden />
+      <RepeatIcon size={15} className="mt-0.5 shrink-0 text-muted" aria-hidden />
       <div className="min-w-0 flex-1">
         <p dir="auto" className="truncate">{previewText(s.post.content) || t("librarySettings.noText")}</p>
         <p className="mt-0.5 flex flex-wrap items-center gap-x-2 text-[12px] text-muted">
@@ -145,7 +145,7 @@ export function RecurringPosts() {
       {!s.stoppedAt && editing !== s.id && (
         <div className="flex shrink-0 items-center gap-1">
           <IconButton label={t("librarySettings.editRecurring")} onClick={() => setEditing(s.id)}>
-            <Pencil size={14} />
+            <PencilEdit02Icon size={14} />
           </IconButton>
           <StopButton onStop={() => stop(s)} />
         </div>
@@ -219,14 +219,14 @@ function SeriesEditor({ series, onDone }: { series: Series; onDone: () => void }
     }
   };
   return (
-    <div className="mt-3 flex flex-col gap-3 rounded-[8px] border border-line p-3">
+    <div className="mt-3 flex flex-col gap-3 rounded-btn border border-line p-3">
       <TextArea label={t("librarySettings.text")} value={text} onChange={setText} />
       <label className="flex items-center gap-2">
         <span className="text-[13px] font-medium">{t("librarySettings.repeats")}</span>
         <select
           value={repeat.kind === "weekly" ? "weekly" : String(presetIndex)}
           onChange={(e) => setRepeat(e.target.value === "weekly" ? { kind: "weekly", weekdays: repeat.kind === "weekly" ? repeat.weekdays : [0] } : REPEAT_PRESETS[Number(e.target.value)].repeat)}
-          className="h-8 rounded-[8px] border border-line-strong bg-surface px-1.5 outline-none focus:border-ink"
+          className="h-8 rounded-btn border border-line-strong bg-field px-1.5 outline-none focus:border-ink"
         >
           {presetIndex < 0 && repeat.kind !== "weekly" && <option value="-1">{describeRepeat(repeat)}</option>}
           {REPEAT_PRESETS.map((p, i) => (
@@ -248,7 +248,7 @@ function SeriesEditor({ series, onDone }: { series: Series; onDone: () => void }
                 aria-pressed={on}
                 aria-label={weekdays()[i]}
                 onClick={() => setRepeat({ kind: "weekly", weekdays: on ? repeat.weekdays.filter((x) => x !== i) : [...repeat.weekdays, i].sort() })}
-                className={`h-7 w-10 rounded-[8px] border text-[12px] ${on ? "border-accent bg-accent text-on-accent" : "border-line-strong bg-surface hover:bg-hover"}`}
+                className={`h-7 w-10 rounded-btn border text-[12px] ${on ? "border-accent bg-accent text-on-accent" : "border-line-strong bg-field hover:bg-hover"}`}
               >
                 {d}
               </button>
@@ -334,7 +334,7 @@ function Tags() {
                     aria-label={t("librarySettings.newName")}
                     value={renaming.name}
                     onChange={(e) => setRenaming({ id: tag.id, name: e.target.value })}
-                    className="h-7 flex-1 rounded-[8px] border border-line-strong px-2 outline-none focus:border-ink"
+                    className="h-7 flex-1 rounded-btn border border-line-strong px-2 outline-none focus:border-ink"
                   />
                   <Button size="sm" type="submit">
                     {t("librarySettings.rename")}
@@ -350,7 +350,7 @@ function Tags() {
               )}
             </div>
             <IconButton label={t("librarySettings.renameItem", { name: tag.name })} onClick={() => setRenaming({ id: tag.id, name: tag.name })}>
-              <Pencil size={14} />
+              <PencilEdit02Icon size={14} />
             </IconButton>
             <DeleteButton label={t("librarySettings.deleteItem", { name: tag.name })} onDelete={() => run(() => api.deleteTag(tag.id))} />
           </Row>
@@ -368,7 +368,7 @@ function Tags() {
           placeholder={t("librarySettings.newTag")}
           value={name}
           onChange={(e) => setName(e.target.value)}
-          className="h-8 flex-1 rounded-[8px] border border-line-strong bg-surface px-2.5 outline-none focus:border-ink"
+          className="h-8 flex-1 rounded-btn border border-line-strong bg-field px-2.5 outline-none focus:border-ink"
         />
         <Button size="sm" type="submit" disabled={!name.trim()}>
           {t("librarySettings.addTag")}
@@ -394,7 +394,7 @@ function NamedTextForm({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   return (
-    <div className="flex flex-col gap-3 rounded-[8px] border border-line p-3">
+    <div className="flex flex-col gap-3 rounded-btn border border-line p-3">
       <TextField label={t("librarySettings.name")} value={v.name} onChange={(name) => setV((x) => ({ ...x, name }))} autoFocus />
       <TextArea label={t("librarySettings.text")} value={v.content} onChange={(content) => setV((x) => ({ ...x, content }))} />
       {extra}
@@ -473,7 +473,7 @@ function Templates() {
                 <p dir="auto" className="truncate text-[12px] text-muted">{tpl.content}</p>
               </div>
               <IconButton label={t("librarySettings.editItem", { name: tpl.name })} onClick={() => setOpen(tpl)}>
-                <Pencil size={14} />
+                <PencilEdit02Icon size={14} />
               </IconButton>
               <DeleteButton
                 label={t("librarySettings.deleteItem", { name: tpl.name })}
@@ -500,7 +500,7 @@ function SignatureExtra({ channelId, autoAdd, onChange }: { channelId: string | 
         <select
           value={channelId ?? ""}
           onChange={(e) => onChange({ channelId: e.target.value || null, autoAdd })}
-          className="h-8 rounded-[8px] border border-line-strong bg-surface px-1.5 outline-none focus:border-ink"
+          className="h-8 rounded-btn border border-line-strong bg-field px-1.5 outline-none focus:border-ink"
         >
           <option value="">{t("librarySettings.everyChannelOption")}</option>
           {(channels ?? []).map((c) => (
@@ -571,7 +571,7 @@ function Signatures() {
                 </p>
               </div>
               <IconButton label={t("librarySettings.editItem", { name: s.name })} onClick={() => start(s)}>
-                <Pencil size={14} />
+                <PencilEdit02Icon size={14} />
               </IconButton>
               <DeleteButton
                 label={t("librarySettings.deleteItem", { name: s.name })}

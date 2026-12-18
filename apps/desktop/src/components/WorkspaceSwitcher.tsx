@@ -4,7 +4,7 @@
 // restarts into the other workspace.
 
 import { useEffect, useRef, useState } from "react";
-import { Check, Loader2, Settings2 } from "lucide-react";
+import { Loading03Icon, SlidersHorizontalIcon, Tick02Icon } from "./icons";
 import { routeHref } from "../lib/store";
 import { requestSwitch, setSwitchHost, switchWorkspace, useWorkspaces, type SwitchRequest } from "../lib/workspaceApi";
 import { colorDot, type Workspace } from "../lib/workspaceTypes";
@@ -22,7 +22,7 @@ export function WorkspaceMark({ workspace, size = 20 }: { workspace: Pick<Worksp
   return (
     <span
       aria-hidden
-      className={`inline-flex shrink-0 items-center justify-center rounded-[6px] font-semibold text-on-ink ${colorDot(workspace.color)}`}
+      className={`inline-flex shrink-0 items-center justify-center rounded-inner font-semibold text-on-ink ${colorDot(workspace.color)}`}
       style={{ width: size, height: size, fontSize: Math.round(size * 0.55) }}
     >
       {workspace.name.trim().charAt(0).toUpperCase() || "?"}
@@ -72,12 +72,12 @@ export function WorkspaceSwitcher() {
         aria-expanded={open}
         aria-label={t("workspaceSwitcher.buttonLabel", { name: current.name })}
         title={current.name}
-        className={`flex h-9 w-9 items-center justify-center rounded-[10px] transition-colors ${open ? "bg-surface shadow-raised" : "hover:bg-hover"}`}
+        className={`flex h-9 w-9 items-center justify-center rounded-item transition-colors ${open ? "bg-surface shadow-raised" : "hover:bg-hover"}`}
       >
         <WorkspaceMark workspace={current} size={22} />
       </button>
       {open && (
-        <div role="menu" aria-label={t("workspaceSwitcher.title")} className="anim-pop absolute top-0 start-full z-30 ms-2 w-[240px] rounded-[10px] bg-elevated p-1 shadow-menu">
+        <div role="menu" aria-label={t("workspaceSwitcher.title")} className="anim-pop absolute top-0 start-full z-30 ms-2 w-[240px] rounded-popover bg-elevated p-1 shadow-menu">
           <p className="px-2 pt-1.5 pb-1 text-[11px] font-medium text-faint">{t("workspaceSwitcher.title")}</p>
           {list.map((w) => (
             <button
@@ -89,11 +89,11 @@ export function WorkspaceSwitcher() {
                 setOpen(false);
                 if (!w.current) requestSwitch({ id: w.id });
               }}
-              className="flex h-8 w-full items-center gap-2 rounded-[8px] px-2 text-start hover:bg-hover"
+              className="flex h-8 w-full items-center gap-2 rounded-btn px-2 text-start hover:bg-hover"
             >
               <WorkspaceMark workspace={w} size={18} />
               <span className="min-w-0 flex-1 truncate">{w.name}</span>
-              {w.current && <Check size={14} className="shrink-0 text-ink" aria-hidden />}
+              {w.current && <Tick02Icon size={14} className="shrink-0 text-ink" aria-hidden />}
             </button>
           ))}
           <div className="my-1 border-t border-line" />
@@ -101,9 +101,9 @@ export function WorkspaceSwitcher() {
             role="menuitem"
             href={routeHref({ name: "settings", tab: "workspaces" })}
             onClick={() => setOpen(false)}
-            className="flex h-8 items-center gap-2 rounded-[8px] px-2 text-ink-soft hover:bg-hover"
+            className="flex h-8 items-center gap-2 rounded-btn px-2 text-ink-soft hover:bg-hover"
           >
-            <Settings2 size={14} className="text-muted" aria-hidden />
+            <SlidersHorizontalIcon size={14} className="text-muted" aria-hidden />
             {t("workspaceSwitcher.manage")}
           </a>
         </div>
@@ -173,7 +173,7 @@ export function WorkspaceSwitchHost({ editorOpen }: { editorOpen: boolean }) {
         <div role="status" className="anim-fade fixed inset-0 z-50 flex flex-col items-center justify-center gap-3 bg-surface">
           <WorkspaceMark workspace={opening} size={32} />
           <p className="flex items-center gap-2 text-[14px] font-medium">
-            <Loader2 size={14} className="animate-spin text-muted" aria-hidden />
+            <Loading03Icon size={14} className="animate-spin text-muted" aria-hidden />
             {t("workspaceSwitcher.opening", { name: opening.name })}
           </p>
         </div>

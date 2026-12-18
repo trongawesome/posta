@@ -3,7 +3,7 @@
 // went there. A failed channel says why and opens on its own.
 
 import { useState } from "react";
-import { CalendarClock, Copy, Pencil, Repeat2, Send } from "lucide-react";
+import { CalendarClockIcon, Copy01Icon, PencilEdit02Icon, RepeatIcon, SentIcon } from "./icons";
 import * as api from "../lib/api";
 import { useStore } from "../lib/store";
 import type { Post } from "../lib/types";
@@ -71,90 +71,94 @@ export function PostPreview({
 
   const edit = (
     <Button onClick={() => onCompose({ postId: p.id })}>
-      <Pencil size={14} aria-hidden />
+      <PencilEdit02Icon size={14} aria-hidden />
       {t("preview.edit")}
     </Button>
   );
   const duplicate = (
     <Button variant="ghost" busy={busy === "duplicate"} onClick={() => copy("duplicate")}>
-      <Copy size={14} aria-hidden />
+      <Copy01Icon size={14} aria-hidden />
       {t("preview.duplicate")}
     </Button>
   );
 
   return (
-    <div key={group.key} className="anim-fade flex min-h-0 flex-1 gap-8 overflow-y-auto p-8">
-      <div className="aspect-[9/16] shrink-0 overflow-hidden rounded-[18px] shadow-raised" style={{ height: "min(560px, 70vh)" }}>
-        <Cover group={group} ratio="fill" textSize="lg" className="rounded-[18px]" />
-      </div>
+    // Laid out by its own width (the window and the list beside it decide
+    // it): narrow, the cover sits above the details; wider, beside them.
+    <div key={group.key} className="anim-fade @container min-h-0 flex-1 overflow-y-auto">
+      <div className="flex flex-col gap-6 p-6 @[600px]:flex-row @[600px]:gap-8 @[600px]:p-8">
+        <div className="aspect-[9/16] h-[min(360px,50vh)] shrink-0 self-start overflow-hidden rounded-[18px] shadow-raised @[600px]:h-[min(440px,70vh)] @[800px]:h-[min(560px,70vh)]">
+          <Cover group={group} ratio="fill" textSize="lg" className="rounded-[18px]" />
+        </div>
 
-      <div className="flex min-w-0 max-w-[440px] flex-1 flex-col gap-5">
-        <div>
-          <p className="text-[34px] leading-[40px] font-medium tracking-[-0.02em] tabular-nums">{dated ? groupTime(group) : t("preview.noDate")}</p>
-          {dated && (
-            <p className="mt-1 text-muted">
-              {formatDate(at, "EEEE d MMMM yyyy")} · {relativeTime(new Date(group.at))}
+        <div className="flex min-w-0 max-w-[440px] flex-1 flex-col gap-5">
+          <div>
+            <p className="text-[26px] leading-[32px] font-medium tracking-[-0.02em] tabular-nums @[800px]:text-[34px] @[800px]:leading-[40px]">{dated ? groupTime(group) : t("preview.noDate")}</p>
+            {dated && (
+              <p className="mt-1 text-muted">
+                {formatDate(at, "EEEE d MMMM yyyy")} · {relativeTime(new Date(group.at))}
+              </p>
+            )}
+          </div>
+
+          <p dir="auto" className="text-[14px] leading-[22px] whitespace-pre-wrap text-ink-soft">
+            {toPlainText(p.content) || t("postList.emptyPost")}
+          </p>
+          {replies > 0 && <p className="-mt-3 text-[12px] text-muted">{t("preview.replies", { count: replies })}</p>}
+
+          <div className="flex flex-wrap items-center gap-2">
+            {late.length > 0 ? (
+              <>
+                <Button variant="primary" busy={busy === "send"} onClick={() => resolve("send")}>
+                  <SentIcon size={14} aria-hidden />
+                  {t("preview.sendNow")}
+                </Button>
+                <Button variant="ghost" busy={busy === "skip"} onClick={() => resolve("skip")}>
+                  {t("preview.keepDraft")}
+                </Button>
+              </>
+            ) : allPosted ? (
+              <>
+                <Button busy={busy === "republish"} onClick={() => copy("republish")}>
+                  <RepeatIcon size={14} aria-hidden />
+                  {t("preview.postAgain")}
+                </Button>
+                {duplicate}
+              </>
+            ) : group.status === "failed" || group.status === "needs_review" ? (
+              <>
+                {edit}
+                {duplicate}
+              </>
+            ) : (
+              <>
+                {edit}
+                <Button aria-disabled={!!moveReason || undefined} aria-describedby={moveReason ? "preview-move-reason" : undefined} className={moveReason ? "opacity-50" : ""} onClick={() => !moveReason && onMove(group)}>
+                  <CalendarClockIcon size={14} aria-hidden />
+                  {t("preview.move")}
+                </Button>
+                {duplicate}
+              </>
+            )}
+          </div>
+          {offersMove && moveReason && (
+            <p id="preview-move-reason" className="-mt-2 text-[12px] text-muted">
+              {moveReason}
             </p>
           )}
-        </div>
-
-        <p dir="auto" className="text-[14px] leading-[22px] whitespace-pre-wrap text-ink-soft">
-          {toPlainText(p.content) || t("postList.emptyPost")}
-        </p>
-        {replies > 0 && <p className="-mt-3 text-[12px] text-muted">{t("preview.replies", { count: replies })}</p>}
-
-        <div className="flex flex-wrap items-center gap-2">
-          {late.length > 0 ? (
-            <>
-              <Button variant="primary" busy={busy === "send"} onClick={() => resolve("send")}>
-                <Send size={14} aria-hidden />
-                {t("preview.sendNow")}
-              </Button>
-              <Button variant="ghost" busy={busy === "skip"} onClick={() => resolve("skip")}>
-                {t("preview.keepDraft")}
-              </Button>
-            </>
-          ) : allPosted ? (
-            <>
-              <Button busy={busy === "republish"} onClick={() => copy("republish")}>
-                <Repeat2 size={14} aria-hidden />
-                {t("preview.postAgain")}
-              </Button>
-              {duplicate}
-            </>
-          ) : group.status === "failed" || group.status === "needs_review" ? (
-            <>
-              {edit}
-              {duplicate}
-            </>
-          ) : (
-            <>
-              {edit}
-              <Button aria-disabled={!!moveReason || undefined} aria-describedby={moveReason ? "preview-move-reason" : undefined} className={moveReason ? "opacity-50" : ""} onClick={() => !moveReason && onMove(group)}>
-                <CalendarClock size={14} aria-hidden />
-                {t("preview.move")}
-              </Button>
-              {duplicate}
-            </>
+          {error && (
+            <p role="alert" className="text-danger-ink">
+              {error}
+            </p>
           )}
-        </div>
-        {offersMove && moveReason && (
-          <p id="preview-move-reason" className="-mt-2 text-[12px] text-muted">
-            {moveReason}
-          </p>
-        )}
-        {error && (
-          <p role="alert" className="text-danger-ink">
-            {error}
-          </p>
-        )}
 
-        <section aria-label={t("preview.sentTo", { count: all.length })} className="border-t border-line pt-4">
-          <h3 className="mb-1 text-[12px] font-medium text-faint">{t("preview.sentTo", { count: all.length })}</h3>
-          {all.map((x) => (
-            <ChannelRow key={x.id} post={x} onOpen={() => onCompose({ postId: x.id })} />
-          ))}
-        </section>
+          <section aria-label={t("preview.sentTo", { count: all.length })} className="border-t border-line pt-4">
+            <h3 className="mb-1 text-[12px] font-medium text-faint">{t("preview.sentTo", { count: all.length })}</h3>
+            {all.map((x) => (
+              <ChannelRow key={x.id} post={x} onOpen={() => onCompose({ postId: x.id })} />
+            ))}
+          </section>
+        </div>
       </div>
     </div>
   );

@@ -5,7 +5,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { coreMessage, errorText, t } from "../i18n";
 import { formatDate } from "../i18n/format";
-import { ExternalLink } from "lucide-react";
+import { LinkSquare02Icon } from "./icons";
 import * as api from "../lib/api";
 import type { Channel, Post, PostAnalytics } from "../lib/types";
 import { Breakdown, MetricCard, RefreshButton, StatusPanel } from "./analytics";
@@ -52,7 +52,7 @@ export function PostStatistics({ post, channel, platform, onClose }: { post: Pos
                 <>
                   {" · "}
                   <a href={post.releaseUrl} className="inline-flex items-center gap-0.5 text-ink underline-offset-2 hover:underline">
-                    {t("stats.openOn", { platform })} <ExternalLink size={11} aria-hidden />
+                    {t("stats.openOn", { platform })} <LinkSquare02Icon size={11} aria-hidden />
                   </a>
                 </>
               )}

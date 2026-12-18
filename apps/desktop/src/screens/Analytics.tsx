@@ -6,7 +6,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { coreMessage, errorText, t } from "../i18n";
 import { formatDate } from "../i18n/format";
-import { ChartLine } from "lucide-react";
+import { ChartLineData01Icon } from "../components/icons";
 import * as api from "../lib/api";
 import { navigate, useStore } from "../lib/store";
 import type { AnalyticsMetric, Channel, ChannelAnalytics, Post } from "../lib/types";
@@ -27,7 +27,7 @@ function ChannelList({ channels, selected }: { channels: Channel[]; selected: st
         type="button"
         aria-current={selected === c.id ? "true" : undefined}
         onClick={() => navigate({ name: "analytics", channel: c.id })}
-        className={`flex h-10 w-full items-center gap-2.5 rounded-[8px] px-2 text-start transition-colors ${selected === c.id ? "bg-selected" : "hover:bg-hover"}`}
+        className={`flex h-10 w-full items-center gap-2.5 rounded-btn px-2 text-start transition-colors ${selected === c.id ? "bg-selected" : "hover:bg-hover"}`}
       >
         <Avatar channel={c} size={24} />
         <span className="min-w-0 flex-1">
@@ -58,7 +58,7 @@ function PublishedPosts({ channel, platform, posts, onOpen }: { channel: Channel
       {posts.length === 0 ? (
         <p className="text-muted">{t("analytics.nothingPublished")}</p>
       ) : (
-        <ul className="divide-y divide-line rounded-[8px] border border-line">
+        <ul className="divide-y divide-line rounded-btn border border-line">
           {posts.slice(0, 20).map((p) => (
             <li key={p.id}>
               <button type="button" onClick={() => onOpen(p)} className="flex w-full items-center gap-3 px-3.5 py-2.5 text-start transition-colors hover:bg-hover">
@@ -186,7 +186,7 @@ function ChannelStats({ channel, postId }: { channel: Channel; postId?: string }
         )}
         {data?.status === "ok" && metrics.length === 0 && (
           <EmptyState
-            icon={<ChartLine size={22} />}
+            icon={<ChartLineData01Icon size={22} />}
             title={t("analytics.noStatsPeriod")}
             body={t("analytics.noStatsPeriodBody", { platform, count: days })}
           />
@@ -200,7 +200,7 @@ function ChannelStats({ channel, postId }: { channel: Channel; postId?: string }
             </div>
 
             {selected && (
-              <section className="mt-6 rounded-[10px] border border-line px-4 pt-4 pb-2">
+              <section className="mt-6 rounded-item border border-line px-4 pt-4 pb-2">
                 <div className="mb-2 flex items-baseline justify-between gap-3">
                   <h2 className="font-medium">{selected.label}</h2>
                   <p className="text-[12px] text-muted tabular-nums">
@@ -253,7 +253,7 @@ export function Analytics({ channelId, postId }: { channelId?: string; postId?: 
     return (
       <div className="flex flex-1 flex-col">
         <PageHeader title={t("analytics.title")} />
-        <EmptyState icon={<ChartLine size={22} />} title={t("analytics.noChannels")} body={t("analytics.noChannelsBody")} />
+        <EmptyState icon={<ChartLineData01Icon size={22} />} title={t("analytics.noChannels")} body={t("analytics.noChannelsBody")} />
       </div>
     );
 

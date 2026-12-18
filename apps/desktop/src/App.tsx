@@ -115,11 +115,11 @@ function Shell() {
   const showChannels = route.name === "calendar" && !!channels?.length && !aiStep.show;
 
   return (
-    <div className="flex h-full flex-col bg-side">
+    <div className="flex h-full flex-col">
       <TitleBar title={pageTitle} onNewPost={channels?.length ? () => setComposer({}) : undefined} />
       <div className="flex min-h-0 flex-1">
         <Rail route={route} onCalendar={() => setChannelFilter(null)} />
-        <div className="me-2 mb-2 flex min-w-0 flex-1 overflow-hidden rounded-sheet bg-surface shadow-sheet">
+        <div className="me-frame mb-frame flex min-w-0 flex-1 overflow-hidden rounded-sheet bg-surface shadow-sheet">
           {showChannels && <ChannelPane channelFilter={channelFilter} onChannelFilter={setChannelFilter} />}
           <main className="flex min-w-0 flex-1 flex-col">
             <SchedulerBanner />

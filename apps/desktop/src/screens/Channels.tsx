@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { Check, ChevronDown, ChevronRight, Copy, ExternalLink, KeyRound, Loader2, Lock, Plus, Sparkles } from "lucide-react";
+import { Add01Icon, ArrowDown01Icon, ArrowRight01Icon, Copy01Icon, Key01Icon, LinkSquare02Icon, Loading03Icon, SparklesIcon, SquareLock02Icon, Tick02Icon } from "../components/icons";
 import * as api from "../lib/api";
 import { navigate, routeHref, useStore } from "../lib/store";
 import type { Channel, DeclinedOption, PickableAccount, ProviderInfo, ScopeOption, SignInSession } from "../lib/types";
@@ -87,11 +87,11 @@ function AddChannelMenu({ providers }: { providers: ProviderInfo[] }) {
   return (
     <div ref={ref} className="relative">
       <Button variant="primary" aria-haspopup="dialog" aria-expanded={open} onClick={() => (open ? close() : setOpen(true))}>
-        <Plus size={15} aria-hidden />
+        <Add01Icon size={15} aria-hidden />
         {t("channels.addChannel")}
       </Button>
       {open && (
-        <div role="dialog" aria-label={t("channels.addHeading")} className="anim-pop absolute end-0 z-30 mt-1.5 w-[320px] rounded-[12px] bg-elevated p-1.5 shadow-menu">
+        <div role="dialog" aria-label={t("channels.addHeading")} className="anim-pop absolute end-0 z-30 mt-1.5 w-[320px] rounded-popover bg-elevated p-1.5 shadow-menu">
           <input
             autoFocus
             value={query}
@@ -102,7 +102,7 @@ function AddChannelMenu({ providers }: { providers: ProviderInfo[] }) {
             placeholder={t("channels.searchPlatforms")}
             aria-label={t("channels.searchPlatforms")}
             aria-controls={listId}
-            className="mb-1 h-8 w-full rounded-[8px] border border-line-strong bg-surface px-2.5 outline-none focus:border-accent focus:shadow-[0_0_0_3px_var(--color-accent-tint)]"
+            className="mb-1 h-8 w-full rounded-btn border border-line-strong bg-field px-2.5 outline-none focus:border-accent focus:shadow-[0_0_0_3px_var(--color-accent-tint)]"
           />
           <div id={listId} className="scroll-quiet max-h-[min(420px,60vh)] overflow-y-auto">
             {sections.length === 0 && <p className="px-2.5 py-2 text-muted">{t("channels.noPlatformMatch")}</p>}
@@ -114,11 +114,11 @@ function AddChannelMenu({ providers }: { providers: ProviderInfo[] }) {
                     key={p.id}
                     href={routeHref({ name: "channel-setup", provider: p.id })}
                     onClick={close}
-                    className="flex h-9 items-center gap-2.5 rounded-[8px] px-2.5 hover:bg-hover focus:bg-hover focus:outline-none"
+                    className="flex h-9 items-center gap-2.5 rounded-btn px-2.5 hover:bg-hover focus:bg-hover focus:outline-none"
                   >
                     <PlatformMark provider={p.id} size={18} />
                     <span className="flex-1">{p.name}</span>
-                    <ChevronRight size={14} className="text-faint rtl:-scale-x-100" aria-hidden />
+                    <ArrowRight01Icon size={14} className="text-faint rtl:-scale-x-100" aria-hidden />
                   </a>
                 ))}
               </div>
@@ -194,7 +194,7 @@ function ChannelRow({ channel }: { channel: Channel }) {
       : { label: t("channels.row.connected"), dot: "bg-st-published", text: "text-muted" };
 
   return (
-    <li className="flex flex-wrap items-center gap-x-3 rounded-[8px] px-3 hover:bg-subtle">
+    <li className="flex flex-wrap items-center gap-x-3 rounded-btn px-3 hover:bg-subtle">
       <div className="flex min-h-12 min-w-0 flex-1 items-center gap-3 py-2">
         <span className={channel.disabled ? "opacity-50 grayscale" : ""}>
           <Avatar channel={channel} size={30} />
@@ -215,7 +215,7 @@ function ChannelRow({ channel }: { channel: Channel }) {
           {status.label}
         </span>
         <div className="flex w-[124px] shrink-0 items-center justify-end gap-1">
-          {busy === "toggle" && <Loader2 size={14} className="animate-spin text-muted" aria-label={t("common.loading")} />}
+          {busy === "toggle" && <Loading03Icon size={14} className="animate-spin text-muted" aria-label={t("common.loading")} />}
           {channel.needsReconnect && (
             <Button size="sm" variant="primary" onClick={() => navigate({ name: "channel-setup", provider: channel.provider, reconnect: channel.id })}>
               {t("channels.row.reconnect")}
@@ -232,7 +232,7 @@ function ChannelRow({ channel }: { channel: Channel }) {
       </div>
       {error && <p className="basis-full pb-2 ps-[42px] text-st-failed">{error}</p>}
       {confirm && (
-        <div className="mb-2 flex basis-full flex-wrap items-center gap-3 rounded-[8px] bg-danger-bg px-3 py-2 ms-[42px]" role="alertdialog" aria-label={t("common.remove")}>
+        <div className="mb-2 flex basis-full flex-wrap items-center gap-3 rounded-btn bg-danger-bg px-3 py-2 ms-[42px]" role="alertdialog" aria-label={t("common.remove")}>
           <p className="min-w-0 flex-1 text-[12px] text-ink">{removeNote}</p>
           <div className="flex items-center gap-1">
             <Button size="sm" variant="ghost" onClick={() => setConfirm(false)}>
@@ -276,16 +276,16 @@ export function PlatformList({ providers }: { providers: ProviderInfo[] }) {
         <li key={p.id}>
           <a
             href={routeHref({ name: "channel-setup", provider: p.id })}
-            className="flex h-full items-center gap-3 rounded-[8px] border border-line px-3.5 py-3 transition-colors hover:border-line-strong hover:bg-subtle"
+            className="flex h-full items-center gap-3 rounded-btn border border-line px-3.5 py-3 transition-colors hover:border-line-strong hover:bg-subtle"
           >
-            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[8px] border border-line bg-surface">
+            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-btn border border-line bg-surface">
               <PlatformMark provider={p.id} size={20} />
             </span>
             <span className="min-w-0 flex-1">
               <span className="block font-medium">{p.name}</span>
               <span className="block truncate text-[12px] text-muted">{platformMeta(p.id).effort || (p.authKind === "fields" ? t("platform.effort.twoMinutes") : t("platform.effort.developerApp"))}</span>
             </span>
-            <ChevronRight size={16} className="text-faint rtl:-scale-x-100" aria-hidden />
+            <ArrowRight01Icon size={16} className="text-faint rtl:-scale-x-100" aria-hidden />
           </a>
         </li>
       ))}
@@ -339,7 +339,7 @@ export function ChannelSetup({ providerId, reconnect, options }: { providerId: s
           <a href={routeHref({ name: "channels" })} className="text-muted hover:text-ink">
             {t("channels.title")}
           </a>
-          <ChevronRight size={14} className="text-faint rtl:-scale-x-100" aria-hidden />
+          <ArrowRight01Icon size={14} className="text-faint rtl:-scale-x-100" aria-hidden />
           <h1 className="flex items-center gap-2 font-medium">
             <PlatformMark provider={info.id} size={18} />
             {reconnecting ? t("channels.setup.reconnectTitle", { name: reconnecting.name }) : t("channels.setup.connectTitle", { platform: info.name })}
@@ -406,7 +406,7 @@ function MethodChoice({ name, methods, chosen, onChoose }: { name: string; metho
               role="radio"
               aria-checked={m.id === current.id}
               onClick={() => onChoose(m.id)}
-              className={`flex items-start gap-3 rounded-[10px] border px-4 py-3.5 text-start transition-colors ${m.id === current.id ? "border-accent bg-accent-tint/40" : "border-line hover:bg-subtle"}`}
+              className={`flex items-start gap-3 rounded-item border px-4 py-3.5 text-start transition-colors ${m.id === current.id ? "border-accent bg-accent-tint/40" : "border-line hover:bg-subtle"}`}
             >
               <span className={`mt-[3px] flex h-4 w-4 shrink-0 items-center justify-center rounded-full border ${m.id === current.id ? "border-accent" : "border-line-strong"}`} aria-hidden>
                 {m.id === current.id && <span className="h-2 w-2 rounded-full bg-accent" />}
@@ -424,7 +424,7 @@ function MethodChoice({ name, methods, chosen, onChoose }: { name: string; metho
   return (
     <div>
       <h2 className="mb-2 font-medium">{t("channels.setup.howToConnect", { platform: name })}</h2>
-      <div className="rounded-[8px] border border-line px-4 py-3.5">
+      <div className="rounded-btn border border-line px-4 py-3.5">
         <p className="font-medium">{current.connectionMethod?.label ?? current.name}</p>
         {current.connectionMethod?.description && <p className="mt-0.5 text-muted">{current.connectionMethod.description}</p>}
       </div>
@@ -496,7 +496,7 @@ function FieldsSetup({ info, reconnecting }: { info: ProviderInfo; reconnecting?
       </section>
 
       <section aria-labelledby={fieldsH} className={SPLIT_SIDE}>
-        <div className="rounded-[8px] border border-line">
+        <div className="rounded-btn border border-line">
           {connected ? (
             <Connected info={info} channels={[connected]} reconnected={!!reconnecting} />
           ) : (
@@ -664,7 +664,7 @@ function ServerSignInSetup({ info, reconnecting }: { info: ProviderInfo; reconne
           <ul aria-labelledby={scopesH} className="mt-2 flex flex-col gap-1.5">
             {ssi.scopes.map((s) => (
               <li key={s} className="flex items-start gap-2">
-                <Check size={14} className="mt-0.5 shrink-0 text-muted" aria-hidden />
+                <Tick02Icon size={14} className="mt-0.5 shrink-0 text-muted" aria-hidden />
                 <span>
                   {SCOPE_TEXT[s] ? t(SCOPE_TEXT[s]) : s} <code className="ms-1 rounded-[4px] bg-hover px-1 py-px font-mono text-[11px] text-muted">{s}</code>
                 </span>
@@ -675,7 +675,7 @@ function ServerSignInSetup({ info, reconnecting }: { info: ProviderInfo; reconne
         </section>
 
         <section aria-labelledby={signinH} className={SPLIT_SIDE}>
-          <div className="rounded-[8px] border border-line">
+          <div className="rounded-btn border border-line">
             {stage.name === "done" ? (
               <Connected info={info} channels={stage.channels} reconnected={!!reconnecting} />
             ) : stage.name === "waiting" ? (
@@ -724,26 +724,26 @@ function ServerSignInSetup({ info, reconnecting }: { info: ProviderInfo; reconne
             )}
           </div>
           <p className="mt-3 flex items-start gap-1.5 px-1 text-[12px] text-muted">
-            <Lock size={12} className="mt-0.5 shrink-0" aria-hidden />
+            <SquareLock02Icon size={12} className="mt-0.5 shrink-0" aria-hidden />
             {t("channels.server.staysHere", { platform: info.name })}
           </p>
         </section>
       </div>
 
-      <section ref={advancedRef} className="rounded-[8px] border border-line">
+      <section ref={advancedRef} className="rounded-btn border border-line">
         <button
           type="button"
           aria-expanded={advanced}
           aria-controls="server-token"
           onClick={() => setAdvanced((o) => !o)}
-          className="flex w-full items-start gap-3 rounded-[8px] px-4 py-3.5 text-start hover:bg-subtle"
+          className="flex w-full items-start gap-3 rounded-btn px-4 py-3.5 text-start hover:bg-subtle"
         >
-          <KeyRound size={15} className="mt-0.5 shrink-0 text-muted" aria-hidden />
+          <Key01Icon size={15} className="mt-0.5 shrink-0 text-muted" aria-hidden />
           <span className="flex-1">
             <span className="block font-medium">{t("channels.server.advancedTitle")}</span>
             <span className="mt-0.5 block text-muted">{t("channels.server.advancedNote", { platform: info.name })}</span>
           </span>
-          <ChevronDown size={16} className={`mt-0.5 shrink-0 text-muted transition-transform ${advanced ? "rotate-180" : ""}`} aria-hidden />
+          <ArrowDown01Icon size={16} className={`mt-0.5 shrink-0 text-muted transition-transform ${advanced ? "rotate-180" : ""}`} aria-hidden />
         </button>
         {advanced && (
           <div id="server-token" className="border-t border-line px-4 py-5">
@@ -798,9 +798,9 @@ function OAuthSetup({ info, reconnecting, options }: { info: ProviderInfo; recon
               <p className="mt-0.5 text-muted">{meta.portal ? t("channels.setup.ownAppNoteAt", { portal: meta.portal.label }) : t("channels.setup.ownAppNote")}</p>
             </div>
             {meta.portal && (
-              <a href={meta.portal.url} target="_blank" rel="noreferrer" className="inline-flex h-8 items-center gap-1.5 rounded-full bg-elevated px-3.5 font-medium shadow-control hover:bg-subtle">
+              <a href={meta.portal.url} target="_blank" rel="noreferrer" className="inline-flex h-8 items-center gap-1.5 rounded-full px-3.5 font-medium shadow-control hover:bg-hover">
                 {t("channels.setup.openPortal", { portal: meta.portal.label })}
-                <ExternalLink size={13} aria-hidden />
+                <LinkSquare02Icon size={13} aria-hidden />
               </a>
             )}
           </div>
@@ -1084,7 +1084,7 @@ function OwnKeys({
       </section>
 
       <section aria-labelledby="signin-h" className={SPLIT_SIDE}>
-        <div className="rounded-[8px] border border-line">
+        <div className="rounded-btn border border-line">
           {stage.name === "done" ? (
             <Connected info={info} channels={stage.channels} reconnected={!!reconnecting} declined={declined} />
           ) : stage.name === "confirm" ? (
@@ -1188,7 +1188,7 @@ function OwnKeys({
           )}
         </div>
         <p className="mt-3 flex items-start gap-1.5 px-1 text-[12px] text-muted">
-          <Lock size={12} className="mt-0.5 shrink-0" aria-hidden />
+          <SquareLock02Icon size={12} className="mt-0.5 shrink-0" aria-hidden />
           {t("channels.setup.keysAndSignInStay", { recipient: keysGoTo(info) })}
         </p>
       </section>
@@ -1235,7 +1235,7 @@ function ScopeChoice({
   const stepsId = useId();
   const steps = option.steps ?? [];
   return (
-    <div ref={boxRef} className={`rounded-[8px] border ${checked ? "border-line-strong" : "border-line"}`}>
+    <div ref={boxRef} className={`rounded-btn border ${checked ? "border-line-strong" : "border-line"}`}>
       <label className="flex items-start gap-2.5 px-3 py-2.5">
         <input type="checkbox" className="mt-0.5 accent-ink" checked={checked} onChange={(e) => onToggle(e.target.checked)} aria-describedby={checked && !granted ? stepsId : undefined} />
         <span className="flex-1">
@@ -1245,7 +1245,7 @@ function ScopeChoice({
         </span>
       </label>
       {checked && !granted && (
-        <div id={stepsId} className="mx-2 mb-2 flex flex-col gap-2.5 rounded-[8px] bg-warn-bg px-3 py-2.5">
+        <div id={stepsId} className="mx-2 mb-2 flex flex-col gap-2.5 rounded-btn bg-warn-bg px-3 py-2.5">
           <div>
             <p className="font-medium text-ink">{t("channels.scope.firstTitle", { app: appOf([option]) })}</p>
             <p className="mt-0.5 text-[12px] text-ink-soft">{t("channels.scope.firstBody", { site })}</p>
@@ -1271,7 +1271,7 @@ function ScopeChoice({
           {option.guideAnchor && (
             <a href={GUIDES_URL + option.guideAnchor} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 self-start text-[12px] text-ink underline underline-offset-2">
               {t("channels.scope.guideLink")}
-              <ExternalLink size={11} aria-hidden />
+              <LinkSquare02Icon size={11} aria-hidden />
             </a>
           )}
           <label className="flex items-center gap-2 border-t border-line-strong pt-2.5 font-medium">
@@ -1301,10 +1301,10 @@ function PermissionChip({ name }: { name: string }) {
           /* clipboard not available */
         }
       }}
-      className="inline-flex h-6 items-center gap-1 rounded-[6px] border border-line-strong bg-surface px-1.5 font-mono text-[11.5px] text-ink hover:bg-hover"
+      className="inline-flex h-6 items-center gap-1 rounded-inner border border-line-strong bg-surface px-1.5 font-mono text-[11.5px] text-ink hover:bg-hover"
     >
       {name}
-      {copied ? <Check size={11} aria-hidden /> : <Copy size={11} className="text-muted" aria-hidden />}
+      {copied ? <Tick02Icon size={11} aria-hidden /> : <Copy01Icon size={11} className="text-muted" aria-hidden />}
     </button>
   );
 }
@@ -1343,7 +1343,7 @@ function ScopeTrouble({
         ? t("channels.scope.without.comments")
         : t("channels.scope.withoutChoice", { label: one.label });
   return (
-    <div role="alert" className="flex flex-col gap-2.5 rounded-[8px] border border-line-strong bg-warn-bg px-3 py-2.5">
+    <div role="alert" className="flex flex-col gap-2.5 rounded-btn border border-line-strong bg-warn-bg px-3 py-2.5">
       <p className="text-ink">{message ?? (after ? t("channels.scope.troubleAfter", vars) : t("channels.scope.troubleQuestion", vars))}</p>
       <div className="flex flex-wrap gap-2">
         <Button size="sm" variant="primary" onClick={() => onWithout(keys)}>
@@ -1360,7 +1360,7 @@ function ScopeTrouble({
 /** The sign-in page is turned off in Settings, so this platform can't sign in. */
 function SignInPageOff({ info }: { info: ProviderInfo }) {
   return (
-    <p className="rounded-[8px] bg-warn-bg px-3 py-2 text-[12px] text-ink" role="alert">
+    <p className="rounded-btn bg-warn-bg px-3 py-2 text-[12px] text-ink" role="alert">
       {tr("channels.setup.signInPageOff", {
         site: signInSite(info),
         settings: (
@@ -1384,8 +1384,8 @@ function PlatformGlyphOnDark({ provider }: { provider: string }) {
 /** One line on the one-click way that is coming, before the own-app setup that works today. */
 function ComingLater({ info }: { info: ProviderInfo }) {
   return (
-    <p className="flex items-center gap-2.5 rounded-[10px] bg-side px-3.5 py-2.5 text-ink-soft">
-      <Sparkles size={15} className="shrink-0 text-muted" aria-hidden />
+    <p className="flex items-center gap-2.5 rounded-item bg-side px-3.5 py-2.5 text-ink-soft">
+      <SparklesIcon size={15} className="shrink-0 text-muted" aria-hidden />
       <span className="min-w-0 flex-1">{t("channels.setup.comingLater", { reviewer: keysGoTo(info) })}</span>
       <span className="shrink-0 rounded-full border border-line-strong px-2 py-px text-[11px] font-medium text-muted">{t("channels.setup.comingSoon")}</span>
     </p>
@@ -1399,10 +1399,10 @@ function PortalLink({ meta }: { meta: ReturnType<typeof platformMeta> }) {
       href={meta.portal.url}
       target="_blank"
       rel="noreferrer"
-      className="mt-3 inline-flex h-8 items-center gap-1.5 rounded-[8px] border border-line-strong px-3 font-medium hover:bg-hover"
+      className="mt-3 inline-flex h-8 items-center gap-1.5 rounded-btn border border-line-strong px-3 font-medium hover:bg-hover"
     >
       {t("channels.setup.openPortal", { portal: meta.portal.label })}
-      <ExternalLink size={13} aria-hidden />
+      <LinkSquare02Icon size={13} aria-hidden />
     </a>
   );
 }
@@ -1450,7 +1450,7 @@ function Waiting({
   return (
     <div className="flex flex-col gap-4 p-5" role="status" aria-live="polite">
       <div className="flex items-start gap-3">
-        <Loader2 size={18} className="mt-0.5 shrink-0 animate-spin text-muted" aria-hidden />
+        <Loading03Icon size={18} className="mt-0.5 shrink-0 animate-spin text-muted" aria-hidden />
         <div>
           <p className="font-medium">{t("channels.waiting.title")}</p>
           <p className="mt-0.5 text-muted">{t("channels.waiting.body", { site: signInSite(info) })}</p>
@@ -1459,7 +1459,7 @@ function Waiting({
       <div className="flex gap-2">
         <Button onClick={() => void api.openSignInPage(session)}>
           {t("channels.waiting.openAgain")}
-          <ExternalLink size={13} aria-hidden />
+          <LinkSquare02Icon size={13} aria-hidden />
         </Button>
         <Button variant="ghost" onClick={onCancel}>
           {t("common.cancel")}
@@ -1495,7 +1495,7 @@ function Waiting({
               placeholder={`${session.redirectUri}?code=…`}
               spellCheck={false}
               aria-invalid={!!error || undefined}
-              className={`h-9 rounded-[8px] border bg-surface px-3 font-mono text-[12px] outline-none focus:border-ink ${error ? "border-st-failed" : "border-line-strong"}`}
+              className={`h-9 rounded-btn border bg-field px-3 font-mono text-[12px] outline-none focus:border-ink ${error ? "border-st-failed" : "border-line-strong"}`}
             />
             {error && <ErrorNote message={error} />}
             <div>
@@ -1553,7 +1553,7 @@ function ChooseAccounts({
         <legend className="font-medium">{meta.picker ?? t("channels.choose.title")}</legend>
         <p className="mt-0.5 text-muted">{t("channels.choose.body")}</p>
         {accounts.length === 0 ? (
-          <p className="mt-3 rounded-[8px] border border-line px-3 py-3 text-muted">
+          <p className="mt-3 rounded-btn border border-line px-3 py-3 text-muted">
             {t("channels.choose.nothingListed", { platform: info.name })}
           </p>
         ) : (
@@ -1561,7 +1561,7 @@ function ChooseAccounts({
             {accounts.map((a) => {
               const on = chosen.includes(a.id);
               return (
-                <label key={a.id} className={`flex items-center gap-3 rounded-[8px] border px-3 py-2.5 ${on ? "border-ink" : "border-line hover:border-line-strong"}`}>
+                <label key={a.id} className={`flex items-center gap-3 rounded-btn border px-3 py-2.5 ${on ? "border-ink" : "border-line hover:border-line-strong"}`}>
                   <input
                     type="checkbox"
                     value={a.id}
@@ -1606,7 +1606,7 @@ function ConfirmAccount({ info, channel, error, onAnswer }: { info: ProviderInfo
       <h2 id="signin-h" className="font-medium">
         {t("channels.confirmAccount.title")}
       </h2>
-      <div className="flex items-center gap-3 rounded-[8px] border border-line px-3 py-2.5">
+      <div className="flex items-center gap-3 rounded-btn border border-line px-3 py-2.5">
         <Avatar channel={channel} size={36} />
         <span className="min-w-0 flex-1">
           <span className="block truncate font-medium">{channel.name}</span>
@@ -1632,7 +1632,7 @@ function Connected({ info, channels, reconnected, declined = [] }: { info: Provi
   return (
     <div className="flex flex-col items-center gap-3 px-6 py-10 text-center" role="status">
       <span className="flex h-10 w-10 items-center justify-center rounded-full bg-ok-bg text-st-published">
-        <Check size={20} aria-hidden />
+        <Tick02Icon size={20} aria-hidden />
       </span>
       <div>
         <p className="font-medium">
@@ -1647,7 +1647,7 @@ function Connected({ info, channels, reconnected, declined = [] }: { info: Provi
         </p>
       </div>
       {declined.map((d) => (
-        <p key={d.key} className="rounded-[8px] border border-line-strong bg-warn-bg px-3 py-2 text-start text-[12px] text-ink">
+        <p key={d.key} className="rounded-btn border border-line-strong bg-warn-bg px-3 py-2 text-start text-[12px] text-ink">
           {coreMessage(d.message, d.messageCoded)}
         </p>
       ))}

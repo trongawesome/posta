@@ -2,7 +2,7 @@
 // the limits, what you need, the numbered steps and the troubleshooting list.
 
 import { useEffect, useId, useState, type ReactNode } from "react";
-import { Check, ChevronDown, Copy, ExternalLink, Info, TriangleAlert, X } from "lucide-react";
+import { Alert02Icon, ArrowDown01Icon, Cancel01Icon, Copy01Icon, InformationCircleIcon, LinkSquare02Icon, Tick02Icon } from "./icons";
 import { guideParts, mentions, needText, splitLimit, visibleSteps, type Guide, type GuideCheck, type GuidePart, type GuideStep } from "../lib/guides";
 import { IconButton } from "./ui";
 import * as api from "../lib/api";
@@ -31,7 +31,7 @@ function Part({ part }: { part: GuidePart }) {
       className="mx-0.5 inline-flex items-center gap-1 rounded-[4px] border border-dashed border-st-review px-1.5 py-px align-baseline text-[12px] text-st-review"
       title={t("guide.missingTitle", { label: part.label })}
     >
-      <TriangleAlert size={11} aria-hidden />
+      <Alert02Icon size={11} aria-hidden />
       {t("guide.notAvailableYet", { label: part.label })}
     </span>
   );
@@ -54,15 +54,15 @@ export function GuideLimits({ guide, title = t("guide.limitsTitle"), skip }: { g
   if (!lines.length) return null;
   const more = lines.some((l) => firstSentence(splitLimit(l).text)[1]);
   return (
-    <aside aria-labelledby="limits-h" className="rounded-[10px] border border-line px-4 py-3.5">
+    <aside aria-labelledby="limits-h" className="rounded-item border border-line px-4 py-3.5">
       <div className="flex items-center gap-3">
         <h3 id="limits-h" className="flex-1 font-medium">
           {title}
         </h3>
         {more && (
-          <button type="button" aria-expanded={open} onClick={() => setOpen((o) => !o)} className="flex items-center gap-1 rounded-[6px] px-1.5 text-[12px] text-muted hover:text-ink">
+          <button type="button" aria-expanded={open} onClick={() => setOpen((o) => !o)} className="flex items-center gap-1 rounded-inner px-1.5 text-[12px] text-muted hover:text-ink">
             {open ? t("guide.hideDetails") : t("guide.showDetails")}
-            <ChevronDown size={13} className={`transition-transform ${open ? "rotate-180" : ""}`} aria-hidden />
+            <ArrowDown01Icon size={13} className={`transition-transform ${open ? "rotate-180" : ""}`} aria-hidden />
           </button>
         )}
       </div>
@@ -75,12 +75,12 @@ export function GuideLimits({ guide, title = t("guide.limitsTitle"), skip }: { g
             <li key={l} className="col-span-12 flex gap-2.5 @3xl:col-span-6">
               {lead ? (
                 can ? (
-                  <Check size={14} className="mt-[3px] shrink-0 text-ok-ink" aria-hidden />
+                  <Tick02Icon size={14} className="mt-[3px] shrink-0 text-ok-ink" aria-hidden />
                 ) : (
-                  <X size={14} className="mt-[3px] shrink-0 text-danger-ink" aria-hidden />
+                  <Cancel01Icon size={14} className="mt-[3px] shrink-0 text-danger-ink" aria-hidden />
                 )
               ) : (
-                <Info size={14} className="mt-[3px] shrink-0 text-muted" aria-hidden />
+                <InformationCircleIcon size={14} className="mt-[3px] shrink-0 text-muted" aria-hidden />
               )}
               <span className="min-w-0">
                 {lead && <span className="sr-only">{lead}: </span>}
@@ -160,7 +160,7 @@ export function GuideSteps({
         {s.link && (
           <a href={s.link} target="_blank" rel="noreferrer" className="mt-1.5 inline-flex items-center gap-1 text-[12px] text-ink underline underline-offset-2">
             {s.link.replace(/^https?:\/\//, "").replace(/\/$/, "")}
-            <ExternalLink size={11} aria-hidden />
+            <LinkSquare02Icon size={11} aria-hidden />
           </a>
         )}
       </>
@@ -200,7 +200,7 @@ function GuideParts({
   }, [activePart]);
 
   return (
-    <ol className="mt-6 flex flex-col rounded-[10px] border border-line">
+    <ol className="mt-6 flex flex-col rounded-item border border-line">
       {parts.map((p, i) => {
         const isOpen = open === i;
         const isDone = done.includes(i);
@@ -221,11 +221,11 @@ function GuideParts({
                   }`}
                   aria-hidden
                 >
-                  {isDone ? <Check size={12} /> : i + 1}
+                  {isDone ? <Tick02Icon size={12} /> : i + 1}
                 </span>
                 <span className={`min-w-0 flex-1 ${isOpen ? "font-medium text-ink" : "text-ink-soft"}`}>{p.title}</span>
                 <span className="shrink-0 text-[12px] text-faint">{t("guide.stepCount", { count: p.steps.length })}</span>
-                <ChevronDown size={15} className={`shrink-0 text-muted transition-transform ${isOpen ? "rotate-180" : ""}`} aria-hidden />
+                <ArrowDown01Icon size={15} className={`shrink-0 text-muted transition-transform ${isOpen ? "rotate-180" : ""}`} aria-hidden />
               </button>
             </h3>
             {isOpen && (
@@ -238,7 +238,7 @@ function GuideParts({
                       setDone((d) => (d.includes(i) ? d : [...d, i]));
                       setOpen(i + 1);
                     }}
-                    className="ms-9 mt-4 inline-flex h-8 items-center gap-1.5 rounded-full bg-elevated px-3.5 font-medium shadow-control hover:bg-subtle"
+                    className="ms-9 mt-4 inline-flex h-8 items-center gap-1.5 rounded-full px-3.5 font-medium shadow-control hover:bg-hover"
                   >
                     {t("guide.nextPart", { part: parts[i + 1].title })}
                   </button>
@@ -303,13 +303,13 @@ function StepCheck({ check, bucket }: { check: GuideCheck; bucket: BucketCheck }
   );
   const ok = (text: ReactNode) => (
     <p className="mt-2 flex items-start gap-1.5 text-[12px] text-ok-ink">
-      <Check size={13} className="mt-[2px] shrink-0" aria-hidden />
+      <Tick02Icon size={13} className="mt-[2px] shrink-0" aria-hidden />
       <span className="min-w-0">{text}</span>
     </p>
   );
   const todo = (text: ReactNode, warn = false) => (
     <p className={`mt-2 flex items-start gap-1.5 text-[12px] ${warn ? "text-st-review" : "text-muted"}`}>
-      {warn ? <TriangleAlert size={13} className="mt-[2px] shrink-0" aria-hidden /> : <Info size={13} className="mt-[2px] shrink-0" aria-hidden />}
+      {warn ? <Alert02Icon size={13} className="mt-[2px] shrink-0" aria-hidden /> : <InformationCircleIcon size={13} className="mt-[2px] shrink-0" aria-hidden />}
       <span className="min-w-0">
         {text} {settings}
       </span>
@@ -327,11 +327,11 @@ export function GuideTroubleshooting({ guide, values }: { guide: Guide; values: 
   const [open, setOpen] = useState(false);
   if (!guide.troubleshooting.length) return null;
   return (
-    <div className="mt-6 rounded-[8px] border border-line">
+    <div className="mt-6 rounded-btn border border-line">
       <button type="button" aria-expanded={open} onClick={() => setOpen((o) => !o)} className="flex h-10 w-full items-center gap-2 px-3.5 text-start font-medium hover:bg-subtle">
         {t("guide.troubleshooting")}
         <span className="flex-1" />
-        <ChevronDown size={15} className={`text-muted transition-transform ${open ? "rotate-180" : ""}`} aria-hidden />
+        <ArrowDown01Icon size={15} className={`text-muted transition-transform ${open ? "rotate-180" : ""}`} aria-hidden />
       </button>
       {open && (
         <dl className="flex flex-col gap-3 border-t border-line px-3.5 py-3">
@@ -364,7 +364,7 @@ export function StepList({ items, className = "mt-6" }: { items: StepItem[]; cla
             }`}
             aria-hidden
           >
-            {s.done ? <Check size={12} /> : i + 1}
+            {s.done ? <Tick02Icon size={12} /> : i + 1}
           </span>
           <div className="min-w-0 flex-1 pt-0.5">
             <p className={`transition-colors ${s.active ? "text-ink" : "text-ink-soft"}`}>{s.text}</p>
@@ -383,7 +383,7 @@ export function CopyBox({ value, note, label, missing }: { value: string | null;
   if (!value) return <div className="mt-2 text-[12px] text-muted">{missing ?? t("guide.addressMissing")}</div>;
   return (
     <>
-      <div className="mt-2 flex items-center gap-2 rounded-[8px] border border-line bg-side py-1 pe-1 ps-3">
+      <div className="mt-2 flex items-center gap-2 rounded-btn border border-line bg-side py-1 pe-1 ps-3">
         <code className="min-w-0 flex-1 overflow-x-auto font-mono text-[12px] whitespace-nowrap">{value}</code>
         <IconButton
           label={copied ? t("common.copied") : label}
@@ -397,7 +397,7 @@ export function CopyBox({ value, note, label, missing }: { value: string | null;
             }
           }}
         >
-          {copied ? <Check size={14} /> : <Copy size={14} />}
+          {copied ? <Tick02Icon size={14} /> : <Copy01Icon size={14} />}
         </IconButton>
       </div>
       {note && <p className="mt-1 text-[12px] text-muted">{note}</p>}

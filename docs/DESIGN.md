@@ -1,6 +1,7 @@
 # Posta's design system
 
-The desktop app's look follows Pond (study: `docs/POND-STUDY.md`). The tokens
+The desktop app's frame follows Pond (study: `docs/POND-STUDY.md`); colour,
+rounding and depth follow Dia (values read from its asset catalogues). The tokens
 live in one place, `apps/desktop/src/index.css`; components use the token
 names (`bg-surface`, `text-ink`, `shadow-control` ...) and never fixed colours,
 so light and dark both follow from that file.
@@ -12,8 +13,13 @@ so light and dark both follow from that file.
   button and the page name, and drags the window (`data-tauri-drag-region`).
 - **Rail**, 60px: workspace or Posta mark at the top, then Calendar, Media,
   Analytics and Channels, with Settings at the bottom. The current page is a
-  white raised tile. A blue dot means something needs you.
-- **Sheet**: the page on white, radius 12, hairline edge, inset 8px from the
+  white raised tile. A dot in the accent means something needs you.
+- **Window colour**: the window (title bar and rail) can take one of Dia's
+  eight theme presets, at an intensity from 0 to 10 set with a dial
+  (`src/lib/tint.ts`, `components/WindowColour.tsx`). It sets `window`,
+  `window-bg`, the accent family, and the sheet: the window shows through it as through Dia's content layer (white at 80%, dark at 60%), mixed to a solid colour so fields and cards on it match. Pick it in
+  Settings → Appearance or from the swatch at the right of the title bar.
+- **Sheet**: the page on white, radius 12, hairline edge, inset 5px (`frame`) from the
   window. Panes inside it are split by 1px `line` borders; every pane header
   is 48px (title 14px medium, actions on the right as 28px icon buttons).
 - The calendar's sheet starts with the **channel pane** (232px).
@@ -39,29 +45,33 @@ One grid for every page, so titles, lists and forms share one left edge.
 
 | | Light | Dark |
 |---|---|---|
-| window (`side`) | #f7f7f7 | #0c0c0c |
+| window (`window`, tinted by the window colour) | #f2f2f2 | #0c0c0c |
+| grey fills on the sheet (`side`) | #f2f2f2 | #0c0c0c |
 | sheet (`surface`) | #ffffff | #141414 |
-| menus, dialogs (`elevated`) | #ffffff | #1c1c1c |
-| text: `ink` / `ink-soft` / `muted` / `faint` | #1b1b1b / #393939 / #5f5f5f / #757575 | #eee / #c2c2c2 / #979797 / #808080 |
-| `hover` / `selected` | black 4% / 7% | white 5% / 8% |
-| `accent` | #0078d6 | #0078d6 |
+| menus, dialogs (`elevated`) | #fafbff | #1c1c1e |
+| text: `ink` / `ink-soft` / `muted` / `faint` | #171717 / #393939 / #6f6f6f / #757575 | #eee / #c2c2c2 / #979797 / #808080 |
+| `hover` / `selected` | ink 5% / 8% | white 5% / 8% |
+| `accent` (no window colour; otherwise the preset, darkened to AA) | #3138f9 | #3138f9 |
 | `danger` | #e62431 | #e62431 |
 
 - Type: Allo, then Inter, then the system font. Body 13/20, small 12/18,
   pane titles 14, page titles 14 medium.
-- Radius: 6 small parts, 8 rows and controls, 10 menus and fields, 12 sheet,
-  14 dialogs, full for buttons and segmented controls.
+- Radius, as named tokens (`rounded-*`): `inner` 8 small parts, `btn` 10 rows
+  and controls, `item` 12 rail items and tiles, `card` 14 panels, `sheet` 12,
+  `popover` 18 menus and popovers, `dialog` 22; full for buttons and segmented
+  controls. Platform previews keep each platform's own shapes.
 - Shadows: `shadow-sheet` and `shadow-raised` (hairline plus contact shadow) for
   things on the page; `shadow-control` for white buttons; `shadow-menu` and
-  `shadow-dialog` only for layers above the page.
+  `shadow-dialog` only for layers above the page. Drops are tinted with Dia's
+  popover ink (#151c32), not black.
 - Motion: 150-200ms with `--ease-snap`; nothing moves when reduced motion is on.
 
 ## Components
 
-- **Button**: `primary` is the blue pill (one per view), `secondary` is a white
+- **Button**: `primary` is the accent pill (one per view), `secondary` is a white
   pill with `shadow-control`, `ghost` is text with a hover fill, and `danger`
   is a red pill used only to confirm a delete.
-- **Rows**: 36px, radius 8. The selected row is `bg-selected`, never a coloured bar.
+- **Rows**: 36px, radius 10 (`btn`). The selected row is `bg-selected`, never a coloured bar.
 - **Segmented**: a grey pill track with a white raised pill for the choice.
 - **Fields**: 36px, radius 10; on focus, an accent border with a soft accent ring.
 - **Icons**: Lucide at 16-18px, line 1.75 on Lucide's 24 grid (about 1.2px on

@@ -4,7 +4,7 @@
 
 import { useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { addDays, addMonths, isSameDay, isSameMonth, startOfDay, startOfMonth, startOfWeek } from "date-fns";
-import { ChevronLeft, ChevronRight, Clock, Globe } from "lucide-react";
+import { ArrowLeft01Icon, ArrowRight01Icon, Clock01Icon, Globe02Icon } from "./icons";
 import { t } from "../i18n";
 import { formatDate } from "../i18n/format";
 import { currentZone, nowZoned, zoneAbbreviation } from "../lib/zone";
@@ -29,9 +29,9 @@ export function DateTimePicker({ value, onChange, invalid }: { value: Date; onCh
         aria-expanded={menu.open}
         aria-label={`${t("composer.whenToPost")}: ${formatDate(value, "EEEE d MMMM 'at' HH:mm")}`}
         onClick={() => menu.setOpen((o) => !o)}
-        className={`flex h-8 items-center gap-2 rounded-[8px] border bg-surface px-2.5 text-[13px] tabular-nums transition-colors hover:border-ink ${invalid ? "border-st-failed" : menu.open ? "border-ink" : "border-line-strong"}`}
+        className={`flex h-8 items-center gap-2 rounded-btn border bg-field px-2.5 text-[13px] tabular-nums transition-colors hover:border-ink ${invalid ? "border-st-failed" : menu.open ? "border-ink" : "border-line-strong"}`}
       >
-        <Clock size={14} className="text-muted" aria-hidden />
+        <Clock01Icon size={14} className="text-muted" aria-hidden />
         {formatDate(value, "EEE d MMM, HH:mm")}
       </button>
       {menu.open && <Panel value={value} onChange={onChange} />}
@@ -73,16 +73,16 @@ function Panel({ value, onChange }: { value: Date; onChange: (d: Date) => void }
   };
 
   return (
-    <div role="dialog" aria-label={t("composer.whenToPost")} className="anim-pop absolute end-0 bottom-full z-30 mb-2 flex flex-col overflow-hidden rounded-[12px] bg-elevated shadow-menu" style={{ transformOrigin: "bottom right" }}>
+    <div role="dialog" aria-label={t("composer.whenToPost")} className="anim-pop absolute end-0 bottom-full z-30 mb-2 flex flex-col overflow-hidden rounded-popover bg-elevated shadow-menu" style={{ transformOrigin: "bottom right" }}>
       <div className="flex">
         <div className="w-[268px] p-3">
           <div className="mb-2 flex items-center justify-between">
             <NavButton label={t("calendar.previousMonth")} onClick={() => setMonth((m) => addMonths(m, -1))} disabled={month <= startOfMonth(today)}>
-              <ChevronLeft size={15} className="rtl:rotate-180" aria-hidden />
+              <ArrowLeft01Icon size={15} className="rtl:rotate-180" aria-hidden />
             </NavButton>
             <span className="text-[13px] font-medium">{formatDate(month, "MMMM yyyy")}</span>
             <NavButton label={t("calendar.nextMonth")} onClick={() => setMonth((m) => addMonths(m, 1))}>
-              <ChevronRight size={15} className="rtl:rotate-180" aria-hidden />
+              <ArrowRight01Icon size={15} className="rtl:rotate-180" aria-hidden />
             </NavButton>
           </div>
           <div ref={grid} role="grid" aria-label={formatDate(month, "MMMM yyyy")} onKeyDown={onGridKey} className="grid grid-cols-7 gap-y-0.5">
@@ -105,7 +105,7 @@ function Panel({ value, onChange }: { value: Date; onChange: (d: Date) => void }
                   disabled={past && !on}
                   onClick={() => pickDay(d)}
                   aria-label={formatDate(d, "EEEE d MMMM yyyy")}
-                  className={`relative mx-auto grid h-8 w-8 place-items-center rounded-[8px] text-[12px] tabular-nums transition-colors ${
+                  className={`relative mx-auto grid h-8 w-8 place-items-center rounded-btn text-[12px] tabular-nums transition-colors ${
                     on ? "bg-ink font-medium text-on-ink" : past ? "text-faint/60" : isSameMonth(d, month) ? "text-ink hover:bg-hover" : "text-faint hover:bg-hover"
                   }`}
                 >
@@ -119,7 +119,7 @@ function Panel({ value, onChange }: { value: Date; onChange: (d: Date) => void }
         <Times minutes={minutes} onPick={pickTime} />
       </div>
       <p className="flex items-center justify-center gap-1.5 border-t border-line py-2 text-[11px] text-faint">
-        <Globe size={12} aria-hidden />
+        <Globe02Icon size={12} aria-hidden />
         {zone.split("/").pop()?.replace(/_/g, " ")} <span className="tabular-nums">{zoneAbbreviation(zone)}</span>
       </p>
     </div>
@@ -149,7 +149,7 @@ function Times({ minutes, onPick }: { minutes: number; onPick: (m: number) => vo
               role="option"
               aria-selected={on}
               onClick={() => onPick(m)}
-              className={`flex h-8 w-full items-center rounded-[6px] px-2 text-[12px] tabular-nums transition-colors ${on ? "bg-ink font-medium text-on-ink" : "text-ink hover:bg-hover"}`}
+              className={`flex h-8 w-full items-center rounded-inner px-2 text-[12px] tabular-nums transition-colors ${on ? "bg-ink font-medium text-on-ink" : "text-ink hover:bg-hover"}`}
             >
               {formatDate(at, "HH:mm")}
             </button>
@@ -162,7 +162,7 @@ function Times({ minutes, onPick }: { minutes: number; onPick: (m: number) => vo
 
 function NavButton({ label, onClick, disabled, children }: { label: string; onClick: () => void; disabled?: boolean; children: ReactNode }) {
   return (
-    <button type="button" aria-label={label} title={label} onClick={onClick} disabled={disabled} className="grid h-7 w-7 place-items-center rounded-[6px] text-muted hover:bg-hover hover:text-ink disabled:opacity-30">
+    <button type="button" aria-label={label} title={label} onClick={onClick} disabled={disabled} className="grid h-7 w-7 place-items-center rounded-inner text-muted hover:bg-hover hover:text-ink disabled:opacity-30">
       {children}
     </button>
   );

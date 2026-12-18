@@ -11,7 +11,7 @@ import { useId, useMemo, useState } from "react";
 import { parseISO } from "date-fns";
 import { t, tr } from "../i18n";
 import { formatDate, formatNumber } from "../i18n/format";
-import { ArrowDownRight, ArrowUpRight, RefreshCw } from "lucide-react";
+import { ArrowDownRight01Icon, ArrowUpRight01Icon, RefreshIcon } from "./icons";
 import type { AnalyticsBreakdown, AnalyticsMetric, AnalyticsStatus, PermissionHint } from "../lib/types";
 import { navigate } from "../lib/store";
 import { Button, EmptyState, IconButton } from "./ui";
@@ -99,14 +99,14 @@ export function MetricCard({
         )}
       </div>
       <p className={`mt-1 flex items-center gap-1 text-[12px] ${up ? "text-st-published" : down ? "text-st-failed" : "text-muted"}`} title={c.title}>
-        {up && <ArrowUpRight size={13} aria-hidden />}
-        {down && <ArrowDownRight size={13} aria-hidden />}
+        {up && <ArrowUpRight01Icon size={13} aria-hidden />}
+        {down && <ArrowDownRight01Icon size={13} aria-hidden />}
         {c.change !== undefined && <span className="sr-only">{up ? t("analytics.up") : t("analytics.down")}</span>}
         {c.text}
       </p>
     </>
   );
-  const cls = `rounded-[8px] border px-3.5 py-3 text-left transition-colors ${selected ? "border-accent shadow-[0_0_0_1px_var(--color-accent)]" : "border-line"}`;
+  const cls = `rounded-btn border px-3.5 py-3 text-left transition-colors ${selected ? "border-accent shadow-[0_0_0_1px_var(--color-accent)]" : "border-line"}`;
   if (!onSelect) return <div className={cls}>{body}</div>;
   return (
     <button type="button" aria-pressed={selected} onClick={onSelect} className={`${cls} hover:border-line-strong`}>
@@ -189,7 +189,7 @@ export function LineChart({ metric, height = 220 }: { metric: AnalyticsMetric; h
       </svg>
       {h && hover !== null && (
         <div
-          className="pointer-events-none absolute top-1 rounded-[8px] bg-ink px-2 py-1 text-[12px] whitespace-nowrap text-on-ink tabular-nums"
+          className="pointer-events-none absolute top-1 rounded-btn bg-ink px-2 py-1 text-[12px] whitespace-nowrap text-on-ink tabular-nums"
           style={{ left: `${(x(hover) / w) * 100}%`, transform: `translateX(${hover > data.length / 2 ? "-105%" : "5%"})` }}
         >
           {t("analytics.chartPoint", { day: day(h.date), value: formatValue(h.value, metric) })}
@@ -256,7 +256,7 @@ export function StatusPanel({
         body={reason ?? undefined}
         action={
           <Button onClick={onRetry}>
-            <RefreshCw size={13} aria-hidden /> {t("common.tryAgain")}
+            <RefreshIcon size={13} aria-hidden /> {t("common.tryAgain")}
           </Button>
         }
       />
@@ -274,7 +274,7 @@ export function StatusPanel({
       />
     );
   return (
-    <div className="mx-auto my-10 w-full max-w-[460px] rounded-[10px] border border-line p-5">
+    <div className="mx-auto my-10 w-full max-w-[460px] rounded-item border border-line p-5">
       <p className="font-medium">{t("analytics.needsPermissionTitle")}</p>
       <p className="mt-1 text-muted">
         {permission ? t("analytics.needsPermissionBody", { platform }) : reason}
@@ -312,7 +312,7 @@ export function StatusPanel({
 export function RefreshButton({ busy, onClick, label = t("analytics.readAgain") }: { busy: boolean; onClick: () => void; label?: string }) {
   return (
     <IconButton label={label} onClick={onClick} disabled={busy}>
-      <RefreshCw size={14} className={busy ? "animate-spin" : ""} />
+      <RefreshIcon size={14} className={busy ? "animate-spin" : ""} />
     </IconButton>
   );
 }

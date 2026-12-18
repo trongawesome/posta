@@ -7,7 +7,7 @@
 import { useEffect, useId, useState } from "react";
 import { coreMessage, errorText, t, type MessageKey } from "../i18n";
 import { formatDate } from "../i18n/format";
-import { ChevronDown, Repeat2 } from "lucide-react";
+import { ArrowDown01Icon, RepeatIcon } from "./icons";
 import { cancelPlug, postPlugs } from "../lib/plugApi";
 import { PLUGS_SETTING, type PlugActivity, type PostPlug } from "../lib/plugTypes";
 import { PlatformMark } from "../lib/platforms";
@@ -59,19 +59,19 @@ export function PostPlugs({ channel, settings, onChange }: { channel: Channel; s
   const count = choices.reduce((n, c) => n + c.channelIds.length, 0);
 
   return (
-    <section className="rounded-[8px] border border-line">
+    <section className="rounded-btn border border-line">
       <button
         type="button"
         aria-expanded={open}
         aria-controls={bodyId}
         onClick={() => setOpen((o) => !o)}
-        className="flex h-10 w-full items-center gap-2 rounded-[8px] px-3.5 text-start hover:bg-subtle"
+        className="flex h-10 w-full items-center gap-2 rounded-btn px-3.5 text-start hover:bg-subtle"
       >
         <PlatformMark provider={channel.provider} size={14} />
         <span className="font-medium">{t("postPlugs.otherAccounts")}</span>
         <span className="truncate text-muted">{count ? t("postPlugs.chosen", { count }) : t("postPlugs.summary", { channel: channel.name })}</span>
         <span className="flex-1" />
-        <ChevronDown size={15} className={`text-muted transition-transform ${open ? "rotate-180" : ""}`} aria-hidden />
+        <ArrowDown01Icon size={15} className={`text-muted transition-transform ${open ? "rotate-180" : ""}`} aria-hidden />
       </button>
       {open && (
         <div id={bodyId} className="flex flex-col gap-4 border-t border-line px-3.5 py-3.5">
@@ -103,7 +103,7 @@ export function PostPlugs({ channel, settings, onChange }: { channel: Channel; s
                       aria-label={kind === "repost" ? t("postPlugs.whenRepost") : t("postPlugs.whenComment")}
                       value={c.delayMinutes}
                       onChange={(e) => update(kind, { delayMinutes: Number(e.target.value) })}
-                      className="h-9 w-fit rounded-[8px] border border-line-strong bg-surface px-2 text-[13px] outline-none focus:border-ink"
+                      className="h-9 w-fit rounded-btn border border-line-strong bg-field px-2 text-[13px] outline-none focus:border-ink"
                     >
                       {DELAYS.map((m) => (
                         <option key={m} value={m}>
@@ -118,7 +118,7 @@ export function PostPlugs({ channel, settings, onChange }: { channel: Channel; s
                         value={c.text ?? ""}
                         onChange={(e) => update(kind, { text: e.target.value })}
                         placeholder={t("postPlugs.commentPlaceholder")}
-                        className="resize-none rounded-[8px] border border-line-strong bg-surface px-2.5 py-2 outline-none focus:border-ink"
+                        className="resize-none rounded-btn border border-line-strong bg-field px-2.5 py-2 outline-none focus:border-ink"
                       />
                     )}
                   </div>
@@ -204,10 +204,10 @@ export function PostPlugsStatus({ postId }: { postId: string }) {
   return (
     <section aria-labelledby="post-plugs-h" className="flex flex-col gap-1.5">
       <h3 id="post-plugs-h" className="flex items-center gap-1.5 text-[12px] font-medium text-muted">
-        <Repeat2 size={13} aria-hidden />
+        <RepeatIcon size={13} aria-hidden />
         {t("postPlugs.state.planned")}
       </h3>
-      <ul className="flex flex-col divide-y divide-line rounded-[8px] border border-line">
+      <ul className="flex flex-col divide-y divide-line rounded-btn border border-line">
         {items.map((a, i) => {
           const who = channel(a.channelId)?.name ?? t("postPlugs.removedAccount");
           return (

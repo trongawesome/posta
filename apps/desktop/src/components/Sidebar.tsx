@@ -2,7 +2,7 @@
 // grey window, and the page on a white sheet beside them. The calendar's
 // sheet starts with a pane listing the channels (a filter).
 
-import { ChartLine, CalendarDays, Image, Plus, Settings, Sparkles, TriangleAlert, AtSign } from "lucide-react";
+import { Add01Icon, Alert02Icon, AtIcon, BubbleChatIcon, Calendar03Icon, ChartLineData01Icon, Image01Icon, Settings02Icon } from "./icons";
 import { t } from "../i18n";
 import { formatDate } from "../i18n/format";
 import { isTodayZoned, isTomorrowZoned, zoned } from "../lib/zone";
@@ -11,6 +11,7 @@ import { navigate, routeHref, useStore, type Route } from "../lib/store";
 import { Avatar } from "./ui";
 import { GroupFilter, byGroup } from "./ChannelOrg";
 import { WorkspaceSwitcher } from "./WorkspaceSwitcher";
+import { WindowColourButton } from "./WindowColour";
 
 /** On a Mac the window has no native title bar (tauri.macos.conf.json): the page draws it, with room for the traffic lights. */
 export const IS_MAC = typeof navigator !== "undefined" && /Mac/.test(navigator.userAgent);
@@ -18,7 +19,7 @@ export const IS_MAC = typeof navigator !== "undefined" && /Mac/.test(navigator.u
 // ---------------------------------------------------------------- title bar
 
 export function TitleBar({ title, onNewPost }: { title: string; onNewPost?: () => void }) {
-  if (!IS_MAC) return <div className="h-2 shrink-0" />;
+  if (!IS_MAC) return <div className="h-frame shrink-0" />;
   return (
     <div data-tauri-drag-region className="flex h-12 shrink-0 items-center gap-1 ps-[84px] pe-3 select-none">
       {onNewPost && (
@@ -27,14 +28,15 @@ export function TitleBar({ title, onNewPost }: { title: string; onNewPost?: () =
           onClick={onNewPost}
           aria-label={t("titleBar.newPost")}
           title={t("titleBar.newPostShortcut")}
-          className="flex h-7 w-7 items-center justify-center rounded-[8px] text-muted transition-colors hover:bg-hover hover:text-ink"
+          className="flex h-7 w-7 items-center justify-center rounded-btn text-muted transition-colors hover:bg-hover hover:text-ink"
         >
-          <Plus size={16} />
+          <Add01Icon size={20} />
         </button>
       )}
-      <p data-tauri-drag-region className="ms-2 truncate text-[13px] font-medium text-ink-soft">
+      <p data-tauri-drag-region className="ms-2 min-w-0 flex-1 truncate text-[13px] font-medium text-ink-soft">
         {title}
       </p>
+      <WindowColourButton />
     </div>
   );
 }
@@ -49,10 +51,10 @@ function RailItem({ href, active, label, icon, onClick, dot }: { href: string; a
       aria-label={label}
       title={label}
       aria-current={active ? "page" : undefined}
-      className={`relative flex h-9 w-9 items-center justify-center rounded-[10px] transition-colors ${active ? "bg-surface text-ink shadow-raised" : "text-muted hover:bg-hover hover:text-ink"}`}
+      className={`relative flex h-9 w-9 items-center justify-center rounded-item transition-colors ${active ? "bg-surface text-ink shadow-raised" : "text-muted hover:bg-hover hover:text-ink"}`}
     >
       {icon}
-      {dot && <span className="absolute top-[7px] end-[6px] h-[6px] w-[6px] rounded-full bg-accent ring-2 ring-side" aria-hidden />}
+      {dot && <span className="absolute top-[7px] end-[6px] h-[6px] w-[6px] rounded-full bg-accent ring-2 ring-window" aria-hidden />}
     </a>
   );
 }
@@ -73,13 +75,13 @@ export function Rail({ route, onCalendar }: { route: Route; onCalendar: () => vo
       <div className="mb-2">
         <WorkspaceSwitcher />
       </div>
-      <RailItem href={routeHref({ name: "calendar" })} active={route.name === "calendar"} label={t("nav.calendar")} icon={<CalendarDays size={18} />} onClick={onCalendar} />
-      <RailItem href={routeHref({ name: "media" })} active={route.name === "media"} label={t("nav.media")} icon={<Image size={18} />} />
-      <RailItem href={routeHref({ name: "assistant" })} active={route.name === "assistant"} label={t("nav.assistant")} icon={<Sparkles size={18} />} />
-      <RailItem href={routeHref({ name: "analytics" })} active={route.name === "analytics"} label={t("nav.analytics")} icon={<ChartLine size={18} />} />
-      <RailItem href={routeHref({ name: "channels" })} active={channelsActive} label={reconnect ? `${t("nav.channels")}: ${t("sidebar.needsReconnecting")}` : t("nav.channels")} icon={<AtSign size={18} />} dot={reconnect} />
+      <RailItem href={routeHref({ name: "calendar" })} active={route.name === "calendar"} label={t("nav.calendar")} icon={<Calendar03Icon size={20} />} onClick={onCalendar} />
+      <RailItem href={routeHref({ name: "media" })} active={route.name === "media"} label={t("nav.media")} icon={<Image01Icon size={20} />} />
+      <RailItem href={routeHref({ name: "assistant" })} active={route.name === "assistant"} label={t("nav.assistant")} icon={<BubbleChatIcon size={20} />} />
+      <RailItem href={routeHref({ name: "analytics" })} active={route.name === "analytics"} label={t("nav.analytics")} icon={<ChartLineData01Icon size={20} />} />
+      <RailItem href={routeHref({ name: "channels" })} active={channelsActive} label={reconnect ? `${t("nav.channels")}: ${t("sidebar.needsReconnecting")}` : t("nav.channels")} icon={<AtIcon size={20} />} dot={reconnect} />
       <div className="flex-1" />
-      <RailItem href={routeHref({ name: "settings", tab: "general" })} active={route.name === "settings"} label={t("nav.settings")} icon={<Settings size={18} />} />
+      <RailItem href={routeHref({ name: "settings", tab: "general" })} active={route.name === "settings"} label={t("nav.settings")} icon={<Settings02Icon size={20} />} />
     </nav>
   );
 }
@@ -100,9 +102,9 @@ export function ChannelPane({ channelFilter, onChannelFilter }: { channelFilter:
           href={routeHref({ name: "channels" })}
           aria-label={t("sidebar.addChannel")}
           title={t("sidebar.addChannel")}
-          className="flex h-7 w-7 items-center justify-center rounded-[8px] text-muted hover:bg-hover hover:text-ink"
+          className="flex h-7 w-7 items-center justify-center rounded-btn text-muted hover:bg-hover hover:text-ink"
         >
-          <Plus size={16} />
+          <Add01Icon size={20} />
         </a>
       </div>
       <GroupFilter />
@@ -112,10 +114,10 @@ export function ChannelPane({ channelFilter, onChannelFilter }: { channelFilter:
           type="button"
           onClick={() => onChannelFilter(null)}
           aria-pressed={!channelFilter}
-          className={`flex h-9 shrink-0 items-center gap-2.5 rounded-[8px] px-2 text-start transition-colors ${!channelFilter ? "bg-selected" : "hover:bg-hover"}`}
+          className={`flex h-9 shrink-0 items-center gap-2.5 rounded-btn px-2 text-start transition-colors ${!channelFilter ? "bg-selected" : "hover:bg-hover"}`}
         >
           <span className="flex h-[22px] w-[22px] items-center justify-center text-muted">
-            <CalendarDays size={16} />
+            <Calendar03Icon size={20} />
           </span>
           <span className="min-w-0 flex-1 truncate">{t("sidebar.allPosts")}</span>
           {channels && <span className="text-[12px] text-muted tabular-nums">{channels.filter(inGroup).length}</span>}
@@ -138,7 +140,7 @@ export function ChannelPane({ channelFilter, onChannelFilter }: { channelFilter:
                   }}
                   aria-pressed={active}
                   title={active ? t("sidebar.showAllChannels") : t("sidebar.showOnlyChannel", { name: `${c.name} · ${platform}` })}
-                  className={`flex h-9 shrink-0 items-center gap-2.5 rounded-[8px] px-2 text-start transition-colors ${active ? "bg-selected" : "hover:bg-hover"}`}
+                  className={`flex h-9 shrink-0 items-center gap-2.5 rounded-btn px-2 text-start transition-colors ${active ? "bg-selected" : "hover:bg-hover"}`}
                 >
                   <span className={c.disabled ? "opacity-45 grayscale" : ""}>
                     <Avatar channel={c} size={22} />
@@ -148,7 +150,7 @@ export function ChannelPane({ channelFilter, onChannelFilter }: { channelFilter:
                     <span className="ms-1.5 text-[12px] text-muted">{named ? platform : (c.username ?? "")}</span>
                   </span>
                   {c.disabled && !c.needsReconnect && <span className="text-[11px] text-muted">{t("common.off")}</span>}
-                  {c.needsReconnect && <TriangleAlert size={13} className="text-st-review" aria-label={t("sidebar.needsReconnecting")} />}
+                  {c.needsReconnect && <Alert02Icon size={13} className="text-st-review" aria-label={t("sidebar.needsReconnecting")} />}
                 </button>
               );
             })}

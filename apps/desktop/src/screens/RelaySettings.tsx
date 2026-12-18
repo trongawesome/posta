@@ -3,7 +3,7 @@
 // in the keychain; nothing here shows it again.
 
 import { useEffect, useState, type ReactNode } from "react";
-import { Check, ExternalLink } from "lucide-react";
+import { LinkSquare02Icon, Tick02Icon } from "../components/icons";
 import * as api from "../lib/api";
 import { PostaError } from "../lib/errors";
 import { useStore } from "../lib/store";
@@ -33,8 +33,8 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
 
 function Ok({ message }: { message: string }) {
   return (
-    <div role="status" className="flex items-start gap-3 rounded-[8px] border border-ok-line bg-ok-bg px-3 py-2.5">
-      <Check size={14} className="mt-0.5 shrink-0 text-st-published" aria-hidden />
+    <div role="status" className="flex items-start gap-3 rounded-btn border border-ok-line bg-ok-bg px-3 py-2.5">
+      <Tick02Icon size={14} className="mt-0.5 shrink-0 text-st-published" aria-hidden />
       <p className="min-w-0 flex-1 break-words text-ok-ink">{message}</p>
     </div>
   );
@@ -116,7 +116,7 @@ function RelaySetup({ guide, onStatus }: { guide: RelaySetupGuide | null; onStat
       </ol>
       <div className="flex flex-wrap items-center gap-2">
         <Button onClick={() => guide && void api.openExternal(guide.tokenUrl)} disabled={!guide}>
-          <ExternalLink size={14} aria-hidden />
+          <LinkSquare02Icon size={14} aria-hidden />
           {t("relay.openTokenPage")}
         </Button>
         <p className="text-[12px] text-muted">{t("relay.permissions")}</p>

@@ -2,7 +2,7 @@
 // media and settings. New, edit, switch, delete (typing the name).
 
 import { useState } from "react";
-import { Check, Plus } from "lucide-react";
+import { Add01Icon, Tick02Icon } from "../components/icons";
 import { createWorkspace, deleteWorkspace, requestSwitch, updateWorkspace, useWorkspaces } from "../lib/workspaceApi";
 import { WORKSPACE_COLORS, type Workspace, type WorkspaceColor, type WorkspaceInput } from "../lib/workspaceTypes";
 import { WorkspaceMark } from "../components/WorkspaceSwitcher";
@@ -44,7 +44,7 @@ export function WorkspaceSettings() {
         {!list ? (
           <Spinner />
         ) : (
-          <ul className="divide-y divide-line rounded-[8px] border border-line">
+          <ul className="divide-y divide-line rounded-btn border border-line">
             {list.map((w) => (
               <li key={w.id} className="flex items-center gap-3 px-3 py-2.5">
                 <WorkspaceMark workspace={w} size={22} />
@@ -81,7 +81,7 @@ export function WorkspaceSettings() {
         )}
         <div className="mt-4">
           <Button onClick={() => setEditing("new")}>
-            <Plus size={14} aria-hidden />
+            <Add01Icon size={14} aria-hidden />
             {t("workspaces.newMenu")}
           </Button>
         </div>
@@ -96,7 +96,7 @@ export function WorkspaceSettings() {
         {open && !open.isDefault && (
           <div>
             <p className="text-[12px] text-muted">{t("workspaces.forClaudeCode", { name: open.name })}</p>
-            <code className="mt-1.5 block overflow-x-auto rounded-[8px] bg-hover px-3 py-2 font-mono text-[12px] whitespace-nowrap select-all">
+            <code className="mt-1.5 block overflow-x-auto rounded-btn bg-hover px-3 py-2 font-mono text-[12px] whitespace-nowrap select-all">
               {`claude mcp add ${mcpName(open.name)} -- posta-mcp --workspace ${shellQuote(open.name)}` /* i18n-ignore: a command to paste */}
             </code>
           </div>
@@ -164,7 +164,7 @@ function WorkspaceDialog({ workspace, onClose }: { workspace: Workspace | null; 
                     onClick={() => setForm({ ...form, color: on ? null : (c.id as WorkspaceColor) })}
                     className={`flex h-7 w-7 items-center justify-center rounded-full ${c.dot} ${on ? "ring-2 ring-ink ring-offset-2 ring-offset-surface" : ""}`}
                   >
-                    {on && <Check size={13} className="text-on-ink" aria-hidden />}
+                    {on && <Tick02Icon size={13} className="text-on-ink" aria-hidden />}
                   </button>
                 );
               })}
@@ -174,7 +174,7 @@ function WorkspaceDialog({ workspace, onClose }: { workspace: Workspace | null; 
             <TextField label={t("workspaces.emoji")} value={form.emoji ?? ""} onChange={(v) => setForm({ ...form, emoji: v || null })} />
           </div>
         </div>
-        <div className="flex items-center gap-3 rounded-[8px] bg-subtle px-3 py-2.5">
+        <div className="flex items-center gap-3 rounded-btn bg-subtle px-3 py-2.5">
           <WorkspaceMark workspace={{ name: form.name || "?", color: form.color, emoji: form.emoji }} size={22} />
           <span className="truncate font-medium">{form.name.trim() || t("workspaces.namePreview")}</span>
         </div>

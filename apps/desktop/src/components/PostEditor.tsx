@@ -23,7 +23,7 @@ import { Plugin, PluginKey } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import type { Node as PMNode } from "@tiptap/pm/model";
 import type { SuggestionKeyDownProps, SuggestionProps } from "@tiptap/suggestion";
-import { AtSign, Bold as BoldIcon, Heading2, Link2, List, ListOrdered, Smile, Underline as UnderlineIcon } from "lucide-react";
+import { AtIcon, Heading02Icon, LeftToRightListBulletIcon, LeftToRightListNumberIcon, Link01Icon, SmileIcon, TextBoldIcon, TextUnderlineIcon } from "./icons";
 import { mentionAs, toEditorHtml, type MentionTarget } from "../lib/text";
 import * as api from "../lib/api";
 import type { MentionCandidate } from "../lib/types";
@@ -556,7 +556,7 @@ function ToolButton({ label, active, onClick, children }: { label: string; activ
       aria-pressed={active}
       onMouseDown={(e) => e.preventDefault()}
       onClick={onClick}
-      className={`inline-flex h-7 w-7 items-center justify-center rounded-[8px] transition-colors ${active ? "bg-hover text-ink" : "text-muted hover:bg-hover hover:text-ink"}`}
+      className={`inline-flex h-7 w-7 items-center justify-center rounded-btn transition-colors ${active ? "bg-hover text-ink" : "text-muted hover:bg-hover hover:text-ink"}`}
     >
       {children}
     </button>
@@ -581,30 +581,30 @@ function Toolbar({ editor }: { editor: Editor }) {
     <div className="relative border-b border-line">
       <div role="toolbar" aria-label={t("editor.toolbar")} className="flex items-center gap-0.5 px-1.5 py-1">
         <ToolButton label={t("editor.bold")} active={state.bold} onClick={() => editor.chain().focus().toggleBold().run()}>
-          <BoldIcon size={15} />
+          <TextBoldIcon size={15} />
         </ToolButton>
         <ToolButton label={t("editor.underline")} active={state.underline} onClick={() => editor.chain().focus().toggleUnderline().run()}>
-          <UnderlineIcon size={15} />
+          <TextUnderlineIcon size={15} />
         </ToolButton>
         <ToolButton label={t("editor.heading")} active={state.heading} onClick={() => editor.chain().focus().toggleHeading({ level: 2 }).run()}>
-          <Heading2 size={15} />
+          <Heading02Icon size={15} />
         </ToolButton>
         <span className="mx-1 h-4 w-px bg-line" aria-hidden />
         <ToolButton label={t("editor.bulletedList")} active={state.bullet} onClick={() => editor.chain().focus().toggleBulletList().run()}>
-          <List size={15} />
+          <LeftToRightListBulletIcon size={15} />
         </ToolButton>
         <ToolButton label={t("editor.numberedList")} active={state.ordered} onClick={() => editor.chain().focus().toggleOrderedList().run()}>
-          <ListOrdered size={15} />
+          <LeftToRightListNumberIcon size={15} />
         </ToolButton>
         <span className="mx-1 h-4 w-px bg-line" aria-hidden />
         <ToolButton label={t("editor.link")} active={state.link || panel === "link"} onClick={() => setPanel((p) => (p === "link" ? null : "link"))}>
-          <Link2 size={15} />
+          <Link01Icon size={15} />
         </ToolButton>
         <ToolButton label={t("editor.mention")} onClick={() => editor.chain().focus().insertContent(" @").run()}>
-          <AtSign size={15} />
+          <AtIcon size={15} />
         </ToolButton>
         <ToolButton label={t("editor.emoji")} active={panel === "emoji"} onClick={() => setPanel((p) => (p === "emoji" ? null : "emoji"))}>
-          <Smile size={15} />
+          <SmileIcon size={15} />
         </ToolButton>
       </div>
       {panel === "link" && <LinkPanel editor={editor} onClose={() => setPanel(null)} />}
@@ -688,7 +688,7 @@ function LinkPanel({ editor, onClose }: { editor: Editor; onClose: () => void })
         // i18n-ignore: the start of a web address
         placeholder="https://"
         spellCheck={false}
-        className="h-7 min-w-0 flex-1 rounded-[8px] border border-line-strong px-2 text-[13px] outline-none focus:border-ink"
+        className="h-7 min-w-0 flex-1 rounded-btn border border-line-strong px-2 text-[13px] outline-none focus:border-ink"
       />
       <Button size="sm" type="submit" variant="primary">
         {t("editor.applyLink")}
@@ -722,7 +722,7 @@ function EmojiPicker({ onPick, onClose }: { onPick: (e: string) => void; onClose
     <div
       role="dialog"
       aria-label={t("editor.emoji")}
-      className="anim-pop absolute top-full start-1.5 z-20 mt-1 w-[284px] rounded-[10px] bg-elevated p-2 shadow-menu"
+      className="anim-pop absolute top-full start-1.5 z-20 mt-1 w-[284px] rounded-popover bg-elevated p-2 shadow-menu"
       onKeyDown={(e) => {
         // Arrow keys move through the grid.
         const keys: Record<string, number> = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: 8, ArrowUp: -8 };
@@ -745,7 +745,7 @@ function EmojiPicker({ onPick, onClose }: { onPick: (e: string) => void; onClose
             aria-label={t("editor.insertEmoji", { emoji: e })}
             onMouseDown={(ev) => ev.preventDefault()}
             onClick={() => onPick(e)}
-            className="flex h-8 w-8 items-center justify-center rounded-[8px] text-[18px] hover:bg-hover"
+            className="flex h-8 w-8 items-center justify-center rounded-btn text-[18px] hover:bg-hover"
           >
             {e}
           </button>

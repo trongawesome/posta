@@ -3,7 +3,7 @@
 // statistics dialog.
 
 import { useEffect, useState } from "react";
-import { Link2, MousePointerClick } from "lucide-react";
+import { Cursor01Icon, Link01Icon } from "./icons";
 import { linkClicks, linkPreview, linkShortener } from "../lib/composerApi";
 import type { LinkPreview, PostLinkClicks, ShortenerSettings } from "../lib/composerTypes";
 import { navigate, useStore } from "../lib/store";
@@ -35,7 +35,7 @@ export function ShortenLinksOption({ checked, onChange, hasLinks, onLeave }: { c
   if (!service)
     return (
       <p className="flex items-center gap-2 text-[12px] text-muted">
-        <Link2 size={13} aria-hidden />
+        <Link01Icon size={13} aria-hidden />
         <span>
           {tr("linkOptions.setupPrompt", {
             link: (
@@ -101,7 +101,7 @@ export function LinkedInCard({ text }: { text: string }) {
   if (!url) return null;
   if (!shown || shown.url !== url)
     return (
-      <div className="mx-3 mb-2 rounded-[8px] border border-line px-3 py-2.5">
+      <div className="mx-3 mb-2 rounded-btn border border-line px-3 py-2.5">
         <Spinner label={t("linkOptions.readingLink")} />
       </div>
     );
@@ -141,11 +141,11 @@ export function LinkClicksSection({ postId }: { postId: string }) {
   return (
     <section aria-labelledby="link-clicks-h" className="flex flex-col gap-2">
       <h3 id="link-clicks-h" className="flex items-center gap-1.5 text-[12px] font-medium text-muted">
-        <MousePointerClick size={13} aria-hidden />
+        <Cursor01Icon size={13} aria-hidden />
         {data.service ? t("linkOptions.clicksTitleFrom", { service: data.service }) : t("linkOptions.clicksTitle")}
         {data.period ? `, ${data.period}` : ""}
       </h3>
-      <ul className="flex flex-col divide-y divide-line rounded-[8px] border border-line">
+      <ul className="flex flex-col divide-y divide-line rounded-btn border border-line">
         {data.links.map((l) => (
           <li key={l.short} className="flex items-center gap-3 px-3 py-2">
             <div className="min-w-0 flex-1">

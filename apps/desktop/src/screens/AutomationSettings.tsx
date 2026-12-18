@@ -2,7 +2,7 @@
 // webhooks that tell other apps what happened, and the local HTTP API.
 
 import { useEffect, useState, type ReactNode } from "react";
-import { Check, Copy, Pencil, Rss, Trash2, Webhook as WebhookIcon } from "lucide-react";
+import { Copy01Icon, Delete02Icon, PencilEdit02Icon, RssIcon, Tick02Icon, WebhookIcon } from "../components/icons";
 import * as api from "../lib/api";
 import { useStore } from "../lib/store";
 import { PlatformMark } from "../lib/platforms";
@@ -73,7 +73,7 @@ function RemoveButton({ label, onRemove }: { label: string; onRemove: () => Prom
     );
   return (
     <IconButton label={label} onClick={() => setConfirm(true)}>
-      <Trash2 size={14} />
+      <Delete02Icon size={14} />
     </IconButton>
   );
 }
@@ -83,7 +83,7 @@ function CopyField({ label, value, mono = true }: { label: string; value: string
   return (
     <div>
       <p className="mb-1.5 text-[12px] text-muted">{label}</p>
-      <div className="flex items-center gap-2 rounded-[8px] border border-line bg-side py-1 pe-1 ps-3">
+      <div className="flex items-center gap-2 rounded-btn border border-line bg-side py-1 pe-1 ps-3">
         <code className={`min-w-0 flex-1 overflow-x-auto text-[12px] whitespace-pre ${mono ? "font-mono" : ""}`}>{value}</code>
         <IconButton
           label={copied ? t("common.copied") : t("settings.copyLabel", { label })}
@@ -97,7 +97,7 @@ function CopyField({ label, value, mono = true }: { label: string; value: string
             }
           }}
         >
-          {copied ? <Check size={14} /> : <Copy size={14} />}
+          {copied ? <Tick02Icon size={14} /> : <Copy01Icon size={14} />}
         </IconButton>
       </div>
     </div>
@@ -120,10 +120,10 @@ function ChannelChoice({ value, onChange, label, hint }: { value: string[]; onCh
             return (
               <label
                 key={c.id}
-                className={`flex h-7 cursor-pointer items-center gap-1.5 rounded-full border px-2.5 text-[12px] transition-colors has-focus-visible:ring-2 has-focus-visible:ring-ink/20 ${on ? "border-ink bg-hover font-medium" : "border-line-strong bg-surface text-muted hover:bg-hover hover:text-ink"}`}
+                className={`flex h-7 cursor-pointer items-center gap-1.5 rounded-full border px-2.5 text-[12px] transition-colors has-focus-visible:ring-2 has-focus-visible:ring-ink/20 ${on ? "border-ink bg-hover font-medium" : "border-line-strong bg-field text-muted hover:bg-hover hover:text-ink"}`}
               >
                 <input type="checkbox" className="sr-only" checked={on} onChange={() => onChange(on ? value.filter((x) => x !== c.id) : [...value, c.id])} />
-                {on && <Check size={12} aria-hidden />}
+                {on && <Tick02Icon size={12} aria-hidden />}
                 <PlatformMark provider={c.provider} size={12} />
                 {c.name}
               </label>
@@ -251,13 +251,13 @@ function Feeds() {
       {!items && !error ? (
         <Spinner label={t("automation.feed.loading")} />
       ) : items && items.length === 0 && !form ? (
-        <p className="rounded-[8px] border border-line px-4 py-6 text-center text-muted">{t("automation.feed.none")}</p>
+        <p className="rounded-btn border border-line px-4 py-6 text-center text-muted">{t("automation.feed.none")}</p>
       ) : (
         <ul>
           {(items ?? []).map((f) => (
             <Row key={f.id}>
               <div className="flex items-start gap-3">
-                <Rss size={15} className={`mt-0.5 shrink-0 ${f.enabled ? "text-muted" : "text-faint"}`} aria-hidden />
+                <RssIcon size={15} className={`mt-0.5 shrink-0 ${f.enabled ? "text-muted" : "text-faint"}`} aria-hidden />
                 <div className="min-w-0 flex-1">
                   <p className={`truncate ${f.enabled ? "" : "text-muted"}`}>
                     {f.title || f.url}
@@ -296,7 +296,7 @@ function Feeds() {
                         })
                       }
                     >
-                      <Pencil size={14} />
+                      <PencilEdit02Icon size={14} />
                     </IconButton>
                     <RemoveButton
                       label={f.title ? t("automation.feed.removeNamed", { name: f.title }) : t("automation.feed.remove")}
@@ -352,7 +352,7 @@ function FeedEditor({ initial, onCancel, onSaved }: { initial: FeedForm; onCance
   const ready = !!f.url.trim() && f.channelIds.length > 0;
   return (
     <form
-      className="mb-4 flex flex-col gap-4 rounded-[10px] border border-line p-4"
+      className="mb-4 flex flex-col gap-4 rounded-item border border-line p-4"
       onSubmit={(e) => {
         e.preventDefault();
         if (ready) void save();
@@ -370,7 +370,7 @@ function FeedEditor({ initial, onCancel, onSaved }: { initial: FeedForm; onCance
       <ChannelChoice label={t("automation.feed.postTo")} value={f.channelIds} onChange={(v) => set("channelIds", v)} />
       <label className="flex flex-col gap-1.5">
         <span className="text-[13px] font-medium">{t("automation.feed.textOfPost")}</span>
-        <textarea value={f.template} onChange={(e) => set("template", e.target.value)} rows={3} className="rounded-[8px] border border-line-strong bg-surface px-3 py-2 outline-none focus:border-ink" />
+        <textarea value={f.template} onChange={(e) => set("template", e.target.value)} rows={3} className="rounded-btn border border-line-strong bg-field px-3 py-2 outline-none focus:border-ink" />
         <span className="text-[12px] text-muted">
           {tr("automation.feed.templateHelp", { title: mono("{title}"), link: mono("{link}"), summary: mono("{summary}") })}
         </span>
@@ -397,7 +397,7 @@ function FeedEditor({ initial, onCancel, onSaved }: { initial: FeedForm; onCance
         <select
           value={f.intervalMinutes}
           onChange={(e) => set("intervalMinutes", Number(e.target.value))}
-          className="h-8 rounded-[8px] border border-line-strong bg-surface px-2 outline-none focus:border-ink"
+          className="h-8 rounded-btn border border-line-strong bg-field px-2 outline-none focus:border-ink"
         >
           {intervals.map((m) => (
             <option key={m} value={m}>
@@ -567,7 +567,7 @@ function Webhooks() {
       {!items && !error ? (
         <Spinner label={t("automation.webhook.loading")} />
       ) : items && items.length === 0 && !form ? (
-        <p className="rounded-[8px] border border-line px-4 py-6 text-center text-muted">{t("automation.webhook.none")}</p>
+        <p className="rounded-btn border border-line px-4 py-6 text-center text-muted">{t("automation.webhook.none")}</p>
       ) : (
         <ul>
           {(items ?? []).map((h) => (
@@ -624,7 +624,7 @@ function Webhooks() {
                         })
                       }
                     >
-                      <Pencil size={14} />
+                      <PencilEdit02Icon size={14} />
                     </IconButton>
                     <RemoveButton
                       label={t("automation.webhook.removeNamed", { name: h.name })}
@@ -642,7 +642,7 @@ function Webhooks() {
                 </div>
               </div>
               {open === h.id && (
-                <div className="mt-2 ms-7 rounded-[8px] bg-side px-3 py-2">
+                <div className="mt-2 ms-7 rounded-btn bg-side px-3 py-2">
                   {!log ? (
                     <Spinner label={t("automation.webhook.loadingHistory")} />
                   ) : log.length === 0 ? (
@@ -698,7 +698,7 @@ function HookEditor({ initial, onCancel, onSaved }: { initial: HookForm; onCance
   const ready = !!f.url.trim() && f.events.length > 0 && (allChannels || f.channelIds.length > 0);
   return (
     <form
-      className="mb-4 flex flex-col gap-4 rounded-[10px] border border-line p-4"
+      className="mb-4 flex flex-col gap-4 rounded-item border border-line p-4"
       onSubmit={(e) => {
         e.preventDefault();
         if (ready) void save();
@@ -892,7 +892,7 @@ function LocalApi() {
             </Button>
           </form>
           {token && (
-            <div className="flex flex-col gap-2 rounded-[8px] border border-line-strong bg-warn-bg p-3">
+            <div className="flex flex-col gap-2 rounded-btn border border-line-strong bg-warn-bg p-3">
               <p className="text-[12px] text-ink">{t("automation.api.copyKeyNow")}</p>
               <CopyField label={t("automation.api.accessKey")} value={token} />
             </div>
