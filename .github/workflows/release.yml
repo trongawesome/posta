@@ -171,6 +171,14 @@ jobs:
               echo "macOS notarisation: App Store Connect API key"
               key_path="$RUNNER_TEMP/AuthKey_${APPLE_API_KEY}.p8"
               printf '%s' "$APPLE_API_KEY_P8" > "$key_path"
+              # Pasted values often carry a space or line break; notarytool
+              # rejects them. The issuer is a UUID (App Store Connect, Team Keys).
+              APPLE_API_ISSUER=$(printf '%s' "$APPLE_API_ISSUER" | tr -d '[:space:]')
+              APPLE_API_KEY=$(printf '%s' "$APPLE_API_KEY" | tr -d '[:space:]')
+              if ! printf '%s' "$APPLE_API_ISSUER" | grep -Eqi '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'; then
+                echo "::error::APPLE_API_ISSUER is not a UUID. Use the Issuer ID shown above the Team Keys list in App Store Connect, not the Key ID."
+                exit 1
+              fi
               export_var APPLE_API_ISSUER "$APPLE_API_ISSUER"
               export_var APPLE_API_KEY "$APPLE_API_KEY"
               export_var APPLE_API_KEY_PATH "$key_path"
