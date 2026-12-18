@@ -353,7 +353,7 @@ export function Calendar({ channelFilter, onCompose }: { channelFilter: string |
 /** Finds posts by words in their text, a reply's text, the channel's name or a tag (case ignored). Esc clears it. */
 function SearchBox({ value, onChange, inputRef }: { value: string; onChange: (v: string) => void; inputRef: RefObject<HTMLInputElement | null> }) {
   return (
-    <div className="relative flex h-8 w-[190px] min-w-[120px] shrink items-center rounded-[8px] border border-line-strong bg-surface focus-within:border-ink">
+    <div className="relative flex h-8 w-[190px] min-w-[120px] shrink items-center rounded-btn border border-line-strong bg-surface focus-within:border-ink">
       <Search size={14} className="pointer-events-none absolute start-2.5 text-faint" aria-hidden />
       <input
         ref={inputRef}
@@ -415,7 +415,7 @@ function StatusFilter({ value, onChange }: { value: PostStatus | null; onChange:
         <ChevronDown size={14} className="text-muted" aria-hidden />
       </Button>
       {open && (
-        <div role="menu" aria-label={t("calendar.filterByStatus")} className="anim-pop absolute end-0 z-30 mt-1 w-48 rounded-[10px] bg-elevated p-1 shadow-menu">
+        <div role="menu" aria-label={t("calendar.filterByStatus")} className="anim-pop absolute end-0 z-30 mt-1 w-48 rounded-popover bg-elevated p-1 shadow-menu">
           {options.map((o) => (
             <button
               key={o ?? "all"}
@@ -427,7 +427,7 @@ function StatusFilter({ value, onChange }: { value: PostStatus | null; onChange:
                 onChange(o);
                 setOpen(false);
               }}
-              className="flex h-8 w-full items-center gap-2 rounded-[6px] px-2 text-start hover:bg-hover focus:bg-hover focus:outline-none"
+              className="flex h-8 w-full items-center gap-2 rounded-inner px-2 text-start hover:bg-hover focus:bg-hover focus:outline-none"
             >
               {o ? <StatusDot status={o} /> : <span className="w-[7px]" />}
               <span className="flex-1">{o ? statusLabel(o) : t("calendar.allStatuses")}</span>
@@ -484,7 +484,7 @@ function TagFilter({ value, onChange }: { value: string | null; onChange: (v: st
         <ChevronDown size={14} className="text-muted" aria-hidden />
       </Button>
       {open && (
-        <div role="menu" aria-label={t("calendar.filterByTag")} className="anim-pop absolute end-0 z-30 mt-1 max-h-80 w-52 overflow-y-auto rounded-[10px] bg-elevated p-1 shadow-menu">
+        <div role="menu" aria-label={t("calendar.filterByTag")} className="anim-pop absolute end-0 z-30 mt-1 max-h-80 w-52 overflow-y-auto rounded-popover bg-elevated p-1 shadow-menu">
           {[null, ...tags].map((tg) => (
             <button
               key={tg?.id ?? "all"}
@@ -496,7 +496,7 @@ function TagFilter({ value, onChange }: { value: string | null; onChange: (v: st
                 onChange(tg?.name ?? null);
                 setOpen(false);
               }}
-              className="flex h-8 w-full items-center gap-2 rounded-[6px] px-2 text-start hover:bg-hover focus:bg-hover focus:outline-none"
+              className="flex h-8 w-full items-center gap-2 rounded-inner px-2 text-start hover:bg-hover focus:bg-hover focus:outline-none"
             >
               {tg ? <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: tg.color }} aria-hidden /> : <span className="w-2" />}
               <span className="min-w-0 flex-1 truncate">{tg ? tg.name : t("calendar.allTags")}</span>
@@ -540,7 +540,7 @@ function LateNotice() {
   };
 
   return (
-    <section aria-label={t("calendar.lateLabel")} className="mx-6 mt-4 rounded-[8px] border border-line">
+    <section aria-label={t("calendar.lateLabel")} className="mx-6 mt-4 rounded-btn border border-line">
       <div className="flex items-center gap-2 border-b border-line px-4 py-2.5">
         <StatusDot status="needs_review" />
         <p className="font-medium">

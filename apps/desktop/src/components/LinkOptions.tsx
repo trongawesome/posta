@@ -101,7 +101,7 @@ export function LinkedInCard({ text }: { text: string }) {
   if (!url) return null;
   if (!shown || shown.url !== url)
     return (
-      <div className="mx-3 mb-2 rounded-[8px] border border-line px-3 py-2.5">
+      <div className="mx-3 mb-2 rounded-btn border border-line px-3 py-2.5">
         <Spinner label={t("linkOptions.readingLink")} />
       </div>
     );
@@ -145,7 +145,7 @@ export function LinkClicksSection({ postId }: { postId: string }) {
         {data.service ? t("linkOptions.clicksTitleFrom", { service: data.service }) : t("linkOptions.clicksTitle")}
         {data.period ? `, ${data.period}` : ""}
       </h3>
-      <ul className="flex flex-col divide-y divide-line rounded-[8px] border border-line">
+      <ul className="flex flex-col divide-y divide-line rounded-btn border border-line">
         {data.links.map((l) => (
           <li key={l.short} className="flex items-center gap-3 px-3 py-2">
             <div className="min-w-0 flex-1">

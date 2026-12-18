@@ -39,7 +39,7 @@ function DeckCover({ group, visible, caption, onCompose }: { group: CoverGroup; 
         tabIndex={visible ? 0 : -1}
         onClick={() => onCompose({ postId: group.lead.id })}
         aria-label={t("calendar.openPost", { text: previewText(group.lead.content).slice(0, 80) })}
-        className="block h-full w-full rounded-[10px] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+        className="block h-full w-full rounded-item focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
       >
         <Cover group={group} ratio="fill" caption={caption} textSize={caption ? "md" : "sm"} />
       </button>

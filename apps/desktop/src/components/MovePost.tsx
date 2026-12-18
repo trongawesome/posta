@@ -99,7 +99,7 @@ export function useMoveGroup(onError: (message: string) => void) {
 /** Why a move failed, until dismissed. */
 export function MoveError({ message, onDismiss }: { message: string; onDismiss: () => void }) {
   return (
-    <div role="alert" className="flex items-start gap-3 rounded-[8px] border border-danger-line bg-danger-bg px-3 py-2.5">
+    <div role="alert" className="flex items-start gap-3 rounded-btn border border-danger-line bg-danger-bg px-3 py-2.5">
       <p className="min-w-0 flex-1 break-words text-danger-ink">{message}</p>
       <Button size="sm" variant="ghost" onClick={onDismiss}>
         {t("movePost.dismiss")}
@@ -131,7 +131,7 @@ export function PostMenu({ post, onOpen, onMove, reason: groupReason, className 
     };
   }, [open]);
   const reason = groupReason !== undefined ? groupReason : cantMoveReason(post);
-  const item = "flex min-h-8 w-full items-center gap-2 rounded-[6px] px-2 py-1.5 text-left hover:bg-hover focus:bg-hover focus:outline-none";
+  const item = "flex min-h-8 w-full items-center gap-2 rounded-inner px-2 py-1.5 text-left hover:bg-hover focus:bg-hover focus:outline-none";
   return (
     // The caller places it (absolute on a card, relative in a row); the menu hangs from it.
     <div ref={ref} className={className || "relative"} onClick={(e) => e.stopPropagation()} draggable={false} onDragStart={(e) => e.preventDefault()}>
@@ -145,7 +145,7 @@ export function PostMenu({ post, onOpen, onMove, reason: groupReason, className 
         <Ellipsis size={14} />
       </IconButton>
       {open && (
-        <div role="menu" aria-label={t("movePost.options")} className="anim-pop absolute end-0 z-30 mt-1 w-56 rounded-[10px] bg-elevated p-1 text-[13px] shadow-menu">
+        <div role="menu" aria-label={t("movePost.options")} className="anim-pop absolute end-0 z-30 mt-1 w-56 rounded-popover bg-elevated p-1 text-[13px] shadow-menu">
           <button type="button" role="menuitem" autoFocus className={item} onClick={() => (setOpen(false), onOpen())}>
             {t("movePost.open")}
           </button>
@@ -202,7 +202,7 @@ export function MoveDialog({
   const dateId = useId();
   const timeId = useId();
   const past = (future || post.status === "scheduled") && unzoned(value).getTime() < Date.now();
-  const cls = `h-9 rounded-[8px] border bg-surface px-2.5 text-[13px] outline-none focus:border-ink ${past ? "border-st-failed" : "border-line-strong"}`;
+  const cls = `h-9 rounded-btn border bg-surface px-2.5 text-[13px] outline-none focus:border-ink ${past ? "border-st-failed" : "border-line-strong"}`;
   const submit = async () => {
     if (past) return;
     setBusy(true);

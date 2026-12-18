@@ -46,7 +46,7 @@ export function IconButton({ label, children, className = "", ...rest }: ButtonH
       aria-label={label}
       title={label}
       {...rest}
-      className={`inline-flex h-7 w-7 items-center justify-center rounded-[8px] text-muted transition-colors hover:bg-hover hover:text-ink disabled:opacity-40 ${className}`}
+      className={`inline-flex h-7 w-7 items-center justify-center rounded-btn text-muted transition-colors hover:bg-hover hover:text-ink disabled:opacity-40 ${className}`}
     >
       {children}
     </button>
@@ -198,7 +198,7 @@ export function Modal({
         aria-modal="true"
         aria-label={label}
         tabIndex={-1}
-        className={`anim-pop flex max-h-full flex-col overflow-hidden rounded-[14px] bg-elevated shadow-dialog outline-none ${className}`}
+        className={`anim-pop flex max-h-full flex-col overflow-hidden rounded-dialog bg-elevated shadow-dialog outline-none ${className}`}
       >
         {children}
       </div>
@@ -248,7 +248,7 @@ export function TextField({
         {label}
       </label>
       <div
-        className={`flex h-9 items-center rounded-[10px] border bg-surface pe-1 transition-[border-color,box-shadow] duration-150 focus-within:border-accent focus-within:shadow-[0_0_0_3px_var(--color-accent-tint)] ${invalid ? "border-st-failed" : "border-line-strong"}`}
+        className={`flex h-9 items-center rounded-item border bg-surface pe-1 transition-[border-color,box-shadow] duration-150 focus-within:border-accent focus-within:shadow-[0_0_0_3px_var(--color-accent-tint)] ${invalid ? "border-st-failed" : "border-line-strong"}`}
       >
         <input
           id={id}
@@ -334,7 +334,7 @@ export function EmptyState({ title, body, action, icon }: { title: string; body?
 
 export function ErrorNote({ message, onRetry }: { message: string; onRetry?: () => void }) {
   return (
-    <div role="alert" className="flex items-start gap-3 rounded-[8px] border border-danger-line bg-danger-bg px-3 py-2.5">
+    <div role="alert" className="flex items-start gap-3 rounded-btn border border-danger-line bg-danger-bg px-3 py-2.5">
       <span className="mt-[5px] h-[7px] w-[7px] shrink-0 rounded-full bg-st-failed" aria-hidden />
       <p className="min-w-0 flex-1 break-words text-danger-ink">{message}</p>
       {onRetry && (
@@ -374,7 +374,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
         {toasts.map((t) => (
           <div
             key={t.id}
-            className="anim-pop flex items-center gap-2 rounded-[8px] bg-ink px-3 py-2 text-on-ink shadow-menu"
+            className="anim-pop flex items-center gap-2 rounded-btn bg-ink px-3 py-2 text-on-ink shadow-menu"
           >
             <Check size={14} className="toast-check" aria-hidden />
             {t.text}
@@ -385,7 +385,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
                   setToasts((all) => all.filter((x) => x.id !== t.id));
                   t.action!.onClick();
                 }}
-                className="pointer-events-auto -my-1 ms-1 rounded-[6px] px-2 py-1 font-medium text-on-ink underline-offset-2 hover:bg-on-ink/15 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-white"
+                className="pointer-events-auto -my-1 ms-1 rounded-inner px-2 py-1 font-medium text-on-ink underline-offset-2 hover:bg-on-ink/15 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-white"
               >
                 {t.action.label}
               </button>

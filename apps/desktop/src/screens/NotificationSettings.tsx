@@ -199,7 +199,7 @@ function EmailForm({
   if (saved && !editing) {
     return (
       <div className="flex flex-col gap-4">
-        <div className="flex items-start justify-between gap-4 rounded-[8px] border border-line px-4 py-3">
+        <div className="flex items-start justify-between gap-4 rounded-btn border border-line px-4 py-3">
           <div className="min-w-0">
             <p className="font-medium">{t("notifications.email.goTo", { to: saved.to })}</p>
             <p className="mt-0.5 truncate text-muted">
@@ -255,7 +255,7 @@ function EmailForm({
             id="smtp-security"
             value={form.security}
             onChange={(e) => set({ security: e.target.value as SmtpSecurity, port: 0 })}
-            className="h-9 rounded-[8px] border border-line-strong bg-surface px-2 outline-none focus:border-ink"
+            className="h-9 rounded-btn border border-line-strong bg-surface px-2 outline-none focus:border-ink"
           >
             {SECURITY.map((s) => (
               <option key={s.value} value={s.value}>

@@ -115,7 +115,7 @@ function Shell() {
   const showChannels = route.name === "calendar" && !!channels?.length && !aiStep.show;
 
   return (
-    <div className="flex h-full flex-col bg-side">
+    <div className="flex h-full flex-col">
       <TitleBar title={pageTitle} onNewPost={channels?.length ? () => setComposer({}) : undefined} />
       <div className="flex min-h-0 flex-1">
         <Rail route={route} onCalendar={() => setChannelFilter(null)} />

@@ -175,7 +175,7 @@ export function LinkSettings() {
 
       {result &&
         (result.ok ? (
-          <div role="status" className="flex items-start gap-3 rounded-[8px] border border-ok-line bg-ok-bg px-3 py-2.5">
+          <div role="status" className="flex items-start gap-3 rounded-btn border border-ok-line bg-ok-bg px-3 py-2.5">
             <Check size={14} className="mt-0.5 shrink-0 text-st-published" aria-hidden />
             <p className="min-w-0 flex-1 break-words text-ok-ink">{result.message}</p>
           </div>

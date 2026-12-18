@@ -59,13 +59,13 @@ export function PostPlugs({ channel, settings, onChange }: { channel: Channel; s
   const count = choices.reduce((n, c) => n + c.channelIds.length, 0);
 
   return (
-    <section className="rounded-[8px] border border-line">
+    <section className="rounded-btn border border-line">
       <button
         type="button"
         aria-expanded={open}
         aria-controls={bodyId}
         onClick={() => setOpen((o) => !o)}
-        className="flex h-10 w-full items-center gap-2 rounded-[8px] px-3.5 text-start hover:bg-subtle"
+        className="flex h-10 w-full items-center gap-2 rounded-btn px-3.5 text-start hover:bg-subtle"
       >
         <PlatformMark provider={channel.provider} size={14} />
         <span className="font-medium">{t("postPlugs.otherAccounts")}</span>
@@ -103,7 +103,7 @@ export function PostPlugs({ channel, settings, onChange }: { channel: Channel; s
                       aria-label={kind === "repost" ? t("postPlugs.whenRepost") : t("postPlugs.whenComment")}
                       value={c.delayMinutes}
                       onChange={(e) => update(kind, { delayMinutes: Number(e.target.value) })}
-                      className="h-9 w-fit rounded-[8px] border border-line-strong bg-surface px-2 text-[13px] outline-none focus:border-ink"
+                      className="h-9 w-fit rounded-btn border border-line-strong bg-surface px-2 text-[13px] outline-none focus:border-ink"
                     >
                       {DELAYS.map((m) => (
                         <option key={m} value={m}>
@@ -118,7 +118,7 @@ export function PostPlugs({ channel, settings, onChange }: { channel: Channel; s
                         value={c.text ?? ""}
                         onChange={(e) => update(kind, { text: e.target.value })}
                         placeholder={t("postPlugs.commentPlaceholder")}
-                        className="resize-none rounded-[8px] border border-line-strong bg-surface px-2.5 py-2 outline-none focus:border-ink"
+                        className="resize-none rounded-btn border border-line-strong bg-surface px-2.5 py-2 outline-none focus:border-ink"
                       />
                     )}
                   </div>
@@ -207,7 +207,7 @@ export function PostPlugsStatus({ postId }: { postId: string }) {
         <Repeat2 size={13} aria-hidden />
         {t("postPlugs.state.planned")}
       </h3>
-      <ul className="flex flex-col divide-y divide-line rounded-[8px] border border-line">
+      <ul className="flex flex-col divide-y divide-line rounded-btn border border-line">
         {items.map((a, i) => {
           const who = channel(a.channelId)?.name ?? t("postPlugs.removedAccount");
           return (

@@ -27,7 +27,7 @@ export function TitleBar({ title, onNewPost }: { title: string; onNewPost?: () =
           onClick={onNewPost}
           aria-label={t("titleBar.newPost")}
           title={t("titleBar.newPostShortcut")}
-          className="flex h-7 w-7 items-center justify-center rounded-[8px] text-muted transition-colors hover:bg-hover hover:text-ink"
+          className="flex h-7 w-7 items-center justify-center rounded-btn text-muted transition-colors hover:bg-hover hover:text-ink"
         >
           <Plus size={16} />
         </button>
@@ -49,10 +49,10 @@ function RailItem({ href, active, label, icon, onClick, dot }: { href: string; a
       aria-label={label}
       title={label}
       aria-current={active ? "page" : undefined}
-      className={`relative flex h-9 w-9 items-center justify-center rounded-[10px] transition-colors ${active ? "bg-surface text-ink shadow-raised" : "text-muted hover:bg-hover hover:text-ink"}`}
+      className={`relative flex h-9 w-9 items-center justify-center rounded-item transition-colors ${active ? "bg-surface text-ink shadow-raised" : "text-muted hover:bg-hover hover:text-ink"}`}
     >
       {icon}
-      {dot && <span className="absolute top-[7px] end-[6px] h-[6px] w-[6px] rounded-full bg-accent ring-2 ring-side" aria-hidden />}
+      {dot && <span className="absolute top-[7px] end-[6px] h-[6px] w-[6px] rounded-full bg-accent ring-2 ring-window" aria-hidden />}
     </a>
   );
 }
@@ -100,7 +100,7 @@ export function ChannelPane({ channelFilter, onChannelFilter }: { channelFilter:
           href={routeHref({ name: "channels" })}
           aria-label={t("sidebar.addChannel")}
           title={t("sidebar.addChannel")}
-          className="flex h-7 w-7 items-center justify-center rounded-[8px] text-muted hover:bg-hover hover:text-ink"
+          className="flex h-7 w-7 items-center justify-center rounded-btn text-muted hover:bg-hover hover:text-ink"
         >
           <Plus size={16} />
         </a>
@@ -112,7 +112,7 @@ export function ChannelPane({ channelFilter, onChannelFilter }: { channelFilter:
           type="button"
           onClick={() => onChannelFilter(null)}
           aria-pressed={!channelFilter}
-          className={`flex h-9 shrink-0 items-center gap-2.5 rounded-[8px] px-2 text-start transition-colors ${!channelFilter ? "bg-selected" : "hover:bg-hover"}`}
+          className={`flex h-9 shrink-0 items-center gap-2.5 rounded-btn px-2 text-start transition-colors ${!channelFilter ? "bg-selected" : "hover:bg-hover"}`}
         >
           <span className="flex h-[22px] w-[22px] items-center justify-center text-muted">
             <CalendarDays size={16} />
@@ -138,7 +138,7 @@ export function ChannelPane({ channelFilter, onChannelFilter }: { channelFilter:
                   }}
                   aria-pressed={active}
                   title={active ? t("sidebar.showAllChannels") : t("sidebar.showOnlyChannel", { name: `${c.name} · ${platform}` })}
-                  className={`flex h-9 shrink-0 items-center gap-2.5 rounded-[8px] px-2 text-start transition-colors ${active ? "bg-selected" : "hover:bg-hover"}`}
+                  className={`flex h-9 shrink-0 items-center gap-2.5 rounded-btn px-2 text-start transition-colors ${active ? "bg-selected" : "hover:bg-hover"}`}
                 >
                   <span className={c.disabled ? "opacity-45 grayscale" : ""}>
                     <Avatar channel={c} size={22} />

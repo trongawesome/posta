@@ -31,7 +31,7 @@ export function Settings({ tab }: { tab: Tab }) {
               key={id}
               href={routeHref({ name: "settings", tab: id })}
               aria-current={tab === id ? "page" : undefined}
-              className={`flex min-h-8 items-center rounded-[8px] px-3 py-1.5 leading-[1.3] ${tab === id ? "bg-hover font-medium" : "text-ink-soft hover:bg-hover"}`}
+              className={`flex min-h-8 items-center rounded-btn px-3 py-1.5 leading-[1.3] ${tab === id ? "bg-hover font-medium" : "text-ink-soft hover:bg-hover"}`}
             >
               {tabLabel(id)}
             </a>
@@ -128,7 +128,7 @@ function General() {
             value={lateWindow ?? ""}
             disabled={lateWindow === null}
             onChange={(e) => void changeLateWindow(Number(e.target.value))}
-            className="h-8 rounded-[8px] border border-line-strong bg-surface px-2 outline-none focus:border-ink"
+            className="h-8 rounded-btn border border-line-strong bg-surface px-2 outline-none focus:border-ink"
           >
             {lateWindow === null && <option value="">{t("common.loading")}</option>}
             {choices.map((m) => (
@@ -429,7 +429,7 @@ function MediaHosting() {
           />
           {test &&
             (test.ok ? (
-              <div role="status" className="flex items-start gap-3 rounded-[8px] border border-ok-line bg-ok-bg px-3 py-2.5">
+              <div role="status" className="flex items-start gap-3 rounded-btn border border-ok-line bg-ok-bg px-3 py-2.5">
                 <Check size={14} className="mt-0.5 shrink-0 text-st-published" aria-hidden />
                 <p className="min-w-0 flex-1 break-words text-ok-ink">{test.message}</p>
               </div>
@@ -476,7 +476,7 @@ function CopyBlock({ label, code }: { label: string; code: string }) {
   return (
     <div className="mt-2">
       <p className="mb-1.5 text-[12px] text-muted">{label}</p>
-      <div className="flex items-center gap-2 rounded-[8px] border border-line bg-side py-1 pe-1 ps-3">
+      <div className="flex items-center gap-2 rounded-btn border border-line bg-side py-1 pe-1 ps-3">
         <code className="min-w-0 flex-1 overflow-x-auto font-mono text-[12px] whitespace-nowrap">{code}</code>
         <IconButton
           label={copied ? t("common.copied") : t("settings.copyLabel", { label })}
@@ -514,7 +514,7 @@ function Assistants() {
         <CopyBlock label={t("settings.assistants.addMcp")} code="codex mcp add posta -- posta-mcp" />
       </Section>
       <Section title={t("settings.assistants.activityTitle")} description={t("settings.assistants.activityDescription")}>
-        <p className="rounded-[8px] border border-line px-4 py-6 text-center text-muted">{t("settings.assistants.noActivity")}</p>
+        <p className="rounded-btn border border-line px-4 py-6 text-center text-muted">{t("settings.assistants.noActivity")}</p>
       </Section>
     </>
   );

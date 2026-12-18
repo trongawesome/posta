@@ -44,7 +44,7 @@ export function WorkspaceSettings() {
         {!list ? (
           <Spinner />
         ) : (
-          <ul className="divide-y divide-line rounded-[8px] border border-line">
+          <ul className="divide-y divide-line rounded-btn border border-line">
             {list.map((w) => (
               <li key={w.id} className="flex items-center gap-3 px-3 py-2.5">
                 <WorkspaceMark workspace={w} size={22} />
@@ -96,7 +96,7 @@ export function WorkspaceSettings() {
         {open && !open.isDefault && (
           <div>
             <p className="text-[12px] text-muted">{t("workspaces.forClaudeCode", { name: open.name })}</p>
-            <code className="mt-1.5 block overflow-x-auto rounded-[8px] bg-hover px-3 py-2 font-mono text-[12px] whitespace-nowrap select-all">
+            <code className="mt-1.5 block overflow-x-auto rounded-btn bg-hover px-3 py-2 font-mono text-[12px] whitespace-nowrap select-all">
               {`claude mcp add ${mcpName(open.name)} -- posta-mcp --workspace ${shellQuote(open.name)}` /* i18n-ignore: a command to paste */}
             </code>
           </div>
@@ -174,7 +174,7 @@ function WorkspaceDialog({ workspace, onClose }: { workspace: Workspace | null; 
             <TextField label={t("workspaces.emoji")} value={form.emoji ?? ""} onChange={(v) => setForm({ ...form, emoji: v || null })} />
           </div>
         </div>
-        <div className="flex items-center gap-3 rounded-[8px] bg-subtle px-3 py-2.5">
+        <div className="flex items-center gap-3 rounded-btn bg-subtle px-3 py-2.5">
           <WorkspaceMark workspace={{ name: form.name || "?", color: form.color, emoji: form.emoji }} size={22} />
           <span className="truncate font-medium">{form.name.trim() || t("workspaces.namePreview")}</span>
         </div>

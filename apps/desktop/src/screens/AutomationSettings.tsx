@@ -83,7 +83,7 @@ function CopyField({ label, value, mono = true }: { label: string; value: string
   return (
     <div>
       <p className="mb-1.5 text-[12px] text-muted">{label}</p>
-      <div className="flex items-center gap-2 rounded-[8px] border border-line bg-side py-1 pe-1 ps-3">
+      <div className="flex items-center gap-2 rounded-btn border border-line bg-side py-1 pe-1 ps-3">
         <code className={`min-w-0 flex-1 overflow-x-auto text-[12px] whitespace-pre ${mono ? "font-mono" : ""}`}>{value}</code>
         <IconButton
           label={copied ? t("common.copied") : t("settings.copyLabel", { label })}
@@ -251,7 +251,7 @@ function Feeds() {
       {!items && !error ? (
         <Spinner label={t("automation.feed.loading")} />
       ) : items && items.length === 0 && !form ? (
-        <p className="rounded-[8px] border border-line px-4 py-6 text-center text-muted">{t("automation.feed.none")}</p>
+        <p className="rounded-btn border border-line px-4 py-6 text-center text-muted">{t("automation.feed.none")}</p>
       ) : (
         <ul>
           {(items ?? []).map((f) => (
@@ -352,7 +352,7 @@ function FeedEditor({ initial, onCancel, onSaved }: { initial: FeedForm; onCance
   const ready = !!f.url.trim() && f.channelIds.length > 0;
   return (
     <form
-      className="mb-4 flex flex-col gap-4 rounded-[10px] border border-line p-4"
+      className="mb-4 flex flex-col gap-4 rounded-item border border-line p-4"
       onSubmit={(e) => {
         e.preventDefault();
         if (ready) void save();
@@ -370,7 +370,7 @@ function FeedEditor({ initial, onCancel, onSaved }: { initial: FeedForm; onCance
       <ChannelChoice label={t("automation.feed.postTo")} value={f.channelIds} onChange={(v) => set("channelIds", v)} />
       <label className="flex flex-col gap-1.5">
         <span className="text-[13px] font-medium">{t("automation.feed.textOfPost")}</span>
-        <textarea value={f.template} onChange={(e) => set("template", e.target.value)} rows={3} className="rounded-[8px] border border-line-strong bg-surface px-3 py-2 outline-none focus:border-ink" />
+        <textarea value={f.template} onChange={(e) => set("template", e.target.value)} rows={3} className="rounded-btn border border-line-strong bg-surface px-3 py-2 outline-none focus:border-ink" />
         <span className="text-[12px] text-muted">
           {tr("automation.feed.templateHelp", { title: mono("{title}"), link: mono("{link}"), summary: mono("{summary}") })}
         </span>
@@ -397,7 +397,7 @@ function FeedEditor({ initial, onCancel, onSaved }: { initial: FeedForm; onCance
         <select
           value={f.intervalMinutes}
           onChange={(e) => set("intervalMinutes", Number(e.target.value))}
-          className="h-8 rounded-[8px] border border-line-strong bg-surface px-2 outline-none focus:border-ink"
+          className="h-8 rounded-btn border border-line-strong bg-surface px-2 outline-none focus:border-ink"
         >
           {intervals.map((m) => (
             <option key={m} value={m}>
@@ -567,7 +567,7 @@ function Webhooks() {
       {!items && !error ? (
         <Spinner label={t("automation.webhook.loading")} />
       ) : items && items.length === 0 && !form ? (
-        <p className="rounded-[8px] border border-line px-4 py-6 text-center text-muted">{t("automation.webhook.none")}</p>
+        <p className="rounded-btn border border-line px-4 py-6 text-center text-muted">{t("automation.webhook.none")}</p>
       ) : (
         <ul>
           {(items ?? []).map((h) => (
@@ -642,7 +642,7 @@ function Webhooks() {
                 </div>
               </div>
               {open === h.id && (
-                <div className="mt-2 ms-7 rounded-[8px] bg-side px-3 py-2">
+                <div className="mt-2 ms-7 rounded-btn bg-side px-3 py-2">
                   {!log ? (
                     <Spinner label={t("automation.webhook.loadingHistory")} />
                   ) : log.length === 0 ? (
@@ -698,7 +698,7 @@ function HookEditor({ initial, onCancel, onSaved }: { initial: HookForm; onCance
   const ready = !!f.url.trim() && f.events.length > 0 && (allChannels || f.channelIds.length > 0);
   return (
     <form
-      className="mb-4 flex flex-col gap-4 rounded-[10px] border border-line p-4"
+      className="mb-4 flex flex-col gap-4 rounded-item border border-line p-4"
       onSubmit={(e) => {
         e.preventDefault();
         if (ready) void save();
@@ -892,7 +892,7 @@ function LocalApi() {
             </Button>
           </form>
           {token && (
-            <div className="flex flex-col gap-2 rounded-[8px] border border-line-strong bg-warn-bg p-3">
+            <div className="flex flex-col gap-2 rounded-btn border border-line-strong bg-warn-bg p-3">
               <p className="text-[12px] text-ink">{t("automation.api.copyKeyNow")}</p>
               <CopyField label={t("automation.api.accessKey")} value={token} />
             </div>

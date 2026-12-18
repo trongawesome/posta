@@ -111,7 +111,7 @@ export function RepeatPicker({ value, onChange, first }: { value: Repeat | null;
           else if (v === "weekly") onChange({ kind: "weekly", weekdays: [weekdayOf(first)] });
           else onChange(REPEAT_PRESETS[Number(v)].repeat);
         }}
-        className="h-8 rounded-[8px] border border-line-strong bg-surface px-1.5 text-[13px] outline-none focus:border-ink"
+        className="h-8 rounded-btn border border-line-strong bg-surface px-1.5 text-[13px] outline-none focus:border-ink"
       >
         <option value="none">{t("library.doesntRepeat")}</option>
         {REPEAT_PRESETS.map((p, i) => (
@@ -129,7 +129,7 @@ export function RepeatPicker({ value, onChange, first }: { value: Repeat | null;
 export function RepeatDetails({ value, onChange, first }: { value: Repeat; onChange: (r: Repeat) => void; first: Date }) {
   const next = upcomingSlots(value, first, new Date(first.getTime() - 1), 4);
   return (
-    <div className="flex flex-col gap-2 rounded-[8px] border border-line px-3.5 py-3" role="group" aria-label={t("library.repeat")}>
+    <div className="flex flex-col gap-2 rounded-btn border border-line px-3.5 py-3" role="group" aria-label={t("library.repeat")}>
       <div className="flex items-center gap-2">
         <Repeat2 size={14} aria-hidden />
         <span className="font-medium">{describeRepeat(value)}</span>
@@ -146,7 +146,7 @@ export function RepeatDetails({ value, onChange, first }: { value: Repeat; onCha
                 aria-pressed={on}
                 aria-label={weekdays()[i]}
                 onClick={() => onChange({ kind: "weekly", weekdays: on ? value.weekdays.filter((x) => x !== i) : [...value.weekdays, i].sort() })}
-                className={`h-7 w-10 rounded-[8px] border text-[12px] ${on ? "border-accent bg-accent text-on-accent" : "border-line-strong bg-surface hover:bg-hover"}`}
+                className={`h-7 w-10 rounded-btn border text-[12px] ${on ? "border-accent bg-accent text-on-accent" : "border-line-strong bg-surface hover:bg-hover"}`}
               >
                 {d}
               </button>
@@ -259,7 +259,7 @@ export function MenuButton({
         <ChevronDown size={12} className={`text-muted transition-transform duration-150 ${open ? "rotate-180" : ""}`} aria-hidden />
       </Button>
       {open && (
-        <div ref={panel} role="menu" aria-label={label} className={`anim-pop absolute ${side} z-30 mt-1 max-h-96 w-72 overflow-y-auto rounded-[10px] bg-elevated p-1 shadow-menu`}>
+        <div ref={panel} role="menu" aria-label={label} className={`anim-pop absolute ${side} z-30 mt-1 max-h-96 w-72 overflow-y-auto rounded-popover bg-elevated p-1 shadow-menu`}>
           {children(() => setOpen(false))}
         </div>
       )}
@@ -269,7 +269,7 @@ export function MenuButton({
 
 export function MenuItem({ title, detail, onClick, icon }: { title: string; detail?: string; onClick: () => void; icon?: ReactNode }) {
   return (
-    <button type="button" role="menuitem" onClick={onClick} className="flex w-full items-start gap-2 rounded-[6px] px-2 py-1.5 text-start hover:bg-hover focus:bg-hover focus:outline-none">
+    <button type="button" role="menuitem" onClick={onClick} className="flex w-full items-start gap-2 rounded-inner px-2 py-1.5 text-start hover:bg-hover focus:bg-hover focus:outline-none">
       {icon && <span className="mt-[3px] shrink-0 text-muted">{icon}</span>}
       <span className="flex min-w-0 flex-col items-start">
         <span className="font-medium">{title}</span>
@@ -390,7 +390,7 @@ export function SaveAsSet({ onSaveSet, canSave }: { onSaveSet: (name: string) =>
         }}
         aria-label={t("library.setName")}
         placeholder={t("library.setName")}
-        className="h-7 w-44 rounded-[8px] border border-line-strong bg-surface px-2 text-[12px] outline-none focus:border-ink"
+        className="h-7 w-44 rounded-btn border border-line-strong bg-surface px-2 text-[12px] outline-none focus:border-ink"
       />
       <Button size="sm" type="submit" busy={busy} disabled={!name.trim()}>
         {t("library.saveSet")}

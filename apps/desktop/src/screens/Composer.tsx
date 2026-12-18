@@ -652,7 +652,7 @@ export function Composer({ request, onClose, onOpen }: { request: ComposerReques
                 {existing && (existing.status === "failed" || existing.status === "needs_review") && <ProblemPanel post={existing} />}
                 {existing && ["needs_review", "failed", "draft", "scheduled"].includes(existing.status) && <PlatformPostsPanel post={existing} onChanged={platformChanged} />}
                 {readOnly && (
-                  <p className="rounded-[8px] border border-line px-3 py-2.5 text-muted">
+                  <p className="rounded-btn border border-line px-3 py-2.5 text-muted">
                     {t("composer.liveNote")}
                     {existing?.releaseUrl && (
                       <a href={existing.releaseUrl} target="_blank" rel="noreferrer" className="ms-2 inline-flex items-center gap-1 text-ink underline underline-offset-2">
@@ -688,7 +688,7 @@ export function Composer({ request, onClose, onOpen }: { request: ComposerReques
                 )}
 
                 {series && (
-                  <div className="flex items-center gap-2.5 rounded-[8px] border border-line bg-side px-3 py-2.5" role="note">
+                  <div className="flex items-center gap-2.5 rounded-btn border border-line bg-side px-3 py-2.5" role="note">
                     <Repeat2 size={14} className="shrink-0" aria-hidden />
                     <p className="flex-1 text-ink-soft">
                       {series.stoppedAt ? t("composer.series.stopped") : t("composer.series.partOf", { rule: repeatPhrase(series.repeat) })}{" "}
@@ -743,7 +743,7 @@ export function Composer({ request, onClose, onOpen }: { request: ComposerReques
                   />
                 )}
 
-                <div className="rounded-[8px] border border-line focus-within:border-line-strong">
+                <div className="rounded-btn border border-line focus-within:border-line-strong">
                   {selectedChannels.length > 1 && (
                     <div role="tablist" aria-label={t("composer.editTextFor")} className="scroll-quiet flex items-center gap-1 overflow-x-auto border-b border-line px-2 pt-1.5">
                       <TabButton active={tab === SHARED} onClick={() => setTab(SHARED)}>
@@ -828,7 +828,7 @@ export function Composer({ request, onClose, onOpen }: { request: ComposerReques
                 <TagsField value={tags} onChange={setTags} />
 
                 {needsHosting.length > 0 && (
-                  <div className="flex items-start gap-2.5 rounded-[8px] border border-line bg-side px-3 py-2.5" role="note">
+                  <div className="flex items-start gap-2.5 rounded-btn border border-line bg-side px-3 py-2.5" role="note">
                     <TriangleAlert size={14} className="mt-0.5 shrink-0 text-st-review" aria-hidden />
                     <p className="flex-1 text-ink-soft">
                       {t("composer.needsHosting", { count: needsHosting.length, platforms: [...new Set(needsHosting.map((c) => infoFor(c)?.name ?? c.provider))].join(t("composer.listAnd")) })}{" "}
@@ -877,7 +877,7 @@ export function Composer({ request, onClose, onOpen }: { request: ComposerReques
 
                 {/* Every channel's settings in one box, a row each. */}
                 {selectedChannels.some((c) => fields[c.provider]?.length) && (
-                <div className="shrink-0 divide-y divide-line overflow-hidden rounded-[8px] border border-line">
+                <div className="shrink-0 divide-y divide-line overflow-hidden rounded-btn border border-line">
                 {selectedChannels.map((c) =>
                   fields[c.provider]?.length ? (
                     <ChannelSettings
@@ -1191,7 +1191,7 @@ function MoreChannels({ channels, selected, onToggle, platformOf, count }: { cha
         <span className="tabular-nums">{count}</span>
       </button>
       {open && (
-        <div ref={panel} role="group" aria-label={t("composer.picker.postTo")} className={`anim-pop absolute ${side} z-30 mt-1 max-h-80 w-80 overflow-y-auto rounded-[10px] bg-elevated p-1 shadow-menu`}>
+        <div ref={panel} role="group" aria-label={t("composer.picker.postTo")} className={`anim-pop absolute ${side} z-30 mt-1 max-h-80 w-80 overflow-y-auto rounded-popover bg-elevated p-1 shadow-menu`}>
           {channels.map((c) => {
             const on = selected.includes(c.id);
             const off = c.disabled && !on;
@@ -1203,7 +1203,7 @@ function MoreChannels({ channels, selected, onToggle, platformOf, count }: { cha
                 aria-checked={on}
                 disabled={off}
                 onClick={() => onToggle(c.id)}
-                className="flex h-9 w-full items-center gap-2.5 rounded-[6px] px-2 text-start hover:bg-hover focus:bg-hover focus:outline-none disabled:opacity-50"
+                className="flex h-9 w-full items-center gap-2.5 rounded-inner px-2 text-start hover:bg-hover focus:bg-hover focus:outline-none disabled:opacity-50"
               >
                 <Avatar channel={c} size={22} />
                 <span className="min-w-0 truncate">{c.name}</span>
@@ -1304,7 +1304,7 @@ function ThreadSection({
         <button
           type="button"
           onClick={() => onChange([...replies, newReply("", replies.length ? replies[replies.length - 1].delayMinutes : 0)])}
-          className="flex h-8 items-center gap-1.5 self-start rounded-[8px] px-2 text-muted hover:bg-hover hover:text-ink"
+          className="flex h-8 items-center gap-1.5 self-start rounded-btn px-2 text-muted hover:bg-hover hover:text-ink"
         >
           <Plus size={14} aria-hidden />
           {replies.length ? t("composer.thread.addAnother") : t("composer.thread.addSecond")}
@@ -1341,7 +1341,7 @@ function ReplyEditor({
   const n = measure(reply.content);
   const label = t("composer.reply.label", { n: index + 2 });
   return (
-    <div className="rounded-[8px] border border-line focus-within:border-line-strong">
+    <div className="rounded-btn border border-line focus-within:border-line-strong">
       <div className="flex items-center gap-2 border-b border-line py-1 pe-1 ps-3.5">
         <span className="text-[12px] font-medium">{label}</span>
         <label htmlFor={delayId} className="ms-2 text-[12px] text-muted">
@@ -1354,7 +1354,7 @@ function ReplyEditor({
           max={1440}
           value={reply.delayMinutes}
           onChange={(e) => onChange({ delayMinutes: Math.max(0, Math.min(1440, Math.round(Number(e.target.value) || 0))) })}
-          className="h-6 w-14 rounded-[6px] border border-line-strong px-1.5 text-[12px] tabular-nums outline-none focus:border-ink"
+          className="h-6 w-14 rounded-inner border border-line-strong px-1.5 text-[12px] tabular-nums outline-none focus:border-ink"
           // i18n-ignore: an element id, not text
           aria-describedby={`${delayId}-after`}
         />
@@ -1555,7 +1555,7 @@ function CreatorFacts({ state, platform }: { state: CreatorState; platform: stri
     );
   if (state.error || !state.info)
     return (
-      <div className="flex items-start justify-between gap-3 rounded-[8px] bg-danger-bg px-3 py-2 text-[12px]" role="alert">
+      <div className="flex items-start justify-between gap-3 rounded-btn bg-danger-bg px-3 py-2 text-[12px]" role="alert">
         <p className="text-st-failed">
           {t("composer.creator.loadFailed", { platform })} {state.error}
         </p>
@@ -1569,7 +1569,7 @@ function CreatorFacts({ state, platform }: { state: CreatorState; platform: stri
   const off = [c.commentDisabled && t("composer.creator.comments"), c.duetDisabled && "Duet", c.stitchDisabled && "Stitch"].filter(Boolean) as string[];
   const minutes = c.maxVideoPostDurationSec ? Math.floor(c.maxVideoPostDurationSec / 60) : null;
   return (
-    <div className="rounded-[8px] bg-hover px-3 py-2 text-[12px]">
+    <div className="rounded-btn bg-hover px-3 py-2 text-[12px]">
       <p>
         {tr("composer.creator.postingAs", { name: <span className="font-medium">{c.nickname ?? c.username ?? t("composer.creator.thisAccount")}</span> })}
         {c.username && c.nickname ? <span className="text-muted"> @{c.username}</span> : null}
@@ -1661,7 +1661,7 @@ function SettingInput({
     );
   }
   const text = value === undefined || value === null ? "" : String(value);
-  const inputCls = `w-full max-w-[320px] rounded-[8px] border ${invalid ? "border-st-failed" : "border-line-strong"} bg-surface px-2 outline-none focus:border-ink`;
+  const inputCls = `w-full max-w-[320px] rounded-btn border ${invalid ? "border-st-failed" : "border-line-strong"} bg-surface px-2 outline-none focus:border-ink`;
   let control: ReactNode;
   if (field.kind === "select") {
     const options = field.optionsTool ? (tool.options ?? []) : field.options;
@@ -1749,7 +1749,7 @@ function ProblemPanel({ post }: { post: Post }) {
   const message =
     coreMessage(post.error, post.errorCoded) ?? (review ? t("composer.problem.review") : t("composer.problem.failed"));
   return (
-    <div className="rounded-[8px] border border-danger-line bg-danger-bg" role="alert">
+    <div className="rounded-btn border border-danger-line bg-danger-bg" role="alert">
       <div className="flex items-start gap-3 px-3 py-2.5">
         <span className={`mt-[5px] h-[7px] w-[7px] shrink-0 rounded-full ${review ? "bg-st-review" : "bg-st-failed"}`} aria-hidden />
         <div className="flex-1">
@@ -1762,7 +1762,7 @@ function ProblemPanel({ post }: { post: Post }) {
           type="button"
           aria-expanded={open}
           onClick={() => setOpen((o) => !o)}
-          className="flex h-6 shrink-0 items-center gap-1 rounded-[6px] px-1.5 text-[12px] font-medium text-danger-ink hover:bg-danger-hover"
+          className="flex h-6 shrink-0 items-center gap-1 rounded-inner px-1.5 text-[12px] font-medium text-danger-ink hover:bg-danger-hover"
         >
           {log ? t("composer.problem.attemptCount", { count: log.length }) : t("composer.problem.attempts")}
           <ChevronDown size={13} className={`transition-transform ${open ? "rotate-180" : ""}`} aria-hidden />
@@ -1846,7 +1846,7 @@ function MediaSection({
       <div className="flex flex-wrap gap-2">
         {media.map((m) => (
           <div key={m.id} className="group relative h-[72px] w-[72px]">
-            <MediaThumb media={m} className="h-full w-full rounded-[8px] border border-line object-cover" />
+            <MediaThumb media={m} className="h-full w-full rounded-btn border border-line object-cover" />
             {/* Bottom-end: the ALT/Cover button holds the start corner. */}
             {m.mime.startsWith("video/") && <VideoBadge className="bottom-1 end-1" />}
             {!disabled && <MediaDetailsButton media={m} onClick={() => setDetails(m)} />}
@@ -1868,7 +1868,7 @@ function MediaSection({
             onClick={() => setOpen((o) => !o)}
             aria-expanded={open}
             aria-label={t("composer.media.add")}
-            className="flex h-[72px] w-[72px] flex-col items-center justify-center gap-1 rounded-[8px] border border-dashed border-line-strong text-[11px] text-muted hover:border-ink hover:text-ink"
+            className="flex h-[72px] w-[72px] flex-col items-center justify-center gap-1 rounded-btn border border-dashed border-line-strong text-[11px] text-muted hover:border-ink hover:text-ink"
           >
             <Plus size={16} aria-hidden />
             {t("common.add")}
@@ -1876,7 +1876,7 @@ function MediaSection({
         )}
       </div>
       {open && (
-        <div className="anim-fade rounded-[8px] border border-line p-3">
+        <div className="anim-fade rounded-btn border border-line p-3">
           <div className="mb-2 flex items-center justify-between">
             <p className="text-[12px] text-muted">{t("composer.media.fromLibrary")}</p>
             <Button size="sm" variant="ghost" onClick={() => void upload()}>
@@ -1900,7 +1900,7 @@ function MediaSection({
                     aria-pressed={on}
                     aria-label={m.alt ?? t(m.mime.startsWith("video/") ? "composer.media.videoFrom" : "composer.media.photoFrom", { date: formatDate(new Date(m.createdAt), "d MMM") })}
                     onClick={() => (on ? onChange(media.filter((x) => x.id !== m.id)) : add(m))}
-                    className={`relative aspect-square overflow-hidden rounded-[8px] ${on ? "ring-2 ring-ink ring-offset-1" : "hover:opacity-80"}`}
+                    className={`relative aspect-square overflow-hidden rounded-btn ${on ? "ring-2 ring-ink ring-offset-1" : "hover:opacity-80"}`}
                   >
                     <MediaThumb media={m} className="h-full w-full object-cover" />
                     {m.mime.startsWith("video/") && <VideoBadge className="bottom-1 start-1" />}

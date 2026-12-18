@@ -181,7 +181,7 @@ export function PostList({
           ) : !result ? (
             <Spinner />
           ) : days.length === 0 ? (
-            <div className="mt-2 rounded-[8px] border border-dashed border-line-strong">
+            <div className="mt-2 rounded-btn border border-dashed border-line-strong">
               {search ? (
                 <EmptyState
                   icon={<Search size={24} />}

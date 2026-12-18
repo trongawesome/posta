@@ -100,7 +100,7 @@ export function PlatformPostsPanel({ post, onChanged }: { post: Post; onChanged:
   const suggestion = list?.posts.find((p) => p.id === list.suggestion && !declined);
 
   return (
-    <section aria-label={t("platformPosts.title", { platform: name })} className="flex flex-col gap-2 rounded-[8px] border border-line px-3 py-2.5">
+    <section aria-label={t("platformPosts.title", { platform: name })} className="flex flex-col gap-2 rounded-btn border border-line px-3 py-2.5">
       <div className="flex flex-wrap items-center gap-2">
         <h3 className="min-w-0 flex-1 text-[13px] font-medium text-ink">
           {review ? t("platformPosts.reviewTitle", { platform: name }) : t("platformPosts.handTitle", { platform: name })}
@@ -181,7 +181,7 @@ export function PlatformPostsPanel({ post, onChanged }: { post: Post; onChanged:
       {list && list.status === "ok" && (
         <>
           {suggestion && list.canLink && (
-            <div className="flex flex-col gap-2 rounded-[8px] border border-ok-line bg-ok-bg p-2.5">
+            <div className="flex flex-col gap-2 rounded-btn border border-ok-line bg-ok-bg p-2.5">
               <p className="text-[13px] font-medium text-ok-ink">{t("platformPosts.found", { platform: name })}</p>
               <RemoteRow post={suggestion} />
               {confirming === suggestion.id ? (
@@ -236,9 +236,9 @@ function RemoteRow({ post }: { post: PlatformPost }) {
   return (
     <div className="flex gap-2.5">
       {post.mediaThumb && !broken ? (
-        <img src={post.mediaThumb} alt="" onError={() => setBroken(true)} className="h-10 w-10 shrink-0 rounded-[8px] border border-line object-cover" />
+        <img src={post.mediaThumb} alt="" onError={() => setBroken(true)} className="h-10 w-10 shrink-0 rounded-btn border border-line object-cover" />
       ) : (
-        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[8px] border border-line bg-subtle text-faint" aria-hidden>
+        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-btn border border-line bg-subtle text-faint" aria-hidden>
           <ImageOff size={14} />
         </span>
       )}
@@ -274,7 +274,7 @@ function ConfirmRow({
   other?: { label: string; onClick: () => void };
 }) {
   return (
-    <div className="flex flex-col gap-2 rounded-[8px] bg-subtle p-2" role="group">
+    <div className="flex flex-col gap-2 rounded-btn bg-subtle p-2" role="group">
       <p className="text-[12px] text-ink-soft">{text}</p>
       <div className="flex flex-wrap gap-2">
         <Button size="sm" variant="primary" onClick={onConfirm} busy={busy}>
@@ -348,7 +348,7 @@ export function EditLivePost({ post, onChanged }: { post: Post; onChanged: (p: P
               }}
               rows={6}
               aria-label={t("platformPosts.editLabel")}
-              className="w-full resize-y rounded-[8px] border border-line-strong bg-surface px-3 py-2 text-[13px] text-ink outline-none focus:border-ink"
+              className="w-full resize-y rounded-btn border border-line-strong bg-surface px-3 py-2 text-[13px] text-ink outline-none focus:border-ink"
             />
             {error && <ErrorNote message={error} />}
             {confirming ? (

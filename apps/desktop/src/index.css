@@ -1,9 +1,11 @@
 @import "tailwindcss";
 
 /*
- * Design system. The look follows Pond (github.com/raphaelsalaja/pond, MIT):
- * quiet greys, one blue accent, hairlines instead of boxes, 13px type, a
- * white "sheet" floating on a light grey window. See docs/DESIGN.md.
+ * Design system. The frame follows Pond (github.com/raphaelsalaja/pond, MIT):
+ * hairlines instead of boxes, 13px type, a white "sheet" floating on the
+ * window. Colour, rounding and depth follow Dia: its 12-step greys, an
+ * indigo accent, rounder corners, soft cool-tinted shadows, and a window
+ * that takes a colour (src/lib/tint.ts). See docs/DESIGN.md.
  *
  * Fonts: Allo (Josh Puckett) and Inter, both SIL Open Font License
  * (public/fonts/OFL.txt). Inter covers what Allo lacks (Greek, Cyrillic,
@@ -34,34 +36,40 @@
    * (bg-surface, text-ink, border-line ...) rather than fixed colours, so
    * both themes follow from this file.
    *
-   * side    the window itself (rail, title bar), behind the sheet
+   * window  the window itself (rail, title bar), behind the sheet; takes
+   *         the window colour (src/lib/tint.ts sets it and window-bg)
+   * side    a quiet grey fill for notes and wells on the sheet
    * surface the sheet and everything on it
    * hover / selected are translucent, so they read on both side and surface
    */
   --color-surface: #ffffff;
-  --color-elevated: #ffffff;
-  --color-ink: #1b1b1b;
+  --color-elevated: #fafbff;
+  --color-ink: #171717;
   --color-ink-soft: #393939;
-  --color-muted: #5f5f5f;
+  --color-muted: #6f6f6f;
   --color-faint: #757575;
-  --color-line: #ebebeb;
-  --color-line-strong: #dddddd;
-  --color-side: #f7f7f7;
-  --color-hover: rgb(0 0 0 / 0.04);
-  --color-subtle: #fafafa;
-  --color-selected: rgb(0 0 0 / 0.07);
-  --color-track: #d9d9d9;
-  --color-switch-on: #0078d6;
+  --color-line: #ededed;
+  --color-line-strong: #dbdbdb;
+  --color-side: #f2f2f2;
+  --color-hover: rgb(14 15 16 / 0.05);
+  --color-subtle: #f8f8f8;
+  --color-selected: rgb(14 15 16 / 0.08);
+  --color-track: #dbdbdb;
+  --color-switch-on: #3138f9;
   --color-on-ink: #ffffff;
   --color-ink-hover: #2e2e2e;
-  --color-ink-disabled: #c4c4c4;
-  --color-scrim: rgb(0 0 0 / 0.25);
+  --color-ink-disabled: #c7c7c7;
+  --color-scrim: rgb(21 28 50 / 0.25);
 
-  --color-accent: #0078d6;
-  --color-accent-hover: #006bc0;
-  --color-accent-ink: #0067b8;
-  --color-accent-tint: rgb(0 115 255 / 0.11);
+  /* The accent and the window colour follow the window colour preset; these are the "None" values. */
+  --color-accent: #3138f9;
+  --color-accent-hover: #393ecc;
+  --color-accent-ink: #3438b3;
+  --color-accent-tint: rgb(49 56 249 / 0.1);
+  --color-accent-shadow: rgb(52 56 178 / 0.55);
   --color-on-accent: #ffffff;
+  --color-window: #f2f2f2;
+  --window-bg: var(--color-window);
 
   --color-danger: #e62431;
   --color-danger-bg: #fff1f0;
@@ -73,9 +81,9 @@
   --color-ok-ink: #14592f;
   --color-warn-bg: #fff6e8;
 
-  --color-link: #0067b8;
-  --color-mention-bg: #e8f2ff;
-  --color-selection: #cfe4ff;
+  --color-link: #3438b3;
+  --color-mention-bg: #f0f0ff;
+  --color-selection: #d9dbfd;
   --color-over-limit: #ffd6d3;
   --color-drop: #eef6ff;
 
@@ -86,17 +94,37 @@
   --color-st-failed: #e62431;
   --color-st-review: #fb812e;
 
-  --radius-card: 10px;
-  --radius-btn: 8px;
+  /*
+   * Rounding, smallest to largest. Nested shapes step down one size so
+   * inner and outer corners stay concentric.
+   *
+   * inner    chips, swatches, marks inside a row
+   * btn      buttons, inputs, rows in a list
+   * item     rail items, menu-sized blocks, tiles
+   * card     cards and panels in the page
+   * sheet    the page itself, on the window
+   * popover  menus and popovers above the page
+   * dialog   modal windows
+   */
+  --radius-inner: 8px;
+  --radius-btn: 10px;
+  --radius-item: 12px;
+  --radius-card: 14px;
   --radius-sheet: 12px;
+  --radius-popover: 18px;
+  --radius-dialog: 22px;
 
-  /* Surfaces in the page take a hairline and a contact shadow; only layers above the page cast a drop. */
-  --shadow-sheet: 0 0 0 0.5px rgb(0 0 0 / 0.1), 0 1px 2px rgb(0 0 0 / 0.04), 0 3px 6px -2px rgb(0 0 0 / 0.02);
-  --shadow-raised: 0 0 0 0.5px rgb(0 0 0 / 0.1), 0 1px 1px -1px rgb(0 0 0 / 0.1), 0 1px 2px rgb(0 0 0 / 0.05);
-  --shadow-control: 0 0 0 0.5px rgb(0 0 0 / 0.14), 0 1px 2px rgb(0 0 0 / 0.05);
-  --shadow-accent: inset 0 1px 1px rgb(255 255 255 / 0.1), 0 1px 2px rgb(0 40 90 / 0.25);
-  --shadow-menu: 0 0 0 0.5px rgb(0 0 0 / 0.12), 0 6px 18px rgb(0 0 0 / 0.06), 0 3px 9px rgb(0 0 0 / 0.05);
-  --shadow-dialog: 0 0 0 0.5px rgb(0 0 0 / 0.12), 0 0 3px rgb(0 0 0 / 0.1), 0 16px 32px rgb(0 0 0 / 0.1);
+  /*
+   * Surfaces in the page take a hairline and a contact shadow; only layers
+   * above the page cast a drop. Drops are tinted with Dia's popover ink
+   * (#151c32) rather than black, so they read as soft and cool.
+   */
+  --shadow-sheet: 0 0 0 0.5px rgb(21 28 50 / 0.08), 0 1px 2px rgb(21 28 50 / 0.05), 0 6px 16px -8px rgb(21 28 50 / 0.1);
+  --shadow-raised: 0 0 0 0.5px rgb(0 0 0 / 0.06), 0 1px 2px rgb(0 0 0 / 0.1), 0 2px 6px -2px rgb(0 0 0 / 0.08);
+  --shadow-control: 0 0 0 0.5px rgb(0 0 0 / 0.14), 0 1px 0 rgb(0 0 0 / 0.06);
+  --shadow-accent: inset 0 1px 0 rgb(255 255 255 / 0.16), 0 1px 0 var(--color-accent-shadow), 0 2px 6px -2px var(--color-accent-shadow);
+  --shadow-menu: 0 0 0 0.5px rgb(21 28 50 / 0.1), 0 2px 6px rgb(21 28 50 / 0.06), 0 14px 32px -6px rgb(21 28 50 / 0.22);
+  --shadow-dialog: 0 0 0 0.5px rgb(21 28 50 / 0.1), 0 4px 12px rgb(21 28 50 / 0.08), 0 28px 56px -12px rgb(21 28 50 / 0.3);
 
   --ease-snap: cubic-bezier(0.22, 1, 0.36, 1);
   --ease-standard: cubic-bezier(0.25, 0.46, 0.45, 0.94);
@@ -123,7 +151,7 @@
  */
 .dark {
   --color-surface: #141414;
-  --color-elevated: #1c1c1c;
+  --color-elevated: #1c1c1e;
   --color-ink: #eeeeee;
   --color-ink-soft: #c2c2c2;
   --color-muted: #979797;
@@ -131,18 +159,20 @@
   --color-line: #242424;
   --color-line-strong: #333333;
   --color-side: #0c0c0c;
+  --color-window: #0c0c0c;
   --color-hover: rgb(255 255 255 / 0.05);
   --color-subtle: #171717;
   --color-selected: rgb(255 255 255 / 0.08);
   --color-track: #4a4a4a;
-  --color-switch-on: #0078d6;
+  --color-switch-on: #3138f9;
   --color-on-ink: #0c0c0c;
   --color-ink-hover: #d4d4d4;
   --color-ink-disabled: #4f4f4f;
   --color-scrim: rgb(0 0 0 / 0.5);
 
-  --color-accent-ink: #3aa0ff;
-  --color-accent-tint: rgb(0 120 214 / 0.2);
+  --color-accent-ink: #8589ff;
+  --color-accent-tint: rgb(84 89 232 / 0.22);
+  --color-accent-shadow: rgb(0 0 0 / 0.5);
 
   --color-danger-bg: #2e0808;
   --color-danger-line: #661617;
@@ -153,9 +183,9 @@
   --color-ok-ink: #7fe0a0;
   --color-warn-bg: #211200;
 
-  --color-link: #3aa0ff;
-  --color-mention-bg: #0b2440;
-  --color-selection: #0b3a66;
+  --color-link: #8589ff;
+  --color-mention-bg: #191a40;
+  --color-selection: #22246e;
   --color-over-limit: #5c1a1c;
   --color-drop: #071c33;
 
@@ -163,10 +193,10 @@
 
   /* Dark surfaces can't darken the page enough to read as depth, so edges move inside and drops deepen. */
   --shadow-sheet: inset 0 0 0 0.5px rgb(255 255 255 / 0.08), 0 1px 2px rgb(0 0 0 / 0.4);
-  --shadow-raised: inset 0 0 0 0.5px rgb(255 255 255 / 0.08);
   --shadow-control: inset 0 0 0 0.5px rgb(255 255 255 / 0.1), 0 0.5px 1px rgb(0 0 0 / 0.3);
-  --shadow-menu: 0 0 0 1px rgb(255 255 255 / 0.08), 0 3px 8px rgb(0 0 0 / 0.4), 0 2px 5px rgb(0 0 0 / 0.3);
-  --shadow-dialog: inset 0 0 0 0.5px rgb(255 255 255 / 0.08), 0 0 3px rgb(0 0 0 / 0.3), 0 16px 32px rgb(0 0 0 / 0.4);
+  --shadow-raised: inset 0 0 0 0.5px rgb(255 255 255 / 0.08), 0 1px 2px rgb(0 0 0 / 0.3);
+  --shadow-menu: 0 0 0 1px rgb(255 255 255 / 0.08), 0 4px 10px rgb(0 0 0 / 0.4), 0 16px 36px -8px rgb(0 0 0 / 0.5);
+  --shadow-dialog: inset 0 0 0 0.5px rgb(255 255 255 / 0.08), 0 0 3px rgb(0 0 0 / 0.3), 0 28px 56px -12px rgb(0 0 0 / 0.6);
 }
 
 /* The black app mark gets an edge so it doesn't melt into the dark window. */
@@ -205,10 +235,11 @@
     height: 100%;
   }
   html {
-    background: var(--color-side);
+    background: var(--color-window);
   }
   body {
-    @apply bg-side font-sans text-[13px] leading-[20px] text-ink antialiased;
+    background: var(--window-bg);
+    @apply font-sans text-[13px] leading-[20px] text-ink antialiased;
     /* Allo's roundness axis and its alternates (single-storey a, straight l), as Pond sets them. */
     font-variation-settings: "ROND" 25;
     font-feature-settings: "liga" 1, "calt" 1, "ss01" 1, "ss03" 1;
@@ -391,7 +422,7 @@
   max-width: 320px;
   padding: 4px;
   background: var(--color-elevated);
-  border-radius: 10px;
+  border-radius: var(--radius-popover);
   box-shadow: var(--shadow-menu);
 }
 .mention-popup [role="listbox"] {
@@ -405,7 +436,7 @@
   width: 100%;
   min-height: 40px;
   padding: 4px 8px;
-  border-radius: 6px;
+  border-radius: var(--radius-inner);
   cursor: pointer;
 }
 .mention-item.is-selected {

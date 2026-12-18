@@ -80,7 +80,7 @@ function MonthDay({
   return (
     <div
       {...target.props}
-      className={`group/day flex min-h-[120px] min-w-0 flex-1 basis-0 flex-col rounded-[12px] transition-[background-color,opacity] ${inMonth ? "" : "opacity-45 hover:opacity-100"} ${target.over ? "bg-drop outline-1 outline-offset-4 outline-st-scheduled outline-dashed" : ""}`}
+      className={`group/day flex min-h-[120px] min-w-0 flex-1 basis-0 flex-col rounded-card transition-[background-color,opacity] ${inMonth ? "" : "opacity-45 hover:opacity-100"} ${target.over ? "bg-drop outline-1 outline-offset-4 outline-st-scheduled outline-dashed" : ""}`}
     >
       <div className="mb-1.5 flex h-6 items-center justify-between">
         <button

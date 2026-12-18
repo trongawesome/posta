@@ -158,7 +158,7 @@ export function Media() {
       }}
     >
       <PageHeader title={t("media.title")} description={t("media.description")}>
-        <div className="relative flex h-8 w-[200px] items-center rounded-[8px] border border-line-strong bg-surface focus-within:border-ink">
+        <div className="relative flex h-8 w-[200px] items-center rounded-btn border border-line-strong bg-surface focus-within:border-ink">
           <Search size={14} className="pointer-events-none absolute start-2.5 text-faint" aria-hidden />
           <input
             type="search"
@@ -216,7 +216,7 @@ export function Media() {
         {!items ? (
           <Spinner />
         ) : groups.length === 0 && search ? (
-          <div className="rounded-[8px] border border-dashed border-line-strong">
+          <div className="rounded-btn border border-dashed border-line-strong">
             <EmptyState
               icon={<Search size={28} />}
               title={t("media.noMatches", { search })}
@@ -225,7 +225,7 @@ export function Media() {
             />
           </div>
         ) : groups.length === 0 ? (
-          <div className="rounded-[8px] border border-dashed border-line-strong">
+          <div className="rounded-btn border border-dashed border-line-strong">
             <EmptyState
               icon={<ImagePlus size={28} />}
               title={items.length ? (kind === "image" ? t("media.noImages") : t("media.noVideos")) : t("media.empty")}
@@ -242,7 +242,7 @@ export function Media() {
                     const name = m.name || fileName(m.path, m.mime);
                     return (
                       <li key={m.id} className="group">
-                        <div className="relative aspect-[4/3] overflow-hidden rounded-[8px] border border-line bg-hover">
+                        <div className="relative aspect-[4/3] overflow-hidden rounded-btn border border-line bg-hover">
                           <MediaThumb media={m} alt={m.alt ?? ""} className="h-full w-full object-cover" />
                           {m.mime.startsWith("video/") && (
                             <span className="absolute bottom-2 start-2 flex items-center gap-1 rounded-[4px] bg-black/60 px-1.5 py-0.5 text-[11px] text-white">
@@ -276,7 +276,7 @@ export function Media() {
       </div>
 
       {dragging && (
-        <div className="anim-fade pointer-events-none absolute inset-3 flex items-center justify-center rounded-[12px] border-2 border-dashed border-ink bg-surface/85">
+        <div className="anim-fade pointer-events-none absolute inset-3 flex items-center justify-center rounded-card border-2 border-dashed border-ink bg-surface/85">
           <p className="font-medium">{t("media.dropToAdd")}</p>
         </div>
       )}

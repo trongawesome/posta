@@ -49,7 +49,7 @@ export function repliesByRoot(posts: Post[]): Map<string, Post[]> {
 export function ThreadStatusList({ chain }: { chain: Post[] }) {
   if (chain.length < 2) return null;
   return (
-    <section aria-labelledby="thread-status-h" className="rounded-[8px] border border-line">
+    <section aria-labelledby="thread-status-h" className="rounded-btn border border-line">
       <h3 id="thread-status-h" className="border-b border-line px-3 py-2 text-[12px] font-medium text-muted">
         {t("thread.statusTitle")}
       </h3>

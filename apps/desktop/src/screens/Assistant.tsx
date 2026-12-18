@@ -155,7 +155,7 @@ export function Assistant({ onCompose }: { onCompose: (r: ComposerRequest) => vo
         <div className="scroll-quiet flex min-h-0 flex-1 flex-col gap-px overflow-y-auto px-2 pb-2">
           {list && threads.length === 0 && <p className="px-2 py-1 text-[12px] text-muted">{t("assistant.noConversations")}</p>}
           {threads.map((th) => (
-            <div key={th.id} className={`group flex h-12 shrink-0 items-center gap-1 rounded-[8px] ps-2.5 pe-1 transition-colors ${th.id === currentId ? "bg-selected" : "hover:bg-hover"}`}>
+            <div key={th.id} className={`group flex h-12 shrink-0 items-center gap-1 rounded-btn ps-2.5 pe-1 transition-colors ${th.id === currentId ? "bg-selected" : "hover:bg-hover"}`}>
               <button type="button" onClick={() => void pick(th.id)} className="flex min-w-0 flex-1 flex-col items-start text-start" aria-current={th.id === currentId ? "true" : undefined}>
                 <span className="w-full truncate">{th.title || t("assistant.untitled")}</span>
                 <span className="text-[12px] leading-[16px] text-faint">{formatDate(new Date(th.updatedAt), "d MMM, HH:mm")}</span>
@@ -327,7 +327,7 @@ function Conversation({
       <div ref={scroller} className="scroll-quiet min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto flex w-full max-w-[720px] flex-col gap-4 p-page">
           {info && !info.ready && (
-            <div className="flex flex-col items-start gap-3 rounded-[12px] bg-subtle p-5 shadow-raised">
+            <div className="flex flex-col items-start gap-3 rounded-card bg-subtle p-5 shadow-raised">
               <p className="font-medium">{t("assistant.setupTitle")}</p>
               <p className="text-muted">{t("assistant.setupBody")}</p>
               {info.problem && <p className="text-[12px] text-faint">{info.problem}</p>}
@@ -352,7 +352,7 @@ function Conversation({
                     key={k}
                     type="button"
                     onClick={() => void send(t(k))}
-                    className="rounded-[10px] bg-elevated px-3 py-2.5 text-start text-[13px] text-ink-soft shadow-control transition-colors hover:bg-subtle"
+                    className="rounded-item bg-elevated px-3 py-2.5 text-start text-[13px] text-ink-soft shadow-control transition-colors hover:bg-subtle"
                   >
                     {t(k)}
                   </button>
@@ -384,7 +384,7 @@ function Conversation({
           )}
 
           {error && (
-            <div role="alert" className="flex items-start gap-2 rounded-[10px] border border-danger-line bg-danger-bg px-3 py-2.5 text-danger-ink">
+            <div role="alert" className="flex items-start gap-2 rounded-item border border-danger-line bg-danger-bg px-3 py-2.5 text-danger-ink">
               <CircleAlert size={15} className="mt-[2px] shrink-0" />
               <p className="min-w-0 flex-1 break-words">{error}</p>
             </div>
@@ -396,8 +396,8 @@ function Conversation({
         {attached.length > 0 && (
           <ul aria-label={t("assistant.attached")} className="mx-auto mb-2 flex w-full max-w-[720px] flex-wrap gap-2">
             {attached.map((m) => (
-              <li key={m.id} className="flex items-center gap-2 rounded-[10px] bg-elevated py-1 ps-1 pe-1.5 shadow-control">
-                <MediaThumb media={m} className="h-8 w-8 rounded-[6px] object-cover" />
+              <li key={m.id} className="flex items-center gap-2 rounded-item bg-elevated py-1 ps-1 pe-1.5 shadow-control">
+                <MediaThumb media={m} className="h-8 w-8 rounded-inner object-cover" />
                 <span className="max-w-[180px] truncate text-[12px]">{m.name || fileName(m.path)}</span>
                 <IconButton label={t("assistant.removeAttachment", { name: m.name || fileName(m.path) })} className="h-6 w-6" onClick={() => setAttached((xs) => xs.filter((x) => x.id !== m.id))}>
                   <X size={13} />
@@ -518,12 +518,12 @@ function ToolLine({ item }: { item: Extract<AgentItem, { kind: "tool" }> }) {
   const [open, setOpen] = useState(false);
   return (
     <div className="-my-1 text-[12px] text-muted">
-      <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} className="inline-flex items-center gap-1.5 rounded-[6px] py-0.5 pe-1 hover:text-ink">
+      <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} className="inline-flex items-center gap-1.5 rounded-inner py-0.5 pe-1 hover:text-ink">
         {item.ok ? <Check size={13} className="text-st-published" /> : <X size={13} className="text-st-failed" />}
         {item.ok ? t("assistant.looked", { tool: item.title }) : t("assistant.lookFailed", { tool: item.title })}
         <ChevronRight size={12} className={`transition-transform ${open ? "rotate-90" : ""}`} />
       </button>
-      {open && <pre className="scroll-quiet mt-1 max-h-56 overflow-auto rounded-[8px] bg-subtle p-2.5 font-mono text-[11px] leading-[16px] whitespace-pre-wrap break-words text-ink-soft">{pretty(item.result)}</pre>}
+      {open && <pre className="scroll-quiet mt-1 max-h-56 overflow-auto rounded-btn bg-subtle p-2.5 font-mono text-[11px] leading-[16px] whitespace-pre-wrap break-words text-ink-soft">{pretty(item.result)}</pre>}
     </div>
   );
 }
@@ -553,7 +553,7 @@ function ProposalCard({
   const madeMedia = useMediaById(mediaId);
 
   return (
-    <div className="overflow-hidden rounded-[12px] bg-elevated shadow-raised">
+    <div className="overflow-hidden rounded-card bg-elevated shadow-raised">
       <div className="flex items-start gap-3 p-4">
         <span className="mt-[1px] flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-accent-tint text-accent-ink">
           <Sparkles size={13} />
@@ -567,7 +567,7 @@ function ProposalCard({
             {t("assistant.details")}
             <ChevronRight size={12} className={`transition-transform ${details ? "rotate-90" : ""}`} />
           </button>
-          {details && <pre className="scroll-quiet mt-1 max-h-56 overflow-auto rounded-[8px] bg-subtle p-2.5 font-mono text-[11px] leading-[16px] whitespace-pre-wrap break-words text-ink-soft">{JSON.stringify(args, null, 2)}</pre>}
+          {details && <pre className="scroll-quiet mt-1 max-h-56 overflow-auto rounded-btn bg-subtle p-2.5 font-mono text-[11px] leading-[16px] whitespace-pre-wrap break-words text-ink-soft">{JSON.stringify(args, null, 2)}</pre>}
         </div>
       </div>
       <div className="flex min-h-12 items-center gap-2 border-t border-line bg-subtle px-4 py-2">
@@ -596,7 +596,7 @@ function ProposalCard({
         )}
         {item.status === "applied" && (
           <>
-            {madeMedia && <MediaThumb media={madeMedia} className="h-10 w-10 rounded-[6px] object-cover" />}
+            {madeMedia && <MediaThumb media={madeMedia} className="h-10 w-10 rounded-inner object-cover" />}
             <Check size={14} className="text-st-published" />
             <span className="text-[12px] text-ink-soft">{t("assistant.done")}</span>
             {postId && (
@@ -738,7 +738,7 @@ function markdown(text: string): ReactNode {
           );
         if (lines.every((l) => /^\s*>/.test(l)))
           return (
-            <blockquote key={i} className="whitespace-pre-wrap rounded-[10px] bg-subtle px-3.5 py-2.5 text-ink-soft shadow-raised">
+            <blockquote key={i} className="whitespace-pre-wrap rounded-item bg-subtle px-3.5 py-2.5 text-ink-soft shadow-raised">
               {inline(lines.map((l) => l.replace(/^\s*>\s?/, "")).join("\n"))}
             </blockquote>
           );

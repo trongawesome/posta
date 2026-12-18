@@ -91,7 +91,7 @@ function AddChannelMenu({ providers }: { providers: ProviderInfo[] }) {
         {t("channels.addChannel")}
       </Button>
       {open && (
-        <div role="dialog" aria-label={t("channels.addHeading")} className="anim-pop absolute end-0 z-30 mt-1.5 w-[320px] rounded-[12px] bg-elevated p-1.5 shadow-menu">
+        <div role="dialog" aria-label={t("channels.addHeading")} className="anim-pop absolute end-0 z-30 mt-1.5 w-[320px] rounded-popover bg-elevated p-1.5 shadow-menu">
           <input
             autoFocus
             value={query}
@@ -102,7 +102,7 @@ function AddChannelMenu({ providers }: { providers: ProviderInfo[] }) {
             placeholder={t("channels.searchPlatforms")}
             aria-label={t("channels.searchPlatforms")}
             aria-controls={listId}
-            className="mb-1 h-8 w-full rounded-[8px] border border-line-strong bg-surface px-2.5 outline-none focus:border-accent focus:shadow-[0_0_0_3px_var(--color-accent-tint)]"
+            className="mb-1 h-8 w-full rounded-btn border border-line-strong bg-surface px-2.5 outline-none focus:border-accent focus:shadow-[0_0_0_3px_var(--color-accent-tint)]"
           />
           <div id={listId} className="scroll-quiet max-h-[min(420px,60vh)] overflow-y-auto">
             {sections.length === 0 && <p className="px-2.5 py-2 text-muted">{t("channels.noPlatformMatch")}</p>}
@@ -114,7 +114,7 @@ function AddChannelMenu({ providers }: { providers: ProviderInfo[] }) {
                     key={p.id}
                     href={routeHref({ name: "channel-setup", provider: p.id })}
                     onClick={close}
-                    className="flex h-9 items-center gap-2.5 rounded-[8px] px-2.5 hover:bg-hover focus:bg-hover focus:outline-none"
+                    className="flex h-9 items-center gap-2.5 rounded-btn px-2.5 hover:bg-hover focus:bg-hover focus:outline-none"
                   >
                     <PlatformMark provider={p.id} size={18} />
                     <span className="flex-1">{p.name}</span>
@@ -194,7 +194,7 @@ function ChannelRow({ channel }: { channel: Channel }) {
       : { label: t("channels.row.connected"), dot: "bg-st-published", text: "text-muted" };
 
   return (
-    <li className="flex flex-wrap items-center gap-x-3 rounded-[8px] px-3 hover:bg-subtle">
+    <li className="flex flex-wrap items-center gap-x-3 rounded-btn px-3 hover:bg-subtle">
       <div className="flex min-h-12 min-w-0 flex-1 items-center gap-3 py-2">
         <span className={channel.disabled ? "opacity-50 grayscale" : ""}>
           <Avatar channel={channel} size={30} />
@@ -232,7 +232,7 @@ function ChannelRow({ channel }: { channel: Channel }) {
       </div>
       {error && <p className="basis-full pb-2 ps-[42px] text-st-failed">{error}</p>}
       {confirm && (
-        <div className="mb-2 flex basis-full flex-wrap items-center gap-3 rounded-[8px] bg-danger-bg px-3 py-2 ms-[42px]" role="alertdialog" aria-label={t("common.remove")}>
+        <div className="mb-2 flex basis-full flex-wrap items-center gap-3 rounded-btn bg-danger-bg px-3 py-2 ms-[42px]" role="alertdialog" aria-label={t("common.remove")}>
           <p className="min-w-0 flex-1 text-[12px] text-ink">{removeNote}</p>
           <div className="flex items-center gap-1">
             <Button size="sm" variant="ghost" onClick={() => setConfirm(false)}>
@@ -276,9 +276,9 @@ export function PlatformList({ providers }: { providers: ProviderInfo[] }) {
         <li key={p.id}>
           <a
             href={routeHref({ name: "channel-setup", provider: p.id })}
-            className="flex h-full items-center gap-3 rounded-[8px] border border-line px-3.5 py-3 transition-colors hover:border-line-strong hover:bg-subtle"
+            className="flex h-full items-center gap-3 rounded-btn border border-line px-3.5 py-3 transition-colors hover:border-line-strong hover:bg-subtle"
           >
-            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[8px] border border-line bg-surface">
+            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-btn border border-line bg-surface">
               <PlatformMark provider={p.id} size={20} />
             </span>
             <span className="min-w-0 flex-1">
@@ -406,7 +406,7 @@ function MethodChoice({ name, methods, chosen, onChoose }: { name: string; metho
               role="radio"
               aria-checked={m.id === current.id}
               onClick={() => onChoose(m.id)}
-              className={`flex items-start gap-3 rounded-[10px] border px-4 py-3.5 text-start transition-colors ${m.id === current.id ? "border-accent bg-accent-tint/40" : "border-line hover:bg-subtle"}`}
+              className={`flex items-start gap-3 rounded-item border px-4 py-3.5 text-start transition-colors ${m.id === current.id ? "border-accent bg-accent-tint/40" : "border-line hover:bg-subtle"}`}
             >
               <span className={`mt-[3px] flex h-4 w-4 shrink-0 items-center justify-center rounded-full border ${m.id === current.id ? "border-accent" : "border-line-strong"}`} aria-hidden>
                 {m.id === current.id && <span className="h-2 w-2 rounded-full bg-accent" />}
@@ -424,7 +424,7 @@ function MethodChoice({ name, methods, chosen, onChoose }: { name: string; metho
   return (
     <div>
       <h2 className="mb-2 font-medium">{t("channels.setup.howToConnect", { platform: name })}</h2>
-      <div className="rounded-[8px] border border-line px-4 py-3.5">
+      <div className="rounded-btn border border-line px-4 py-3.5">
         <p className="font-medium">{current.connectionMethod?.label ?? current.name}</p>
         {current.connectionMethod?.description && <p className="mt-0.5 text-muted">{current.connectionMethod.description}</p>}
       </div>
@@ -496,7 +496,7 @@ function FieldsSetup({ info, reconnecting }: { info: ProviderInfo; reconnecting?
       </section>
 
       <section aria-labelledby={fieldsH} className={SPLIT_SIDE}>
-        <div className="rounded-[8px] border border-line">
+        <div className="rounded-btn border border-line">
           {connected ? (
             <Connected info={info} channels={[connected]} reconnected={!!reconnecting} />
           ) : (
@@ -675,7 +675,7 @@ function ServerSignInSetup({ info, reconnecting }: { info: ProviderInfo; reconne
         </section>
 
         <section aria-labelledby={signinH} className={SPLIT_SIDE}>
-          <div className="rounded-[8px] border border-line">
+          <div className="rounded-btn border border-line">
             {stage.name === "done" ? (
               <Connected info={info} channels={stage.channels} reconnected={!!reconnecting} />
             ) : stage.name === "waiting" ? (
@@ -730,13 +730,13 @@ function ServerSignInSetup({ info, reconnecting }: { info: ProviderInfo; reconne
         </section>
       </div>
 
-      <section ref={advancedRef} className="rounded-[8px] border border-line">
+      <section ref={advancedRef} className="rounded-btn border border-line">
         <button
           type="button"
           aria-expanded={advanced}
           aria-controls="server-token"
           onClick={() => setAdvanced((o) => !o)}
-          className="flex w-full items-start gap-3 rounded-[8px] px-4 py-3.5 text-start hover:bg-subtle"
+          className="flex w-full items-start gap-3 rounded-btn px-4 py-3.5 text-start hover:bg-subtle"
         >
           <KeyRound size={15} className="mt-0.5 shrink-0 text-muted" aria-hidden />
           <span className="flex-1">
@@ -1084,7 +1084,7 @@ function OwnKeys({
       </section>
 
       <section aria-labelledby="signin-h" className={SPLIT_SIDE}>
-        <div className="rounded-[8px] border border-line">
+        <div className="rounded-btn border border-line">
           {stage.name === "done" ? (
             <Connected info={info} channels={stage.channels} reconnected={!!reconnecting} declined={declined} />
           ) : stage.name === "confirm" ? (
@@ -1235,7 +1235,7 @@ function ScopeChoice({
   const stepsId = useId();
   const steps = option.steps ?? [];
   return (
-    <div ref={boxRef} className={`rounded-[8px] border ${checked ? "border-line-strong" : "border-line"}`}>
+    <div ref={boxRef} className={`rounded-btn border ${checked ? "border-line-strong" : "border-line"}`}>
       <label className="flex items-start gap-2.5 px-3 py-2.5">
         <input type="checkbox" className="mt-0.5 accent-ink" checked={checked} onChange={(e) => onToggle(e.target.checked)} aria-describedby={checked && !granted ? stepsId : undefined} />
         <span className="flex-1">
@@ -1245,7 +1245,7 @@ function ScopeChoice({
         </span>
       </label>
       {checked && !granted && (
-        <div id={stepsId} className="mx-2 mb-2 flex flex-col gap-2.5 rounded-[8px] bg-warn-bg px-3 py-2.5">
+        <div id={stepsId} className="mx-2 mb-2 flex flex-col gap-2.5 rounded-btn bg-warn-bg px-3 py-2.5">
           <div>
             <p className="font-medium text-ink">{t("channels.scope.firstTitle", { app: appOf([option]) })}</p>
             <p className="mt-0.5 text-[12px] text-ink-soft">{t("channels.scope.firstBody", { site })}</p>
@@ -1301,7 +1301,7 @@ function PermissionChip({ name }: { name: string }) {
           /* clipboard not available */
         }
       }}
-      className="inline-flex h-6 items-center gap-1 rounded-[6px] border border-line-strong bg-surface px-1.5 font-mono text-[11.5px] text-ink hover:bg-hover"
+      className="inline-flex h-6 items-center gap-1 rounded-inner border border-line-strong bg-surface px-1.5 font-mono text-[11.5px] text-ink hover:bg-hover"
     >
       {name}
       {copied ? <Check size={11} aria-hidden /> : <Copy size={11} className="text-muted" aria-hidden />}
@@ -1343,7 +1343,7 @@ function ScopeTrouble({
         ? t("channels.scope.without.comments")
         : t("channels.scope.withoutChoice", { label: one.label });
   return (
-    <div role="alert" className="flex flex-col gap-2.5 rounded-[8px] border border-line-strong bg-warn-bg px-3 py-2.5">
+    <div role="alert" className="flex flex-col gap-2.5 rounded-btn border border-line-strong bg-warn-bg px-3 py-2.5">
       <p className="text-ink">{message ?? (after ? t("channels.scope.troubleAfter", vars) : t("channels.scope.troubleQuestion", vars))}</p>
       <div className="flex flex-wrap gap-2">
         <Button size="sm" variant="primary" onClick={() => onWithout(keys)}>
@@ -1360,7 +1360,7 @@ function ScopeTrouble({
 /** The sign-in page is turned off in Settings, so this platform can't sign in. */
 function SignInPageOff({ info }: { info: ProviderInfo }) {
   return (
-    <p className="rounded-[8px] bg-warn-bg px-3 py-2 text-[12px] text-ink" role="alert">
+    <p className="rounded-btn bg-warn-bg px-3 py-2 text-[12px] text-ink" role="alert">
       {tr("channels.setup.signInPageOff", {
         site: signInSite(info),
         settings: (
@@ -1384,7 +1384,7 @@ function PlatformGlyphOnDark({ provider }: { provider: string }) {
 /** One line on the one-click way that is coming, before the own-app setup that works today. */
 function ComingLater({ info }: { info: ProviderInfo }) {
   return (
-    <p className="flex items-center gap-2.5 rounded-[10px] bg-side px-3.5 py-2.5 text-ink-soft">
+    <p className="flex items-center gap-2.5 rounded-item bg-side px-3.5 py-2.5 text-ink-soft">
       <Sparkles size={15} className="shrink-0 text-muted" aria-hidden />
       <span className="min-w-0 flex-1">{t("channels.setup.comingLater", { reviewer: keysGoTo(info) })}</span>
       <span className="shrink-0 rounded-full border border-line-strong px-2 py-px text-[11px] font-medium text-muted">{t("channels.setup.comingSoon")}</span>
@@ -1399,7 +1399,7 @@ function PortalLink({ meta }: { meta: ReturnType<typeof platformMeta> }) {
       href={meta.portal.url}
       target="_blank"
       rel="noreferrer"
-      className="mt-3 inline-flex h-8 items-center gap-1.5 rounded-[8px] border border-line-strong px-3 font-medium hover:bg-hover"
+      className="mt-3 inline-flex h-8 items-center gap-1.5 rounded-btn border border-line-strong px-3 font-medium hover:bg-hover"
     >
       {t("channels.setup.openPortal", { portal: meta.portal.label })}
       <ExternalLink size={13} aria-hidden />
@@ -1495,7 +1495,7 @@ function Waiting({
               placeholder={`${session.redirectUri}?code=…`}
               spellCheck={false}
               aria-invalid={!!error || undefined}
-              className={`h-9 rounded-[8px] border bg-surface px-3 font-mono text-[12px] outline-none focus:border-ink ${error ? "border-st-failed" : "border-line-strong"}`}
+              className={`h-9 rounded-btn border bg-surface px-3 font-mono text-[12px] outline-none focus:border-ink ${error ? "border-st-failed" : "border-line-strong"}`}
             />
             {error && <ErrorNote message={error} />}
             <div>
@@ -1553,7 +1553,7 @@ function ChooseAccounts({
         <legend className="font-medium">{meta.picker ?? t("channels.choose.title")}</legend>
         <p className="mt-0.5 text-muted">{t("channels.choose.body")}</p>
         {accounts.length === 0 ? (
-          <p className="mt-3 rounded-[8px] border border-line px-3 py-3 text-muted">
+          <p className="mt-3 rounded-btn border border-line px-3 py-3 text-muted">
             {t("channels.choose.nothingListed", { platform: info.name })}
           </p>
         ) : (
@@ -1561,7 +1561,7 @@ function ChooseAccounts({
             {accounts.map((a) => {
               const on = chosen.includes(a.id);
               return (
-                <label key={a.id} className={`flex items-center gap-3 rounded-[8px] border px-3 py-2.5 ${on ? "border-ink" : "border-line hover:border-line-strong"}`}>
+                <label key={a.id} className={`flex items-center gap-3 rounded-btn border px-3 py-2.5 ${on ? "border-ink" : "border-line hover:border-line-strong"}`}>
                   <input
                     type="checkbox"
                     value={a.id}
@@ -1606,7 +1606,7 @@ function ConfirmAccount({ info, channel, error, onAnswer }: { info: ProviderInfo
       <h2 id="signin-h" className="font-medium">
         {t("channels.confirmAccount.title")}
       </h2>
-      <div className="flex items-center gap-3 rounded-[8px] border border-line px-3 py-2.5">
+      <div className="flex items-center gap-3 rounded-btn border border-line px-3 py-2.5">
         <Avatar channel={channel} size={36} />
         <span className="min-w-0 flex-1">
           <span className="block truncate font-medium">{channel.name}</span>
@@ -1647,7 +1647,7 @@ function Connected({ info, channels, reconnected, declined = [] }: { info: Provi
         </p>
       </div>
       {declined.map((d) => (
-        <p key={d.key} className="rounded-[8px] border border-line-strong bg-warn-bg px-3 py-2 text-start text-[12px] text-ink">
+        <p key={d.key} className="rounded-btn border border-line-strong bg-warn-bg px-3 py-2 text-start text-[12px] text-ink">
           {coreMessage(d.message, d.messageCoded)}
         </p>
       ))}

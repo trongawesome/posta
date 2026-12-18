@@ -54,13 +54,13 @@ export function GuideLimits({ guide, title = t("guide.limitsTitle"), skip }: { g
   if (!lines.length) return null;
   const more = lines.some((l) => firstSentence(splitLimit(l).text)[1]);
   return (
-    <aside aria-labelledby="limits-h" className="rounded-[10px] border border-line px-4 py-3.5">
+    <aside aria-labelledby="limits-h" className="rounded-item border border-line px-4 py-3.5">
       <div className="flex items-center gap-3">
         <h3 id="limits-h" className="flex-1 font-medium">
           {title}
         </h3>
         {more && (
-          <button type="button" aria-expanded={open} onClick={() => setOpen((o) => !o)} className="flex items-center gap-1 rounded-[6px] px-1.5 text-[12px] text-muted hover:text-ink">
+          <button type="button" aria-expanded={open} onClick={() => setOpen((o) => !o)} className="flex items-center gap-1 rounded-inner px-1.5 text-[12px] text-muted hover:text-ink">
             {open ? t("guide.hideDetails") : t("guide.showDetails")}
             <ChevronDown size={13} className={`transition-transform ${open ? "rotate-180" : ""}`} aria-hidden />
           </button>
@@ -200,7 +200,7 @@ function GuideParts({
   }, [activePart]);
 
   return (
-    <ol className="mt-6 flex flex-col rounded-[10px] border border-line">
+    <ol className="mt-6 flex flex-col rounded-item border border-line">
       {parts.map((p, i) => {
         const isOpen = open === i;
         const isDone = done.includes(i);
@@ -327,7 +327,7 @@ export function GuideTroubleshooting({ guide, values }: { guide: Guide; values: 
   const [open, setOpen] = useState(false);
   if (!guide.troubleshooting.length) return null;
   return (
-    <div className="mt-6 rounded-[8px] border border-line">
+    <div className="mt-6 rounded-btn border border-line">
       <button type="button" aria-expanded={open} onClick={() => setOpen((o) => !o)} className="flex h-10 w-full items-center gap-2 px-3.5 text-start font-medium hover:bg-subtle">
         {t("guide.troubleshooting")}
         <span className="flex-1" />
@@ -383,7 +383,7 @@ export function CopyBox({ value, note, label, missing }: { value: string | null;
   if (!value) return <div className="mt-2 text-[12px] text-muted">{missing ?? t("guide.addressMissing")}</div>;
   return (
     <>
-      <div className="mt-2 flex items-center gap-2 rounded-[8px] border border-line bg-side py-1 pe-1 ps-3">
+      <div className="mt-2 flex items-center gap-2 rounded-btn border border-line bg-side py-1 pe-1 ps-3">
         <code className="min-w-0 flex-1 overflow-x-auto font-mono text-[12px] whitespace-nowrap">{value}</code>
         <IconButton
           label={copied ? t("common.copied") : label}

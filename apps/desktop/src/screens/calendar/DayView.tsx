@@ -130,11 +130,11 @@ export function GroupRow({ group, time, selected, onSelect }: { group: CoverGrou
       tabIndex={selected ? 0 : -1}
       onClick={onSelect}
       onFocus={onSelect}
-      className={`flex w-full items-start gap-3 rounded-[10px] p-2 text-start transition-colors ${selected ? "bg-selected" : "hover:bg-hover"}`}
+      className={`flex w-full items-start gap-3 rounded-item p-2 text-start transition-colors ${selected ? "bg-selected" : "hover:bg-hover"}`}
     >
       <span className="w-11 shrink-0 pt-0.5 tabular-nums">{time}</span>
       <span className="h-[71px] w-10 shrink-0">
-        <Cover group={group} ratio="fill" badges={false} className="rounded-[6px]" />
+        <Cover group={group} ratio="fill" badges={false} className="rounded-inner" />
       </span>
       <span className="flex min-w-0 flex-1 flex-col gap-1.5 pt-0.5">
         <span dir="auto" className="line-clamp-2">
@@ -159,10 +159,10 @@ function SlotRow({ slot, onCompose }: { slot: FreeSlot; onCompose: (r: ComposerR
       type="button"
       onClick={() => onCompose({ at: slot.at, channelIds: slot.channels.map((c) => c.id) })}
       aria-label={t("calendar.newPostOn", { when: formatDate(slot.at, "EEEE d MMMM 'at' HH:mm") })}
-      className="group/slot flex w-full items-center gap-3 rounded-[10px] p-2 text-start text-muted transition-colors hover:bg-hover hover:text-ink"
+      className="group/slot flex w-full items-center gap-3 rounded-item p-2 text-start text-muted transition-colors hover:bg-hover hover:text-ink"
     >
       <span className="w-11 shrink-0 tabular-nums">{formatDate(slot.at, "HH:mm")}</span>
-      <span className="grid h-[71px] w-10 shrink-0 place-items-center rounded-[6px] border border-dashed border-line-strong group-hover/slot:border-ink">
+      <span className="grid h-[71px] w-10 shrink-0 place-items-center rounded-inner border border-dashed border-line-strong group-hover/slot:border-ink">
         <Plus size={14} aria-hidden />
       </span>
       <span className="flex min-w-0 flex-col gap-1">

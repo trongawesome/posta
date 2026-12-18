@@ -122,7 +122,7 @@ export function ChannelPlugsDialog({ channel, onClose }: { channel: Channel; onC
         <p className="text-muted">
           {t("channelPlugs.description", { name: channel.name, platform, checks: caps?.maxChecks ?? 3, hours: caps?.checkEveryHours ?? 6 })}
         </p>
-        {caps?.readCost && <p className="rounded-[8px] border border-line bg-warn-bg px-3 py-2 text-[12px] text-ink-soft">{t("channelPlugs.readCost", { cost: caps.readCost })}</p>}
+        {caps?.readCost && <p className="rounded-btn border border-line bg-warn-bg px-3 py-2 text-[12px] text-ink-soft">{t("channelPlugs.readCost", { cost: caps.readCost })}</p>}
         {caps?.likesPermission && (
           <p className="text-[12px] text-muted">
             {t("channelPlugs.likesPermission", { permission: caps.likesPermission.label })}
@@ -145,7 +145,7 @@ export function ChannelPlugsDialog({ channel, onClose }: { channel: Channel; onC
             <h3 id="plug-recent" className="text-[12px] font-medium text-muted">
               {t("channelPlugs.recentPosts")}
             </h3>
-            <ul className="flex flex-col divide-y divide-line rounded-[8px] border border-line">
+            <ul className="flex flex-col divide-y divide-line rounded-btn border border-line">
               {activity.slice(0, 8).map((a) => (
                 <li key={a.id} className="flex items-center gap-3 px-3 py-2 text-[12px]">
                   <span className="flex-1 truncate">{a.plug === "repost" ? t("channelPlugs.activity.repost") : t("channelPlugs.activity.reply")}</span>
@@ -179,7 +179,7 @@ function RuleRow({ kind, draft, onChange }: { kind: PlugKind; draft: Draft; onCh
   if (!draft) return null;
   const label = kind === "repost" ? t("channelPlugs.rule.repost") : t("channelPlugs.rule.reply");
   return (
-    <div className="flex flex-col gap-2.5 rounded-[8px] border border-line px-3.5 py-3">
+    <div className="flex flex-col gap-2.5 rounded-btn border border-line px-3.5 py-3">
       <label className="flex cursor-pointer items-center gap-2.5">
         <input type="checkbox" checked={draft.on} onChange={(e) => onChange({ on: e.target.checked })} className="accent-[var(--color-ink)]" />
         <span className="font-medium">{label}</span>
@@ -197,7 +197,7 @@ function RuleRow({ kind, draft, onChange }: { kind: PlugKind; draft: Draft; onCh
               inputMode="numeric"
               value={draft.likes}
               onChange={(e) => onChange({ likes: e.target.value })}
-              className="h-8 w-20 rounded-[8px] border border-line-strong bg-surface px-2 tabular-nums outline-none focus:border-ink"
+              className="h-8 w-20 rounded-btn border border-line-strong bg-surface px-2 tabular-nums outline-none focus:border-ink"
             />
             <span className="text-muted">{t("channelPlugs.rule.likesOrMore", { count: Number(draft.likes) || 0 })}</span>
           </div>
@@ -212,7 +212,7 @@ function RuleRow({ kind, draft, onChange }: { kind: PlugKind; draft: Draft; onCh
                 value={draft.text}
                 onChange={(e) => onChange({ text: e.target.value })}
                 placeholder={t("channelPlugs.rule.replyPlaceholder")}
-                className="resize-none rounded-[8px] border border-line-strong bg-surface px-2.5 py-2 outline-none focus:border-ink"
+                className="resize-none rounded-btn border border-line-strong bg-surface px-2.5 py-2 outline-none focus:border-ink"
               />
             </div>
           )}

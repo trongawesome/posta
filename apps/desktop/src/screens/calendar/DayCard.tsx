@@ -48,7 +48,7 @@ export function DayCard({
           />
         ))}
         {more > 0 && (
-          <button type="button" onClick={() => onOpenDay(day)} className="-mx-1.5 h-[26px] self-start rounded-[6px] px-1.5 text-[12px] text-muted hover:bg-hover hover:text-ink">
+          <button type="button" onClick={() => onOpenDay(day)} className="-mx-1.5 h-[26px] self-start rounded-inner px-1.5 text-[12px] text-muted hover:bg-hover hover:text-ink">
             {t("cover.moreInDay", { count: more })}
           </button>
         )}
@@ -72,7 +72,7 @@ export function OpenSlot({ day, slot, onCompose }: { day: Date; slot?: FreeSlot;
         type="button"
         onClick={() => onCompose(slot ? { at, channelIds: slot.channels.map((c) => c.id) } : { at })}
         aria-label={t("calendar.newPostOn", { when: formatDate(at, "EEEE d MMMM 'at' HH:mm") })}
-        className="absolute inset-0 flex w-full flex-col items-center justify-center gap-1.5 rounded-[10px] border border-dashed border-line-strong text-[12px] text-faint transition-colors hover:border-ink hover:text-ink"
+        className="absolute inset-0 flex w-full flex-col items-center justify-center gap-1.5 rounded-item border border-dashed border-line-strong text-[12px] text-faint transition-colors hover:border-ink hover:text-ink"
       >
         <span className="mb-1 grid h-7 w-7 place-items-center rounded-full shadow-control">
           <Plus size={14} aria-hidden />
