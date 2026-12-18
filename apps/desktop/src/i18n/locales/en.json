@@ -432,6 +432,8 @@
   "appearance.tint.pink": "Pink",
   "appearance.tint.red": "Red",
   "appearance.tint.orange": "Orange",
+  "appearance.textSize": "Text size",
+  "appearance.textSizeHelp": "Makes everything in Posta bigger or smaller: text, icons and spacing together. {bigger} and {smaller} change it from anywhere; {reset} goes back to 100%.",
   "appearance.language": "Language",
   "appearance.languageHelp": "The language of Posta’s menus, buttons and messages. Your posts stay in whatever language you write them.",
   "appearance.languageLabel": "Show Posta in",

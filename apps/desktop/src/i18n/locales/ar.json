@@ -485,6 +485,8 @@
   "appearance.tint.pink": "وردي",
   "appearance.tint.red": "أحمر",
   "appearance.tint.orange": "برتقالي",
+  "appearance.textSize": "حجم النص",
+  "appearance.textSizeHelp": "يكبّر كل شيء في Posta أو يصغّره: النص والأيقونات والمسافات معًا. يغيّره {bigger} و{smaller} من أي مكان، ويعيده {reset} إلى 100%.",
   "appearance.language": "اللغة",
   "appearance.languageHelp": "لغة القوائم والأزرار والرسائل في Posta. تبقى منشوراتك باللغة التي تكتبها بها.",
   "appearance.languageLabel": "عرض Posta باللغة",

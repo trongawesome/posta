@@ -433,6 +433,8 @@
   "appearance.tint.pink": "গোলাপি",
   "appearance.tint.red": "লাল",
   "appearance.tint.orange": "কমলা",
+  "appearance.textSize": "লেখার আকার",
+  "appearance.textSizeHelp": "Posta-র সবকিছু বড় বা ছোট করে: লেখা, আইকন আর ফাঁক একসাথে। {bigger} আর {smaller} যেকোনো জায়গা থেকে বদলায়; {reset} 100%-এ ফিরিয়ে আনে।",
   "appearance.language": "ভাষা",
   "appearance.languageHelp": "Posta-র মেনু, বোতাম ও বার্তার ভাষা। আপনার পোস্ট আপনি যে ভাষায় লিখবেন সেই ভাষাতেই থাকবে।",
   "appearance.languageLabel": "Posta দেখান এই ভাষায়",

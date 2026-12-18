@@ -433,6 +433,8 @@
   "appearance.tint.pink": "Pembe",
   "appearance.tint.red": "Kırmızı",
   "appearance.tint.orange": "Turuncu",
+  "appearance.textSize": "Metin boyutu",
+  "appearance.textSizeHelp": "Posta'daki her şeyi büyütür veya küçültür: metin, simgeler ve boşluklar birlikte. {bigger} ve {smaller} her yerden değiştirir; {reset} %100'e döner.",
   "appearance.language": "Dil",
   "appearance.languageHelp": "Posta’nın menü, düğme ve mesajlarının dili. Gönderileriniz hangi dilde yazdıysanız o dilde kalır.",
   "appearance.languageLabel": "Posta’nın dili",

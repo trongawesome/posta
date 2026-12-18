@@ -459,6 +459,8 @@
   "appearance.tint.pink": "Розовый",
   "appearance.tint.red": "Красный",
   "appearance.tint.orange": "Оранжевый",
+  "appearance.textSize": "Размер текста",
+  "appearance.textSizeHelp": "Увеличивает или уменьшает всё в Posta: текст, значки и отступы вместе. {bigger} и {smaller} меняют его из любого места; {reset} возвращает 100 %.",
   "appearance.language": "Язык",
   "appearance.languageHelp": "Язык меню, кнопок и сообщений Posta. Ваши посты остаются на том языке, на котором вы их пишете.",
   "appearance.languageLabel": "Язык Posta",

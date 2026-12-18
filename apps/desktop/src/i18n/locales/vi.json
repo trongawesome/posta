@@ -420,6 +420,8 @@
   "appearance.tint.pink": "Hồng",
   "appearance.tint.red": "Đỏ",
   "appearance.tint.orange": "Cam",
+  "appearance.textSize": "Cỡ chữ",
+  "appearance.textSizeHelp": "Phóng to hoặc thu nhỏ mọi thứ trong Posta: chữ, biểu tượng và khoảng cách cùng lúc. {bigger} và {smaller} đổi ở bất cứ đâu; {reset} trở về 100%.",
   "appearance.language": "Ngôn ngữ",
   "appearance.languageHelp": "Ngôn ngữ của menu, nút và thông báo trong Posta. Bài đăng của bạn vẫn giữ nguyên ngôn ngữ bạn viết.",
   "appearance.languageLabel": "Hiển thị Posta bằng",

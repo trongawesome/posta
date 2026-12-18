@@ -420,6 +420,8 @@
   "appearance.tint.pink": "분홍",
   "appearance.tint.red": "빨강",
   "appearance.tint.orange": "주황",
+  "appearance.textSize": "글자 크기",
+  "appearance.textSizeHelp": "Posta의 모든 것을 크게 또는 작게 합니다. 글자, 아이콘, 간격이 함께 바뀝니다. 어디서든 {bigger}와 {smaller}로 바꾸고 {reset}로 100%로 돌아갑니다.",
   "appearance.language": "언어",
   "appearance.languageHelp": "Posta의 메뉴, 버튼, 메시지에 사용되는 언어입니다. 게시물은 작성한 언어 그대로 유지됩니다.",
   "appearance.languageLabel": "Posta 표시 언어",

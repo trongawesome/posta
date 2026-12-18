@@ -446,6 +446,8 @@
   "appearance.tint.pink": "ורוד",
   "appearance.tint.red": "אדום",
   "appearance.tint.orange": "כתום",
+  "appearance.textSize": "גודל טקסט",
+  "appearance.textSizeHelp": "מגדיל או מקטין את כל מה שב-Posta: טקסט, סמלים ומרווחים יחד. {bigger} ו-{smaller} משנים אותו מכל מקום; {reset} מחזיר ל-100%.",
   "appearance.language": "שפה",
   "appearance.languageHelp": "השפה של התפריטים, הכפתורים וההודעות של Posta. הפוסטים שלך נשארים בשפה שבה כתבת אותם.",
   "appearance.languageLabel": "הצגת Posta ב",

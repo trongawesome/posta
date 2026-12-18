@@ -446,6 +446,8 @@
   "appearance.tint.pink": "Rosa",
   "appearance.tint.red": "Rosso",
   "appearance.tint.orange": "Arancione",
+  "appearance.textSize": "Dimensione del testo",
+  "appearance.textSizeHelp": "Ingrandisce o riduce tutto in Posta: testo, icone e spaziature insieme. {bigger} e {smaller} la cambiano ovunque; {reset} torna al 100%.",
   "appearance.language": "Lingua",
   "appearance.languageHelp": "La lingua di menu, pulsanti e messaggi di Posta. I tuoi post restano nella lingua in cui li scrivi.",
   "appearance.languageLabel": "Mostra Posta in",

@@ -420,6 +420,8 @@
   "appearance.tint.pink": "ピンク",
   "appearance.tint.red": "レッド",
   "appearance.tint.orange": "オレンジ",
+  "appearance.textSize": "文字サイズ",
+  "appearance.textSizeHelp": "Posta 全体を拡大・縮小します。文字、アイコン、余白がまとめて変わります。{bigger} と {smaller} でどこからでも変更でき、{reset} で 100% に戻ります。",
   "appearance.language": "言語",
   "appearance.languageHelp": "Postaのメニュー、ボタン、メッセージの言語です。投稿は書いた言語のままです。",
   "appearance.languageLabel": "Postaの表示言語",

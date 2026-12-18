@@ -420,6 +420,8 @@
   "appearance.tint.pink": "粉色",
   "appearance.tint.red": "红色",
   "appearance.tint.orange": "橙色",
+  "appearance.textSize": "文字大小",
+  "appearance.textSizeHelp": "放大或缩小 Posta 中的一切：文字、图标和间距一起变化。在任何地方按 {bigger} 和 {smaller} 都能调整；{reset} 恢复为 100%。",
   "appearance.language": "语言",
   "appearance.languageHelp": "Posta 菜单、按钮和消息使用的语言。你的帖子仍保持你撰写时使用的语言。",
   "appearance.languageLabel": "Posta 显示语言",

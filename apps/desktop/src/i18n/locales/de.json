@@ -433,6 +433,8 @@
   "appearance.tint.pink": "Rosa",
   "appearance.tint.red": "Rot",
   "appearance.tint.orange": "Orange",
+  "appearance.textSize": "Textgröße",
+  "appearance.textSizeHelp": "Macht alles in Posta größer oder kleiner: Text, Symbole und Abstände zusammen. {bigger} und {smaller} ändern sie überall; {reset} stellt 100 % wieder her.",
   "appearance.language": "Sprache",
   "appearance.languageHelp": "Die Sprache von Postas Menüs, Tasten und Meldungen. Ihre Beiträge bleiben in der Sprache, in der Sie sie schreiben.",
   "appearance.languageLabel": "Posta anzeigen auf",
