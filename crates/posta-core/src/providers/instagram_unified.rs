@@ -37,7 +37,7 @@ use super::instagram::{self, IgGraph, TokenIn, USER_ID, USERNAME};
 use super::{
     AccountDetails, Connected, Editor, OutgoingPost, PendingCheck, Provider, ProviderContext,
     ProviderEnv, ProviderError, PublishResult, Release, RemotePost, ReplyTo, Secrets,
-    ValidationContext,
+    ValidationContext, VideoLimits,
 };
 use crate::analytics::{AnalyticsError, AnalyticsMetric, AnalyticsSupport};
 use crate::oauth::{self, AppCredentials, AuthorizeRequest, OAuthSpec, TokenSet};
@@ -297,6 +297,10 @@ impl Provider for InstagramUnified {
 
     fn settings_fields(&self) -> Vec<SettingField> {
         instagram::settings()
+    }
+
+    fn video_limits(&self, _ctx: &ValidationContext, post: &OutgoingPost) -> VideoLimits {
+        instagram::video_limits(post)
     }
 
     fn validate(&self, post: &OutgoingPost, is_reply: bool) -> Result<(), String> {

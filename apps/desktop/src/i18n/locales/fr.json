@@ -361,6 +361,8 @@
   "coreMsg.thread_earlier_needs_review": "Non envoyé : un post précédent de ce fil est à vérifier",
   "coreMsg.threads_file_type": "Threads accepte les photos JPEG et PNG et les vidéos MP4 ou MOV, pas {mime}",
   "coreMsg.threads_needs_text": "un post Threads sans photo ni vidéo a besoin de texte",
+  "coreMsg.video_too_large": "{platform} accepte les vidéos jusqu’à {max} Mo (celle-ci fait {size} Mo). Exportez un fichier plus petit",
+  "coreMsg.video_too_long": "{platform} accepte ici les vidéos jusqu’à {max} min (celle-ci dure {length}). Utilisez-en une plus courte",
   "coreMsg.threads_too_many_items": "Threads accepte au plus {max} photos ou vidéos par post (celui-ci en a {count})",
   "coreMsg.threads_too_many_links": "Threads accepte au plus {max} liens par post (celui-ci en a {count})",
   "coreMsg.tiktok_branded_private": "un contenu de marque ne peut pas être privé : choisissez une autre audience que « Only me », ou désactivez « Branded content »",

@@ -351,6 +351,8 @@
   "coreMsg.thread_earlier_needs_review": "Gönderilmedi: bu zincirdeki önceki bir gönderinin incelenmesi gerekiyor",
   "coreMsg.threads_file_type": "Threads JPEG ve PNG fotoğrafları ile MP4 veya MOV videoları kabul eder, {mime} kabul etmez",
   "coreMsg.threads_needs_text": "fotoğraf veya video içermeyen bir Threads gönderisinde metin olmalı",
+  "coreMsg.video_too_large": "{platform} en fazla {max} MB boyutunda video kabul eder (bu video {size} MB). Daha küçük bir dosya dışa aktarın",
+  "coreMsg.video_too_long": "{platform} burada en fazla {max} dk uzunluğunda video kabul eder (bu video {length}). Daha kısa bir video kullanın",
   "coreMsg.threads_too_many_items": "Threads bir gönderide en fazla {max} fotoğraf veya video kabul eder (bu gönderide {count} tane var)",
   "coreMsg.threads_too_many_links": "Threads bir gönderide en fazla {max} bağlantıya izin verir (bu gönderide {count} tane var)",
   "coreMsg.tiktok_branded_private": "markalı içerik gizli olamaz: “Only me” dışında bir kitle seçin ya da “Branded content” seçeneğini kapatın",

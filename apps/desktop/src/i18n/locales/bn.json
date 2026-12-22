@@ -351,6 +351,8 @@
   "coreMsg.thread_earlier_needs_review": "পাঠানো হয়নি: এই থ্রেডের আগের একটি পোস্টের পর্যালোচনা দরকার",
   "coreMsg.threads_file_type": "Threads JPEG ও PNG ছবি এবং MP4 বা MOV ভিডিও নেয়, {mime} নয়",
   "coreMsg.threads_needs_text": "ছবি বা ভিডিও ছাড়া Threads পোস্টে লেখা থাকতে হবে",
+  "coreMsg.video_too_large": "{platform} সর্বোচ্চ {max} MB-র ভিডিও নেয় (এটি {size} MB)। আরও ছোট ফাইল এক্সপোর্ট করুন",
+  "coreMsg.video_too_long": "{platform} এখানে সর্বোচ্চ {max} মিনিটের ভিডিও নেয় (এটি {length})। আরও ছোট ভিডিও ব্যবহার করুন",
   "coreMsg.threads_too_many_items": "Threads একটি পোস্টে সর্বোচ্চ {max}টি ছবি বা ভিডিও নেয় (এটিতে আছে {count}টি)",
   "coreMsg.threads_too_many_links": "Threads একটি পোস্টে সর্বোচ্চ {max}টি লিংক দিতে দেয় (এটিতে আছে {count}টি)",
   "coreMsg.tiktok_branded_private": "ব্র্যান্ডেড কনটেন্ট প্রাইভেট হতে পারে না: “Only me” ছাড়া অন্য দর্শক বেছে নিন, অথবা “Branded content” বন্ধ করুন",

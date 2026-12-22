@@ -264,6 +264,15 @@ pub fn check_length(
     .into())
 }
 
+/// What a platform takes as one video; `None` where it publishes no limit
+/// or contradicts itself. Platforms write "GB" and "MB" without saying how
+/// many bytes, so these are the smaller reading (1 GB = 1,000,000,000).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct VideoLimits {
+    pub bytes: Option<u64>,
+    pub minutes: Option<u64>,
+}
+
 /// Every provider check on one post, in order: length, then the
 /// provider's own rules.
 pub fn check_post(
@@ -272,7 +281,46 @@ pub fn check_post(
     post: &OutgoingPost,
 ) -> Result<(), String> {
     check_length(p, ctx, post)?;
-    p.validate_with(ctx, post)
+    p.validate_with(ctx, post)?;
+    check_videos(p, ctx, post)
+}
+
+/// Every video against the platform's size and length. A file that can't be
+/// read, or doesn't say how long it is, is left to the platform.
+fn check_videos(
+    p: &dyn Provider,
+    ctx: &ValidationContext,
+    post: &OutgoingPost,
+) -> Result<(), String> {
+    let limits = p.video_limits(ctx, post);
+    let videos = post.media.iter().filter(|m| m.mime.starts_with("video/"));
+    for m in videos {
+        if let Some(max) = limits.bytes
+            && let Ok(size) = std::fs::metadata(&m.path).map(|f| f.len())
+            && size > max
+        {
+            return Err(crate::messages::Msg::VideoTooLarge {
+                platform: p.info().name,
+                max: max / 1_000_000,
+                size: size.div_ceil(1_000_000),
+            }
+            .into());
+        }
+        // Export tools overshoot by a few frames; under a second is let go.
+        if let Some(max) = limits.minutes
+            && let Some(length) = crate::video_length::video_length(&m.path)
+            && length.as_secs() > max * 60
+        {
+            let s = length.as_secs();
+            return Err(crate::messages::Msg::VideoTooLong {
+                platform: p.info().name,
+                max,
+                length: format!("{}:{:02}", s / 60, s % 60),
+            }
+            .into());
+        }
+    }
+    Ok(())
 }
 
 /// A post already on the platform.
@@ -705,6 +753,13 @@ pub trait Provider: Send + Sync {
         _length: usize,
     ) -> Option<String> {
         None
+    }
+
+    /// The largest and longest video this post may have, from the platform's
+    /// published limits. The core checks it for every provider. Default: no
+    /// limit known.
+    fn video_limits(&self, _ctx: &ValidationContext, _post: &OutgoingPost) -> VideoLimits {
+        VideoLimits::default()
     }
 
     /// Per-post settings the composer shows. Required fields, select options

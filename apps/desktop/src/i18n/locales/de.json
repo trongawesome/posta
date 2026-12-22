@@ -351,6 +351,8 @@
   "coreMsg.thread_earlier_needs_review": "Nicht gesendet: Ein früherer Beitrag in diesem Thread muss geprüft werden",
   "coreMsg.threads_file_type": "Threads nimmt JPEG- und PNG-Fotos sowie MP4- oder MOV-Videos an, nicht {mime}",
   "coreMsg.threads_needs_text": "ein Threads-Beitrag ohne Fotos oder Videos braucht Text",
+  "coreMsg.video_too_large": "{platform} nimmt Videos bis {max} MB an (dieses hat {size} MB). Exportieren Sie eine kleinere Datei",
+  "coreMsg.video_too_long": "{platform} nimmt hier Videos bis {max} Min. an (dieses dauert {length}). Verwenden Sie ein kürzeres",
   "coreMsg.threads_too_many_items": "Threads erlaubt höchstens {max} Fotos oder Videos in einem Beitrag (dieser hat {count})",
   "coreMsg.threads_too_many_links": "Threads erlaubt höchstens {max} Links in einem Beitrag (dieser hat {count})",
   "coreMsg.tiktok_branded_private": "Markeninhalte können nicht privat sein: Wählen Sie ein anderes Publikum als „Only me“ oder schalten Sie „Branded content“ aus",

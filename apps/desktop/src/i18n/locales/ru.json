@@ -371,6 +371,8 @@
   "coreMsg.thread_earlier_needs_review": "Не отправлено: более ранний пост этой ветки требует проверки",
   "coreMsg.threads_file_type": "Threads принимает фото JPEG и PNG и видео MP4 или MOV, но не {mime}",
   "coreMsg.threads_needs_text": "для поста в Threads без фото и видео нужен текст",
+  "coreMsg.video_too_large": "{platform} принимает видео до {max} МБ (в этом {size} МБ). Экспортируйте файл поменьше",
+  "coreMsg.video_too_long": "{platform} принимает здесь видео до {max} мин (это длится {length}). Возьмите видео короче",
   "coreMsg.threads_too_many_items": "Threads допускает не больше {max} фото или видео в одном посте (в этом — {count})",
   "coreMsg.threads_too_many_links": "Threads допускает не больше {max} ссылок в одном посте (в этом — {count})",
   "coreMsg.tiktok_branded_private": "брендированный контент не может быть приватным: выберите аудиторию, отличную от «Only me», или отключите «Branded content»",

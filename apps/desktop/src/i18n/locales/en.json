@@ -350,6 +350,8 @@
   "coreMsg.thread_earlier_needs_review": "Not sent: an earlier post in this thread needs review",
   "coreMsg.threads_file_type": "Threads takes JPEG and PNG photos and MP4 or MOV videos, not {mime}",
   "coreMsg.threads_needs_text": "a Threads post without photos or videos needs text",
+  "coreMsg.video_too_large": "{platform} takes videos of up to {max} MB (this one is {size} MB). Export a smaller file",
+  "coreMsg.video_too_long": "{platform} takes videos of up to {max} min here (this one is {length}). Use a shorter one",
   "coreMsg.threads_too_many_items": "Threads takes at most {max} photos or videos in one post (this one has {count})",
   "coreMsg.threads_too_many_links": "Threads allows at most {max} links in one post (this one has {count})",
   "coreMsg.tiktok_branded_private": "branded content can't be private: choose another audience than \"Only me\", or turn off \"Branded content\"",

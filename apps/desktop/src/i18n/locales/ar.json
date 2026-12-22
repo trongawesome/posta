@@ -391,6 +391,8 @@
   "coreMsg.thread_earlier_needs_review": "لم يُرسل: منشور سابق في هذه السلسلة يحتاج إلى مراجعة",
   "coreMsg.threads_file_type": "تقبل Threads صور JPEG وPNG وفيديوهات MP4 أو MOV، وليس {mime}",
   "coreMsg.threads_needs_text": "يحتاج منشور Threads الذي لا يحتوي على صور أو فيديوهات إلى نص",
+  "coreMsg.video_too_large": "يقبل {platform} مقاطع فيديو حتى {max} م.ب (حجم هذا المقطع {size} م.ب). صدّر ملفًا أصغر",
+  "coreMsg.video_too_long": "يقبل {platform} هنا مقاطع فيديو حتى {max} د (مدة هذا المقطع {length}). استخدم مقطعًا أقصر",
   "coreMsg.threads_too_many_items": "الحد الأقصى للصور أو الفيديوهات في منشور Threads الواحد هو {max} (في هذا المنشور {count})",
   "coreMsg.threads_too_many_links": "الحد الأقصى للروابط في منشور Threads الواحد هو {max} (في هذا المنشور {count})",
   "coreMsg.tiktok_branded_private": "لا يمكن أن يكون المحتوى المروَّج له خاصًا: اختر جمهورًا غير «Only me»، أو أوقف «Branded content»",

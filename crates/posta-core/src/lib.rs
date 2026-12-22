@@ -41,6 +41,7 @@ pub mod secrets;
 pub mod series;
 pub mod text;
 pub mod types;
+pub mod video_length;
 pub mod workspace;
 pub mod zone;
 

@@ -361,6 +361,8 @@
   "coreMsg.thread_earlier_needs_review": "לא נשלח: פוסט קודם בשרשור הזה דורש בדיקה",
   "coreMsg.threads_file_type": "Threads מקבלת תמונות JPEG ו-PNG וסרטוני MP4 או MOV, לא {mime}",
   "coreMsg.threads_needs_text": "פוסט ב-Threads בלי תמונות או סרטונים צריך טקסט",
+  "coreMsg.video_too_large": "{platform} מקבלת סרטונים עד {max} MB (גודל הסרטון הזה {size} MB). יש לייצא קובץ קטן יותר",
+  "coreMsg.video_too_long": "{platform} מקבלת כאן סרטונים עד {max} דק׳ (אורך הסרטון הזה {length}). יש להשתמש בסרטון קצר יותר",
   "coreMsg.threads_too_many_items": "Threads מקבלת עד {max} תמונות או סרטונים בפוסט אחד (בפוסט הזה יש {count})",
   "coreMsg.threads_too_many_links": "ב-Threads אפשר עד {max} קישורים בפוסט אחד (בפוסט הזה יש {count})",
   "coreMsg.tiktok_branded_private": "תוכן ממותג לא יכול להיות פרטי: יש לבחור קהל אחר מ-\"Only me\", או לכבות את \"Branded content\"",

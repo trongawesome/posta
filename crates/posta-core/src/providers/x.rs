@@ -45,7 +45,7 @@ use super::{
     AccountDetails, Connected, Editor, MediaFile, MentionCandidate, MentionFormat, OutgoingPost,
     PendingCheck,
     Provider, ProviderContext, ProviderEnv, ProviderError, PublishResult, Release, RemotePost,
-    ReplyTo, Secrets, ValidationContext, parse_time,
+    ReplyTo, Secrets, ValidationContext, VideoLimits, parse_time,
 };
 use crate::analytics::{Aggregation, AnalyticsError, AnalyticsMetric, AnalyticsSupport};
 use crate::types::{LiveEditInfo, PlatformPostsInfo};
@@ -665,6 +665,22 @@ impl Provider for X {
             MAX_WEIGHTED_PREMIUM as usize
         } else {
             MAX_WEIGHTED as usize
+        }
+    }
+
+    /// "512 MB" and "20 minutes"; Premium "16 GB" (more than Posta takes in)
+    /// and "6 hours" (docs.x.com media best practices, 2026-12-22).
+    fn video_limits(&self, ctx: &ValidationContext, post: &OutgoingPost) -> VideoLimits {
+        if premium(ctx, post) {
+            VideoLimits {
+                bytes: None,
+                minutes: Some(360),
+            }
+        } else {
+            VideoLimits {
+                bytes: Some(512_000_000),
+                minutes: Some(20),
+            }
         }
     }
 

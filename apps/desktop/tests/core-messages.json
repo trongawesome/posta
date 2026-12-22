@@ -346,6 +346,8 @@
   "too_many_requests": "The platform refused it because too many requests were sent (HTTP {status})",
   "unclear_answer": "{answer} (HTTP {status}), so it is not known whether it went out",
   "unexpected_response": "unexpected response from the platform: {error}",
+  "video_too_large": "{platform} takes videos of up to {max} MB (this one is {size} MB). Export a smaller file",
+  "video_too_long": "{platform} takes videos of up to {max} min here (this one is {length}). Use a shorter one",
   "webhook_status": "The address answered with status {status}.",
   "workspace_name_missing": "Give the workspace a name.",
   "workspace_name_taken": "There is already a workspace called {name}. Pick another name.",

@@ -688,6 +688,8 @@ messages! {
     InstagramCommentPermission { permission: String } = "instagram_comment_permission" => "first comments need the {permission} permission, which this channel was connected without. Add it to your Meta app's Instagram use case, then reconnect the channel in Channels with \"Comments: post and reply\" turned on, or remove the replies";
     // Threads, Bluesky, Mastodon
     ThreadsNeedsText = "threads_needs_text" => "a Threads post without photos or videos needs text";
+    VideoTooLarge { platform: String, max: u64, size: u64 } = "video_too_large" => "{platform} takes videos of up to {max} MB (this one is {size} MB). Export a smaller file";
+    VideoTooLong { platform: String, max: u64, length: String } = "video_too_long" => "{platform} takes videos of up to {max} min here (this one is {length}). Use a shorter one";
     ThreadsTooManyItems { max: usize, count: usize } = "threads_too_many_items" => "Threads takes at most {max} photos or videos in one post (this one has {count})";
     ThreadsFileType { mime: String } = "threads_file_type" => "Threads takes JPEG and PNG photos and MP4 or MOV videos, not {mime}";
     ThreadsTooManyLinks { max: usize, count: usize } = "threads_too_many_links" => "Threads allows at most {max} links in one post (this one has {count})";
