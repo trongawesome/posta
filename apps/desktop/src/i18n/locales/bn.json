@@ -1702,6 +1702,7 @@
   "settings.assistants.notIncluded": "এই বিল্ডে MCP সার্ভার নেই।",
   "settings.assistants.byHand": "অন্য সহকারী নিজে হাতে সেট আপ করুন",
   "settings.assistants.runYourself": "অথবা টার্মিনালে এটি চালান",
+  "settings.assistants.runIfNone": "{name}-এ posta নামে কোনো এন্ট্রি এখনও না থাকলে টার্মিনালে এটি চালান",
   "settings.about.version": "সংস্করণ",
   "settings.about.licence": "লাইসেন্স",
   "settings.about.data": "ডেটা",

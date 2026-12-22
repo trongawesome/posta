@@ -1645,6 +1645,7 @@
   "settings.assistants.notIncluded": "此版本不包含 MCP 服务器。",
   "settings.assistants.byHand": "手动设置其他助手",
   "settings.assistants.runYourself": "或在终端中运行",
+  "settings.assistants.runIfNone": "如果 {name} 中还没有名为 posta 的条目，请在终端中运行",
   "settings.about.version": "版本",
   "settings.about.licence": "许可证",
   "settings.about.data": "数据",

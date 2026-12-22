@@ -1759,6 +1759,7 @@
   "settings.assistants.notIncluded": "גרסה זו לא כוללת את שרת ה-MCP.",
   "settings.assistants.byHand": "הגדרת עוזר אחר ידנית",
   "settings.assistants.runYourself": "או להריץ את זה בטרמינל",
+  "settings.assistants.runIfNone": "אם ב-{name} עדיין אין רשומה בשם posta, יש להריץ את זה בטרמינל",
   "settings.about.version": "גרסה",
   "settings.about.licence": "רישיון",
   "settings.about.data": "נתונים",

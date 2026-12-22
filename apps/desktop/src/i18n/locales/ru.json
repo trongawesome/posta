@@ -1816,6 +1816,7 @@
   "settings.assistants.notIncluded": "В этой сборке нет сервера MCP.",
   "settings.assistants.byHand": "Настроить другого ассистента вручную",
   "settings.assistants.runYourself": "Или выполните это в терминале",
+  "settings.assistants.runIfNone": "Если в {name} ещё нет записи с именем posta, выполните это в терминале",
   "settings.about.version": "Версия",
   "settings.about.licence": "Лицензия",
   "settings.about.data": "Данные",

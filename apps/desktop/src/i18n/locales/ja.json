@@ -1645,6 +1645,7 @@
   "settings.assistants.notIncluded": "このビルドにはMCPサーバーが含まれていません。",
   "settings.assistants.byHand": "別のアシスタントを手動で設定",
   "settings.assistants.runYourself": "または、ターミナルで次を実行してください",
+  "settings.assistants.runIfNone": "{name}にpostaという名前の項目がまだない場合は、ターミナルで次を実行してください",
   "settings.about.version": "バージョン",
   "settings.about.licence": "ライセンス",
   "settings.about.data": "データ",

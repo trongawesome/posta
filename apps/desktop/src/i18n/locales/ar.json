@@ -1930,6 +1930,7 @@
   "settings.assistants.notIncluded": "هذا الإصدار لا يتضمن خادم MCP.",
   "settings.assistants.byHand": "إعداد مساعد آخر يدويًا",
   "settings.assistants.runYourself": "أو شغّل هذا في الطرفية",
+  "settings.assistants.runIfNone": "إذا لم يكن في {name} إدخال باسم posta بعد، فشغّل هذا في الطرفية",
   "settings.about.version": "الإصدار",
   "settings.about.licence": "الترخيص",
   "settings.about.data": "البيانات",

@@ -31,7 +31,7 @@ Posta runs the assistant's own `mcp add` command and then asks it what it has; "
 | Points to a different copy of Posta | You moved Posta, or have two copies. Click **Repair** to use the one that is open |
 | You already have a server named posta | The entry isn't this app's. **Replace** asks once more before changing it |
 | Not found on this computer | Install the assistant, then **Check again** |
-| Couldn't read the setup | The assistant's own message says why. Nothing was changed |
+| Couldn't read the setup | The assistant's own message says why. Nothing was changed. Updating the assistant may help; the command to run yourself is shown too, for when it has no `posta` entry yet |
 
 Posta opens the workspace that is current when the assistant starts. For one server per workspace, use `--workspace` below.
 

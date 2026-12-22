@@ -1645,6 +1645,7 @@
   "settings.assistants.notIncluded": "이 빌드에는 MCP 서버가 포함되어 있지 않습니다.",
   "settings.assistants.byHand": "다른 어시스턴트 직접 설정",
   "settings.assistants.runYourself": "또는 터미널에서 다음을 실행하세요",
+  "settings.assistants.runIfNone": "{name}에 posta라는 항목이 아직 없다면 터미널에서 다음을 실행하세요",
   "settings.about.version": "버전",
   "settings.about.licence": "라이선스",
   "settings.about.data": "데이터",

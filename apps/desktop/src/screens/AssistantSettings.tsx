@@ -7,6 +7,8 @@ import { ArrowRight01Icon, Copy01Icon, LinkSquare02Icon, RefreshIcon, Tick02Icon
 import { Button, ErrorNote, IconButton, Spinner } from "../components/ui";
 import * as api from "../lib/api";
 import type { AssistantSetup, CliTool, SetupReport } from "../lib/aiTypes";
+import { handCommand } from "../lib/assistantSetup";
+import { PostaError } from "../lib/errors";
 import { errorText, t, tr } from "../i18n";
 
 /** The official install pages. */
@@ -69,7 +71,7 @@ function ToolRow({
   const [busy, setBusy] = useState<"add" | "remove" | "check" | null>(null);
   const [asking, setAsking] = useState(false);
   const [justAdded, setJustAdded] = useState(false);
-  const [failed, setFailed] = useState<{ message: string; adding: boolean } | null>(null);
+  const [failed, setFailed] = useState<{ message: string; code: string | null } | null>(null);
   const { setup, name } = tool;
 
   const run = async (what: "add" | "remove" | "check", work: () => Promise<void>) => {
@@ -80,7 +82,7 @@ function ToolRow({
     try {
       await work();
     } catch (e) {
-      setFailed({ message: errorText(e), adding: what === "add" });
+      setFailed({ message: errorText(e), code: what === "add" && e instanceof PostaError ? (e.coded?.code ?? null) : null });
       // The tool may have changed something before it failed.
       if (what !== "check") await onCheck().catch(() => {});
     } finally {
@@ -95,6 +97,7 @@ function ToolRow({
   const remove = () => run("remove", async () => onChanged(await api.assistantSetupRemove(tool.tool)));
   const check = () => run("check", onCheck);
 
+  const byHand = handCommand(tool.tool, setup.state, failed?.code ?? null);
   const install = INSTALL[tool.tool];
   const checkButton = (
     <Button size="sm" variant="ghost" busy={busy === "check"} disabled={!!busy} onClick={() => void check()}>
@@ -184,8 +187,10 @@ function ToolRow({
       {failed && (
         <div className="mt-2">
           <ErrorNote message={failed.message} />
-          {failed.adding && command && <CopyBlock label={t("settings.assistants.runYourself")} code={command} />}
         </div>
+      )}
+      {byHand && command && (
+        <CopyBlock label={byHand === "unreadable" ? t("settings.assistants.runIfNone", { name }) : t("settings.assistants.runYourself")} code={command} />
       )}
     </li>
   );

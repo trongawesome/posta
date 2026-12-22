@@ -1702,6 +1702,7 @@
   "settings.assistants.notIncluded": "Bu sürüm MCP sunucusunu içermiyor.",
   "settings.assistants.byHand": "Başka bir asistanı elle ayarla",
   "settings.assistants.runYourself": "Ya da bunu bir terminalde çalıştırın",
+  "settings.assistants.runIfNone": "{name} içinde henüz posta adlı bir kayıt yoksa bunu bir terminalde çalıştırın",
   "settings.about.version": "Sürüm",
   "settings.about.licence": "Lisans",
   "settings.about.data": "Veriler",

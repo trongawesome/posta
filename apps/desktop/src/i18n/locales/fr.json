@@ -1759,6 +1759,7 @@
   "settings.assistants.notIncluded": "Cette version n’inclut pas le serveur MCP.",
   "settings.assistants.byHand": "Configurer un autre assistant à la main",
   "settings.assistants.runYourself": "Ou exécutez ceci dans un terminal",
+  "settings.assistants.runIfNone": "Si {name} n’a pas encore d’entrée nommée posta, exécutez ceci dans un terminal",
   "settings.about.version": "Version",
   "settings.about.licence": "Licence",
   "settings.about.data": "Données",

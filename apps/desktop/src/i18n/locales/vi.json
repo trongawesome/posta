@@ -1645,6 +1645,7 @@
   "settings.assistants.notIncluded": "Bản này không kèm máy chủ MCP.",
   "settings.assistants.byHand": "Thiết lập trợ lý khác theo cách thủ công",
   "settings.assistants.runYourself": "Hoặc chạy lệnh này trong terminal",
+  "settings.assistants.runIfNone": "Nếu {name} chưa có mục nào tên posta, hãy chạy lệnh này trong terminal",
   "settings.about.version": "Phiên bản",
   "settings.about.licence": "Giấy phép",
   "settings.about.data": "Dữ liệu",
