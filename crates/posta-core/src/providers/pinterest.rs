@@ -63,6 +63,28 @@ pub const MAX_LINK: usize = 2048;
 pub const MAX_ALT: usize = 500;
 /// A carousel has 2 to 5 pictures.
 pub const MAX_CAROUSEL: usize = 5;
+/// The relay holds the whole form in memory while it sends a video.
+const RELAY_MAX_VIDEO: u64 = 40 * 1024 * 1024;
+/// `MediaUploadParameters` in Pinterest's API description. A relay can pass on
+/// only what its plan names.
+const UPLOAD_FIELDS: &[&str] = &[
+    "Content-Type",
+    "key",
+    "policy",
+    "x-amz-algorithm",
+    "x-amz-credential",
+    "x-amz-date",
+    "x-amz-security-token",
+    "x-amz-signature",
+];
+/// The texts `classify` knows as refusals, for the relay.
+const REFUSALS: &[&str] = &[
+    "PINNER_DATA_ACCESS_DENIED",
+    "Trial access",
+    "You are not permitted to access that resource",
+    "Board not found",
+    "We blocked this link because it may lead to spam",
+];
 /// For the upload of a whole video in one request. Shorter than the 30
 /// minutes the scheduler gives a post.
 const UPLOAD_TIMEOUT: Duration = Duration::from_secs(25 * 60);
@@ -344,13 +366,12 @@ fn check_pictures(pictures: &[MediaFile]) -> Result<(), Msg> {
 }
 
 /// The pin to create. Empty details are left out.
-fn pin_body(post: &OutgoingPost, media_source: Value) -> Value {
-    let mut pin = json!({ "board_id": setting(&post.settings, "board") });
-    let alt = post.media.first().and_then(|m| m.alt.as_deref());
+fn pin_body(text: &str, settings: &Value, alt: Option<&str>, media_source: Value) -> Value {
+    let mut pin = json!({ "board_id": setting(settings, "board") });
     for (key, text) in [
-        ("title", setting(&post.settings, "title")),
-        ("description", &post.content),
-        ("link", setting(&post.settings, "link")),
+        ("title", setting(settings, "title")),
+        ("description", text),
+        ("link", setting(settings, "link")),
         ("alt_text", alt.unwrap_or_default()),
     ] {
         if !text.trim().is_empty() {
@@ -523,10 +544,11 @@ impl Provider for Pinterest {
     ) -> Result<PublishResult, ProviderError> {
         self.validate(post, false).map_err(ProviderError::BadBody)?;
         let token = oauth::access_token(secrets)?;
+        let alt = post.media.first().and_then(|m| m.alt.as_deref());
         if let Some(video) = post.media.first().filter(|m| is_video(m)) {
             let up = Upload {
                 media_id: self.upload(ctx, token, video).await?,
-                pin: pin_body(post, Value::Null),
+                pin: pin_body(&post.content, &post.settings, alt, Value::Null),
                 cover: Cover::of(video),
                 attempting: false,
             };
@@ -548,7 +570,7 @@ impl Provider for Pinterest {
                     .collect::<Vec<_>>(),
             }),
         };
-        let pin = pin_body(post, source);
+        let pin = pin_body(&post.content, &post.settings, alt, source);
         Ok(PublishResult::Done(self.create_pin(token, &pin).await?))
     }
 
@@ -620,6 +642,158 @@ impl Provider for Pinterest {
             }
             Err(e) => Err(e),
         }
+    }
+
+    /// With the computer off: pictures as links to the relay's own copies,
+    /// which Pinterest reads while it makes the pin; a video as here, uploaded,
+    /// waited for and pinned.
+    fn relay_plan(
+        &self,
+        input: &crate::relay::plan::RelayInput,
+    ) -> Result<crate::relay::plan::RelayParts, String> {
+        use crate::relay::plan::*;
+        let [post] = input.posts.as_slice() else {
+            return Err("a pin has no replies".into());
+        };
+        let Some(first) = post.media.first() else {
+            return Err(Msg::PinterestNeedsMedia.into());
+        };
+        input.media_allowed()?;
+        let convert = |mime: &str| match mime {
+            "image/jpeg" | "image/png" => MediaConvert::None,
+            _ => MediaConvert::Jpeg,
+        };
+        let mut parts = RelayParts::default();
+        let mut steps = Vec::new();
+        let source = if first.mime.starts_with("video/") {
+            if first.size > RELAY_MAX_VIDEO {
+                return Err(Msg::RelayMediaTooBig {
+                    platform: "Pinterest".into(),
+                    limit: "40 MB".into(),
+                }
+                .into());
+            }
+            let file = parts.use_media(0, 0, MediaConvert::None);
+            let part = |name: &str, value, media| Part {
+                name: name.into(),
+                value,
+                media,
+                filename: media.map(|_| "video.mp4".into()),
+            };
+            let var = |field: &str| field.to_lowercase().replace('-', "_");
+            let mut register = Step::new(
+                "register",
+                StepEffect::Safe,
+                Request::new("POST", format!("{}/media", self.api))
+                    .bearer()
+                    .json(json!({ "media_type": "video" })),
+            )
+            .extract("media_id", "/media_id")
+            .extract("upload_url", "/upload_url");
+            let mut form = Vec::new();
+            for field in UPLOAD_FIELDS {
+                let var = var(field);
+                register = register.extract(&var, &format!("/upload_parameters/{field}"));
+                form.push(part(field, Some(format!("{{{{v.{var}}}}}")), None));
+            }
+            form.push(part("file", None, Some(file)));
+            // No sign-in: the address and the fields carry the permission.
+            let mut upload = Request::new("POST", "{{v.upload_url}}");
+            upload.body = Body::Multipart { parts: form };
+            let state = Request::new("GET", format!("{}/media/{{{{v.media_id}}}}", self.api));
+            steps.push(register);
+            steps.push(Step::new("upload", StepEffect::Safe, upload));
+            steps.push(
+                Step::new("processed", StepEffect::Safe, state.bearer()).poll(poll_runs(
+                    Match::any_of("/status", &["succeeded"]),
+                    Some(Match::any_of("/status", &["failed"])),
+                    30,
+                )),
+            );
+            parts.wait_minutes = 35;
+            let mut source = json!({ "source_type": "video_id", "media_id": "{{v.media_id}}" });
+            match &first.cover {
+                Some(mime) => {
+                    let cover = parts.use_cover(0, 0, convert(mime));
+                    source["cover_image_url"] = json!(media_url(cover));
+                }
+                None => {
+                    source["cover_image_key_frame_time"] =
+                        json!(first.thumbnail_ms.unwrap_or(0) / 1000);
+                }
+            }
+            source
+        } else {
+            let urls: Vec<String> = (post.media.iter().enumerate())
+                .map(|(k, m)| media_url(parts.use_media(0, k, convert(&m.mime))))
+                .collect();
+            match urls.as_slice() {
+                [url] => json!({ "source_type": "image_url", "url": url }),
+                _ => json!({
+                    "source_type": "multiple_image_urls",
+                    "items": urls.iter().map(|u| json!({ "url": u })).collect::<Vec<_>>(),
+                }),
+            }
+        };
+        let pin = pin_body(&post.content, &post.settings, first.alt.as_deref(), source);
+        let mut create = Step::new(
+            "pin",
+            StepEffect::Publish,
+            Request::new("POST", format!("{}/pins", self.api))
+                .bearer()
+                .json(pin),
+        )
+        .extract("id", "/id");
+        for text in REFUSALS {
+            if let Some(Classified::BadBody(message)) = classify(text, 403) {
+                create = create.classify(ClassifyRule {
+                    status: None,
+                    contains: Some((*text).into()),
+                    class: ClassAs::Bad,
+                    message: Some(message),
+                });
+            }
+        }
+        create = create.classify(ClassifyRule {
+            status: None,
+            contains: Some("Something went wrong on our end".into()),
+            class: ClassAs::Unclear,
+            message: None,
+        });
+        steps.push(create);
+        parts.segments = vec![Segment {
+            post_id: post.post_id.clone(),
+            delay_minutes: 0,
+            steps,
+            release: ReleaseTemplate {
+                id: "{{v.id}}".into(),
+                url: "https://www.pinterest.com/pin/{{v.id}}/".into(),
+                meta: Value::Null,
+                url_fallback: None,
+            },
+        }];
+        let app = AppCredentials::from_secrets(input.secrets)
+            .ok_or_else(|| String::from("the stored sign-in has no app credentials"))?;
+        let basic = format!(
+            "{}:{}",
+            app.client_id(),
+            app.client_secret().unwrap_or_default()
+        );
+        parts.secrets.insert("basic".into(), STANDARD.encode(basic));
+        parts.auth = Auth::Lease {
+            refresh: Request::new("POST", self.spec().token_url)
+                .header("Authorization", "Basic {{secret.basic}}")
+                .form(vec![
+                    ("grant_type".into(), "refresh_token".into()),
+                    ("refresh_token".into(), "{{auth.refreshToken}}".into()),
+                ]),
+            map: TokenMap {
+                access_token: "/access_token".into(),
+                refresh_token: "/refresh_token".into(),
+                expires_in: "/expires_in".into(),
+            },
+        };
+        Ok(parts)
     }
 
     async fn oauth_connect(

@@ -1,5 +1,6 @@
 #![allow(dead_code)]
 
+pub mod pinterest;
 pub mod platform;
 pub mod relay;
 pub mod upload;
