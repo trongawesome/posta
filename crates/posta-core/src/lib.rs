@@ -9,6 +9,7 @@ pub mod ai_local;
 pub mod analytics;
 pub mod appearance;
 pub mod assistant;
+pub mod assistant_setup;
 pub mod automation;
 pub mod broker;
 pub mod calendar;
