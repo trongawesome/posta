@@ -44,6 +44,14 @@ struct St {
     refuse_pin: Option<(u16, i64, &'static str)>,
     /// The pin is created, and then the connection drops.
     lose_answer: bool,
+    /// What uploads are to carry besides the file, in order.
+    parameters: Vec<(&'static str, &'static str)>,
+    /// The file server refuses the upload.
+    refuse_file: Option<(u16, &'static str)>,
+    /// What an upload's state is, one answer a question; then "succeeded".
+    states: Vec<&'static str>,
+    /// Asking for the state is answered with this status.
+    trouble: Option<u16>,
     /// Creating a pin takes this long (real time).
     slow_pin: Option<std::time::Duration>,
 }
@@ -78,6 +86,13 @@ impl Fake {
         let server = MockServer::start().await;
         let st = Arc::new(Mutex::new(St {
             boards: 2,
+            parameters: vec![
+                ("x-amz-date", "20261222T000000Z"),
+                ("x-amz-signature", "sig"),
+                ("key", "uploads/1"),
+                ("policy", "cG9saWN5"),
+                ("Content-Type", "multipart/form-data"),
+            ],
             ..Default::default()
         }));
 
@@ -178,6 +193,65 @@ impl Fake {
                 b["id"] = json!("813744226420795884");
                 let answer = ResponseTemplate::new(201).set_body_json(b);
                 answer.set_delay(s.slow_pin.unwrap_or_default())
+            })
+            .mount(&server)
+            .await;
+
+        let s = st.clone();
+        let uri = server.uri();
+        Mock::given(method("POST"))
+            .and(path("/v5/media"))
+            .respond_with(move |r: &Request| {
+                let s = s.lock().unwrap();
+                if let Some(no) = refused(&s, r) {
+                    return no;
+                }
+                let b: Value = serde_json::from_slice(&r.body).unwrap();
+                assert_eq!(b, json!({"media_type": "video"}));
+                let p: serde_json::Map<String, Value> = s
+                    .parameters
+                    .iter()
+                    .map(|(k, v)| (k.to_string(), json!(v)))
+                    .collect();
+                ResponseTemplate::new(201).set_body_json(json!({
+                    "media_id": "12345", "media_type": "video",
+                    "upload_url": format!("{uri}/files"), "upload_parameters": p
+                }))
+            })
+            .mount(&server)
+            .await;
+
+        let s = st.clone();
+        Mock::given(method("POST"))
+            .and(path("/files"))
+            .respond_with(move |_: &Request| match s.lock().unwrap().refuse_file {
+                Some((status, code)) => ResponseTemplate::new(status).set_body_string(format!(
+                    "<?xml version=\"1.0\"?><Error><Code>{code}</Code>\
+                     <Message>The file was refused: {code}</Message></Error>"
+                )),
+                None => ResponseTemplate::new(204),
+            })
+            .mount(&server)
+            .await;
+
+        let s = st.clone();
+        Mock::given(method("GET"))
+            .and(path("/v5/media/12345"))
+            .respond_with(move |r: &Request| {
+                let mut s = s.lock().unwrap();
+                if let Some(no) = refused(&s, r) {
+                    return no;
+                }
+                if let Some(status) = s.trouble {
+                    return refusal(status, 0, "trouble");
+                }
+                let state = match s.states.is_empty() {
+                    true => "succeeded",
+                    false => s.states.remove(0),
+                };
+                ResponseTemplate::new(200).set_body_json(json!({
+                    "media_id": "12345", "media_type": "video", "status": state
+                }))
             })
             .mount(&server)
             .await;
@@ -756,4 +830,214 @@ async fn refusals_are_explained() {
         assert!(e.contains(says), "{message}: {e}");
         assert_eq!(t.live.pins().await.len(), 1, "{message}");
     }
+}
+
+// ------------------------------------------------------------------- video
+
+/// The parts of a form upload: name, and the bytes.
+fn parts(r: &Request) -> Vec<(String, Vec<u8>)> {
+    let kind = header(r, "content-type");
+    let edge = format!("--{}", kind.split_once("boundary=").unwrap().1);
+    let find = |from: usize, what: &[u8]| {
+        let at = r.body[from..].windows(what.len()).position(|w| w == what);
+        at.map(|i| from + i)
+    };
+    let mut out = vec![];
+    let mut at = find(0, edge.as_bytes()).unwrap() + edge.len();
+    while let Some(end) = find(at, format!("\r\n{edge}").as_bytes()) {
+        let body = find(at, b"\r\n\r\n").unwrap() + 4;
+        let head = String::from_utf8_lossy(&r.body[at..body]).into_owned();
+        let name = head.split("name=\"").nth(1).unwrap();
+        let name = name.split('"').next().unwrap().to_string();
+        out.push((name, r.body[body..end].to_vec()));
+        at = end + 2 + edge.len();
+    }
+    out
+}
+
+#[tokio::test]
+async fn video_is_uploaded_then_pinned() {
+    let t = T::new().await;
+    let ch = t.connect(LIVE).await;
+    // One that this version has never seen is passed on as well.
+    t.live.s().parameters.push(("x-amz-new", "new"));
+    t.live.s().states = vec!["registered", "processing"];
+    let v = t.video().await;
+    t.alt(&v, "Making a cake").await;
+    let p = t.send(&ch.id, vec![v], settings()).await;
+    assert_eq!(p.status, PostStatus::Published, "{:?}", p.error);
+
+    let sent = &t.live.requests("POST", "/files").await[0];
+    assert_eq!(header(sent, "authorization"), "");
+    // The file server takes no upload of unknown length.
+    assert_eq!(header(sent, "content-length"), sent.body.len().to_string());
+    let mut parts = parts(sent);
+    let (name, bytes) = parts.pop().unwrap();
+    assert_eq!(name, "file", "the file comes last");
+    assert!(bytes == std::fs::read(t.dir.path().join("cake.mp4")).unwrap());
+    let mut parts: Vec<_> = parts
+        .into_iter()
+        .map(|(k, v)| (k, String::from_utf8(v).unwrap()))
+        .collect();
+    let mut wanted: Vec<_> = t.live.s().parameters.clone();
+    parts.sort();
+    wanted.sort();
+    let parts: Vec<_> = parts.iter().map(|(k, v)| (&**k, &**v)).collect();
+    assert_eq!(parts, wanted);
+
+    assert_eq!(t.live.requests("GET", "/v5/media/12345").await.len(), 3);
+    assert_eq!(
+        t.live.pins().await,
+        [json!({
+            "board_id": "9001", "title": "Lemon cake",
+            "description": "Sour, soft and quick.",
+            "link": "https://example.com/lemon-cake", "alt_text": "Making a cake",
+            "media_source": {
+                "source_type": "video_id", "media_id": "12345",
+                "cover_image_key_frame_time": 0
+            }
+        })]
+    );
+}
+
+#[tokio::test]
+async fn cover_picture_is_sent() {
+    let t = T::new().await;
+    let ch = t.connect(LIVE).await;
+    let v = t.video().await;
+    let d = MediaDetailsInput {
+        thumbnail_id: Some(Some(t.pic("cover.png", 100, 100).await)),
+        ..Default::default()
+    };
+    t.posta.set_media_details(&v, d).await.unwrap();
+    let p = t.send(&ch.id, vec![v], settings()).await;
+    assert_eq!(p.status, PostStatus::Published, "{:?}", p.error);
+    assert_eq!(
+        t.live.pins().await[0]["media_source"],
+        json!({
+            "source_type": "video_id", "media_id": "12345",
+            "cover_image_content_type": "image/png",
+            "cover_image_data": base64_of(&t.dir.path().join("cover.png"))
+        })
+    );
+}
+
+#[tokio::test]
+async fn chosen_frame_is_sent_in_seconds() {
+    let t = T::new().await;
+    let ch = t.connect(LIVE).await;
+    let v = t.video().await;
+    let d = MediaDetailsInput {
+        thumbnail_ms: Some(Some(4200)),
+        ..Default::default()
+    };
+    t.posta.set_media_details(&v, d).await.unwrap();
+    let p = t.send(&ch.id, vec![v], settings()).await;
+    assert_eq!(p.status, PostStatus::Published, "{:?}", p.error);
+    let source = t.live.pins().await[0]["media_source"].clone();
+    assert_eq!(source["cover_image_key_frame_time"], 4);
+}
+
+#[tokio::test]
+async fn failed_processing_fails_the_post() {
+    let t = T::new().await;
+    let ch = t.connect(LIVE).await;
+    t.live.s().states = vec!["processing", "failed"];
+    let v = t.video().await;
+    let p = t.send(&ch.id, vec![v], settings()).await;
+    assert_eq!(p.status, PostStatus::Failed);
+    let e = p.error.unwrap();
+    assert!(e.contains("could not process"), "{e}");
+    assert!(t.live.pins().await.is_empty());
+}
+
+#[tokio::test]
+async fn refused_file_says_why() {
+    let t = T::new().await;
+    let ch = t.connect(LIVE).await;
+    t.live.s().refuse_file = Some((400, "EntityTooLarge"));
+    let v = t.video().await;
+    let p = t.send(&ch.id, vec![v], settings()).await;
+    assert_eq!(p.status, PostStatus::Failed);
+    let e = p.error.unwrap();
+    assert!(e.contains("The file was refused: EntityTooLarge"), "{e}");
+    assert!(!e.contains('<'), "{e}");
+    assert!(t.live.pins().await.is_empty());
+}
+
+/// Trouble at Pinterest's end while it processes the video passes.
+#[tokio::test]
+async fn trouble_while_processing_is_waited_out() {
+    let t = T::new().await;
+    let ch = t.connect(LIVE).await;
+    let v = t.video().await;
+    let n = t.new_post(&ch.id, vec![v], settings());
+    let p = t.posta.create_post(n).await.unwrap().remove(0);
+    for status in [503, 429] {
+        t.live.s().trouble = Some(status);
+        t.posta.tick().await.unwrap();
+        t.clock.advance(D::seconds(30));
+        t.posta.tick().await.unwrap();
+        let now = t.posta.get_post(&p.id).await.unwrap();
+        assert_eq!(
+            now.status,
+            PostStatus::Publishing,
+            "{status} {:?}",
+            now.error
+        );
+        t.clock.advance(D::seconds(30));
+    }
+    t.live.s().trouble = None;
+    let p = t.settle(&p.id).await;
+    assert_eq!(p.status, PostStatus::Published, "{:?}", p.error);
+    assert_eq!(t.live.pins().await.len(), 1);
+}
+
+/// Posta stops while the pin is being created. It can't know whether the pin
+/// is there, and Pinterest can't recognise a repeat.
+#[tokio::test(flavor = "multi_thread")]
+async fn interrupted_create_needs_review() {
+    let t = T::new().await;
+    let ch = t.connect(LIVE).await;
+    let v = t.video().await;
+    let n = t.new_post(&ch.id, vec![v], settings());
+    let p = t.posta.create_post(n).await.unwrap().remove(0);
+    t.posta.tick().await.unwrap();
+    t.clock.advance(D::minutes(1));
+    t.live.s().slow_pin = Some(std::time::Duration::from_secs(20));
+    // Another program sends it, and is killed meanwhile.
+    let dies = open(t.dir.path(), &t.clock, &t.live, &t.test);
+    std::thread::spawn(move || {
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let _ = rt.block_on(async {
+            tokio::time::timeout(std::time::Duration::from_secs(1), dies.tick()).await
+        });
+        rt.shutdown_background();
+    })
+    .join()
+    .unwrap();
+    assert_eq!(t.live.pins().await.len(), 1);
+    t.live.s().slow_pin = None;
+    t.clock.advance(D::hours(1));
+    t.posta.recover_interrupted().await.unwrap();
+    let p = t.settle(&p.id).await;
+    assert_eq!(p.status, PostStatus::NeedsReview, "{:?}", p.error);
+    assert_eq!(t.live.pins().await.len(), 1);
+}
+
+/// Nothing of an upload can be seen, so it simply starts again.
+#[tokio::test]
+async fn upload_the_file_server_dropped_starts_again() {
+    let t = T::new().await;
+    let ch = t.connect(LIVE).await;
+    t.live.s().refuse_file = Some((503, "SlowDown"));
+    let v = t.video().await;
+    let n = t.new_post(&ch.id, vec![v], settings());
+    let p = t.posta.create_post(n).await.unwrap().remove(0);
+    t.posta.tick().await.unwrap();
+    assert_eq!(t.live.requests("POST", "/files").await.len(), 1);
+    t.live.s().refuse_file = None;
+    let p = t.settle(&p.id).await;
+    assert_eq!(p.status, PostStatus::Published, "{:?}", p.error);
+    assert_eq!(t.live.pins().await.len(), 1);
 }

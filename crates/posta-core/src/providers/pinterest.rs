@@ -18,28 +18,35 @@
 //! | `GET /v5/user_account` | the signed-in account |
 //! | `GET /v5/boards?page_size=250&bookmark=` | the boards, page by page |
 //! | `POST /v5/pins` | the pin, pictures inside it in Base64 |
+//! | `POST /v5/media` | where to upload a video, and what to send along |
+//! | `POST {upload_url}` (form, no sign-in) | the video, streamed |
+//! | `GET /v5/media/{id}` | whether Pinterest has processed it |
 //!
 //! **A pin is never created twice.** Pinterest has no way to recognise a
 //! repeat, so an unclear answer to `POST /v5/pins` means the post needs
-//! review.
+//! review. A video that was uploaded without a pin is seen by nobody, so
+//! those requests are safe to repeat.
 //!
 //! Differences from Postiz, on purpose: each renewal's new refresh token is
 //! saved (Postiz keeps the first), every page of boards is read, the text
 //! can have 800 characters (Pinterest's limit; Postiz stops at 500), and the
 //! dominant colour is not asked for.
 
+use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::Duration;
 
 use async_trait::async_trait;
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use super::http::{Classified, Effect, HttpClient, platform_message};
+use super::http::{Classified, Effect, HttpClient, HttpResponse, platform_message, refusal};
 use super::tiktok::photo_dims;
 use super::{
-    AccountDetails, Connected, Editor, MediaFile, OutgoingPost, Provider, ProviderContext,
-    ProviderEnv, ProviderError, PublishResult, Release, Secrets,
+    AccountDetails, Connected, Editor, MediaFile, OutgoingPost, PendingCheck, Provider,
+    ProviderContext, ProviderEnv, ProviderError, PublishResult, Release, Secrets,
 };
 use crate::messages::Msg;
 use crate::oauth::{self, AppCredentials, OAuthSpec, Pkce, RedirectStyle, TokenAuth, TokenSet};
@@ -56,6 +63,9 @@ pub const MAX_LINK: usize = 2048;
 pub const MAX_ALT: usize = 500;
 /// A carousel has 2 to 5 pictures.
 pub const MAX_CAROUSEL: usize = 5;
+/// For the upload of a whole video in one request. Shorter than the 30
+/// minutes the scheduler gives a post.
+const UPLOAD_TIMEOUT: Duration = Duration::from_secs(25 * 60);
 pub const SCOPES: &[&str] = &[
     "boards:read",
     "boards:write",
@@ -134,6 +144,68 @@ impl Pinterest {
             .await
     }
 
+    /// Uploads a video; its number at Pinterest.
+    async fn upload(
+        &self,
+        ctx: &ProviderContext,
+        token: &str,
+        video: &MediaFile,
+    ) -> Result<String, ProviderError> {
+        let size = ctx.media_len(video)?;
+        let url = format!("{}/media", self.api);
+        let r = self
+            .http
+            .send_once_effect(Effect::Safe, |c| {
+                c.post(&url)
+                    .bearer_auth(token)
+                    .json(&json!({ "media_type": "video" }))
+            })
+            .await?;
+        if !(200..300).contains(&r.status) {
+            return Err(refusal(&r, classify));
+        }
+        let v: Value = r.json().unwrap_or_default();
+        let (Some(id), Some(to)) = (v["media_id"].as_str(), v["upload_url"].as_str()) else {
+            return Err(ProviderError::Retryable(
+                "Pinterest did not say where to upload the video".into(),
+            ));
+        };
+        // Everything Pinterest names is passed on, and the file comes last:
+        // the file server ignores what follows it.
+        let mut form = reqwest::multipart::Form::new();
+        for (name, value) in v["upload_parameters"].as_object().into_iter().flatten() {
+            let value = value
+                .as_str()
+                .map_or_else(|| value.to_string(), String::from);
+            form = form.text(name.clone(), value);
+        }
+        let unreadable = |e: std::io::Error| {
+            ProviderError::BadBody(format!(
+                "could not read the media file {}: {e}",
+                video.path.display()
+            ))
+        };
+        let file = tokio::fs::File::open(&video.path)
+            .await
+            .map_err(unreadable)?;
+        let part = reqwest::multipart::Part::stream_with_length(file, size)
+            .file_name("video.mp4")
+            .mime_str(&video.mime)
+            .map_err(|e| ProviderError::BadBody(e.to_string()))?;
+        let form = form.part("file", part);
+        // No sign-in: the address and the fields carry the permission.
+        let r = self
+            .http
+            .send_once_effect(Effect::Safe, |c| {
+                c.post(to).timeout(UPLOAD_TIMEOUT).multipart(form)
+            })
+            .await?;
+        match r.status {
+            200..300 => Ok(id.into()),
+            _ => Err(file_refusal(&r)),
+        }
+    }
+
     /// Creates a pin, once.
     async fn create_pin(&self, token: &str, pin: &Value) -> Result<Release, ProviderError> {
         let url = format!("{}/pins", self.api);
@@ -172,6 +244,66 @@ impl Pinterest {
             }
         }
         Ok(Value::Array(boards))
+    }
+}
+
+/// A video that is uploaded, until its pin is made.
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Upload {
+    media_id: String,
+    /// The pin without its video.
+    pin: Value,
+    cover: Cover,
+    /// The pin is being created. Stored before it is, so that seeing it again
+    /// means that Posta was stopped meanwhile.
+    #[serde(default)]
+    attempting: bool,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+enum Cover {
+    Picture { path: PathBuf, mime: String },
+    Second(u64),
+}
+
+impl Cover {
+    fn of(video: &MediaFile) -> Self {
+        match &video.thumbnail {
+            Some(m) => Self::Picture {
+                path: m.path.clone(),
+                mime: m.mime.clone(),
+            },
+            None => Self::Second(video.thumbnail_ms.unwrap_or(0) / 1000),
+        }
+    }
+}
+
+impl Upload {
+    fn read(pending: &Value) -> Result<Self, ProviderError> {
+        serde_json::from_value(pending.clone())
+            .map_err(|e| ProviderError::Unknown(format!("the stored upload can't be read: {e}")))
+    }
+
+    fn save(&self) -> Value {
+        json!(self)
+    }
+}
+
+/// Why the file server (Amazon S3) refused the video: its answer is XML.
+fn file_refusal(r: &HttpResponse) -> ProviderError {
+    let body = r.text();
+    let message = body
+        .split_once("<Message>")
+        .and_then(|(_, rest)| rest.split_once("</Message>"))
+        .map_or_else(|| platform_message(&body), |(m, _)| m.to_string());
+    let message = Msg::PinterestFileRefused {
+        detail: message.into(),
+    };
+    match r.status >= 500 || [408, 429].contains(&r.status) {
+        true => ProviderError::Retryable(message.into()),
+        false => ProviderError::BadBody(message.into()),
     }
 }
 
@@ -391,6 +523,15 @@ impl Provider for Pinterest {
     ) -> Result<PublishResult, ProviderError> {
         self.validate(post, false).map_err(ProviderError::BadBody)?;
         let token = oauth::access_token(secrets)?;
+        if let Some(video) = post.media.first().filter(|m| is_video(m)) {
+            let up = Upload {
+                media_id: self.upload(ctx, token, video).await?,
+                pin: pin_body(post, Value::Null),
+                cover: Cover::of(video),
+                attempting: false,
+            };
+            return Ok(PublishResult::Pending(up.save()));
+        }
         let mut items = Vec::new();
         for m in &post.media {
             items.push(picture(ctx, m).await?);
@@ -409,6 +550,76 @@ impl Provider for Pinterest {
         };
         let pin = pin_body(post, source);
         Ok(PublishResult::Done(self.create_pin(token, &pin).await?))
+    }
+
+    async fn check_status(
+        &self,
+        _ctx: &ProviderContext,
+        secrets: &Secrets,
+        pending: &Value,
+    ) -> Result<PendingCheck, ProviderError> {
+        let mut up = Upload::read(pending)?;
+        if up.attempting {
+            return Err(ProviderError::Unknown(Msg::PinterestMaybePosted.into()));
+        }
+        let token = oauth::access_token(secrets)?;
+        let url = format!("{}/media/{}", self.api, up.media_id);
+        let r = self
+            .http
+            .send_once_effect(Effect::Safe, |c| c.get(&url).bearer_auth(token))
+            .await?;
+        if !(200..300).contains(&r.status) {
+            return Err(refusal(&r, classify));
+        }
+        let v: Value = r.json().unwrap_or_default();
+        Ok(match v["status"].as_str() {
+            Some("succeeded") => {
+                up.attempting = true;
+                PendingCheck::Ready(up.save())
+            }
+            Some("failed") => PendingCheck::Failed(Msg::PinterestNotProcessed.into()),
+            _ => PendingCheck::Pending(up.save()),
+        })
+    }
+
+    async fn finalize(
+        &self,
+        ctx: &ProviderContext,
+        secrets: &Secrets,
+        pending: &Value,
+    ) -> Result<PendingCheck, ProviderError> {
+        let mut up = Upload::read(pending)?;
+        let token = oauth::access_token(secrets)?;
+        let mut source = json!({ "source_type": "video_id", "media_id": up.media_id });
+        match &up.cover {
+            Cover::Picture { path, mime } => {
+                let cover = MediaFile {
+                    path: path.clone(),
+                    mime: mime.clone(),
+                    alt: None,
+                    width: None,
+                    height: None,
+                    thumbnail: None,
+                    thumbnail_ms: None,
+                };
+                let (kind, data) = picture(ctx, &cover).await?;
+                source["cover_image_content_type"] = json!(kind);
+                source["cover_image_data"] = json!(data);
+            }
+            Cover::Second(s) => source["cover_image_key_frame_time"] = json!(s),
+        }
+        let mut pin = up.pin.clone();
+        pin["media_source"] = source;
+        match self.create_pin(token, &pin).await {
+            Ok(r) => Ok(PendingCheck::Completed(r)),
+            // Nothing was created: the connection was never made, or the
+            // sign-in has expired, which the next check finds and renews.
+            Err(ProviderError::Retryable(_) | ProviderError::RefreshToken) => {
+                up.attempting = false;
+                Ok(PendingCheck::Pending(up.save()))
+            }
+            Err(e) => Err(e),
+        }
     }
 
     async fn oauth_connect(
