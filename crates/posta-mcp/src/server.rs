@@ -1728,16 +1728,13 @@ impl PostaServer {
     async fn update_post(&self, Parameters(args): Parameters<UpdatePostArgs>) -> ToolResult {
         let publish_at = check!(opt_time("publishAt", args.publish_at.as_deref()));
         let current = core!(self.posta.get_post(&args.id).await);
-        if matches!(
-            current.status,
-            PostStatus::Published | PostStatus::Publishing
-        ) {
+        let (is, next) = (current.status.as_str(), view::next_step(&current));
+        let Some(current) = current.to_change() else {
             return tool_error(format!(
-                "This post is {} and can't be changed here. {}",
-                current.status.as_str(),
-                view::next_step(&current).unwrap_or_default()
+                "This post is {is} and can't be changed here. {}",
+                next.unwrap_or_default()
             ));
-        }
+        };
         let status = args.status.map(|s| match s {
             NewStatusArg::Draft => PostStatus::Draft,
             NewStatusArg::Scheduled => PostStatus::Scheduled,
@@ -1842,7 +1839,8 @@ impl PostaServer {
     }
 
     /// Delete a post and the rest of its thread from Posta. Cannot be undone. Deleting a
-    /// scheduled post cancels it; deleting a published post only removes Posta's record (it
+    /// scheduled post cancels it, except one that Facebook or Mastodon already holds: that one
+    /// still goes out unless it is deleted there (the refusal says so); deleting a published post only removes Posta's record (it
     /// stays live on the platform). Always needs confirmation: the first call is refused with
     /// a confirmationToken and nothing is deleted; show the user which post (channel, time,
     /// text) and call again with the token only after they agree.
@@ -1867,7 +1865,7 @@ impl PostaServer {
             .unwrap_or_default();
         let reason = format!(
             "{} (the {} post{when} on {label}: \"{}\")",
-            confirm::for_delete(&post),
+            confirm::for_delete(&post, &core!(self.posta.held_by(&args.id).await)),
             post.status.as_str(),
             view::preview(&post.content, 80)
         );

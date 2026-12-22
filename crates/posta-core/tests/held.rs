@@ -4,6 +4,7 @@
 mod common;
 
 use common::upload::{PIECE, UEnv};
+use posta_core::confirm::HeldBy;
 use posta_core::providers::HeldState;
 use posta_core::*;
 
@@ -852,4 +853,30 @@ async fn webhook_is_sent_once_by_two_programs() {
     b.flush_webhooks().await;
     assert_eq!(e.post(&p.id).await.status, PostStatus::Published);
     assert_eq!(hook.received_requests().await.unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn who_holds_a_post_is_told() {
+    let e = UEnv::new().await;
+    let p = held(&e, 60).await;
+    let waits = e.create("not yet", Some(60)).await;
+    assert_eq!(e.posta.held_by(&waits.id).await.unwrap(), HeldBy::Nobody);
+    let name = "Upload mock".to_string();
+    let by = e.posta.held_by(&p.id).await.unwrap();
+    assert_eq!(by, HeldBy::PlatformCancels(name.clone()));
+    e.mock.s().unmanaged = true;
+    let by = e.posta.held_by(&p.id).await.unwrap();
+    assert_eq!(by, HeldBy::PlatformKeeps(name));
+}
+
+/// Removing a channel leaves what its platform holds: it says how much.
+#[tokio::test]
+async fn removing_a_channel_counts_held_posts() {
+    let e = UEnv::new().await;
+    held(&e, 60).await;
+    e.create("not handed over", Some(400 * 24 * 60)).await;
+    assert_eq!(e.posta.held_count(&e.channel).await.unwrap(), 1);
+    let r = e.posta.remove_channel(&e.channel).await.unwrap();
+    assert_eq!(r.still_held, 1);
+    assert_eq!(e.mock.s().videos.len(), 1, "the platform still has it");
 }

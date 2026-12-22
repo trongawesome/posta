@@ -838,6 +838,13 @@ async fn run(cli: Cli) -> Result<()> {
                     .map(|p| p.name)
                     .unwrap_or_else(|| ch.provider.clone());
                 let r = posta.remove_channel(&id).await?;
+                if r.still_held > 0 {
+                    eprintln!(
+                        "Warning: {platform} already holds {} of this channel's scheduled posts and \
+                         still publishes them at their time, unless you delete them there.",
+                        r.still_held
+                    );
+                }
                 let not_revoked = r.revoke_supported && !r.revoked;
                 if not_revoked {
                     // Also in JSON mode: on stderr, so scripts see it too.
@@ -857,6 +864,7 @@ async fn run(cli: Cli) -> Result<()> {
                         "revokeSupported": r.revoke_supported,
                         "revoked": r.revoked,
                         "revokeError": r.revoke_error,
+                        "stillHeld": r.still_held,
                     }),
                     || {
                         if r.revoked {
@@ -920,6 +928,14 @@ async fn run(cli: Cli) -> Result<()> {
                 }
                 if a.now {
                     send_now(&posta, &out, &mut posts).await?;
+                } else if !posta.scheduler_status().await?.running {
+                    let mut uploads = false;
+                    for p in &posts {
+                        uploads |= posta.uploads_ahead(p).await?;
+                    }
+                    if uploads {
+                        note!("The upload starts when Posta or `posta daemon` runs.");
+                    }
                 }
                 out.print(&posts, || {
                     posts.iter().map(post_line).collect::<Vec<_>>().join("\n")
@@ -957,7 +973,14 @@ async fn run(cli: Cli) -> Result<()> {
                 })?;
             }
             PostCmd::Delete { id } => {
+                let held = posta.held_by(&id).await?;
                 posta.delete_post(&id).await?;
+                if let posta_core::confirm::HeldBy::PlatformKeeps(platform) = held {
+                    note!(
+                        "{platform} already holds this post and still publishes it at its time, \
+                         unless you delete it there."
+                    );
+                }
                 out.print(&serde_json::json!({ "deleted": id }), || {
                     format!("Deleted {id}")
                 })?;
@@ -1388,23 +1411,46 @@ async fn send_now(posta: &Posta, out: &Out, posts: &mut [posta_core::Post]) -> R
         }
         Ok(())
     }
-    let deadline = std::time::Instant::now() + SEND_NOW_WAIT;
+    fn sent(posts: &[posta_core::Post]) -> u64 {
+        posts.iter().filter_map(|p| p.upload).map(|u| u.sent).sum()
+    }
+    let mut deadline = std::time::Instant::now() + SEND_NOW_WAIT;
     let mut told = false;
+    let mut lock = None;
+    let mut uploaded = 0;
+    let mut shown = None;
     loop {
-        if let Some(_lock) = posta.scheduler_lock()? {
-            posta.tick().await?;
-            return refresh(posta, posts).await;
+        if lock.is_none() {
+            lock = posta.scheduler_lock()?;
         }
-        if !told && !out.json {
+        if lock.is_some() {
+            // Again while a post is being uploaded or processed.
+            posta.tick().await?;
+        } else if !told && !out.json {
             note!(
                 "The scheduler is running for this workspace (the Posta app or `posta daemon`); it sends the post. Waiting for the result..."
             );
             told = true;
         }
         refresh(posta, posts).await?;
-        let waiting = posts
-            .iter()
-            .any(|p| matches!(p.status, PostStatus::Scheduled | PostStatus::Publishing));
+        // An upload that goes on is waited for, however long it takes.
+        let now = sent(posts);
+        if now != uploaded {
+            uploaded = now;
+            deadline = std::time::Instant::now() + SEND_NOW_WAIT;
+        }
+        let total: u64 = posts.iter().filter_map(|p| p.upload).map(|u| u.total).sum();
+        let percent = (now * 100).checked_div(total);
+        if percent.is_some() && percent != shown && !out.json {
+            shown = percent;
+            note!("Uploading {}%", percent.unwrap_or_default());
+        }
+        let waiting = posts.iter().any(|p| match p.status {
+            PostStatus::Publishing => true,
+            // This program just had its turn: what is left waits for its time.
+            PostStatus::Scheduled => lock.is_none(),
+            _ => false,
+        });
         if !waiting || std::time::Instant::now() >= deadline {
             return Ok(());
         }

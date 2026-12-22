@@ -395,6 +395,7 @@ impl Posta {
             revoke_supported: false,
             revoked: false,
             revoke_error: None,
+            still_held: self.held_count(id).await?,
         };
         if let Ok(p) = self.provider(&ch.provider)
             && p.supports_revoke()

@@ -58,6 +58,7 @@ providers! {
     facebook,
     mock,
     mock_oauth,
+    mock_upload,
     x,
     tiktok,
     youtube,

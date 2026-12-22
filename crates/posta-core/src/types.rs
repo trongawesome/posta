@@ -631,6 +631,20 @@ pub struct Post {
     pub note_coded: Option<crate::messages::Coded>,
 }
 
+impl Post {
+    /// The post as a change starts from it: one that is being uploaded counts
+    /// as scheduled (the change stops the upload). `None`: it can't be changed.
+    pub fn to_change(mut self) -> Option<Post> {
+        match self.status {
+            PostStatus::Published => return None,
+            PostStatus::Publishing if self.upload.is_none() => return None,
+            PostStatus::Publishing => self.status = PostStatus::Scheduled,
+            _ => {}
+        }
+        Some(self)
+    }
+}
+
 /// Bytes of a post's upload.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -811,6 +825,9 @@ pub struct ChannelRemoval {
     /// removed from Posta either way.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub revoke_error: Option<String>,
+    /// Scheduled posts the platform already held: it still publishes them.
+    #[serde(default)]
+    pub still_held: usize,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]

@@ -1795,3 +1795,49 @@ async fn relay_tools() {
     assert!(why.contains("go out twice"), "{why}");
     c.stop().await;
 }
+
+/// A post that is being uploaded can still be changed and deleted, and the
+/// tools say what deleting does.
+#[tokio::test]
+async fn an_uploading_post_can_be_changed_and_deleted() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut registry = ProviderRegistry::new();
+    registry.register(Arc::new(posta_core::providers::mock_upload::MockUpload));
+    let posta = Posta::open_with(
+        dir.path(),
+        PostaOptions {
+            clock: Arc::new(posta_core::SystemClock),
+            secrets: Box::new(FileSecretStore::new(dir.path().join("secrets.json"))),
+            registry,
+            config: SchedulerConfig::default(),
+        },
+    )
+    .unwrap();
+    let fields = json!({ "name": "V", "pieces": "3" });
+    let fields = fields.as_object().unwrap().clone();
+    let ch = posta.add_channel("mock-upload", fields).await.unwrap();
+    let new = NewPost {
+        channel_ids: vec![ch.id.clone()],
+        content: "first".into(),
+        publish_at: Some(Utc::now() + Span::hours(5)),
+        mode: PostMode::Schedule,
+        ..Default::default()
+    };
+    let id = posta.create_post(new).await.unwrap().remove(0).id;
+    posta.tick().await.unwrap();
+    assert!(posta.get_post(&id).await.unwrap().upload.is_some());
+
+    let mut c = Client::start(dir.path()).await;
+    let (err, text) = c.tool("get_post", json!({ "id": id })).await;
+    assert!(!err, "{text}");
+    assert!(text.contains("Being uploaded"), "{text}");
+    let (err, text) = c.tool("delete_post", json!({ "id": id })).await;
+    assert!(err, "needs confirming first");
+    assert!(text.contains("stops the upload"), "{text}");
+    let edit = json!({ "id": id, "content": "second" });
+    let (err, text) = c.tool("update_post", edit).await;
+    assert!(!err, "{text}");
+    let p = posta.get_post(&id).await.unwrap();
+    assert_eq!(p.content, "second");
+    assert_eq!(p.status, posta_core::PostStatus::Scheduled);
+}

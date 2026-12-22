@@ -260,6 +260,9 @@ pub fn next_step(p: &Post) -> Option<&'static str> {
         PostStatus::NeedsReview => Some(
             "Posta could not confirm whether this was published. Ask the user to check the account on the platform. If it is not there, update_post with status \"scheduled\" sends it again; if it is, delete_post (after confirmation) removes Posta's record.",
         ),
+        PostStatus::Publishing if p.upload.is_some() => Some(
+            "Being uploaded. Changing it stops the upload and starts again; deleting it stops the upload.",
+        ),
         PostStatus::Publishing => {
             Some("Being sent right now; it can't be edited or deleted until that finishes.")
         }

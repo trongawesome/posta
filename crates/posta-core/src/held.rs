@@ -14,12 +14,13 @@ use serde_json::Value;
 
 use crate::Posta;
 use crate::automation::WebhookEvent;
+use crate::confirm::HeldBy;
 use crate::db::ts;
 use crate::error::{Error, Result};
 use crate::messages::Msg;
 use crate::providers::{Abandoned, HeldResult, HeldState, ProviderError, Release};
 use crate::scheduler::{CLAIM_STALE, Outcome};
-use crate::types::{Post, PostStatus};
+use crate::types::{Post, PostStatus, SendFrom};
 
 /// How long an edit waits for a piece that is being sent.
 const STOP_WAIT: Duration = Duration::from_secs(90);
@@ -123,6 +124,41 @@ impl HeldEdit {
 }
 
 impl Posta {
+    /// Which platform holds this scheduled post, and whether deleting it here
+    /// deletes it there.
+    pub async fn held_by(&self, id: &str) -> Result<HeldBy> {
+        let post = self.get_post(id).await?;
+        if post.status != PostStatus::Scheduled || !self.is_handed_off(id)? {
+            return Ok(HeldBy::Nobody);
+        }
+        let ch = self.get_channel(&post.channel_id).await?;
+        Ok(match self.provider(&ch.provider) {
+            Ok(p) if p.manages_held() => HeldBy::PlatformCancels(p.info().name),
+            Ok(p) => HeldBy::PlatformKeeps(p.info().name),
+            Err(_) => HeldBy::PlatformKeeps(ch.provider),
+        })
+    }
+
+    /// Posta uploads this scheduled post ahead of its time, and the platform
+    /// then holds it.
+    pub async fn uploads_ahead(&self, post: &Post) -> Result<bool> {
+        Ok(post.status == PostStatus::Scheduled
+            && post.send_from == SendFrom::Platform
+            && self.holds_for_us(post).await?)
+    }
+
+    /// How many of a channel's posts its platform holds. They go out even
+    /// when the channel is removed from Posta.
+    pub async fn held_count(&self, channel_id: &str) -> Result<usize> {
+        self.db(|c| {
+            Ok(c.query_row(
+                &format!("SELECT COUNT(*) FROM posts WHERE channel_id = ?1 AND {HELD}"),
+                params![channel_id],
+                |r| r.get(0),
+            )?)
+        })
+    }
+
     /// Whether this post's platform lets Posta change what it holds.
     pub(crate) async fn holds_for_us(&self, post: &Post) -> Result<bool> {
         let ch = self.get_channel(&post.channel_id).await?;
