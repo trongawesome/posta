@@ -1184,7 +1184,7 @@ async fn the_app_can_ask_what_the_platform_holds() {
 
     for _ in 0..200 {
         posta.tick().await.unwrap();
-        if ops::held_count(&posta, id(&ch.id)).await.unwrap() == 1 {
+        if ops::held_by(&posta, id(&post.id)).await.unwrap().is_some() {
             break;
         }
         tokio::time::sleep(Duration::from_millis(50)).await;

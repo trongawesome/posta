@@ -1339,6 +1339,7 @@ impl Posta {
                 }
                 Ok(PendingCheck::Completed(r)) => Err(Outcome::Published(r)),
                 Ok(PendingCheck::Pending(d)) | Ok(PendingCheck::Ready(d)) => next(d, 0),
+                Ok(PendingCheck::Failed(m)) => Err(Outcome::Failed(m)),
                 Err(CallError::Provider(ProviderError::RefreshToken)) if !refreshed => {
                     refreshed = true;
                     match self
@@ -1366,6 +1367,19 @@ impl Posta {
                             }
                             .to_string(),
                         )),
+                    }
+                }
+                // The question was refused, not the post, which may be on the
+                // platform: asked again. "Failed" would invite the person to
+                // send it a second time.
+                Err(CallError::Provider(ProviderError::BadBody(m)))
+                    if upload.is_some_and(|up| up.may_exist) =>
+                {
+                    let up = upload.expect("checked");
+                    match keep_uploading(data, up, UPLOAD_RETRY) {
+                        Ok(_) if overdue => Err(review(&m)),
+                        Err(_) => Err(review(&m)),
+                        next => next,
                     }
                 }
                 Err(CallError::Provider(ProviderError::BadBody(m)))

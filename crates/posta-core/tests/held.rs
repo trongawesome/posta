@@ -5,7 +5,7 @@ mod common;
 
 use common::upload::{PIECE, UEnv};
 use posta_core::confirm::HeldBy;
-use posta_core::providers::HeldState;
+use posta_core::providers::{HeldState, PendingCheck, ProviderError};
 use posta_core::*;
 
 // ------------------------------------------------------ uploads in stages
@@ -879,4 +879,161 @@ async fn removing_a_channel_counts_held_posts() {
     let r = e.posta.remove_channel(&e.channel).await.unwrap();
     assert_eq!(r.still_held, 1);
     assert_eq!(e.mock.s().videos.len(), 1, "the platform still has it");
+}
+
+// ------------------------------------------- trouble once it may be there
+
+fn refused() -> Result<PendingCheck, ProviderError> {
+    Err(ProviderError::BadBody("daily limit".into()))
+}
+
+/// A refused question says nothing about the video, which may be there.
+#[tokio::test]
+async fn refused_check_after_the_last_piece_is_asked_again() {
+    let e = UEnv::new().await;
+    let p = unclear_last_piece(&e, Some(120)).await;
+    e.mock.s().check_says = Some(refused);
+    e.minutes(40).await;
+    let now = e.post(&p.id).await;
+    assert_eq!(now.status, PostStatus::Publishing, "{:?}", now.error);
+    e.mock.s().check_says = None;
+    e.minutes(2).await;
+    assert_eq!(e.post(&p.id).await.status, PostStatus::Scheduled);
+    assert_eq!(e.mock.opened(), 1);
+    assert_eq!(e.mock.s().videos.len(), 1);
+}
+
+#[tokio::test]
+async fn checks_refused_for_good_need_review() {
+    // Sent now: after 30 minutes. Held: when its time has passed.
+    for (minutes, waits) in [(None, 32), (Some(30), 95)] {
+        let e = UEnv::new().await;
+        e.posta.set_late_window_minutes(60).await.unwrap();
+        let p = unclear_last_piece(&e, minutes).await;
+        e.mock.s().check_says = Some(refused);
+        e.minutes(20).await;
+        assert_eq!(e.post(&p.id).await.status, PostStatus::Publishing);
+        e.minutes(waits - 20).await;
+        let p = e.post(&p.id).await;
+        assert_eq!(p.status, PostStatus::NeedsReview, "{:?}", p.error);
+        assert!(p.error.unwrap().contains("daily limit"));
+    }
+}
+
+#[tokio::test]
+async fn refused_check_before_the_last_piece_fails() {
+    let e = UEnv::new().await;
+    let p = uploading(&e, Some(120)).await;
+    e.mock.s().check_says = Some(refused);
+    e.minutes(1).await;
+    assert_eq!(e.post(&p.id).await.status, PostStatus::Failed);
+}
+
+#[tokio::test]
+async fn upload_the_platform_turned_down_fails() {
+    let e = UEnv::new().await;
+    let p = unclear_last_piece(&e, Some(120)).await;
+    e.mock.s().check_says = Some(|| Ok(PendingCheck::Failed("not a video".into())));
+    e.minutes(1).await;
+    let p = e.post(&p.id).await;
+    assert_eq!(p.status, PostStatus::Failed);
+    assert_eq!(p.error.as_deref(), Some("not a video"));
+}
+
+// -------------------------------------- an edit or delete meets the upload
+
+/// The upload's last check is under way (0.3 s) when the test goes on.
+async fn ending(e: &UEnv) -> (Post, tokio::task::JoinHandle<usize>) {
+    let p = unclear_last_piece(e, None).await;
+    e.mock.s().slow_check = Some(std::time::Duration::from_millis(300));
+    e.clock.advance(chrono::Duration::seconds(40));
+    let a = e.posta.clone();
+    let tick = tokio::spawn(async move { a.tick().await.unwrap() });
+    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    (p, tick)
+}
+
+#[tokio::test]
+async fn upload_that_went_public_meanwhile_is_not_changed_or_deleted() {
+    for edit in [false, true] {
+        let e = UEnv::new().await;
+        let (p, tick) = ending(&e).await;
+        let err = if edit {
+            e.posta.update_post(&p.id, text("x")).await.unwrap_err()
+        } else {
+            e.posta.delete_post(&p.id).await.unwrap_err()
+        };
+        tick.await.unwrap();
+        assert!(err.to_string().contains("already public"), "{err}");
+        let p = e.post(&p.id).await;
+        assert_eq!(p.status, PostStatus::Published);
+        assert_eq!(p.content, "hello");
+    }
+}
+
+/// It ended without a clear result: sending it again could post it twice, so
+/// the person looks first.
+#[tokio::test]
+async fn upload_that_ended_unclear_meanwhile_is_not_queued_again() {
+    for edit in [false, true] {
+        let e = UEnv::new().await;
+        let (p, tick) = ending(&e).await;
+        e.mock.s().check_says = Some(|| Err(ProviderError::Unknown("no answer".into())));
+        let err = if edit {
+            let patch = PostPatch {
+                status: Some(PostStatus::Scheduled),
+                ..text("x")
+            };
+            e.posta.update_post(&p.id, patch).await.unwrap_err()
+        } else {
+            e.posta.delete_post(&p.id).await.unwrap_err()
+        };
+        tick.await.unwrap();
+        assert!(err.to_string().contains("othing was changed"), "{err}");
+        let p = e.post(&p.id).await;
+        assert_eq!(p.status, PostStatus::NeedsReview);
+        assert_eq!(p.content, "hello");
+    }
+}
+
+/// Stopping can take longer than a request to stop is good for.
+#[tokio::test]
+async fn nothing_is_sent_while_a_slow_stop_is_under_way() {
+    let e = UEnv::new().await;
+    let p = uploading(&e, Some(120)).await;
+    let before = e.mock.s().pieces;
+    e.mock.s().slow_abandon = Some(std::time::Duration::from_millis(300));
+    let (b, id) = (e.posta.clone(), p.id.clone());
+    let deleting = tokio::spawn(async move { b.delete_post(&id).await });
+    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    e.closed_for(3);
+    e.tick().await;
+    assert_eq!(e.mock.s().pieces, before);
+    deleting.await.unwrap().unwrap();
+    assert!(e.posta.get_post(&p.id).await.is_err());
+}
+
+/// The relay's posts are Posta's own: deleting one stops it.
+#[tokio::test]
+async fn post_at_the_relay_is_not_held_by_the_platform() {
+    let e = UEnv::new().await;
+    let p = e.create("hello", Some(120)).await;
+    let c = posta_core::db::open(&e.dir.path().join("posta.db")).unwrap();
+    c.execute("UPDATE posts SET handed_off = 2", []).unwrap();
+    for unmanaged in [false, true] {
+        e.mock.s().unmanaged = unmanaged;
+        assert_eq!(e.posta.held_by(&p.id).await.unwrap(), HeldBy::Nobody);
+    }
+}
+
+#[tokio::test]
+async fn removing_a_channel_counts_uploads_that_may_be_there() {
+    let e = UEnv::new().await;
+    uploading(&e, Some(120)).await;
+    assert_eq!(e.posta.held_count(&e.channel).await.unwrap(), 0);
+    let e = UEnv::new().await;
+    let p = unclear_last_piece(&e, Some(120)).await;
+    assert_eq!(e.post(&p.id).await.status, PostStatus::Publishing);
+    let r = e.posta.remove_channel(&e.channel).await.unwrap();
+    assert_eq!(r.still_held, 1);
 }

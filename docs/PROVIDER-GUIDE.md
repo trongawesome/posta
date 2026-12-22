@@ -188,7 +188,8 @@ When the platform answers "processing", return `PublishResult::Pending(json)` fr
 - `PendingCheck::Pending(json)`: still processing (you may update the data).
 - `PendingCheck::Ready(json)`: processing finished, now publish: the scheduler calls `finalize(ctx, secrets, &json)` (Instagram's `media_publish`).
 - `PendingCheck::Completed(release)`: published.
-- `Err(BadBody(..))`: the platform rejected it; the post fails.
+- `PendingCheck::Failed(msg)`: the platform turned it down, or nothing of it can be there; the post fails.
+- `Err(BadBody(..))`: the request was refused; the post fails too, except an upload whose last piece may have been sent (`upload_progress` says `may_exist`): it is asked about again and then needs review, because it may be public.
 
 A post that was pending when the app quit is still `publishing` after a restart and polling resumes. It is never sent again.
 

@@ -469,6 +469,11 @@ pub enum PendingCheck {
     Ready(Value),
     /// Published.
     Completed(Release),
+    /// The platform turned it down, or nothing of it can be there: it will
+    /// not go out. For an upload whose last piece may have been sent
+    /// ([`UploadProgress::may_exist`]) only this fails the post; a refused
+    /// request (`BadBody`) doesn't say what became of it.
+    Failed(String),
 }
 
 /// Where an upload stands ([`Provider::upload_progress`]).
@@ -1162,8 +1167,10 @@ pub trait Provider: Send + Sync {
         false
     }
 
-    /// Changes a held post on the platform to `post`, publishing at
-    /// `publish_at`, or now when it is `None`. The media stay the same. Read
+    /// Changes a held post on the platform from `was` to `post`, publishing
+    /// at `publish_at`, or now when it is `None`. The media stay the same.
+    /// What is the same in both stays as the platform has it: the person may
+    /// have changed it there. Read
     /// it first: when it is already public nothing may change
     /// (`AlreadyPublic`). An unclear answer is settled by reading it again;
     /// `Unknown` only when that fails too.
@@ -1172,6 +1179,7 @@ pub trait Provider: Send + Sync {
         _ctx: &ProviderContext,
         _secrets: &Secrets,
         _release: &Release,
+        _was: &OutgoingPost,
         _post: &OutgoingPost,
         _publish_at: Option<DateTime<Utc>>,
     ) -> Result<HeldResult, ProviderError> {

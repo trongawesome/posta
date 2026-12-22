@@ -2277,6 +2277,7 @@
   "coreMsg.youtube_thumbnail_refused": "видео на YouTube, но значок установить не удалось ({detail}). Установите его в YouTube Studio. Для своих значков канал нужно подтвердить по телефону: youtube.com/verify",
   "coreMsg.youtube_session_gone": "YouTube больше не знает об этой загрузке, а её последняя часть уже была отправлена, поэтому видео может быть на YouTube",
   "coreMsg.youtube_no_edit": "Posta не может изменить видео после публикации; измените его в YouTube Studio",
+  "coreMsg.upload_ended": "ничего не изменено: загрузка только что закончилась. Сначала посмотрите публикацию, там указан результат",
   "channelReplies.relay.switch": "Also answer while this computer is off",
   "channelReplies.relay.privacy": "Your relay, in your own Cloudflare account, then checks comments every 5 minutes and answers them with these rules and the same limits. It keeps this channel's sign-in and rules there, encrypted, and the comments it answers until this computer collects them. Turning this off, removing the channel or removing the relay deletes them from the relay.",
   "channelReplies.relay.atRelay": "Your relay answers now. What it answered shows here after this computer syncs with it.",

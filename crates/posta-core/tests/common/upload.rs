@@ -68,6 +68,11 @@ pub struct Server {
     pub says: Option<HeldState>,
     /// How often it was asked.
     pub asked: usize,
+    /// What the next checks of an upload answer, instead of what is true.
+    pub check_says: Option<fn() -> Result<PendingCheck, ProviderError>>,
+    /// A check, or stopping an upload, takes this long (real time).
+    pub slow_check: Option<Duration>,
+    pub slow_abandon: Option<Duration>,
 }
 
 impl Server {
@@ -188,6 +193,13 @@ impl Provider for UploadMock {
         p: &Value,
     ) -> Result<PendingCheck, ProviderError> {
         self.reach()?;
+        let slow = self.s().slow_check;
+        if let Some(d) = slow {
+            tokio::time::sleep(d).await;
+        }
+        if let Some(says) = self.s().check_says {
+            return says();
+        }
         let mut p = p.clone();
         let Some(k) = p["session"].as_u64() else {
             return Ok(PendingCheck::Ready(p));
@@ -258,6 +270,10 @@ impl Provider for UploadMock {
         p: &Value,
     ) -> Result<Abandoned, ProviderError> {
         self.reach()?;
+        let slow = self.s().slow_abandon;
+        if let Some(d) = slow {
+            tokio::time::sleep(d).await;
+        }
         let mut s = self.s();
         if let Some(k) = p["session"].as_u64() {
             let session = &mut s.sessions[k as usize];
@@ -282,6 +298,7 @@ impl Provider for UploadMock {
         ctx: &ProviderContext,
         _: &Secrets,
         release: &Release,
+        _: &OutgoingPost,
         post: &OutgoingPost,
         publish_at: Option<DateTime<Utc>>,
     ) -> Result<HeldResult, ProviderError> {

@@ -2213,6 +2213,7 @@
   "coreMsg.youtube_thumbnail_refused": "הסרטון ב-YouTube, אבל לא ניתן היה להגדיר את התמונה הממוזערת ({detail}). הגדירו אותה ב-YouTube Studio. לתמונות ממוזערות מותאמות נדרש ערוץ שאומת בטלפון: youtube.com/verify",
   "coreMsg.youtube_session_gone": "‏YouTube כבר לא מזהה את ההעלאה הזו, והחלק האחרון שלה כבר נשלח, כך שהסרטון אולי נמצא ב-YouTube",
   "coreMsg.youtube_no_edit": "Posta לא יכולה לשנות סרטון אחרי שפורסם; אפשר לשנות אותו ב-YouTube Studio",
+  "coreMsg.upload_ended": "דבר לא השתנה: ההעלאה הסתיימה זה עתה. הסתכלו קודם על הפוסט, התוצאה כתובה שם",
   "channelReplies.relay.switch": "Also answer while this computer is off",
   "channelReplies.relay.privacy": "Your relay, in your own Cloudflare account, then checks comments every 5 minutes and answers them with these rules and the same limits. It keeps this channel's sign-in and rules there, encrypted, and the comments it answers until this computer collects them. Turning this off, removing the channel or removing the relay deletes them from the relay.",
   "channelReplies.relay.atRelay": "Your relay answers now. What it answered shows here after this computer syncs with it.",

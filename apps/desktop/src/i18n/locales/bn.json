@@ -2149,6 +2149,7 @@
   "coreMsg.youtube_thumbnail_refused": "ভিডিওটি YouTube-এ আছে, কিন্তু থাম্বনেইল সেট করা যায়নি ({detail})। YouTube Studio-তে সেট করুন। কাস্টম থাম্বনেইলের জন্য ফোনে যাচাই করা চ্যানেল দরকার: youtube.com/verify",
   "coreMsg.youtube_session_gone": "YouTube এই আপলোডটি আর চিনতে পারছে না, আর শেষ অংশ পাঠানো হয়ে গিয়েছিল, তাই ভিডিওটি YouTube-এ থাকতে পারে",
   "coreMsg.youtube_no_edit": "প্রকাশের পর Posta ভিডিও বদলাতে পারে না; YouTube Studio-তে বদলান",
+  "coreMsg.upload_ended": "কিছুই বদলানো হয়নি: আপলোড এইমাত্র শেষ হয়েছে। আগে পোস্টটি দেখুন, ফলাফল সেখানে লেখা আছে",
   "channelReplies.relay.switch": "Also answer while this computer is off",
   "channelReplies.relay.privacy": "Your relay, in your own Cloudflare account, then checks comments every 5 minutes and answers them with these rules and the same limits. It keeps this channel's sign-in and rules there, encrypted, and the comments it answers until this computer collects them. Turning this off, removing the channel or removing the relay deletes them from the relay.",
   "channelReplies.relay.atRelay": "Your relay answers now. What it answered shows here after this computer syncs with it.",

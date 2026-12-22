@@ -27,7 +27,8 @@ const STOP_WAIT: Duration = Duration::from_secs(90);
 /// A request to stop older than this is from a program that stopped.
 const STOP_STALE_SECS: i64 = 120;
 
-/// A claim on a post, given back when dropped.
+/// A claim on a post, given back when dropped. An upload that was claimed
+/// goes on then.
 pub(crate) struct Held {
     posta: Posta,
     id: String,
@@ -49,15 +50,56 @@ impl Drop for Held {
         if self.settled {
             return;
         }
-        let _ = self.posta.db(|c| {
+        let now = ts(self.posta.now());
+        let what = format!("post {}: the end of its claim", self.id);
+        let _ = self.posta.db_record(&what, |c| {
             c.execute(
-                "UPDATE posts SET claim_owner = NULL, claimed_at = NULL \
+                "UPDATE posts SET claim_owner = NULL, claimed_at = NULL, stop_requested = 0, \
+                 pending_next_at = CASE WHEN status = 'publishing' AND pending_data IS NOT NULL \
+                   THEN ?3 ELSE pending_next_at END \
                  WHERE id = ?1 AND claim_owner = ?2",
-                params![self.id, self.posta.inner.owner],
+                params![self.id, self.posta.inner.owner, now],
             )?;
             Ok(())
         });
+        self.posta.inner.notify.notify_one();
     }
+}
+
+/// A stopped upload: nothing of it is on the platform. The post stays
+/// `publishing` under this claim until the edit is saved, so nobody sends it
+/// in between.
+pub(crate) struct Stopped(Held);
+
+impl Stopped {
+    /// The row's part of an edit: an ordinary scheduled post again. Gives
+    /// the claim back.
+    pub(crate) fn save(&self, c: &Connection, now: &str) -> Result<()> {
+        c.execute(
+            "UPDATE posts SET status = 'scheduled', send_from = 'this_computer', \
+             handoff_at = NULL, attempts = 0, error = NULL, retry_at = NULL, \
+             pending_data = NULL, pending_next_at = NULL, upload_sent = NULL, \
+             upload_total = NULL, stop_requested = 0, claim_owner = NULL, \
+             claimed_at = NULL, updated_at = ?2 WHERE id = ?1",
+            params![self.0.id, now],
+        )?;
+        c.execute(
+            "UPDATE jobs SET finished_at = ?2, outcome = 'stopped' \
+             WHERE post_id = ?1 AND finished_at IS NULL",
+            params![self.0.id, now],
+        )?;
+        Ok(())
+    }
+    pub(crate) fn settled(self) {
+        self.0.settled();
+    }
+}
+
+/// How an upload that was to be stopped ended.
+pub(crate) enum StopResult {
+    Stopped(Stopped),
+    /// It was done first: the post is held, or an ordinary scheduled one.
+    Ended(Box<Post>),
 }
 
 /// The wait before asking again about a post whose time came: while the
@@ -67,6 +109,10 @@ const HELD_RETRY: chrono::Duration = chrono::Duration::minutes(5);
 
 /// `posts` rows the platform holds.
 pub(crate) const HELD: &str = "status = 'scheduled' AND handed_off = 1";
+
+/// `posts` rows being uploaded in pieces.
+const UPLOADING: &str =
+    "status = 'publishing' AND pending_data IS NOT NULL AND upload_total IS NOT NULL";
 
 /// A held post's edit, done on the platform and not saved here yet. The post
 /// stays claimed until [`HeldEdit::settled`].
@@ -128,7 +174,15 @@ impl Posta {
     /// deletes it there.
     pub async fn held_by(&self, id: &str) -> Result<HeldBy> {
         let post = self.get_post(id).await?;
-        if post.status != PostStatus::Scheduled || !self.is_handed_off(id)? {
+        // Not `is_handed_off`: a post at the relay is Posta's to stop.
+        let held = self.db(|c| {
+            Ok(c.query_row(
+                &format!("SELECT COUNT(*) FROM posts WHERE id = ?1 AND {HELD}"),
+                params![id],
+                |r| r.get::<_, i64>(0),
+            )?)
+        })?;
+        if held == 0 {
             return Ok(HeldBy::Nobody);
         }
         let ch = self.get_channel(&post.channel_id).await?;
@@ -147,16 +201,36 @@ impl Posta {
             && self.holds_for_us(post).await?)
     }
 
-    /// How many of a channel's posts its platform holds. They go out even
-    /// when the channel is removed from Posta.
+    /// How many of a channel's posts its platform holds, or may have already
+    /// from an upload that isn't settled. They go out even when the channel
+    /// is removed from Posta.
     pub async fn held_count(&self, channel_id: &str) -> Result<usize> {
-        self.db(|c| {
-            Ok(c.query_row(
+        let (held, uploads): (usize, Vec<String>) = self.db(|c| {
+            let held = c.query_row(
                 &format!("SELECT COUNT(*) FROM posts WHERE channel_id = ?1 AND {HELD}"),
                 params![channel_id],
                 |r| r.get(0),
-            )?)
-        })
+            )?;
+            let mut st = c.prepare(&format!(
+                "SELECT pending_data FROM posts WHERE channel_id = ?1 AND {UPLOADING}"
+            ))?;
+            let rows = st.query_map(params![channel_id], |r| r.get(0))?;
+            Ok((held, rows.collect::<rusqlite::Result<_>>()?))
+        })?;
+        if uploads.is_empty() {
+            return Ok(held);
+        }
+        let ch = self.get_channel(channel_id).await?;
+        let Some(p) = self.inner.registry.get(&ch.provider) else {
+            return Ok(held);
+        };
+        let may_exist = |data: &&String| {
+            serde_json::from_str(data)
+                .ok()
+                .and_then(|d| p.upload_progress(&d))
+                .is_some_and(|u| u.may_exist)
+        };
+        Ok(held + uploads.iter().filter(may_exist).count())
     }
 
     /// Whether this post's platform lets Posta change what it holds.
@@ -190,9 +264,11 @@ impl Posta {
             });
         }
         let at = new.publish_at.filter(|t| *t > now);
-        let out = match self.outgoing(new, provider.as_ref(), true).await {
-            Ok(o) => o,
-            Err(o) => {
+        let was = self.outgoing(post.clone(), provider.as_ref(), true).await;
+        let out = self.outgoing(new, provider.as_ref(), true).await;
+        let (was, out) = match (was, out) {
+            (Ok(was), Ok(out)) => (was, out),
+            (Err(o), _) | (_, Err(o)) => {
                 let detail = o.message().unwrap_or_default().into();
                 return Err(Msg::HeldChangeFailed { platform, detail }.into());
             }
@@ -201,8 +277,8 @@ impl Posta {
         let r = self
             .with_sign_in(&provider, &ch.id, |ctx, s| {
                 let (p, c) = (provider.clone(), ctx.with_post_id(id));
-                let (release, out) = (release.clone(), out.clone());
-                async move { p.change_held(&c, &s, &release, &out, at).await }
+                let (release, was, out) = (release.clone(), was.clone(), out.clone());
+                async move { p.change_held(&c, &s, &release, &was, &out, at).await }
             })
             .await;
         let what = match self.held_result(id, &platform, r)? {
@@ -405,8 +481,7 @@ impl Posta {
     pub(crate) fn is_uploading(&self, id: &str) -> Result<bool> {
         self.db(|c| {
             Ok(c.query_row(
-                "SELECT 1 FROM posts WHERE id = ?1 AND status = 'publishing' \
-                 AND pending_data IS NOT NULL AND upload_total IS NOT NULL",
+                &format!("SELECT 1 FROM posts WHERE id = ?1 AND {UPLOADING}"),
                 params![id],
                 |_| Ok(()),
             )
@@ -436,7 +511,8 @@ impl Posta {
     }
 
     /// Takes the claim of a post that matches `state`, once nobody else has
-    /// it. `None` when `wait` passes, or the post no longer matches.
+    /// it. `None` when `wait` passes, or the post no longer matches. An
+    /// upload has no next turn while it is claimed, however long that is.
     pub(crate) async fn claim_held(
         &self,
         id: &str,
@@ -459,8 +535,8 @@ impl Posta {
                     .is_some();
                 let n = tx.execute(
                     &format!(
-                        "UPDATE posts SET claim_owner = ?2, claimed_at = ?3 \
-                         WHERE id = ?1 AND {state} AND (claim_owner IS NULL \
+                        "UPDATE posts SET claim_owner = ?2, claimed_at = ?3, \
+                         pending_next_at = NULL WHERE id = ?1 AND {state} AND (claim_owner IS NULL \
                            OR (claim_owner <> ?2 AND (claimed_at IS NULL OR claimed_at < ?4)))"
                     ),
                     params![id, self.inner.owner, ts(now), stale],
@@ -483,13 +559,11 @@ impl Posta {
         }
     }
 
-    /// Stops the upload of this post, so it can be changed or deleted. The
-    /// caller reads the post again: it is `scheduled` with nothing of it on
-    /// the platform, or the upload ended first and the post is whatever that
-    /// made it.
-    pub(crate) async fn stop_upload(&self, id: &str) -> Result<()> {
-        const UPLOADING: &str =
-            "status = 'publishing' AND pending_data IS NOT NULL AND upload_total IS NOT NULL";
+    /// Stops the upload of this post, so it can be changed or deleted. When
+    /// it ends by itself first, the post is whatever that made it: public
+    /// (refused), unclear or failed (refused: the person should see it
+    /// first), or scheduled.
+    pub(crate) async fn stop_upload(&self, id: &str) -> Result<StopResult> {
         let ask = |at: i64| {
             self.db(|c| {
                 c.execute(
@@ -505,52 +579,25 @@ impl Posta {
                 ask(0)?;
                 return Err(Msg::PostBeingSent.into());
             }
-            return Ok(()); // it ended by itself
+            let post = self.get_post(id).await?;
+            return match post.status {
+                PostStatus::Scheduled => Ok(StopResult::Ended(Box::new(post))),
+                PostStatus::Published => Err(Msg::AlreadyPublic.into()),
+                _ => Err(Msg::UploadEnded.into()),
+            };
         };
         match self.abandon(id).await {
-            Ok(Abandoned::Nothing) => {
-                self.db_record(&format!("post {id}: its upload was stopped"), |c| {
-                    c.execute(
-                        "UPDATE posts SET status = 'scheduled', send_from = 'this_computer', \
-                         handoff_at = NULL, attempts = 0, error = NULL, retry_at = NULL, \
-                         pending_data = NULL, pending_next_at = NULL, upload_sent = NULL, \
-                         upload_total = NULL, stop_requested = 0, claim_owner = NULL, \
-                         claimed_at = NULL, updated_at = ?2 WHERE id = ?1",
-                        params![id, ts(self.now())],
-                    )?;
-                    c.execute(
-                        "UPDATE jobs SET finished_at = ?2, outcome = 'stopped' \
-                         WHERE post_id = ?1 AND finished_at IS NULL",
-                        params![id, ts(self.now())],
-                    )?;
-                    Ok(())
-                })?;
-                claim.settled();
-                self.changed();
-                Ok(())
-            }
+            Ok(Abandoned::Nothing) => Ok(StopResult::Stopped(Stopped(claim))),
             Ok(Abandoned::AlreadyPublic(r)) => {
                 self.finish(id, self.attempts_of(id)?, Outcome::Published(r))?;
                 claim.settled();
                 Err(Msg::AlreadyPublic.into())
             }
-            Err(e) => {
-                self.db(|c| {
-                    c.execute(
-                        "UPDATE posts SET stop_requested = 0, pending_next_at = ?2, \
-                         claim_owner = NULL, claimed_at = NULL \
-                         WHERE id = ?1 AND status = 'publishing'",
-                        params![id, ts(self.now())],
-                    )?;
-                    Ok(())
-                })?;
-                claim.settled();
-                self.inner.notify.notify_one();
-                Err(Msg::UploadNotStopped {
-                    detail: e.to_string().into(),
-                }
-                .into())
+            // The upload goes on.
+            Err(e) => Err(Msg::UploadNotStopped {
+                detail: e.to_string().into(),
             }
+            .into()),
         }
     }
 

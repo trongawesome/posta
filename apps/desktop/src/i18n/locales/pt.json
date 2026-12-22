@@ -2213,6 +2213,7 @@
   "coreMsg.youtube_thumbnail_refused": "o vídeo está no YouTube, mas não foi possível definir a miniatura ({detail}). Defina-a no YouTube Studio. Miniaturas personalizadas exigem um canal verificado por telefone: youtube.com/verify",
   "coreMsg.youtube_session_gone": "o YouTube não reconhece mais este envio, e a última parte já tinha sido enviada, então o vídeo pode estar no YouTube",
   "coreMsg.youtube_no_edit": "O Posta não pode alterar um vídeo depois de publicado; altere no YouTube Studio",
+  "coreMsg.upload_ended": "nada foi alterado: o envio acabou de terminar. Veja primeiro o post, o resultado está lá",
   "channelReplies.relay.switch": "Also answer while this computer is off",
   "channelReplies.relay.privacy": "Your relay, in your own Cloudflare account, then checks comments every 5 minutes and answers them with these rules and the same limits. It keeps this channel's sign-in and rules there, encrypted, and the comments it answers until this computer collects them. Turning this off, removing the channel or removing the relay deletes them from the relay.",
   "channelReplies.relay.atRelay": "Your relay answers now. What it answered shows here after this computer syncs with it.",

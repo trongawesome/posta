@@ -1026,8 +1026,12 @@ impl Posta {
         }
         let has_thread = self.db(|c| Ok(!scheduler::descendants(c, id)?.is_empty()))?;
         let mut publish_at = publish_at;
+        let mut stopped = None;
         if uploading {
-            self.stop_upload(id).await?;
+            match self.stop_upload(id).await? {
+                held::StopResult::Stopped(s) => stopped = Some(s),
+                held::StopResult::Ended(p) => post = *p,
+            }
             // It was going out already: it goes out again at once, however
             // long the upload took.
             if new_status == PostStatus::Scheduled && publish_at.is_some_and(|t| t <= self.now()) {
@@ -1068,8 +1072,12 @@ impl Posta {
             (SendFrom::ThisComputer, None)
         };
         let now = ts(self.now());
+        crate::db::test_point("update:save");
         let save = |c: &rusqlite::Connection| {
             let tx = crate::db::write_tx(c)?;
+            if let Some(s) = &stopped {
+                s.save(&tx, &now)?;
+            }
             if !held.as_ref().is_some_and(|h| h.stays()) {
                 tx.execute(
                     "UPDATE posts SET send_from = ?2, handoff_at = ?3 WHERE id = ?1",
@@ -1132,10 +1140,17 @@ impl Posta {
                     self.post_event(id, crate::automation::WebhookEvent::PostPublished);
                 }
             }
+            // Its upload is stopped already: as above.
+            None if stopped.is_some() => {
+                self.db_record(&format!("post {id}: the edit of its upload"), save)?;
+            }
             None => self.db(save)?,
         }
         if let Some(h) = held {
             h.settled();
+        }
+        if let Some(s) = stopped {
+            s.settled();
         }
         self.changed();
         self.shorten_scheduled(&[id.to_string()]).await;
@@ -1216,8 +1231,10 @@ impl Posta {
     /// Deletes a post and the rest of its thread (local records only).
     pub async fn delete_post(&self, id: &str) -> Result<()> {
         let post = self.get_post(id).await?;
+        // Kept until the post is gone.
+        let mut _stopped = None;
         if self.is_uploading(id)? {
-            self.stop_upload(id).await?;
+            _stopped = Some(self.stop_upload(id).await?);
         } else if post.status == PostStatus::Publishing {
             return Err(crate::messages::Msg::PostBeingSent.into());
         }

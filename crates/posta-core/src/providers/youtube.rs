@@ -215,11 +215,17 @@ impl Youtube {
         query: &[(&str, &str)],
     ) -> Result<Value, ProviderError> {
         let url = format!("{}/youtube/v3/{path}", self.api);
-        self.http
-            .send_json(Effect::Safe, classify, |c| {
+        let r = self
+            .http
+            .send_once_effect(Effect::Safe, |c| {
                 c.get(&url).bearer_auth(token).query(query)
             })
-            .await
+            .await?;
+        if r.status != 200 {
+            return Err(refusal(&r));
+        }
+        serde_json::from_slice(&r.body)
+            .map_err(|_| ProviderError::Retryable("YouTube's answer could not be read".into()))
     }
 
     /// Opens an upload; its address.
@@ -447,12 +453,14 @@ impl Youtube {
             Ok(r) => refusal(&r),
             Err(e) => e,
         };
-        if matches!(e, ProviderError::Retryable(_))
-            && self.video(token, "status", id).await?.is_null()
-        {
-            return Ok(());
+        let ProviderError::Retryable(unclear) = e else {
+            return Err(e);
+        };
+        match self.video(token, "status", id).await {
+            Ok(v) if v.is_null() => Ok(()),
+            Ok(_) => Err(ProviderError::Retryable(unclear)),
+            Err(_) => Err(ProviderError::Unknown(unclear)),
         }
-        Err(e)
     }
 }
 
@@ -543,10 +551,12 @@ const READ_ONLY: [(&str, &[&str]); 2] = [
 ];
 
 /// The change to send: all that was read (Google clears what is left out),
-/// with the post's own details over it.
+/// with what the person changed in the post over it. The rest may have been
+/// changed in YouTube Studio, and stays.
 fn changed(
     id: &str,
     read: &Value,
+    was: &OutgoingPost,
     post: &OutgoingPost,
     publish_at: Option<DateTime<Utc>>,
 ) -> Value {
@@ -557,15 +567,27 @@ fn changed(
         }
     }
     let s = &mut v["snippet"];
-    s["title"] = json!(title(&post.settings));
-    s["description"] = json!(post.content);
-    s["tags"] = json!(tags_of(&post.settings));
+    if title(&was.settings) != title(&post.settings) {
+        s["title"] = json!(title(&post.settings));
+    }
+    if was.content != post.content {
+        s["description"] = json!(post.content);
+    }
+    if tags_of(&was.settings) != tags_of(&post.settings) {
+        s["tags"] = json!(tags_of(&post.settings));
+    }
     if !s["categoryId"].is_string() {
         s["categoryId"] = json!(CATEGORY);
     }
     if let Some(s) = v["status"].as_object_mut() {
         s.remove("publishAt");
-        if let Value::Object(ours) = status_of(&post.settings, publish_at) {
+        if let Value::Object(mut ours) = status_of(&post.settings, publish_at) {
+            // The AI label is always sent: YouTube doesn't tell it.
+            if was.settings["madeForKids"] == post.settings["madeForKids"]
+                && s.contains_key("selfDeclaredMadeForKids")
+            {
+                ours.remove("selfDeclaredMadeForKids");
+            }
             s.extend(ours);
         }
     }
@@ -895,7 +917,7 @@ impl Provider for Youtube {
         let id = up.video.clone().unwrap_or_default();
         let video = self.video(token, "status", &id).await?;
         if let Some(why) = turned_down(&video) {
-            return Err(ProviderError::BadBody(why));
+            return Ok(PendingCheck::Failed(why));
         }
         let processed = video["status"]["uploadStatus"] == "processed";
         if !processed && !up.waited_enough(ctx.now()) {
@@ -903,7 +925,7 @@ impl Provider for Youtube {
         }
         if video.is_null() {
             let platform = "YouTube".into();
-            return Err(ProviderError::BadBody(Msg::HeldGone { platform }.into()));
+            return Ok(PendingCheck::Failed(Msg::HeldGone { platform }.into()));
         }
         Ok(match up.thumbnail {
             Some(_) => PendingCheck::Ready(up.data()),
@@ -935,8 +957,12 @@ impl Provider for Youtube {
         if ctx.stop_requested() {
             return Ok(PendingCheck::Pending(up.data()));
         }
+        // The check before this found the upload incomplete, so there is no
+        // video, and the right file is needed to go on.
+        if let Err(ProviderError::BadBody(why)) = up.check_file() {
+            return Ok(PendingCheck::Failed(why));
+        }
         if up.session.is_none() {
-            up.check_file()?;
             up.session = Some(self.open_session(token, &up).await?);
         } else {
             up = self.send_pieces(ctx, token, up).await?;
@@ -997,6 +1023,7 @@ impl Provider for Youtube {
         _ctx: &ProviderContext,
         secrets: &Secrets,
         held: &Release,
+        was: &OutgoingPost,
         post: &OutgoingPost,
         publish_at: Option<DateTime<Utc>>,
     ) -> Result<HeldResult, ProviderError> {
@@ -1012,7 +1039,7 @@ impl Provider for Youtube {
         if is_out(&video) {
             return Ok(HeldResult::AlreadyPublic(held.clone()));
         }
-        let wanted = changed(&held.id, &video, post, publish_at);
+        let wanted = changed(&held.id, &video, was, post, publish_at);
         self.update_video(token, &wanted).await?;
         let mut meta = held.meta.clone();
         let cover = post.media.first().and_then(cover_of);

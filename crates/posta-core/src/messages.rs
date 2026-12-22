@@ -630,6 +630,7 @@ messages! {
     UploadNoProgress = "upload_no_progress" => "the upload made no progress for 30 minutes. Check the internet connection and try again";
     UploadUnsettled = "upload_unsettled" => "the upload was almost done when the connection was lost, so the video may be there";
     UploadNotStopped { detail: Detail } = "upload_not_stopped" => "nothing was changed: the upload is almost done and Posta couldn't check it ({detail}). Try again when it is finished";
+    UploadEnded = "upload_ended" => "nothing was changed: the upload ended just now. Look at the post first, it says how";
     AlreadyPublic = "already_public" => "the post is already public, so it can't be changed or deleted from Posta";
     HeldChangeFailed { platform: String, detail: Detail } = "held_change_failed" => "nothing was changed: {platform} holds this post and the change could not be made there ({detail})";
     HeldChangeUnclear { platform: String } = "held_change_unclear" => "{platform} did not say whether it made the change, so nothing was saved in Posta. Look at the post on {platform}, then save again";

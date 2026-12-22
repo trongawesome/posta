@@ -2148,6 +2148,7 @@
   "coreMsg.youtube_thumbnail_refused": "the video is on YouTube, but its thumbnail could not be set ({detail}). Set it in YouTube Studio. Custom thumbnails need a channel verified by phone: youtube.com/verify",
   "coreMsg.youtube_session_gone": "YouTube no longer knows this upload, and its last part had been sent, so the video may be on YouTube",
   "coreMsg.youtube_no_edit": "Posta can't change a video after it is published; change it in YouTube Studio",
+  "coreMsg.upload_ended": "nothing was changed: the upload ended just now. Look at the post first, it says how",
   "channelReplies.relay.switch": "Also answer while this computer is off",
   "channelReplies.relay.privacy": "Your relay, in your own Cloudflare account, then checks comments every 5 minutes and answers them with these rules and the same limits. It keeps this channel's sign-in and rules there, encrypted, and the comments it answers until this computer collects them. Turning this off, removing the channel or removing the relay deletes them from the relay.",
   "channelReplies.relay.atRelay": "Your relay answers now. What it answered shows here after this computer syncs with it.",

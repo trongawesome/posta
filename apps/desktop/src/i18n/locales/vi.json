@@ -2085,6 +2085,7 @@
   "coreMsg.youtube_thumbnail_refused": "video đã có trên YouTube nhưng không đặt được hình thu nhỏ ({detail}). Hãy đặt trong YouTube Studio. Hình thu nhỏ tùy chỉnh cần kênh đã xác minh qua điện thoại: youtube.com/verify",
   "coreMsg.youtube_session_gone": "YouTube không còn nhận ra lượt tải lên này, mà phần cuối đã được gửi, nên video có thể đã ở trên YouTube",
   "coreMsg.youtube_no_edit": "Posta không thể sửa video sau khi đã đăng; hãy sửa trong YouTube Studio",
+  "coreMsg.upload_ended": "chưa có gì thay đổi: việc tải lên vừa kết thúc. Hãy xem bài đăng trước, kết quả được ghi ở đó",
   "channelReplies.relay.switch": "Also answer while this computer is off",
   "channelReplies.relay.privacy": "Your relay, in your own Cloudflare account, then checks comments every 5 minutes and answers them with these rules and the same limits. It keeps this channel's sign-in and rules there, encrypted, and the comments it answers until this computer collects them. Turning this off, removing the channel or removing the relay deletes them from the relay.",
   "channelReplies.relay.atRelay": "Your relay answers now. What it answered shows here after this computer syncs with it.",

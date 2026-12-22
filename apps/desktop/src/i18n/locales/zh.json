@@ -2085,6 +2085,7 @@
   "coreMsg.youtube_thumbnail_refused": "视频已在 YouTube 上，但无法设置缩略图（{detail}）。请在 YouTube Studio 中设置。自定义缩略图需要通过手机验证的频道：youtube.com/verify",
   "coreMsg.youtube_session_gone": "YouTube 已不再识别此次上传，而最后一部分已经发送，因此视频可能已在 YouTube 上",
   "coreMsg.youtube_no_edit": "视频发布后，Posta 无法更改；请在 YouTube Studio 中更改",
+  "coreMsg.upload_ended": "未做任何更改：上传刚刚结束。请先查看该帖子，其中写明了结果",
   "channelReplies.relay.switch": "Also answer while this computer is off",
   "channelReplies.relay.privacy": "Your relay, in your own Cloudflare account, then checks comments every 5 minutes and answers them with these rules and the same limits. It keeps this channel's sign-in and rules there, encrypted, and the comments it answers until this computer collects them. Turning this off, removing the channel or removing the relay deletes them from the relay.",
   "channelReplies.relay.atRelay": "Your relay answers now. What it answered shows here after this computer syncs with it.",

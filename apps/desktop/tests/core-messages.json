@@ -352,6 +352,7 @@
   "too_many_requests": "The platform refused it because too many requests were sent (HTTP {status})",
   "unclear_answer": "{answer} (HTTP {status}), so it is not known whether it went out",
   "unexpected_response": "unexpected response from the platform: {error}",
+  "upload_ended": "nothing was changed: the upload ended just now. Look at the post first, it says how",
   "upload_no_progress": "the upload made no progress for 30 minutes. Check the internet connection and try again",
   "upload_not_stopped": "nothing was changed: the upload is almost done and Posta couldn't check it ({detail}). Try again when it is finished",
   "upload_unsettled": "the upload was almost done when the connection was lost, so the video may be there",

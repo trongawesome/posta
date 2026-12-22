@@ -2085,6 +2085,7 @@
   "coreMsg.youtube_thumbnail_refused": "동영상은 YouTube에 있지만 썸네일을 설정하지 못했습니다({detail}). YouTube Studio에서 설정하세요. 맞춤 썸네일은 전화로 인증된 채널이 필요합니다: youtube.com/verify",
   "coreMsg.youtube_session_gone": "YouTube가 더 이상 이 업로드를 알지 못하지만 마지막 부분은 이미 전송되었으므로 동영상이 YouTube에 있을 수 있습니다",
   "coreMsg.youtube_no_edit": "게시된 동영상은 Posta에서 변경할 수 없습니다. YouTube Studio에서 변경하세요",
+  "coreMsg.upload_ended": "변경된 내용이 없습니다. 업로드가 방금 끝났습니다. 먼저 게시물에서 결과를 확인하세요",
   "channelReplies.relay.switch": "Also answer while this computer is off",
   "channelReplies.relay.privacy": "Your relay, in your own Cloudflare account, then checks comments every 5 minutes and answers them with these rules and the same limits. It keeps this channel's sign-in and rules there, encrypted, and the comments it answers until this computer collects them. Turning this off, removing the channel or removing the relay deletes them from the relay.",
   "channelReplies.relay.atRelay": "Your relay answers now. What it answered shows here after this computer syncs with it.",

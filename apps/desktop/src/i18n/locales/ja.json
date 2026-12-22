@@ -2085,6 +2085,7 @@
   "coreMsg.youtube_thumbnail_refused": "動画は YouTube にありますが、サムネイルを設定できませんでした（{detail}）。YouTube Studio で設定してください。カスタム サムネイルには電話で確認済みのチャンネルが必要です: youtube.com/verify",
   "coreMsg.youtube_session_gone": "YouTube はこのアップロードを認識しなくなりましたが、最後の部分は送信済みのため、動画は YouTube にある可能性があります",
   "coreMsg.youtube_no_edit": "公開後の動画はPostaでは変更できません。YouTube Studioで変更してください",
+  "coreMsg.upload_ended": "何も変更されていません。アップロードがちょうど終了しました。先に投稿を開いて結果を確認してください",
   "channelReplies.relay.switch": "Also answer while this computer is off",
   "channelReplies.relay.privacy": "Your relay, in your own Cloudflare account, then checks comments every 5 minutes and answers them with these rules and the same limits. It keeps this channel's sign-in and rules there, encrypted, and the comments it answers until this computer collects them. Turning this off, removing the channel or removing the relay deletes them from the relay.",
   "channelReplies.relay.atRelay": "Your relay answers now. What it answered shows here after this computer syncs with it.",

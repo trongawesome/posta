@@ -151,6 +151,7 @@ impl Provider for MockUpload {
         _: &Secrets,
         held: &Release,
         _: &OutgoingPost,
+        _: &OutgoingPost,
         _: Option<DateTime<Utc>>,
     ) -> Result<HeldResult, ProviderError> {
         Ok(HeldResult::Done(held.clone()))

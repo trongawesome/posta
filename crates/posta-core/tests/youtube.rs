@@ -61,6 +61,8 @@ struct St {
     unclear_delete: bool,
     /// Videos can't be read (503) once a change was asked for.
     unreadable: bool,
+    /// Reading a video is refused with this status and reason.
+    refuse_read: Option<(u16, &'static str)>,
     /// `status` of a new video, over the usual one.
     lands_as: Value,
     /// The thumbnails that were set: video and size in bytes.
@@ -348,6 +350,9 @@ impl Fake {
                 }
                 match r.method.as_str() {
                     "GET" => {
+                        if let Some((status, reason)) = s.refuse_read {
+                            return google_error(status, reason);
+                        }
                         if s.unreadable && !s.changes.is_empty() {
                             return ResponseTemplate::new(503);
                         }
@@ -362,6 +367,9 @@ impl Fake {
                     }
                     "DELETE" if s.unclear_delete => {
                         s.videos.remove(&query(r, "id"));
+                        if s.unreadable {
+                            s.refuse_read = Some((503, "backendError"));
+                        }
                         ResponseTemplate::new(503)
                     }
                     "DELETE" => match s.videos.remove(&query(r, "id")) {
@@ -1389,4 +1397,68 @@ async fn state_table() {
             assert_eq!(got.publish_at, Some(t0() + D::hours(9)));
         }
     }
+}
+
+/// The video is there; only asking about it failed. Calling that a failure
+/// would let the person upload it a second time.
+#[tokio::test]
+async fn trouble_while_youtube_processes_is_not_a_failure() {
+    let t = T::new().await;
+    t.yt().lands_as = json!({"uploadStatus": "uploaded"});
+    let ch = t.connect().await;
+    let v = t.video(1000).await;
+    let at = t0() + D::hours(2);
+    let p = t.schedule(&ch.id, &v, settings(), at).await.unwrap();
+    t.settle(&p.id).await;
+    assert_eq!(t.yt().videos.len(), 1);
+    for trouble in [(503, "backendError"), (429, "x"), (403, "quotaExceeded")] {
+        t.yt().refuse_read = Some(trouble);
+        let p = t.settle(&p.id).await;
+        assert_eq!(
+            p.status,
+            PostStatus::Publishing,
+            "{trouble:?} {:?}",
+            p.error
+        );
+    }
+    t.yt().refuse_read = None;
+    t.yt().videos.get_mut("vid1").unwrap()["status"]["uploadStatus"] = json!("processed");
+    let p = t.settle(&p.id).await;
+    assert_eq!(p.status, PostStatus::Scheduled, "{:?}", p.error);
+    assert_eq!(t.counts(|y| (y.sessions.len(), y.videos.len())), (1, 1));
+}
+
+#[tokio::test]
+async fn unclear_delete_that_cannot_be_read_says_so() {
+    let (t, p) = held().await;
+    t.yt().unclear_delete = true;
+    t.yt().unreadable = true;
+    let e = t.posta.delete_post(&p.id).await.unwrap_err().to_string();
+    assert!(e.contains("did not say whether"), "{e}");
+}
+
+/// What the person changed in YouTube Studio stays, unless they change the
+/// same thing in Posta.
+#[tokio::test]
+async fn only_what_was_changed_in_posta_is_sent() {
+    let (t, p) = held().await;
+    {
+        let mut yt = t.yt();
+        let v = yt.videos.get_mut("vid1").unwrap();
+        v["snippet"]["title"] = json!("From Studio");
+        v["snippet"]["description"] = json!("Text from Studio");
+        v["snippet"]["tags"] = json!(["studio"]);
+        v["status"]["selfDeclaredMadeForKids"] = json!(true);
+    }
+    let at = t0() + D::days(3);
+    t.posta.move_post(&p.id, Some(at)).await.unwrap();
+    let sent = t.yt().changes[0].clone();
+    assert_eq!(sent["snippet"]["title"], "From Studio");
+    assert_eq!(sent["snippet"]["description"], "Text from Studio");
+    assert_eq!(sent["snippet"]["tags"], json!(["studio"]));
+    assert_eq!(sent["status"]["selfDeclaredMadeForKids"], true);
+    t.posta.update_post(&p.id, text("Mine")).await.unwrap();
+    let sent = t.yt().changes[1].clone();
+    assert_eq!(sent["snippet"]["title"], "From Studio");
+    assert_eq!(sent["snippet"]["description"], "Mine");
 }
