@@ -19,8 +19,12 @@ import type {
   AiTestResult,
   AiThread,
   AppleStatus,
+  AssistantSetup,
+  CliTool,
   ImageAiInput,
   LocalDetection,
+  SetupReport,
+  SetupState,
   ToolDetection,
 } from "./aiTypes";
 import { toolOf } from "./aiTypes";
@@ -266,6 +270,26 @@ export interface AiMockDeps {
  */
 const aiScene = typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("ai") : null;
 
+/** `?setup=` shows a state of Settings → Assistants: `none`, `moved`, `foreign`, `unreadable`, `fails`, `notIncluded`, `moveToApplications` or `appImage`. */
+const setupScene = typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("setup") : null;
+const SERVER = "/Applications/Posta.app/Contents/MacOS/posta-mcp";
+const codexSetup: SetupState =
+  setupScene === "none"
+    ? { state: "notFound" }
+    : setupScene === "moved"
+      ? { state: "moved", command: "/Users/you/Downloads/Posta.app/Contents/MacOS/posta-mcp" }
+      : setupScene === "foreign"
+        ? { state: "foreign", command: "/usr/local/bin/node" }
+        : setupScene === "unreadable"
+          ? { state: "unreadable", message: "config.toml: expected a value at line 4" }
+          : { state: "notAdded" };
+const setups: AssistantSetup[] = [
+  setupScene === "none"
+    ? { tool: "claude", name: "Claude Code", place: null, setup: { state: "notFound" } }
+    : { tool: "claude", name: "Claude Code", place: "~/.local/bin", setup: { state: "added" } },
+  { tool: "codex", name: "Codex", place: setupScene === "none" ? null : "ChatGPT.app", setup: codexSetup },
+];
+
 export function makeAiMock(deps: AiMockDeps) {
   return {
     /** The browser preview "finds" Ollama with two models, and Apple Intelligence. */
@@ -286,6 +310,39 @@ export function makeAiMock(deps: AiMockDeps) {
           },
         ],
       };
+    },
+
+    async assistant_setup_status(): Promise<SetupReport> {
+      await delay(300);
+      const noServer = setupScene === "notIncluded" || setupScene === "moveToApplications" || setupScene === "appImage" ? setupScene : null;
+      const json = JSON.stringify({ mcpServers: { posta: { type: "stdio", command: SERVER, args: [] } } }, null, 2);
+      return {
+        server: noServer ? null : SERVER,
+        noServer,
+        tools: structuredClone(setups),
+        manual:
+          noServer && noServer !== "appImage"
+            ? []
+            : [
+                { client: "claude", text: `claude mcp add --scope user --transport stdio posta -- ${SERVER}` },
+                { client: "codex", text: `codex mcp add posta -- ${SERVER}` },
+                { client: "cursor", text: json },
+                { client: "claudeDesktop", text: json },
+              ],
+      };
+    },
+    async assistant_setup_add({ tool }: { tool: CliTool; replace: boolean }): Promise<AssistantSetup> {
+      await delay(600);
+      const s = setups.find((x) => x.tool === tool)!;
+      if (setupScene === "fails") throw new PostaError("invalid", `${s.name} didn’t make the change: disk is full`, { code: "mcp_failed", params: { tool: s.name, error: "disk is full" } });
+      s.setup = { state: "added" };
+      return structuredClone(s);
+    },
+    async assistant_setup_remove({ tool }: { tool: CliTool }): Promise<AssistantSetup> {
+      await delay(400);
+      const s = setups.find((x) => x.tool === tool)!;
+      s.setup = { state: "notAdded" };
+      return structuredClone(s);
     },
 
     /** The browser preview "finds" Claude Code (signed in) and Codex (sign-in unknown). */

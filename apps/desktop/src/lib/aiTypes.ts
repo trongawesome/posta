@@ -43,6 +43,35 @@ export interface ToolDetection {
   missing: string[];
 }
 
+/** What an assistant has under the name `posta` (`assistant_setup_status`). */
+export type SetupState =
+  | { state: "notFound" | "notAdded" | "added" }
+  | { state: "moved" | "foreign"; command: string }
+  | { state: "unreadable"; message: string };
+
+export interface AssistantSetup {
+  tool: CliTool;
+  name: string;
+  /** Short: `~/.local/bin`, `ChatGPT.app`. */
+  place: string | null;
+  setup: SetupState;
+}
+
+export type NoServer = "notIncluded" | "moveToApplications" | "appImage";
+
+export interface ManualSetup {
+  client: "claude" | "codex" | "cursor" | "claudeDesktop";
+  text: string;
+}
+
+export interface SetupReport {
+  server: string | null;
+  /** Why this copy of Posta can't be added to an assistant. */
+  noServer: NoServer | null;
+  tools: AssistantSetup[];
+  manual: ManualSetup[];
+}
+
 export interface AiModelChoice {
   id: string;
   label: string;

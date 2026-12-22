@@ -69,7 +69,7 @@ import type {
 import type { EmailSettings, NotificationSettings, OpenTarget, Theme, TimeZoneSetting } from "./types";
 
 import type { AgentApplied, AgentInfo, AgentItem, AgentProgress, AgentThread, AgentThreadInfo } from "./agentTypes";
-import type { AiDraft, AiGenerate, AiImageRequest, AiRewrite, AiSettings, AiSettingsInput, AiSplit, AiTestResult, AiThread, AppleStatus, ImageAiInput, LocalDetection, ToolDetection } from "./aiTypes";
+import type { AiDraft, AiGenerate, AiImageRequest, AiRewrite, AiSettings, AiSettingsInput, AiSplit, AiTestResult, AiThread, AppleStatus, AssistantSetup, CliTool, ImageAiInput, LocalDetection, SetupReport, ToolDetection } from "./aiTypes";
 
 export { PostaError, errorCode } from "./errors";
 import { coreText, t } from "../i18n";
@@ -745,6 +745,12 @@ export const detectLocalAi = (): Promise<LocalDetection> => call("detect_local_a
 export const appleAiStatus = (): Promise<AppleStatus> => call("apple_ai_status");
 /** Finds Claude Code, Codex and Gemini CLI on this computer, with sign-in state and plan usage (no sign-in is read). */
 export const detectAiTools = (): Promise<ToolDetection> => call("detect_ai_tools");
+
+/** Whether Posta's MCP server is added to Claude Code and Codex, and what to copy for other assistants. */
+export const assistantSetupStatus = (): Promise<SetupReport> => call("assistant_setup_status");
+/** Adds Posta, or repairs an old entry. `replace`: also an entry named posta that isn't Posta's. */
+export const assistantSetupAdd = (tool: CliTool, replace: boolean): Promise<AssistantSetup> => call("assistant_setup_add", { tool, replace });
+export const assistantSetupRemove = (tool: CliTool): Promise<AssistantSetup> => call("assistant_setup_remove", { tool });
 
 // ---------------------------------------------------------------- Additions 0.12: appearance, notifications, time zone
 // Commands in src-tauri/src/app_commands.rs; browser versions in ./mockApp.ts.

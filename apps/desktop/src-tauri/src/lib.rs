@@ -3,6 +3,7 @@
 pub mod agent_commands;
 pub mod ai_commands;
 pub mod app_commands;
+pub mod assistant_setup_commands;
 pub mod automation_commands;
 pub mod calendar_commands;
 pub mod changes;
@@ -244,6 +245,9 @@ pub fn run() {
             agent_commands::save_agent_thread,
             agent_commands::delete_agent_thread,
             ai_commands::detect_ai_tools,
+            assistant_setup_commands::assistant_setup_status,
+            assistant_setup_commands::assistant_setup_add,
+            assistant_setup_commands::assistant_setup_remove,
             app_commands::time_zone,
             app_commands::set_time_zone,
             app_commands::time_zones,
