@@ -151,4 +151,4 @@ Notes:
 
 `externalBin` is deliberately kept out of `apps/desktop/src-tauri/tauri.conf.json`: Tauri's build script fails when an external binary is missing, so putting it there would break `cargo test`, `cargo clippy` and `pnpm tauri dev` for anyone who has not built the sidecars first.
 
-Where they end up: next to the app executable (`Posta.app/Contents/MacOS/` on macOS, the install folder on Windows, `/usr/bin` for `.deb` and `.rpm`). Nothing puts them on the user's `PATH` yet, and the app does not yet show the user the `--print-config` output; both are interface work still to do.
+Where they end up: next to the app executable (`Posta.app/Contents/MacOS/` on macOS, the install folder on Windows, `/usr/bin` for `.deb` and `.rpm`). Settings → Assistants adds `posta-mcp` to Claude Code and Codex by that path, and shows the setup text for other assistants. Nothing puts the two programs on the user's `PATH` yet.

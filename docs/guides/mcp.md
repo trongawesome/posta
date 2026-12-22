@@ -18,7 +18,30 @@ Written on 2026-12-11. The tool list below is what `posta-mcp` offers today (47 
 
 ## Set it up
 
-You need the `posta-mcp` program. It is inside the desktop app; when you build from source it is at `target/release/posta-mcp` (`make build`).
+### Claude Code and Codex: one click
+
+1. On a Mac, move Posta to your Applications folder and open it from there. The assistant remembers where Posta is, so it can't be added from the disk image.
+2. Open **Settings → Assistants** and click **Add Posta** next to Claude Code or Codex.
+3. Start a new session in that assistant and ask "list my Posta channels".
+
+Posta runs the assistant's own `mcp add` command and then asks it what it has; "Added" means the assistant confirmed it. It adds one entry, named `posta`, for all your projects, and doesn't approve any of Posta's tools for you: the assistant still asks as it normally does.
+
+| You see | What to do |
+|---|---|
+| Points to a different copy of Posta | You moved Posta, or have two copies. Click **Repair** to use the one that is open |
+| You already have a server named posta | The entry isn't this app's. **Replace** asks once more before changing it |
+| Not found on this computer | Install the assistant, then **Check again** |
+| Couldn't read the setup | The assistant's own message says why. Nothing was changed |
+
+Posta opens the workspace that is current when the assistant starts. For one server per workspace, use `--workspace` below.
+
+**Before you uninstall Posta, click Remove** in Settings → Assistants. Otherwise the assistant keeps an entry for a program that is gone.
+
+### By hand
+
+For Cursor and Claude Desktop, **Set up another assistant by hand** in Settings → Assistants has the text to copy. The Linux AppImage can't add itself: use the `posta-mcp` program from the separate command-line download.
+
+You can also ask the `posta-mcp` program. It is inside the desktop app; when you build from source it is at `target/release/posta-mcp` (`make build`).
 
 Ask it for the exact setup for your assistant. It prints commands with the full path to the program you ran:
 
@@ -65,8 +88,6 @@ args = []
 **Claude Desktop**: add the same `"posta"` entry under `"mcpServers"` in Claude Desktop's config file (Settings → Developer → Edit Config), then restart it.
 
 Then ask your assistant "list my Posta channels" to check it works.
-
-In the app, Settings → Assistants shows these commands too. One-click setup is planned.
 
 ### Options
 
