@@ -471,23 +471,8 @@ fn received(r: &HttpResponse) -> u64 {
         .map_or(0, |last| last + 1)
 }
 
-/// An answer that is not the expected one. Trouble at Google's end passes.
 fn refusal(r: &HttpResponse) -> ProviderError {
-    let body = r.text();
-    let other = || -> String {
-        Msg::PlatformHttpError {
-            status: r.status.into(),
-            answer: platform_message(&body),
-        }
-        .into()
-    };
-    match classify(&body, r.status) {
-        Some(Classified::RefreshToken(_)) => ProviderError::RefreshToken,
-        Some(Classified::BadBody(m)) => ProviderError::BadBody(m),
-        Some(Classified::Retry(m)) => ProviderError::Retryable(m),
-        _ if r.status >= 500 || [408, 429].contains(&r.status) => ProviderError::Retryable(other()),
-        _ => ProviderError::BadBody(other()),
-    }
+    super::http::refusal(r, classify)
 }
 
 /// Why YouTube turned a video down (`uploadStatus` `failed`, `rejected` or

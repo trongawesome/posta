@@ -357,6 +357,31 @@ impl HttpClient {
     }
 }
 
+/// What an answer that is not the expected one means, for a request made with
+/// [`HttpClient::send_once_effect`] that is safe to repeat. Trouble at the
+/// platform's end passes (`Retryable`).
+pub fn refusal(r: &HttpResponse, classify: Classifier) -> ProviderError {
+    let body = r.text();
+    let other = || -> String {
+        Msg::PlatformHttpError {
+            status: r.status.into(),
+            answer: platform_message(&body),
+        }
+        .into()
+    };
+    match classify(&body, r.status) {
+        Some(Classified::RefreshToken(_)) => ProviderError::RefreshToken,
+        Some(Classified::Disconnect(m)) => ProviderError::Disconnected(m),
+        Some(Classified::BadBody(m)) => ProviderError::BadBody(m),
+        Some(Classified::Retry(m) | Classified::Unclear(m)) => ProviderError::Retryable(m),
+        None if r.status == 401 => ProviderError::RefreshToken,
+        None if r.status >= 500 || [408, 429].contains(&r.status) => {
+            ProviderError::Retryable(other())
+        }
+        None => ProviderError::BadBody(other()),
+    }
+}
+
 fn transport_error(e: &reqwest::Error, effect: Effect) -> ProviderError {
     if e.is_builder() {
         return ProviderError::BadBody(

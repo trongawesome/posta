@@ -40,6 +40,12 @@ struct St {
     boards: usize,
     /// The account's boards may not be read.
     denied: bool,
+    /// Creating a pin is refused with this status, code and message.
+    refuse_pin: Option<(u16, i64, &'static str)>,
+    /// The pin is created, and then the connection drops.
+    lose_answer: bool,
+    /// Creating a pin takes this long (real time).
+    slow_pin: Option<std::time::Duration>,
 }
 
 struct Fake {
@@ -147,7 +153,47 @@ impl Fake {
             })
             .mount(&server)
             .await;
+
+        let s = st.clone();
+        Mock::given(method("POST"))
+            .and(path("/v5/pins"))
+            .and(move |_: &Request| s.lock().unwrap().lose_answer)
+            .respond_with_err(|_: &Request| std::io::Error::other("connection reset"))
+            .with_priority(1)
+            .mount(&server)
+            .await;
+
+        let s = st.clone();
+        Mock::given(method("POST"))
+            .and(path("/v5/pins"))
+            .respond_with(move |r: &Request| {
+                let s = s.lock().unwrap();
+                if let Some(no) = refused(&s, r) {
+                    return no;
+                }
+                if let Some((status, code, message)) = s.refuse_pin {
+                    return refusal(status, code, message);
+                }
+                let mut b: Value = serde_json::from_slice(&r.body).unwrap();
+                b["id"] = json!("813744226420795884");
+                let answer = ResponseTemplate::new(201).set_body_json(b);
+                answer.set_delay(s.slow_pin.unwrap_or_default())
+            })
+            .mount(&server)
+            .await;
         Self { server, st }
+    }
+
+    /// The pins that were asked for.
+    async fn pins(&self) -> Vec<Value> {
+        let all = self.requests("POST", "/v5/pins").await;
+        all.iter()
+            .map(|r| serde_json::from_slice(&r.body).unwrap())
+            .collect()
+    }
+
+    fn s(&self) -> std::sync::MutexGuard<'_, St> {
+        self.st.lock().unwrap()
     }
 
     fn api(&self) -> String {
@@ -292,6 +338,33 @@ impl T {
             mode: PostMode::Now,
             ..Default::default()
         }
+    }
+
+    /// Posts now, and waits up to 5 minutes for the result.
+    async fn send(&self, ch: &str, media: Vec<String>, settings: Value) -> Post {
+        let n = self.new_post(ch, media, settings);
+        let p = self.posta.create_post(n).await.unwrap().remove(0);
+        self.settle(&p.id).await
+    }
+
+    async fn settle(&self, id: &str) -> Post {
+        for _ in 0..30 {
+            self.posta.tick().await.unwrap();
+            let p = self.posta.get_post(id).await.unwrap();
+            if !matches!(p.status, PostStatus::Publishing | PostStatus::Scheduled) {
+                return p;
+            }
+            self.clock.advance(D::seconds(10));
+        }
+        self.posta.get_post(id).await.unwrap()
+    }
+
+    async fn alt(&self, media: &str, alt: &str) {
+        let d = MediaDetailsInput {
+            alt: Some(alt.into()),
+            ..Default::default()
+        };
+        self.posta.set_media_details(media, d).await.unwrap();
     }
 
     async fn boards(&self, ch: &str) -> Result<Value> {
@@ -501,4 +574,186 @@ async fn video_is_refused_in_the_test_area() {
     let e = t.posta.create_post(t.new_post(&ch.id, vec![v], settings()));
     let e = e.await.unwrap_err().to_string();
     assert!(e.contains("test area"), "{e}");
+}
+
+// ----------------------------------------------------------------- pictures
+
+fn base64_of(p: &Path) -> String {
+    STANDARD.encode(std::fs::read(p).unwrap())
+}
+
+#[tokio::test]
+async fn one_picture_pin() {
+    let t = T::new().await;
+    let ch = t.connect(LIVE).await;
+    let a = t.pic("a.png", 100, 100).await;
+    t.alt(&a, "A yellow cake").await;
+    let p = t.send(&ch.id, vec![a], settings()).await;
+    assert_eq!(p.status, PostStatus::Published, "{:?}", p.error);
+    assert_eq!(
+        p.release_url.as_deref(),
+        Some("https://www.pinterest.com/pin/813744226420795884/")
+    );
+    assert_eq!(
+        t.live.pins().await,
+        [json!({
+            "board_id": "9001", "title": "Lemon cake",
+            "description": "Sour, soft and quick.",
+            "link": "https://example.com/lemon-cake", "alt_text": "A yellow cake",
+            "media_source": {
+                "source_type": "image_base64", "content_type": "image/png",
+                "data": base64_of(&t.dir.path().join("a.png"))
+            }
+        })]
+    );
+}
+
+/// Pins of the test area go there, and only there.
+#[tokio::test]
+async fn test_area_pin_stays_there() {
+    let t = T::new().await;
+    let ch = t.connect(TEST).await;
+    let a = t.pic("a.png", 100, 100).await;
+    let p = t.send(&ch.id, vec![a], settings()).await;
+    assert_eq!(p.status, PostStatus::Published, "{:?}", p.error);
+    assert_eq!(t.test.pins().await.len(), 1);
+    assert!(t.live.server.received_requests().await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn carousel_pin() {
+    let t = T::new().await;
+    let ch = t.connect(LIVE).await;
+    let mut media = vec![];
+    for (name, alt) in [("a.png", "first"), ("b.jpg", "second"), ("c.png", "third")] {
+        let m = t.pic(name, 100, 100).await;
+        t.alt(&m, alt).await;
+        media.push(m);
+    }
+    let p = t.send(&ch.id, media, settings()).await;
+    assert_eq!(p.status, PostStatus::Published, "{:?}", p.error);
+    let pin = &t.live.pins().await[0];
+    let item = |name: &str, mime: &str| json!({"content_type": mime, "data": base64_of(&t.dir.path().join(name))});
+    assert_eq!(
+        pin["media_source"],
+        json!({
+            "source_type": "multiple_image_base64",
+            "items": [
+                item("a.png", "image/png"), item("b.jpg", "image/jpeg"),
+                item("c.png", "image/png")
+            ]
+        })
+    );
+    assert_eq!(pin["alt_text"], "first");
+}
+
+#[tokio::test]
+async fn webp_goes_as_jpeg() {
+    let t = T::new().await;
+    let ch = t.connect(LIVE).await;
+    let a = t.pic("a.webp", 100, 100).await;
+    let p = t.send(&ch.id, vec![a], settings()).await;
+    assert_eq!(p.status, PostStatus::Published, "{:?}", p.error);
+    let source = t.live.pins().await[0]["media_source"].clone();
+    assert_eq!(source["content_type"], "image/jpeg");
+    let data = STANDARD.decode(source["data"].as_str().unwrap()).unwrap();
+    assert_eq!(
+        image::guess_format(&data).unwrap(),
+        image::ImageFormat::Jpeg
+    );
+}
+
+#[tokio::test]
+async fn empty_fields_are_left_out() {
+    let t = T::new().await;
+    let ch = t.connect(LIVE).await;
+    let a = t.pic("a.png", 100, 100).await;
+    let mut n = t.new_post(
+        &ch.id,
+        vec![a],
+        json!({"board": "9001", "title": " ", "link": ""}),
+    );
+    n.content = String::new();
+    let p = t.posta.create_post(n).await.unwrap().remove(0);
+    t.settle(&p.id).await;
+    let pin = t.live.pins().await[0].clone();
+    let keys: Vec<_> = pin.as_object().unwrap().keys().collect();
+    assert_eq!(keys, ["board_id", "media_source"]);
+}
+
+/// Pinterest can't recognise a repeat, so an unclear create is never sent
+/// again.
+#[tokio::test]
+async fn unclear_create_needs_review() {
+    const OWN: &str = "Something went wrong on our end. Sorry about that.";
+    for refuse in [
+        None,
+        Some((500, 0, "x")),
+        Some((503, 0, "")),
+        Some((400, 0, OWN)),
+    ] {
+        let t = T::new().await;
+        let ch = t.connect(LIVE).await;
+        t.live.s().lose_answer = refuse.is_none();
+        t.live.s().refuse_pin = refuse;
+        let a = t.pic("a.png", 100, 100).await;
+        let p = t.send(&ch.id, vec![a], settings()).await;
+        assert_eq!(
+            p.status,
+            PostStatus::NeedsReview,
+            "{refuse:?} {:?}",
+            p.error
+        );
+        t.clock.advance(D::hours(1));
+        t.posta.tick().await.unwrap();
+        assert_eq!(t.live.pins().await.len(), 1);
+    }
+}
+
+#[tokio::test]
+async fn refusals_are_explained() {
+    for (status, code, message, says) in [
+        (
+            403,
+            29,
+            "Apps with Trial access may not create Pins in production. Use the API Sandbox.",
+            "Trial access",
+        ),
+        // Code 29 also has other reasons: Pinterest's own words then.
+        (
+            403,
+            29,
+            "Your app does not have access to create Pins in this format",
+            "in this format",
+        ),
+        (404, 40, "Board not found.", "no longer there"),
+        (
+            403,
+            29,
+            "You are not permitted to access that resource.",
+            "may not add pins to this board",
+        ),
+        (
+            400,
+            1,
+            "Sorry! We blocked this link because it may lead to spam.",
+            "blocked the link",
+        ),
+        (
+            429,
+            8,
+            "You have exceeded your rate limit.",
+            "Nothing was published",
+        ),
+    ] {
+        let t = T::new().await;
+        let ch = t.connect(LIVE).await;
+        t.live.s().refuse_pin = Some((status, code, message));
+        let a = t.pic("a.png", 100, 100).await;
+        let p = t.send(&ch.id, vec![a], settings()).await;
+        assert_eq!(p.status, PostStatus::Failed, "{message}: {:?}", p.error);
+        let e = p.error.unwrap();
+        assert!(e.contains(says), "{message}: {e}");
+        assert_eq!(t.live.pins().await.len(), 1, "{message}");
+    }
 }

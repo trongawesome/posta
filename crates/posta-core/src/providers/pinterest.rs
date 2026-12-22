@@ -17,6 +17,11 @@
 //! | `POST /v5/oauth/token` (form, HTTP Basic) | code exchange and renewal |
 //! | `GET /v5/user_account` | the signed-in account |
 //! | `GET /v5/boards?page_size=250&bookmark=` | the boards, page by page |
+//! | `POST /v5/pins` | the pin, pictures inside it in Base64 |
+//!
+//! **A pin is never created twice.** Pinterest has no way to recognise a
+//! repeat, so an unclear answer to `POST /v5/pins` means the post needs
+//! review.
 //!
 //! Differences from Postiz, on purpose: each renewal's new refresh token is
 //! saved (Postiz keeps the first), every page of boards is read, the text
@@ -26,13 +31,15 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
 use serde_json::{Value, json};
 
-use super::http::{Classified, Effect, HttpClient};
+use super::http::{Classified, Effect, HttpClient, platform_message};
 use super::tiktok::photo_dims;
 use super::{
     AccountDetails, Connected, Editor, MediaFile, OutgoingPost, Provider, ProviderContext,
-    ProviderEnv, ProviderError, Secrets,
+    ProviderEnv, ProviderError, PublishResult, Release, Secrets,
 };
 use crate::messages::Msg;
 use crate::oauth::{self, AppCredentials, OAuthSpec, Pkce, RedirectStyle, TokenAuth, TokenSet};
@@ -127,6 +134,25 @@ impl Pinterest {
             .await
     }
 
+    /// Creates a pin, once.
+    async fn create_pin(&self, token: &str, pin: &Value) -> Result<Release, ProviderError> {
+        let url = format!("{}/pins", self.api);
+        let v: Value = self
+            .http
+            .send_json(Effect::Publish, classify, |c| {
+                c.post(&url).bearer_auth(token).json(pin)
+            })
+            .await?;
+        let id = v["id"].as_str().ok_or_else(|| {
+            ProviderError::Unknown("Pinterest's answer did not name the new pin".into())
+        })?;
+        Ok(Release {
+            id: id.into(),
+            url: format!("https://www.pinterest.com/pin/{id}/"),
+            meta: Value::Null,
+        })
+    }
+
     /// The account's boards as the choices of a setting.
     async fn boards(&self, token: &str) -> Result<Value, ProviderError> {
         let mut boards = Vec::new();
@@ -185,9 +211,67 @@ fn check_pictures(pictures: &[MediaFile]) -> Result<(), Msg> {
     Ok(())
 }
 
+/// The pin to create. Empty details are left out.
+fn pin_body(post: &OutgoingPost, media_source: Value) -> Value {
+    let mut pin = json!({ "board_id": setting(&post.settings, "board") });
+    let alt = post.media.first().and_then(|m| m.alt.as_deref());
+    for (key, text) in [
+        ("title", setting(&post.settings, "title")),
+        ("description", &post.content),
+        ("link", setting(&post.settings, "link")),
+        ("alt_text", alt.unwrap_or_default()),
+    ] {
+        if !text.trim().is_empty() {
+            pin[key] = json!(text);
+        }
+    }
+    pin["media_source"] = media_source;
+    pin
+}
+
+/// A picture as Pinterest takes it: its type and its bytes in Base64. Only
+/// JPEG and PNG are listed, so anything else becomes JPEG.
+async fn picture(ctx: &ProviderContext, m: &MediaFile) -> Result<(String, String), ProviderError> {
+    let bytes = ctx.media_bytes(m).await?;
+    if ["image/jpeg", "image/png"].contains(&m.mime.as_str()) {
+        return Ok((m.mime.clone(), STANDARD.encode(bytes)));
+    }
+    let bytes = super::instagram::to_jpeg(&bytes)
+        .map_err(|e| ProviderError::BadBody(format!("could not read the picture: {e}")))?;
+    Ok(("image/jpeg".into(), STANDARD.encode(bytes)))
+}
+
+/// Pinterest's texts, most from Postiz's `handleErrors`. Two of Postiz's are
+/// left out because Posta checks for them first: too many pictures, and a
+/// video without a cover.
 fn classify(body: &str, _status: u16) -> Option<Classified> {
-    if body.contains("PINNER_DATA_ACCESS_DENIED") {
-        return Some(Classified::BadBody(Msg::PinterestNeedsBusiness.into()));
+    let bad = |m: Msg| Some(Classified::BadBody(m.into()));
+    let has = |s: &str| body.contains(s);
+    if has("PINNER_DATA_ACCESS_DENIED") {
+        return bad(Msg::PinterestNeedsBusiness);
+    }
+    // Code 29. It has other reasons too, which Pinterest's own words name.
+    if has("Trial access") {
+        return bad(Msg::PinterestTrialApp);
+    }
+    if has("You are not permitted to access that resource") {
+        return bad(Msg::PinterestBoardNotAllowed);
+    }
+    if has("Board not found") {
+        return bad(Msg::PinterestBoardGone);
+    }
+    if has("We blocked this link because it may lead to spam") {
+        return bad(Msg::PinterestLinkBlocked);
+    }
+    if has("does not match '^") && has("d+$'") {
+        return bad(Msg::PinterestBoardNumber);
+    }
+    // Postiz sends the pin again here; it may have been created.
+    if has("Something went wrong on our end") {
+        return Some(Classified::Unclear(platform_message(body)));
+    }
+    if has("Unable to reach the URL") {
+        return Some(Classified::Retry(platform_message(body)));
     }
     None
 }
@@ -297,6 +381,34 @@ impl Provider for Pinterest {
             (n, all) if n == all => Err(Msg::PinterestOneVideo.into()),
             _ => Err(Msg::PinterestPicturesOrVideo.into()),
         }
+    }
+
+    async fn publish_with(
+        &self,
+        ctx: &ProviderContext,
+        secrets: &Secrets,
+        post: &OutgoingPost,
+    ) -> Result<PublishResult, ProviderError> {
+        self.validate(post, false).map_err(ProviderError::BadBody)?;
+        let token = oauth::access_token(secrets)?;
+        let mut items = Vec::new();
+        for m in &post.media {
+            items.push(picture(ctx, m).await?);
+        }
+        let source = match items.as_slice() {
+            [(kind, data)] => json!({
+                "source_type": "image_base64", "content_type": kind, "data": data
+            }),
+            _ => json!({
+                "source_type": "multiple_image_base64",
+                "items": items
+                    .iter()
+                    .map(|(kind, data)| json!({ "content_type": kind, "data": data }))
+                    .collect::<Vec<_>>(),
+            }),
+        };
+        let pin = pin_body(post, source);
+        Ok(PublishResult::Done(self.create_pin(token, &pin).await?))
     }
 
     async fn oauth_connect(

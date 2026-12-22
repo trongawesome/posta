@@ -694,6 +694,13 @@ messages! {
     PinterestLink = "pinterest_link" => "the link must be a web address that starts with https:// or http://";
     PinterestBoardNumber = "pinterest_board_number" => "the board must be the number of one of your boards, not its name; choose it from the list of boards";
     PinterestNoTestVideo = "pinterest_no_test_video" => "Pinterest's test area takes pictures only, no video. For video, Pinterest has to give your app Standard access";
+    PinterestTrialApp = "pinterest_trial_app" => "Pinterest hasn't given this app Standard access yet, so it can't post public pins. Until it does, connect Pinterest again with \"My app has Trial access\"";
+    PinterestBoardGone = "pinterest_board_gone" => "the board is no longer there on Pinterest; choose another one";
+    PinterestBoardNotAllowed = "pinterest_board_not_allowed" => "this Pinterest account may not add pins to this board; choose one of your own boards";
+    PinterestLinkBlocked = "pinterest_link_blocked" => "Pinterest blocked the link of this pin because it may lead to spam. Check the link, or ask Pinterest about your website";
+    PinterestNotProcessed = "pinterest_not_processed" => "Pinterest could not process the video. Try another file: MP4 with H.264 video works best";
+    PinterestFileRefused { detail: Detail } = "pinterest_file_refused" => "Pinterest did not take the video file: {detail}";
+    PinterestMaybePosted = "pinterest_maybe_posted" => "Posta was stopped while the pin was being created, so it may be on Pinterest already";
     PinterestNeedsBusiness = "pinterest_needs_business" => "Pinterest doesn't let this app read the account's boards. New apps can need a business account for that: switch your Pinterest account to a business account (it is free), then try again";
     // TikTok
     TiktokNoThreads = "tiktok_no_threads" => "TikTok does not support threads";
