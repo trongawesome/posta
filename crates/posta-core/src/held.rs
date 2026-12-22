@@ -1,5 +1,6 @@
 //! Posts that are partly or wholly on the platform already, and can still be
-//! changed: one being uploaded in pieces ([`Provider::upload_progress`]).
+//! changed: one being uploaded in pieces ([`Provider::upload_progress`]), and
+//! one the platform holds until its time ([`Provider::manages_held`]).
 //!
 //! Every step here holds the post's claim (`posts.claim_owner`), as a send
 //! does, so an edit, a check and an upload never cross, also between two
@@ -7,15 +8,18 @@
 
 use std::time::Duration;
 
-use rusqlite::{OptionalExtension, params};
+use chrono::{DateTime, Utc};
+use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::Value;
 
 use crate::Posta;
+use crate::automation::WebhookEvent;
 use crate::db::ts;
-use crate::error::Result;
+use crate::error::{Error, Result};
 use crate::messages::Msg;
-use crate::providers::Abandoned;
+use crate::providers::{Abandoned, HeldResult, ProviderError, Release};
 use crate::scheduler::{CLAIM_STALE, Outcome};
+use crate::types::{Post, PostStatus};
 
 /// How long an edit waits for a piece that is being sent.
 const STOP_WAIT: Duration = Duration::from_secs(90);
@@ -55,7 +59,206 @@ impl Drop for Held {
     }
 }
 
+/// `posts` rows the platform holds.
+pub(crate) const HELD: &str = "status = 'scheduled' AND handed_off = 1";
+
+/// A held post's edit, done on the platform and not saved here yet. The post
+/// stays claimed until [`HeldEdit::settled`].
+pub(crate) struct HeldEdit {
+    what: Edited,
+    claim: Held,
+}
+
+enum Edited {
+    /// Changed there; it is still held.
+    Changed(Release),
+    /// Made public there.
+    PublishedNow(Release),
+    /// Removed there: it is an ordinary scheduled post or draft again.
+    TakenBack,
+}
+
+impl HeldEdit {
+    /// The platform still has the post.
+    pub(crate) fn stays(&self) -> bool {
+        !matches!(self.what, Edited::TakenBack)
+    }
+    pub(crate) fn published(&self) -> bool {
+        matches!(self.what, Edited::PublishedNow(_))
+    }
+    /// The row's part of the edit. Gives the claim back.
+    pub(crate) fn save(&self, c: &Connection, id: &str, now: &str) -> Result<()> {
+        let release = match &self.what {
+            Edited::Changed(r) | Edited::PublishedNow(r) => Some(r),
+            Edited::TakenBack => None,
+        };
+        c.execute(
+            "UPDATE posts SET handed_off = ?2, release_id = ?3, release_url = ?4, \
+             release_meta = ?5, held_next_at = NULL, error = NULL, attempts = 0, \
+             claim_owner = NULL, claimed_at = NULL WHERE id = ?1",
+            params![
+                id,
+                release.is_some(),
+                release.map(|r| &r.id),
+                release.map(|r| &r.url),
+                release.map(|r| r.meta.to_string()),
+            ],
+        )?;
+        if self.published() {
+            c.execute(
+                "UPDATE posts SET status = 'published', published_at = ?2 WHERE id = ?1",
+                params![id, now],
+            )?;
+        }
+        Ok(())
+    }
+    pub(crate) fn settled(self) {
+        self.claim.settled();
+    }
+}
+
 impl Posta {
+    /// Whether this post's platform lets Posta change what it holds.
+    pub(crate) async fn holds_for_us(&self, post: &Post) -> Result<bool> {
+        let ch = self.get_channel(&post.channel_id).await?;
+        Ok(self
+            .inner
+            .registry
+            .get(&ch.provider)
+            .is_some_and(|p| p.manages_held()))
+    }
+
+    /// Makes `new` of the held `post` on the platform: changed there, or
+    /// removed when the platform can't hold the new version.
+    pub(crate) async fn edit_held(&self, post: &Post, new: Post) -> Result<HeldEdit> {
+        let claim = self.claim_held_post(&post.id).await?;
+        let (id, now) = (post.id.as_str(), self.now());
+        let ch = self.get_channel(&post.channel_id).await?;
+        let provider = self.provider(&ch.provider)?;
+        let platform = provider.info().name;
+        let files = |p: &Post| p.media.iter().map(|m| m.id.clone()).collect::<Vec<_>>();
+        let can_hold = provider
+            .platform_scheduling_for(&new.settings)
+            .zip(new.publish_at)
+            .is_some_and(|(ps, at)| at - now <= chrono::Duration::minutes(ps.max_lead_minutes));
+        if new.status != PostStatus::Scheduled || files(post) != files(&new) || !can_hold {
+            self.cancel_there(post, &platform).await?;
+            return Ok(HeldEdit {
+                what: Edited::TakenBack,
+                claim,
+            });
+        }
+        let at = new.publish_at.filter(|t| *t > now);
+        let out = match self.outgoing(new, provider.as_ref(), true).await {
+            Ok(o) => o,
+            Err(o) => {
+                let detail = o.message().unwrap_or_default().into();
+                return Err(Msg::HeldChangeFailed { platform, detail }.into());
+            }
+        };
+        let release = self.held_release(id)?;
+        let r = self
+            .with_sign_in(&provider, &ch.id, |ctx, s| {
+                let (p, c) = (provider.clone(), ctx.with_post_id(id));
+                let (release, out) = (release.clone(), out.clone());
+                async move { p.change_held(&c, &s, &release, &out, at).await }
+            })
+            .await;
+        let what = match self.held_result(id, &platform, r)? {
+            r if at.is_none() => Edited::PublishedNow(r),
+            r => Edited::Changed(r),
+        };
+        Ok(HeldEdit { what, claim })
+    }
+
+    /// Removes the held post from the platform, before it is deleted here.
+    pub(crate) async fn cancel_held_post(&self, post: &Post) -> Result<()> {
+        let _claim = self.claim_held_post(&post.id).await?;
+        let ch = self.get_channel(&post.channel_id).await?;
+        let platform = self.provider(&ch.provider)?.info().name;
+        self.cancel_there(post, &platform).await
+    }
+
+    async fn claim_held_post(&self, id: &str) -> Result<Held> {
+        if let Some(claim) = self.claim_held(id, HELD, STOP_WAIT).await? {
+            return Ok(claim);
+        }
+        Err(match self.get_post(id).await?.status {
+            PostStatus::Published => Msg::AlreadyPublic.into(),
+            _ => Msg::PostBeingSent.into(),
+        })
+    }
+
+    async fn cancel_there(&self, post: &Post, platform: &str) -> Result<()> {
+        let ch = self.get_channel(&post.channel_id).await?;
+        let provider = self.provider(&ch.provider)?;
+        let release = self.held_release(&post.id)?;
+        let r = self
+            .with_sign_in(&provider, &ch.id, |ctx, s| {
+                let (p, c) = (provider.clone(), ctx.with_post_id(&post.id));
+                let release = release.clone();
+                async move { p.cancel_held(&c, &s, &release).await }
+            })
+            .await;
+        self.held_result(&post.id, platform, r).map(drop)
+    }
+
+    fn held_release(&self, id: &str) -> Result<Release> {
+        Ok(self.release_of(id)?.unwrap_or_else(|| Release {
+            id: String::new(),
+            url: String::new(),
+            meta: Value::Null,
+        }))
+    }
+
+    /// The release when the platform did what was asked. Otherwise the error
+    /// to show; a post that was public already is recorded as sent.
+    fn held_result(&self, id: &str, platform: &str, r: Result<HeldResult>) -> Result<Release> {
+        let platform = platform.to_string();
+        match r {
+            Ok(HeldResult::Done(r)) => Ok(r),
+            Ok(HeldResult::AlreadyPublic(r)) => {
+                self.record_went_out(id, &r, None)?;
+                Err(Msg::AlreadyPublic.into())
+            }
+            Err(Error::Provider(ProviderError::Unknown(_))) => {
+                Err(Msg::HeldChangeUnclear { platform }.into())
+            }
+            Err(e) => Err(Msg::HeldChangeFailed {
+                platform,
+                detail: e.to_string().into(),
+            }
+            .into()),
+        }
+    }
+
+    /// A held post is public on the platform: since `at`, or its own time
+    /// when that has passed, or now. The caller holds the claim.
+    pub(crate) fn record_went_out(
+        &self,
+        id: &str,
+        r: &Release,
+        at: Option<DateTime<Utc>>,
+    ) -> Result<()> {
+        let now = ts(self.now());
+        let moved = self.db_record(&format!("post {id}: it went out"), |c| {
+            Ok(c.execute(
+                &format!(
+                    "UPDATE posts SET status = 'published', \
+                     published_at = COALESCE(?2, MIN(publish_at, ?3), ?3), release_id = ?4, \
+                     release_url = ?5, release_meta = ?6, error = NULL, held_next_at = NULL, \
+                     updated_at = ?3 WHERE id = ?1 AND {HELD}"
+                ),
+                params![id, at.map(ts), now, r.id, r.url, r.meta.to_string()],
+            )?)
+        })?;
+        if moved == 1 {
+            self.changed();
+            self.post_event(id, WebhookEvent::PostPublished);
+        }
+        Ok(())
+    }
+
     /// Whether this post is being uploaded in pieces: `publishing`, but it
     /// can still be stopped.
     pub(crate) fn is_uploading(&self, id: &str) -> Result<bool> {

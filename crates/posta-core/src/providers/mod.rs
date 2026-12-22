@@ -488,6 +488,14 @@ pub enum Abandoned {
     AlreadyPublic(Release),
 }
 
+/// The result of changing or cancelling a post the platform holds.
+#[derive(Debug, Clone)]
+pub enum HeldResult {
+    Done(Release),
+    /// It was public before anything changed.
+    AlreadyPublic(Release),
+}
+
 /// Called with each key uploaded to the media host.
 pub(crate) type HostedHook = Arc<dyn Fn(&str) + Send + Sync>;
 /// Whether the person asked to stop this post's upload.
@@ -1104,6 +1112,39 @@ pub trait Provider: Send + Sync {
         _pending: &Value,
     ) -> Result<Abandoned, ProviderError> {
         Ok(Abandoned::Nothing)
+    }
+
+    /// Whether a post this platform holds until its time can be changed,
+    /// cancelled and asked about there ([`Provider::change_held`],
+    /// [`Provider::cancel_held`]). Default: no, and Posta then refuses edits.
+    fn manages_held(&self) -> bool {
+        false
+    }
+
+    /// Changes a held post on the platform to `post`, publishing at
+    /// `publish_at`, or now when it is `None`. The media stay the same. Read
+    /// it first: when it is already public nothing may change
+    /// (`AlreadyPublic`). An unclear answer is settled by reading it again;
+    /// `Unknown` only when that fails too.
+    async fn change_held(
+        &self,
+        _ctx: &ProviderContext,
+        _secrets: &Secrets,
+        _release: &Release,
+        _post: &OutgoingPost,
+        _publish_at: Option<DateTime<Utc>>,
+    ) -> Result<HeldResult, ProviderError> {
+        Err(ProviderError::BadBody("not supported".into()))
+    }
+
+    /// Removes a held post from the platform. Already gone is `Done`.
+    async fn cancel_held(
+        &self,
+        _ctx: &ProviderContext,
+        _secrets: &Secrets,
+        _release: &Release,
+    ) -> Result<HeldResult, ProviderError> {
+        Err(ProviderError::BadBody("not supported".into()))
     }
 
     // ---------------------------------------------------------- analytics

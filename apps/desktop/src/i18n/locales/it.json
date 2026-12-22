@@ -2178,6 +2178,8 @@
   "coreMsg.upload_unsettled": "il caricamento era quasi finito quando la connessione è caduta, quindi il video potrebbe esserci",
   "coreMsg.upload_not_stopped": "non è stato modificato nulla: il caricamento è quasi finito e Posta non ha potuto controllarlo ({detail}). Riprova quando è terminato",
   "coreMsg.already_public": "il post è già pubblico, quindi non può essere modificato o eliminato da Posta",
+  "coreMsg.held_change_failed": "non è stato modificato nulla: {platform} ha in carico questo post e la modifica non è riuscita lì ({detail})",
+  "coreMsg.held_change_unclear": "{platform} non ha comunicato se ha applicato la modifica, quindi in Posta non è stato salvato nulla. Controlla il post su {platform} e salva di nuovo",
   "channelReplies.relay.switch": "Also answer while this computer is off",
   "channelReplies.relay.privacy": "Your relay, in your own Cloudflare account, then checks comments every 5 minutes and answers them with these rules and the same limits. It keeps this channel's sign-in and rules there, encrypted, and the comments it answers until this computer collects them. Turning this off, removing the channel or removing the relay deletes them from the relay.",
   "channelReplies.relay.atRelay": "Your relay answers now. What it answered shows here after this computer syncs with it.",

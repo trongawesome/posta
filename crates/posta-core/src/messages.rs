@@ -631,6 +631,8 @@ messages! {
     UploadUnsettled = "upload_unsettled" => "the upload was almost done when the connection was lost, so the video may be there";
     UploadNotStopped { detail: Detail } = "upload_not_stopped" => "nothing was changed: the upload is almost done and Posta couldn't check it ({detail}). Try again when it is finished";
     AlreadyPublic = "already_public" => "the post is already public, so it can't be changed or deleted from Posta";
+    HeldChangeFailed { platform: String, detail: Detail } = "held_change_failed" => "nothing was changed: {platform} holds this post and the change could not be made there ({detail})";
+    HeldChangeUnclear { platform: String } = "held_change_unclear" => "{platform} did not say whether it made the change, so nothing was saved in Posta. Look at the post on {platform}, then save again";
     PostBeingSent = "post_being_sent" => "the post is being sent right now";
     AlreadyScheduledOnPlatform = "already_scheduled_on_platform" => "this post is already scheduled on the platform. Change it there, or delete it there and here and create a new one";
     NoThreads { platform: String } = "no_threads" => "{platform} does not support threads";

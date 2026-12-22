@@ -978,7 +978,7 @@ impl Posta {
         // A post the relay holds comes back first (refused when the relay
         // started it or can't be reached).
         self.relay_take_back(id).await?;
-        if self.is_handed_off(id)? {
+        if self.is_handed_off(id)? && !self.holds_for_us(&post).await? {
             return Err(crate::messages::Msg::AlreadyScheduledOnPlatform.into());
         }
         if let Some(s) = patch.status
@@ -1035,27 +1035,55 @@ impl Posta {
                 patch.publish_at = publish_at;
             }
         }
-        let (send_from, handoff_at) =
-            if new_status == PostStatus::Scheduled && post.parent_id.is_none() {
-                plan_send_from(
-                    p.as_ref(),
-                    patch.settings.as_ref().unwrap_or(&post.settings),
-                    publish_at,
-                    has_thread,
-                    self.now(),
-                )
-            } else {
-                (SendFrom::ThisComputer, None)
-            };
+        // A post the platform holds is changed there first. Nothing is saved
+        // here unless that worked.
+        let held = if self.is_handed_off(id)? {
+            let mut new = post.clone();
+            new.status = new_status;
+            new.publish_at = publish_at;
+            if let Some(t) = &patch.content {
+                new.content = t.clone();
+            }
+            if let Some(s) = &patch.settings {
+                new.settings = s.clone();
+            }
+            if let Some(m) = &media {
+                new.media = m.clone();
+            }
+            Some(self.edit_held(&post, new).await?)
+        } else {
+            None
+        };
+        let (send_from, handoff_at) = if held.as_ref().is_some_and(|h| h.stays()) {
+            (SendFrom::Platform, None) // as it was
+        } else if new_status == PostStatus::Scheduled && post.parent_id.is_none() {
+            plan_send_from(
+                p.as_ref(),
+                patch.settings.as_ref().unwrap_or(&post.settings),
+                publish_at,
+                has_thread,
+                self.now(),
+            )
+        } else {
+            (SendFrom::ThisComputer, None)
+        };
         let now = ts(self.now());
-        self.db(|c| {
+        let save = |c: &rusqlite::Connection| {
             let tx = crate::db::write_tx(c)?;
-            tx.execute(
-                "UPDATE posts SET send_from = ?2, handoff_at = ?3 WHERE id = ?1",
-                params![id, send_from.as_str(), handoff_at.map(ts)],
-            )?;
+            if !held.as_ref().is_some_and(|h| h.stays()) {
+                tx.execute(
+                    "UPDATE posts SET send_from = ?2, handoff_at = ?3 WHERE id = ?1",
+                    params![id, send_from.as_str(), handoff_at.map(ts)],
+                )?;
+            }
+            if let Some(h) = &held {
+                h.save(&tx, id, &now)?;
+            }
             if let Some(content) = &patch.content {
-                tx.execute("UPDATE posts SET content = ?2 WHERE id = ?1", params![id, content])?;
+                tx.execute(
+                    "UPDATE posts SET content = ?2 WHERE id = ?1",
+                    params![id, content],
+                )?;
             }
             if let Some(s) = &patch.settings {
                 tx.execute(
@@ -1087,11 +1115,28 @@ impl Posta {
                     )?;
                 }
             }
-            tx.execute("UPDATE posts SET updated_at = ?2 WHERE id = ?1", params![id, now])?;
+            tx.execute(
+                "UPDATE posts SET updated_at = ?2 WHERE id = ?1",
+                params![id, now],
+            )?;
             series::detach(&tx, id)?;
             tx.commit()?;
             Ok(())
-        })?;
+        };
+        match held {
+            // The platform has the change already: a busy database is waited
+            // for, as with a send's result.
+            Some(ref h) => {
+                self.db_record(&format!("post {id}: its change on the platform"), save)?;
+                if h.published() {
+                    self.post_event(id, crate::automation::WebhookEvent::PostPublished);
+                }
+            }
+            None => self.db(save)?,
+        }
+        if let Some(h) = held {
+            h.settled();
+        }
         self.changed();
         self.shorten_scheduled(&[id.to_string()]).await;
         self.inner.notify.notify_one();
@@ -1177,6 +1222,9 @@ impl Posta {
             return Err(crate::messages::Msg::PostBeingSent.into());
         }
         self.relay_take_back(id).await?;
+        if self.is_handed_off(id)? && self.holds_for_us(&post).await? {
+            self.cancel_held_post(&post).await?;
+        }
         self.db(|c| Ok(c.execute("DELETE FROM posts WHERE id = ?1", params![id])?))?;
         self.changed();
         Ok(())

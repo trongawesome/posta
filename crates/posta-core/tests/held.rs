@@ -414,3 +414,254 @@ async fn plain_publishing_post_is_still_refused() {
     sending.await.unwrap();
     assert_eq!(e.post(&p.id).await.status, PostStatus::Published);
 }
+
+// ---------------------------------------------- posts the platform holds
+
+/// A post the platform holds, due in `minutes`.
+async fn held(e: &UEnv, minutes: i64) -> Post {
+    let p = e.create("hello", Some(minutes)).await;
+    e.tick().await;
+    e.turns(8, 2).await;
+    let p = e.post(&p.id).await;
+    assert_eq!(p.status, PostStatus::Scheduled);
+    assert_eq!(e.mock.s().videos.len(), 1);
+    p
+}
+
+fn at(t: chrono::DateTime<chrono::Utc>) -> PostPatch {
+    PostPatch {
+        publish_at: Some(t),
+        ..Default::default()
+    }
+}
+
+/// A picture in the library.
+async fn picture(e: &UEnv, name: &str) -> Media {
+    let path = e.dir.path().join(name);
+    std::fs::copy(common::platform::png(e.dir.path()), &path).unwrap();
+    e.posta.import_media(&path).await.unwrap()
+}
+
+#[tokio::test]
+async fn edit_text_changes_the_platform_first() {
+    let e = UEnv::new().await;
+    let p = held(&e, 120).await;
+    let saved = e.posta.update_post(&p.id, text("better")).await.unwrap();
+    assert_eq!(saved.content, "better");
+    assert_eq!(saved.status, PostStatus::Scheduled);
+    assert_eq!(saved.send_from, SendFrom::Platform);
+    assert_eq!(saved.publish_at, p.publish_at);
+    assert_eq!(e.mock.s().videos["v0"].text, "better");
+    e.turns(8, 2).await;
+    assert_eq!(e.mock.opened(), 1, "not uploaded again");
+}
+
+#[tokio::test]
+async fn move_changes_the_platform_time() {
+    let e = UEnv::new().await;
+    let p = held(&e, 120).await;
+    let later = e.now() + chrono::Duration::minutes(300);
+    let moved = e.posta.move_post(&p.id, Some(later)).await.unwrap();
+    assert_eq!(moved.publish_at, Some(later));
+    assert_eq!(e.mock.s().videos["v0"].publish_at, Some(later));
+    // Also to a time too close to upload again.
+    let soon = e.now() + chrono::Duration::minutes(5);
+    let moved = e.posta.update_post(&p.id, at(soon)).await.unwrap();
+    assert_eq!(moved.publish_at, Some(soon));
+    assert_eq!(moved.send_from, SendFrom::Platform);
+    assert_eq!(e.mock.s().videos["v0"].publish_at, Some(soon));
+    assert_eq!(e.mock.opened(), 1);
+}
+
+#[tokio::test]
+async fn post_now_makes_it_public() {
+    let e = UEnv::new().await;
+    let p = held(&e, 120).await;
+    let now = e.now();
+    let sent = e.posta.update_post(&p.id, at(now)).await.unwrap();
+    assert_eq!(sent.status, PostStatus::Published);
+    assert_eq!(sent.published_at, Some(now));
+    assert!(e.mock.s().videos["v0"].public);
+    e.turns(8, 2).await;
+    assert_eq!(e.mock.opened(), 1);
+}
+
+#[tokio::test]
+async fn new_file_reuploads() {
+    let e = UEnv::new().await;
+    let p = held(&e, 120).await;
+    let m = picture(&e, "a.png").await;
+    let patch = PostPatch {
+        media: Some(vec![m.id.clone()]),
+        ..Default::default()
+    };
+    let saved = e.posta.update_post(&p.id, patch.clone()).await.unwrap();
+    assert_eq!(e.mock.s().cancelled, 1);
+    assert_eq!(saved.release_url, None);
+    e.tick().await;
+    e.turns(8, 2).await;
+    assert_eq!(e.mock.opened(), 2);
+    assert_eq!(e.post(&p.id).await.status, PostStatus::Scheduled);
+    assert_eq!(e.mock.s().videos.len(), 1);
+    // The app sends the whole post back: the same file is no new file.
+    e.posta.update_post(&p.id, patch).await.unwrap();
+    assert_eq!(e.mock.s().cancelled, 1);
+}
+
+#[tokio::test]
+async fn draft_or_unlisted_takes_it_back() {
+    let e = UEnv::new().await;
+    for patch in [
+        PostPatch {
+            status: Some(PostStatus::Draft),
+            ..Default::default()
+        },
+        PostPatch {
+            settings: Some(serde_json::json!({ "privacy": "private" })),
+            ..Default::default()
+        },
+    ] {
+        let p = e.create("hello", Some(120)).await;
+        e.tick().await;
+        e.turns(8, 2).await;
+        assert_eq!(e.mock.s().videos.len(), 1);
+        let saved = e.posta.update_post(&p.id, patch).await.unwrap();
+        assert_eq!(saved.send_from, SendFrom::ThisComputer);
+        assert_eq!(saved.release_url, None);
+        assert!(e.mock.s().videos.is_empty());
+        // It can be edited as any other post again.
+        e.posta.update_post(&p.id, text("x")).await.unwrap();
+        e.posta.delete_post(&p.id).await.unwrap();
+    }
+    assert_eq!(e.mock.s().cancelled, 2);
+}
+
+#[tokio::test]
+async fn delete_cancels_then_deletes() {
+    let e = UEnv::new().await;
+    let p = held(&e, 120).await;
+    e.posta.delete_post(&p.id).await.unwrap();
+    assert_eq!(e.mock.s().cancelled, 1);
+    assert!(e.mock.s().videos.is_empty());
+    assert!(e.posta.get_post(&p.id).await.is_err());
+}
+
+#[tokio::test]
+async fn delete_when_already_gone_works() {
+    let e = UEnv::new().await;
+    let p = held(&e, 120).await;
+    e.mock.s().videos.clear();
+    e.posta.delete_post(&p.id).await.unwrap();
+    assert!(e.posta.get_post(&p.id).await.is_err());
+}
+
+#[tokio::test]
+async fn delete_or_edit_when_already_public() {
+    let e = UEnv::new().await;
+    for edit in [false, true] {
+        let p = e.create("hello", Some(120)).await;
+        e.tick().await;
+        e.turns(8, 2).await;
+        let id = e.mock.s().videos.keys().last().unwrap().clone();
+        e.mock.s().publish(&id);
+        let err = if edit {
+            e.posta.update_post(&p.id, text("x")).await.unwrap_err()
+        } else {
+            e.posta.delete_post(&p.id).await.unwrap_err()
+        };
+        assert!(err.to_string().contains("already public"), "{err}");
+        let p = e.post(&p.id).await;
+        assert_eq!(p.status, PostStatus::Published);
+        assert_eq!(p.content, "hello");
+        assert_eq!(p.published_at, Some(e.now()));
+        assert!(e.mock.s().videos.contains_key(&id));
+    }
+}
+
+#[tokio::test]
+async fn refused_unclear_and_offline_changes_save_nothing() {
+    let e = UEnv::new().await;
+    let p = held(&e, 120).await;
+    let before = serde_json::to_value(&p).unwrap();
+    let same = async |e: &UEnv| {
+        let now = serde_json::to_value(e.post(&p.id).await).unwrap();
+        assert_eq!(now, before);
+    };
+    e.mock.s().refuse = Some("title not allowed".into());
+    let err = e.posta.update_post(&p.id, text("x")).await.unwrap_err();
+    assert!(err.to_string().contains("not allowed"), "{err}");
+    same(&e).await;
+
+    e.mock.s().unclear = true;
+    let err = e.posta.update_post(&p.id, text("x")).await.unwrap_err();
+    assert!(err.to_string().contains("did not say"), "{err}");
+    same(&e).await;
+
+    e.mock.s().offline = true;
+    let err = e.posta.update_post(&p.id, text("x")).await.unwrap_err();
+    assert!(err.to_string().contains("no connection"), "{err}");
+    let err = e.posta.delete_post(&p.id).await.unwrap_err();
+    assert!(err.to_string().contains("no connection"), "{err}");
+    same(&e).await;
+
+    // Nothing is left locked.
+    e.mock.s().offline = false;
+    e.posta.update_post(&p.id, text("x")).await.unwrap();
+    assert_eq!(e.mock.s().videos["v0"].text, "x");
+}
+
+#[tokio::test]
+async fn undo_after_scheduling_cancels() {
+    let e = UEnv::new().await;
+    let p = held(&e, 60).await;
+    e.posta.delete_post(&p.id).await.unwrap();
+    e.minutes(70).await;
+    assert!(e.mock.s().videos.is_empty());
+    assert_eq!(e.mock.opened(), 1);
+}
+
+#[tokio::test]
+async fn upload_that_ends_while_stopping_is_changed_as_a_held_post() {
+    let e = UEnv::new().await;
+    let p = unclear_last_piece(&e, Some(120)).await;
+    // The next check finds the video complete while the edit waits for it.
+    let a = e.posta.clone();
+    e.clock.advance(chrono::Duration::seconds(40));
+    a.tick().await.unwrap();
+    let saved = e.posta.update_post(&p.id, text("late edit")).await.unwrap();
+    assert_eq!(saved.status, PostStatus::Scheduled);
+    let s = e.mock.s();
+    assert_eq!(
+        s.videos
+            .values()
+            .map(|v| v.text.as_str())
+            .collect::<Vec<_>>(),
+        ["late edit"]
+    );
+}
+
+#[tokio::test]
+async fn platform_that_cannot_change_held_posts_still_refuses() {
+    let e = UEnv::new().await;
+    let p = held(&e, 120).await;
+    e.mock.s().unmanaged = true;
+    let err = e.posta.update_post(&p.id, text("x")).await.unwrap_err();
+    assert!(
+        err.to_string()
+            .contains("already scheduled on the platform"),
+        "{err}"
+    );
+    // Deleting stays local, as for Facebook and Mastodon.
+    e.posta.delete_post(&p.id).await.unwrap();
+    assert_eq!(e.mock.s().cancelled, 0);
+    assert_eq!(e.mock.s().videos.len(), 1);
+}
+
+#[tokio::test]
+async fn saving_a_held_post_with_no_replies_is_not_refused() {
+    let e = UEnv::new().await;
+    let p = held(&e, 120).await;
+    let r = e.posta.save_thread(&p.id, vec![]).await.unwrap();
+    assert_eq!(r.len(), 1);
+    assert_eq!(e.post(&p.id).await.send_from, SendFrom::Platform);
+}

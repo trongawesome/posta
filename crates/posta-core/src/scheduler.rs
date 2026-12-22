@@ -253,6 +253,19 @@ pub(crate) enum Outcome {
     Late,
 }
 
+impl Outcome {
+    /// Its words, when it has any.
+    pub(crate) fn message(&self) -> Option<&str> {
+        match self {
+            Outcome::Failed(m)
+            | Outcome::Disconnected(m)
+            | Outcome::Retry(m)
+            | Outcome::NeedsReview(m) => Some(m),
+            _ => None,
+        }
+    }
+}
+
 /// A send's result that could not be saved yet (see `finish`).
 pub(crate) struct UnsavedResult {
     id: String,
@@ -952,6 +965,47 @@ impl Posta {
         };
         let post = self.get_post(id).await.map_err(retry)?;
         let (channel, secrets) = self.channel_secrets(&post.channel_id).await?;
+        let reply = match &post.parent_id {
+            None => None,
+            Some(parent_id) => {
+                let parent = self.release_of(parent_id).map_err(retry)?;
+                let root = self
+                    .db(|c| {
+                        Ok(c.query_row(
+                            "SELECT id FROM posts WHERE group_id = ?1 AND channel_id = ?2 \
+                             AND parent_id IS NULL",
+                            params![post.group_id, post.channel_id],
+                            |r| r.get::<_, String>(0),
+                        )?)
+                    })
+                    .map_err(retry)?;
+                let root = self.release_of(&root).map_err(retry)?;
+                match (root, parent) {
+                    (Some(root), Some(parent)) => Some(ReplyTo { root, parent }),
+                    _ => {
+                        return Err(Outcome::Failed(Msg::ReplyParentNoAddress.into()));
+                    }
+                }
+            }
+        };
+        let post = self.outgoing(post, provider, reply.is_none()).await?;
+        Ok(Prepared {
+            channel_id: channel.id,
+            channel_name: channel.name,
+            secrets,
+            post,
+            reply,
+        })
+    }
+
+    /// What the provider gets of a post: its text converted for the
+    /// platform, its files with their size and cover, its settings.
+    pub(crate) async fn outgoing(
+        &self,
+        post: Post,
+        provider: &dyn Provider,
+        first: bool,
+    ) -> std::result::Result<OutgoingPost, Outcome> {
         let mut media = Vec::new();
         for m in &post.media {
             if !std::path::Path::new(&m.path).exists() {
@@ -978,43 +1032,13 @@ impl Posta {
                 thumbnail_ms,
             });
         }
-        let reply = match &post.parent_id {
-            None => None,
-            Some(parent_id) => {
-                let parent = self.release_of(parent_id).map_err(retry)?;
-                let root = self
-                    .db(|c| {
-                        Ok(c.query_row(
-                            "SELECT id FROM posts WHERE group_id = ?1 AND channel_id = ?2 \
-                             AND parent_id IS NULL",
-                            params![post.group_id, post.channel_id],
-                            |r| r.get::<_, String>(0),
-                        )?)
-                    })
-                    .map_err(retry)?;
-                let root = self.release_of(&root).map_err(retry)?;
-                match (root, parent) {
-                    (Some(root), Some(parent)) => Some(ReplyTo { root, parent }),
-                    _ => {
-                        return Err(Outcome::Failed(Msg::ReplyParentNoAddress.into()));
-                    }
-                }
-            }
-        };
-        let content =
-            crate::text::for_provider(provider, &post.content, &post.settings, reply.is_none());
+        let content = crate::text::for_provider(provider, &post.content, &post.settings, first);
         let content = self.with_short_links(&post, content).await;
-        Ok(Prepared {
-            channel_id: channel.id,
-            channel_name: channel.name,
-            secrets,
-            post: OutgoingPost {
-                post_id: post.id,
-                content,
-                media,
-                settings: post.settings,
-            },
-            reply,
+        Ok(OutgoingPost {
+            post_id: post.id,
+            content,
+            media,
+            settings: post.settings,
         })
     }
 
@@ -1489,7 +1513,7 @@ impl Posta {
         }
     }
 
-    fn release_of(&self, id: &str) -> Result<Option<Release>> {
+    pub(crate) fn release_of(&self, id: &str) -> Result<Option<Release>> {
         self.db(|c| {
             let row: Option<(Option<String>, Option<String>, Option<String>)> = c
                 .query_row(

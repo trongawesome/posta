@@ -2241,6 +2241,8 @@
   "coreMsg.upload_unsettled": "загрузка почти завершилась, когда связь прервалась, поэтому видео может уже быть там",
   "coreMsg.upload_not_stopped": "ничего не изменено: загрузка почти завершена, и Posta не удалось её проверить ({detail}). Попробуйте снова, когда она закончится",
   "coreMsg.already_public": "публикация уже видна всем, поэтому изменить или удалить её из Posta нельзя",
+  "coreMsg.held_change_failed": "ничего не изменено: публикация находится на {platform}, и внести там изменение не удалось ({detail})",
+  "coreMsg.held_change_unclear": "{platform} не сообщает, внесено ли изменение, поэтому в Posta ничего не сохранено. Посмотрите публикацию на {platform} и сохраните снова",
   "channelReplies.relay.switch": "Also answer while this computer is off",
   "channelReplies.relay.privacy": "Your relay, in your own Cloudflare account, then checks comments every 5 minutes and answers them with these rules and the same limits. It keeps this channel's sign-in and rules there, encrypted, and the comments it answers until this computer collects them. Turning this off, removing the channel or removing the relay deletes them from the relay.",
   "channelReplies.relay.atRelay": "Your relay answers now. What it answered shows here after this computer syncs with it.",

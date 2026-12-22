@@ -33,6 +33,14 @@ impl Posta {
             ));
         }
         let existing = self.thread_replies(root_id)?;
+        // Nothing to change: a post on its way or held stays as it is.
+        if items.is_empty()
+            && existing.is_empty()
+            && (self.is_uploading(root_id)?
+                || (self.is_handed_off(root_id)? && self.holds_for_us(&root).await?))
+        {
+            return Ok(vec![root]);
+        }
         if let Some(sent) = std::iter::once(&root)
             .chain(&existing)
             .find(|p| matches!(p.status, PostStatus::Publishing | PostStatus::Published))

@@ -2178,6 +2178,8 @@
   "coreMsg.upload_unsettled": "ההעלאה כמעט הסתיימה כשהחיבור נותק, ולכן ייתכן שהסרטון כבר שם",
   "coreMsg.upload_not_stopped": "שום דבר לא השתנה: ההעלאה כמעט הסתיימה ו-Posta לא הצליחה לבדוק אותה ({detail}). נסו שוב כשתסתיים",
   "coreMsg.already_public": "הפוסט כבר ציבורי, ולכן אי אפשר לשנות או למחוק אותו מ-Posta",
+  "coreMsg.held_change_failed": "שום דבר לא השתנה: הפוסט נמצא אצל {platform} ולא ניתן היה לבצע שם את השינוי ({detail})",
+  "coreMsg.held_change_unclear": "{platform} לא מסרה אם השינוי בוצע, ולכן דבר לא נשמר ב-Posta. בדקו את הפוסט ב-{platform} ושמרו שוב",
   "channelReplies.relay.switch": "Also answer while this computer is off",
   "channelReplies.relay.privacy": "Your relay, in your own Cloudflare account, then checks comments every 5 minutes and answers them with these rules and the same limits. It keeps this channel's sign-in and rules there, encrypted, and the comments it answers until this computer collects them. Turning this off, removing the channel or removing the relay deletes them from the relay.",
   "channelReplies.relay.atRelay": "Your relay answers now. What it answered shows here after this computer syncs with it.",

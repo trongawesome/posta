@@ -9,8 +9,8 @@ use std::time::Duration;
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use posta_core::providers::{
-    Abandoned, AccountDetails, Connected, OutgoingPost, PendingCheck, Provider, ProviderContext,
-    ProviderError, PublishResult, Release, Secrets, UploadProgress,
+    Abandoned, AccountDetails, Connected, HeldResult, OutgoingPost, PendingCheck, Provider,
+    ProviderContext, ProviderError, PublishResult, Release, Secrets, UploadProgress,
 };
 use posta_core::*;
 use serde_json::{Value, json};
@@ -23,6 +23,12 @@ pub struct Video {
     pub text: String,
     pub publish_at: Option<DateTime<Utc>>,
     pub public: bool,
+}
+
+impl Video {
+    pub fn is_public(&self, now: DateTime<Utc>) -> bool {
+        self.public || self.publish_at.is_some_and(|t| t <= now)
+    }
 }
 
 #[derive(Debug, Default)]
@@ -48,6 +54,23 @@ pub struct Server {
     pub pieces: usize,
     /// Uploads that were stopped.
     pub abandoned: usize,
+    /// Held videos that were removed.
+    pub cancelled: usize,
+    /// Changes to held videos that were asked for.
+    pub changes: usize,
+    /// The platform refuses the next change with this.
+    pub refuse: Option<String>,
+    /// The next change may or may not have happened.
+    pub unclear: bool,
+    /// Held posts can't be changed on this platform (Facebook, Mastodon).
+    pub unmanaged: bool,
+}
+
+impl Server {
+    /// The person opened a video to everyone in the platform's own app.
+    pub fn publish(&mut self, id: &str) {
+        self.videos.get_mut(id).unwrap().public = true;
+    }
 }
 
 #[derive(Clone, Default)]
@@ -206,7 +229,7 @@ impl Provider for UploadMock {
         }
         let mut s = self.s();
         s.pieces += 1;
-        let n = s.videos.len();
+        let n = s.sessions.iter().filter(|x| x.video.is_some()).count();
         let session = &mut s.sessions[k as usize];
         assert!(!session.closed, "a piece was sent to a stopped upload");
         session.received = (session.received + PIECE).min(TOTAL);
@@ -244,6 +267,60 @@ impl Provider for UploadMock {
         }
         s.abandoned += 1;
         Ok(Abandoned::Nothing)
+    }
+
+    fn manages_held(&self) -> bool {
+        !self.s().unmanaged
+    }
+
+    async fn change_held(
+        &self,
+        ctx: &ProviderContext,
+        _: &Secrets,
+        release: &Release,
+        post: &OutgoingPost,
+        publish_at: Option<DateTime<Utc>>,
+    ) -> Result<HeldResult, ProviderError> {
+        self.reach()?;
+        let mut s = self.s();
+        s.changes += 1;
+        if let Some(m) = s.refuse.take() {
+            return Err(ProviderError::BadBody(m));
+        }
+        if std::mem::take(&mut s.unclear) {
+            return Err(ProviderError::Unknown("no answer".into()));
+        }
+        let Some(v) = s.videos.get_mut(&release.id) else {
+            return Err(ProviderError::BadBody("the video is gone".into()));
+        };
+        if v.is_public(ctx.now()) {
+            return Ok(HeldResult::AlreadyPublic(release.clone()));
+        }
+        v.text = post.content.clone();
+        v.publish_at = publish_at;
+        v.public = publish_at.is_none();
+        Ok(HeldResult::Done(release.clone()))
+    }
+
+    async fn cancel_held(
+        &self,
+        ctx: &ProviderContext,
+        _: &Secrets,
+        release: &Release,
+    ) -> Result<HeldResult, ProviderError> {
+        self.reach()?;
+        let mut s = self.s();
+        match s.videos.get(&release.id) {
+            Some(v) if v.is_public(ctx.now()) => {
+                return Ok(HeldResult::AlreadyPublic(release.clone()));
+            }
+            Some(_) => {
+                s.videos.remove(&release.id);
+                s.cancelled += 1;
+            }
+            None => {}
+        }
+        Ok(HeldResult::Done(release.clone()))
     }
 }
 

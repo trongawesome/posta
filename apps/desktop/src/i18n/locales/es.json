@@ -2178,6 +2178,8 @@
   "coreMsg.upload_unsettled": "la subida casi había terminado cuando se perdió la conexión, así que el vídeo puede estar allí",
   "coreMsg.upload_not_stopped": "no se cambió nada: la subida casi ha terminado y Posta no pudo comprobarla ({detail}). Inténtalo de nuevo cuando termine",
   "coreMsg.already_public": "la publicación ya es pública, así que no se puede cambiar ni eliminar desde Posta",
+  "coreMsg.held_change_failed": "no se cambió nada: {platform} tiene esta publicación y no se pudo hacer el cambio allí ({detail})",
+  "coreMsg.held_change_unclear": "{platform} no indicó si hizo el cambio, así que no se guardó nada en Posta. Mira la publicación en {platform} y guarda de nuevo",
   "channelReplies.relay.switch": "Also answer while this computer is off",
   "channelReplies.relay.privacy": "Your relay, in your own Cloudflare account, then checks comments every 5 minutes and answers them with these rules and the same limits. It keeps this channel's sign-in and rules there, encrypted, and the comments it answers until this computer collects them. Turning this off, removing the channel or removing the relay deletes them from the relay.",
   "channelReplies.relay.atRelay": "Your relay answers now. What it answered shows here after this computer syncs with it.",
