@@ -2056,7 +2056,6 @@
   "coreMsg.held_change_unclear": "{platform} 未说明是否已完成更改，因此 Posta 中没有保存任何内容。请在 {platform} 上查看该帖子，然后重新保存",
   "coreMsg.held_unscheduled": "此帖子在 {platform} 上，但已不再排期，因此没有发布。请在 {platform} 上发布，或从这里重新发送",
   "coreMsg.held_gone": "此帖子已在 {platform} 上被删除，因此没有发布",
-  "coreMsg.held_rejected": "{platform} 未接受此帖子：{detail}",
   "coreMsg.youtube_needs_video": "YouTube 帖子需要且只能包含一个 MP4 视频",
   "coreMsg.youtube_title_characters": "标题不能包含 < 或 >（YouTube 不允许）",
   "coreMsg.youtube_text_characters": "说明不能包含 < 或 >（YouTube 不允许）",

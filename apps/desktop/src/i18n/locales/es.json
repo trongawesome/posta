@@ -2182,7 +2182,6 @@
   "coreMsg.held_change_unclear": "{platform} no indicó si hizo el cambio, así que no se guardó nada en Posta. Mira la publicación en {platform} y guarda de nuevo",
   "coreMsg.held_unscheduled": "esta publicación está en {platform}, pero ya no está programada allí, así que no se publicó. Publícala en {platform} o envíala de nuevo desde aquí",
   "coreMsg.held_gone": "esta publicación se eliminó en {platform}, así que no se publicó",
-  "coreMsg.held_rejected": "{platform} no aceptó esta publicación: {detail}",
   "coreMsg.youtube_needs_video": "una publicación de YouTube es un vídeo MP4",
   "coreMsg.youtube_title_characters": "el título no puede contener < ni > (YouTube no los permite)",
   "coreMsg.youtube_text_characters": "la descripción no puede contener < ni > (YouTube no los permite)",

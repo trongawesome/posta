@@ -2182,7 +2182,6 @@
   "coreMsg.held_change_unclear": "{platform} não informou se fez a alteração, então nada foi salvo no Posta. Veja a publicação em {platform} e salve novamente",
   "coreMsg.held_unscheduled": "esta publicação está em {platform}, mas não está mais agendada lá, então não saiu. Publique-a em {platform} ou envie novamente daqui",
   "coreMsg.held_gone": "esta publicação foi excluída em {platform}, então não saiu",
-  "coreMsg.held_rejected": "{platform} não aceitou esta publicação: {detail}",
   "coreMsg.youtube_needs_video": "uma publicação do YouTube é um único vídeo MP4",
   "coreMsg.youtube_title_characters": "o título não pode conter < nem > (o YouTube não permite)",
   "coreMsg.youtube_text_characters": "a descrição não pode conter < nem > (o YouTube não permite)",

@@ -2182,7 +2182,6 @@
   "coreMsg.held_change_unclear": "{platform} non ha comunicato se ha applicato la modifica, quindi in Posta non è stato salvato nulla. Controlla il post su {platform} e salva di nuovo",
   "coreMsg.held_unscheduled": "questo post è su {platform} ma lì non è più programmato, quindi non è uscito. Pubblicalo su {platform} o invialo di nuovo da qui",
   "coreMsg.held_gone": "questo post è stato eliminato su {platform}, quindi non è uscito",
-  "coreMsg.held_rejected": "{platform} non ha accettato questo post: {detail}",
   "coreMsg.youtube_needs_video": "un post di YouTube è un solo video MP4",
   "coreMsg.youtube_title_characters": "il titolo non può contenere < o > (YouTube non li permette)",
   "coreMsg.youtube_text_characters": "la descrizione non può contenere < o > (YouTube non li permette)",

@@ -294,15 +294,7 @@ impl Posta {
                 PostStatus::Failed,
                 &Msg::HeldGone { platform }.to_string(),
             )?,
-            Ok(HeldState::Rejected(m)) => self.record_not_out(
-                id,
-                PostStatus::Failed,
-                &Msg::HeldRejected {
-                    platform,
-                    detail: m.into(),
-                }
-                .to_string(),
-            )?,
+            Ok(HeldState::Rejected(m)) => self.record_not_out(id, PostStatus::Failed, &m)?,
             Err(e) => {
                 tracing::warn!("post {id}: {platform} could not be asked about it: {e}");
                 ask_again(now + HELD_RETRY)?;

@@ -503,7 +503,7 @@ pub enum HeldState {
     Unscheduled,
     /// Deleted.
     Gone,
-    /// The platform refused it, with its reason.
+    /// The platform refused it: the reason, as a sentence for the person.
     Rejected(String),
 }
 

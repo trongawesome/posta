@@ -2118,7 +2118,6 @@
   "coreMsg.held_change_unclear": "{platform} did not say whether it made the change, so nothing was saved in Posta. Look at the post on {platform}, then save again",
   "coreMsg.held_unscheduled": "this post is on {platform} but no longer scheduled there, so it did not go out. Publish it on {platform}, or send it again from here",
   "coreMsg.held_gone": "this post was deleted on {platform}, so it did not go out",
-  "coreMsg.held_rejected": "{platform} did not accept this post: {detail}",
   "coreMsg.youtube_needs_video": "a YouTube post is one MP4 video",
   "coreMsg.youtube_title_characters": "the title can't contain < or > (YouTube doesn't allow them)",
   "coreMsg.youtube_text_characters": "the description can't contain < or > (YouTube doesn't allow them)",

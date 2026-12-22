@@ -2182,7 +2182,6 @@
   "coreMsg.held_change_unclear": "{platform} n’a pas indiqué si la modification a été faite ; rien n’a donc été enregistré dans Posta. Vérifiez la publication sur {platform}, puis enregistrez à nouveau",
   "coreMsg.held_unscheduled": "cette publication est sur {platform} mais n’y est plus programmée ; elle n’est donc pas parue. Publiez-la sur {platform} ou renvoyez-la d’ici",
   "coreMsg.held_gone": "cette publication a été supprimée sur {platform} ; elle n’est donc pas parue",
-  "coreMsg.held_rejected": "{platform} n’a pas accepté cette publication : {detail}",
   "coreMsg.youtube_needs_video": "une publication YouTube est une seule vidéo MP4",
   "coreMsg.youtube_title_characters": "le titre ne peut pas contenir < ou > (YouTube ne les accepte pas)",
   "coreMsg.youtube_text_characters": "la description ne peut pas contenir < ou > (YouTube ne les accepte pas)",

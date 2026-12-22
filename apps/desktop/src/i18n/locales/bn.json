@@ -2119,7 +2119,6 @@
   "coreMsg.held_change_unclear": "{platform} পরিবর্তনটি করেছে কি না জানায়নি, তাই Posta-তে কিছু সেভ হয়নি। {platform}-এ পোস্টটি দেখে আবার সেভ করুন",
   "coreMsg.held_unscheduled": "পোস্টটি {platform}-এ আছে কিন্তু সেখানে আর শিডিউল করা নেই, তাই প্রকাশ হয়নি। {platform}-এ প্রকাশ করুন, বা এখান থেকে আবার পাঠান",
   "coreMsg.held_gone": "পোস্টটি {platform}-এ মুছে ফেলা হয়েছে, তাই প্রকাশ হয়নি",
-  "coreMsg.held_rejected": "{platform} পোস্টটি গ্রহণ করেনি: {detail}",
   "coreMsg.youtube_needs_video": "একটি YouTube পোস্ট মানে একটি MP4 ভিডিও",
   "coreMsg.youtube_title_characters": "শিরোনামে < বা > থাকতে পারে না (YouTube এগুলো অনুমোদন করে না)",
   "coreMsg.youtube_text_characters": "বিবরণে < বা > থাকতে পারে না (YouTube এগুলো অনুমোদন করে না)",

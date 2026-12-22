@@ -15,6 +15,9 @@
 //! | how much arrived | `PUT {address}`, `Content-Range: bytes */{size}` -> `308` with `Range`, or the video |
 //! | send a piece | `PUT {address}`, `Content-Range: bytes {first}-{last}/{size}` -> `308`, or the video after the last one |
 //! | how is it doing | `GET /youtube/v3/videos?part=status&id=` |
+//! | what became of a held one | `GET /youtube/v3/videos?part=snippet,status&id=` |
+//! | change a held one | `PUT /youtube/v3/videos?part=snippet,status`, with everything that was read |
+//! | delete a held one | `DELETE /youtube/v3/videos?id=` |
 //! | thumbnail | `POST /upload/youtube/v3/thumbnails/set?videoId=`, once processed |
 //!
 //! No video exists until the last byte arrives, and the upload's address can
@@ -36,7 +39,7 @@ use serde_json::{Value, json};
 
 use super::http::{Classified, Effect, HttpClient, HttpResponse, platform_message};
 use super::{
-    Abandoned, AccountDetails, Connected, Editor, MediaFile, OutgoingPost, PendingCheck, Provider,
+    Abandoned, AccountDetails, Connected, Editor, HeldResult, HeldState, MediaFile, OutgoingPost, PendingCheck, Provider,
     ProviderContext, ProviderEnv, ProviderError, PublishResult, Release, Secrets, UploadProgress,
     ValidationContext, VideoLimits,
 };
@@ -362,6 +365,69 @@ impl Youtube {
         }
     }
 
+    /// Replaces a video's `snippet` and `status`. An unclear answer is
+    /// settled by reading; `Unknown` when that fails too.
+    async fn update_video(&self, token: &str, wanted: &Value) -> Result<(), ProviderError> {
+        let url = format!("{}/youtube/v3/videos", self.api);
+        let sent = self
+            .http
+            .send_once_effect(Effect::Safe, |c| {
+                c.put(&url)
+                    .bearer_auth(token)
+                    .query(&[("part", "snippet,status")])
+                    .json(wanted)
+            })
+            .await;
+        let unclear = match sent {
+            Ok(r) if (200..300).contains(&r.status) => return Ok(()),
+            Ok(r) => match refusal(&r) {
+                ProviderError::Retryable(m) => m,
+                e => return Err(e),
+            },
+            Err(ProviderError::Retryable(m)) => m,
+            Err(e) => return Err(e),
+        };
+        let id = wanted["id"].as_str().unwrap_or_default();
+        match self.video(token, "snippet,status", id).await {
+            Ok(v) if same_video(&v, wanted) => Ok(()),
+            Ok(_) => Err(ProviderError::Retryable(unclear)),
+            Err(_) => Err(ProviderError::Unknown(unclear)),
+        }
+    }
+
+    /// Sets the cover when it is a new one, and keeps in `meta` what came of
+    /// it: the cover that is set, or a note for the person.
+    async fn update_thumbnail(
+        &self,
+        token: &str,
+        id: &str,
+        cover: Option<Cover>,
+        meta: &mut Value,
+    ) -> Result<(), ProviderError> {
+        if !meta.is_object() {
+            *meta = json!({});
+        }
+        let Some(cover) = cover else {
+            return Ok(());
+        };
+        let wanted = json!(cover);
+        if meta["cover"] == wanted {
+            return Ok(());
+        }
+        match self.set_thumbnail(token, id, &cover).await {
+            Ok(()) => {
+                meta["cover"] = wanted;
+                meta.as_object_mut().expect("an object").remove("note");
+                Ok(())
+            }
+            Err(ProviderError::BadBody(m)) => {
+                meta["note"] = json!(thumbnail_refused(m));
+                Ok(())
+            }
+            Err(e) => Err(e),
+        }
+    }
+
     /// Deletes a video. Already gone is fine; an unclear answer is settled
     /// by reading.
     async fn delete_video(&self, token: &str, id: &str) -> Result<(), ProviderError> {
@@ -446,6 +512,85 @@ fn release(id: &str, meta: Value) -> Release {
         url: format!("https://www.youtube.com/watch?v={id}"),
         meta,
     }
+}
+
+/// The details of a video that Google tells but doesn't take back.
+const READ_ONLY: [(&str, &[&str]); 2] = [
+    (
+        "snippet",
+        &[
+            "publishedAt",
+            "channelId",
+            "channelTitle",
+            "thumbnails",
+            "liveBroadcastContent",
+            "localized",
+        ],
+    ),
+    (
+        "status",
+        &[
+            "uploadStatus",
+            "failureReason",
+            "rejectionReason",
+            "madeForKids",
+        ],
+    ),
+];
+
+/// The change to send: all that was read (Google clears what is left out),
+/// with the post's own details over it.
+fn changed(
+    id: &str,
+    read: &Value,
+    post: &OutgoingPost,
+    publish_at: Option<DateTime<Utc>>,
+) -> Value {
+    let mut v = json!({ "id": id, "snippet": read["snippet"], "status": read["status"] });
+    for (part, keys) in READ_ONLY {
+        if let Some(p) = v[part].as_object_mut() {
+            p.retain(|k, _| !keys.contains(&k.as_str()));
+        }
+    }
+    let s = &mut v["snippet"];
+    s["title"] = json!(title(&post.settings));
+    s["description"] = json!(post.content);
+    s["tags"] = json!(tags_of(&post.settings));
+    if !s["categoryId"].is_string() {
+        s["categoryId"] = json!(CATEGORY);
+    }
+    if let Some(s) = v["status"].as_object_mut() {
+        s.remove("publishAt");
+        if let Value::Object(ours) = status_of(&post.settings, publish_at) {
+            s.extend(ours);
+        }
+    }
+    v
+}
+
+/// Whether a video, as read, has the details of a change.
+fn same_video(read: &Value, wanted: &Value) -> bool {
+    let text = |v: &Value| {
+        let t = v.as_str().unwrap_or_default().replace("\r\n", "\n");
+        t.trim().to_string()
+    };
+    let tags = |v: &Value| v.as_array().cloned().unwrap_or_default();
+    let (a, b) = (&read["snippet"], &wanted["snippet"]);
+    let (s, t) = (&read["status"], &wanted["status"]);
+    text(&a["title"]) == text(&b["title"])
+        && text(&a["description"]) == text(&b["description"])
+        && tags(&a["tags"]) == tags(&b["tags"])
+        && s["privacyStatus"] == t["privacyStatus"]
+        && time(&s["publishAt"]) == time(&t["publishAt"])
+}
+
+fn time(v: &Value) -> Option<DateTime<Utc>> {
+    v.as_str()?.parse().ok()
+}
+
+/// Anyone, or anyone with the link, can watch it.
+fn is_out(video: &Value) -> bool {
+    ["public", "unlisted"].contains(&video["status"]["privacyStatus"].as_str().unwrap_or(""))
 }
 
 /// The cover chosen for the video.
@@ -763,18 +908,14 @@ impl Provider for Youtube {
         let token = oauth::access_token(secrets)?;
         if let Some(id) = &up.video {
             let mut meta = json!({});
-            if let Some(cover) = &up.thumbnail {
-                match self.set_thumbnail(token, id, cover).await {
-                    Ok(()) => {}
-                    Err(ProviderError::BadBody(m)) => {
-                        meta["note"] = json!(thumbnail_refused(m));
-                    }
-                    // Trouble that lasts: the video is there all the same.
-                    Err(ProviderError::Retryable(m)) if up.waited_enough(ctx.now()) => {
-                        meta["note"] = json!(thumbnail_refused(m));
-                    }
-                    Err(e) => return Err(e),
+            let cover = up.thumbnail.clone();
+            match self.update_thumbnail(token, id, cover, &mut meta).await {
+                Ok(()) => {}
+                // Trouble that lasts: the video is there all the same.
+                Err(ProviderError::Retryable(m)) if up.waited_enough(ctx.now()) => {
+                    meta["note"] = json!(thumbnail_refused(m));
                 }
+                Err(e) => return Err(e),
             }
             return Ok(PendingCheck::Completed(release(id, meta)));
         }
@@ -832,6 +973,90 @@ impl Provider for Youtube {
         }
         self.delete_video(token, &id).await?;
         Ok(Abandoned::Nothing)
+    }
+
+    fn manages_held(&self) -> bool {
+        true
+    }
+
+    async fn change_held(
+        &self,
+        _ctx: &ProviderContext,
+        secrets: &Secrets,
+        held: &Release,
+        post: &OutgoingPost,
+        publish_at: Option<DateTime<Utc>>,
+    ) -> Result<HeldResult, ProviderError> {
+        let token = oauth::access_token(secrets)?;
+        let video = self.video(token, "snippet,status", &held.id).await?;
+        if video.is_null() {
+            let platform = "YouTube".into();
+            return Err(ProviderError::BadBody(Msg::HeldGone { platform }.into()));
+        }
+        if let Some(why) = turned_down(&video) {
+            return Err(ProviderError::BadBody(why));
+        }
+        if is_out(&video) {
+            return Ok(HeldResult::AlreadyPublic(held.clone()));
+        }
+        let wanted = changed(&held.id, &video, post, publish_at);
+        self.update_video(token, &wanted).await?;
+        let mut meta = held.meta.clone();
+        let cover = post.media.first().and_then(cover_of);
+        match self
+            .update_thumbnail(token, &held.id, cover, &mut meta)
+            .await
+        {
+            Ok(()) => {}
+            // The change itself is made.
+            Err(ProviderError::Retryable(m)) => meta["note"] = json!(thumbnail_refused(m)),
+            Err(e) => return Err(e),
+        }
+        Ok(HeldResult::Done(release(&held.id, meta)))
+    }
+
+    async fn held_state(
+        &self,
+        _ctx: &ProviderContext,
+        secrets: &Secrets,
+        held: &Release,
+    ) -> Result<HeldState, ProviderError> {
+        let token = oauth::access_token(secrets)?;
+        let video = self.video(token, "snippet,status", &held.id).await?;
+        if video.is_null() {
+            return Ok(HeldState::Gone);
+        }
+        if let Some(why) = turned_down(&video) {
+            return Ok(HeldState::Rejected(why));
+        }
+        if is_out(&video) {
+            return Ok(HeldState::Public {
+                release: held.clone(),
+                at: time(&video["snippet"]["publishedAt"]),
+            });
+        }
+        Ok(match time(&video["status"]["publishAt"]) {
+            Some(at) => HeldState::Held(at),
+            None => HeldState::Unscheduled,
+        })
+    }
+
+    async fn cancel_held(
+        &self,
+        _ctx: &ProviderContext,
+        secrets: &Secrets,
+        held: &Release,
+    ) -> Result<HeldResult, ProviderError> {
+        let token = oauth::access_token(secrets)?;
+        let video = self.video(token, "status", &held.id).await?;
+        if video.is_null() {
+            return Ok(HeldResult::Done(held.clone()));
+        }
+        if is_out(&video) && turned_down(&video).is_none() {
+            return Ok(HeldResult::AlreadyPublic(held.clone()));
+        }
+        self.delete_video(token, &held.id).await?;
+        Ok(HeldResult::Done(held.clone()))
     }
 }
 

@@ -2182,7 +2182,6 @@
   "coreMsg.held_change_unclear": "{platform} לא מסרה אם השינוי בוצע, ולכן דבר לא נשמר ב-Posta. בדקו את הפוסט ב-{platform} ושמרו שוב",
   "coreMsg.held_unscheduled": "הפוסט נמצא ב-{platform} אבל כבר לא מתוזמן שם, ולכן לא פורסם. פרסמו אותו ב-{platform} או שלחו אותו שוב מכאן",
   "coreMsg.held_gone": "הפוסט נמחק ב-{platform}, ולכן לא פורסם",
-  "coreMsg.held_rejected": "{platform} לא קיבלה את הפוסט: {detail}",
   "coreMsg.youtube_needs_video": "פוסט ב-YouTube הוא סרטון MP4 אחד",
   "coreMsg.youtube_title_characters": "הכותרת לא יכולה לכלול < או > (YouTube לא מאפשר אותם)",
   "coreMsg.youtube_text_characters": "התיאור לא יכול לכלול < או > (YouTube לא מאפשר אותם)",

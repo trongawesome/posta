@@ -2056,7 +2056,6 @@
   "coreMsg.held_change_unclear": "{platform}에서 변경 여부를 알려 주지 않아 Posta에 아무것도 저장하지 않았습니다. {platform}에서 게시물을 확인한 뒤 다시 저장하세요",
   "coreMsg.held_unscheduled": "이 게시물은 {platform}에 있지만 더 이상 예약되어 있지 않아 게시되지 않았습니다. {platform}에서 게시하거나 여기서 다시 보내세요",
   "coreMsg.held_gone": "이 게시물이 {platform}에서 삭제되어 게시되지 않았습니다",
-  "coreMsg.held_rejected": "{platform}에서 이 게시물을 받아들이지 않았습니다: {detail}",
   "coreMsg.youtube_needs_video": "YouTube 게시물은 MP4 동영상 하나입니다",
   "coreMsg.youtube_title_characters": "제목에는 < 또는 >를 쓸 수 없습니다(YouTube에서 허용하지 않음)",
   "coreMsg.youtube_text_characters": "설명에는 < 또는 >를 쓸 수 없습니다(YouTube에서 허용하지 않음)",

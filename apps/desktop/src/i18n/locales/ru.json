@@ -2245,7 +2245,6 @@
   "coreMsg.held_change_unclear": "{platform} не сообщает, внесено ли изменение, поэтому в Posta ничего не сохранено. Посмотрите публикацию на {platform} и сохраните снова",
   "coreMsg.held_unscheduled": "публикация есть на {platform}, но больше там не запланирована, поэтому не вышла. Опубликуйте её на {platform} или отправьте отсюда ещё раз",
   "coreMsg.held_gone": "публикация удалена на {platform}, поэтому не вышла",
-  "coreMsg.held_rejected": "{platform} не принимает эту публикацию: {detail}",
   "coreMsg.youtube_needs_video": "публикация на YouTube — это одно видео в формате MP4",
   "coreMsg.youtube_title_characters": "в названии не может быть символов < и > (YouTube их не допускает)",
   "coreMsg.youtube_text_characters": "в описании не может быть символов < и > (YouTube их не допускает)",

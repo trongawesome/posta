@@ -2119,7 +2119,6 @@
   "coreMsg.held_change_unclear": "{platform} değişikliği yapıp yapmadığını bildirmedi, bu yüzden Posta'da hiçbir şey kaydedilmedi. Gönderiye {platform} üzerinde bakıp yeniden kaydedin",
   "coreMsg.held_unscheduled": "bu gönderi {platform} üzerinde ama artık orada planlı değil, bu yüzden yayınlanmadı. {platform} üzerinde yayınlayın veya buradan yeniden gönderin",
   "coreMsg.held_gone": "bu gönderi {platform} üzerinde silindi, bu yüzden yayınlanmadı",
-  "coreMsg.held_rejected": "{platform} bu gönderiyi kabul etmedi: {detail}",
   "coreMsg.youtube_needs_video": "bir YouTube gönderisi tek bir MP4 videodur",
   "coreMsg.youtube_title_characters": "başlıkta < veya > olamaz (YouTube izin vermiyor)",
   "coreMsg.youtube_text_characters": "açıklamada < veya > olamaz (YouTube izin vermiyor)",

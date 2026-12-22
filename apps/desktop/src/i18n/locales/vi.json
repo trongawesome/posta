@@ -2056,7 +2056,6 @@
   "coreMsg.held_change_unclear": "{platform} không cho biết đã thay đổi hay chưa, nên Posta chưa lưu gì. Hãy xem bài đăng trên {platform} rồi lưu lại",
   "coreMsg.held_unscheduled": "bài đăng này có trên {platform} nhưng không còn được lên lịch ở đó nên chưa đăng. Hãy đăng trên {platform} hoặc gửi lại từ đây",
   "coreMsg.held_gone": "bài đăng này đã bị xóa trên {platform} nên không được đăng",
-  "coreMsg.held_rejected": "{platform} không chấp nhận bài đăng này: {detail}",
   "coreMsg.youtube_needs_video": "một bài đăng YouTube là một video MP4",
   "coreMsg.youtube_title_characters": "tiêu đề không được chứa < hoặc > (YouTube không cho phép)",
   "coreMsg.youtube_text_characters": "phần mô tả không được chứa < hoặc > (YouTube không cho phép)",

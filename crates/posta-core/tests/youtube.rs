@@ -51,6 +51,16 @@ struct St {
     /// Opening an upload is refused with this status and reason.
     refuse_upload: Option<(u16, &'static str)>,
     videos: BTreeMap<String, Value>,
+    /// YouTube's clock: a held video is public once its time has come.
+    clock: Option<MockClock>,
+    /// The changes that were made: the body of each.
+    changes: Vec<Value>,
+    /// The next change is answered 503, after it was made or without.
+    unclear_change: Option<bool>,
+    /// The next deletion is made, and answered 503.
+    unclear_delete: bool,
+    /// Videos can't be read (503) once a change was asked for.
+    unreadable: bool,
     /// `status` of a new video, over the usual one.
     lands_as: Value,
     /// The thumbnails that were set: video and size in bytes.
@@ -97,6 +107,48 @@ impl St {
         }
         self.videos.insert(id.clone(), v);
         Some(id)
+    }
+}
+
+impl St {
+    /// A video as YouTube tells it: only the parts asked for, never the AI
+    /// label.
+    fn read_video(&mut self, id: &str, part: &str) -> Option<Value> {
+        let now = self.clock.as_ref().map(|c| c.now());
+        let v = self.videos.get_mut(id)?;
+        let at = v["status"]["publishAt"].as_str();
+        let at = at.and_then(|t| t.parse::<DateTime<Utc>>().ok());
+        if at.is_some() && at <= now {
+            v["status"]["privacyStatus"] = json!("public");
+            v["status"].as_object_mut().unwrap().remove("publishAt");
+            v["snippet"]["publishedAt"] = json!(at);
+        }
+        let mut out = json!({ "id": id });
+        for p in part.split(',') {
+            out[p] = v[p].clone();
+        }
+        if let Some(s) = out["status"].as_object_mut() {
+            s.remove("containsSyntheticMedia");
+        }
+        Some(out)
+    }
+
+    /// As Google does: what the change leaves out is cleared.
+    fn change_video(&mut self, b: &Value) -> ResponseTemplate {
+        self.changes.push(b.clone());
+        let unclear = self.unclear_change.take();
+        if unclear != Some(false) {
+            assert!(b["snippet"]["title"].is_string() && b["snippet"]["categoryId"].is_string());
+            let v = self.videos.get_mut(b["id"].as_str().unwrap()).unwrap();
+            let state = v["status"]["uploadStatus"].clone();
+            v["snippet"] = b["snippet"].clone();
+            v["status"] = b["status"].clone();
+            v["status"]["uploadStatus"] = state;
+        }
+        match unclear {
+            Some(_) => ResponseTemplate::new(503),
+            None => ResponseTemplate::new(200).set_body_json(b),
+        }
     }
 }
 
@@ -296,9 +348,21 @@ impl Fake {
                 }
                 match r.method.as_str() {
                     "GET" => {
-                        let v = s.videos.get(&query(r, "id"));
+                        if s.unreadable && !s.changes.is_empty() {
+                            return ResponseTemplate::new(503);
+                        }
+                        let v = s.read_video(&query(r, "id"), &query(r, "part"));
                         ResponseTemplate::new(200)
                             .set_body_json(json!({"items": v.into_iter().collect::<Vec<_>>()}))
+                    }
+                    "PUT" => {
+                        assert_eq!(query(r, "part"), "snippet,status");
+                        let b: Value = serde_json::from_slice(&r.body).unwrap();
+                        s.change_video(&b)
+                    }
+                    "DELETE" if s.unclear_delete => {
+                        s.videos.remove(&query(r, "id"));
+                        ResponseTemplate::new(503)
                     }
                     "DELETE" => match s.videos.remove(&query(r, "id")) {
                         Some(_) => ResponseTemplate::new(204),
@@ -394,6 +458,7 @@ impl T {
         let fake = Fake::start().await;
         let dir = tempfile::tempdir().unwrap();
         let clock = MockClock::new(t0());
+        fake.st.lock().unwrap().clock = Some(clock.clone());
         let posta = open(dir.path(), &clock, fake.provider());
         Self {
             posta,
@@ -1029,4 +1094,257 @@ async fn abandon_after_landing_leaves_a_public_one() {
     let e = r.unwrap_err().to_string();
     assert!(e.contains("already public"), "{e}");
     assert_eq!(t.yt().videos.len(), 1);
+}
+
+// ------------------------------------------------------------- held videos
+
+/// A public video that YouTube holds until two hours from now.
+async fn held() -> (T, Post) {
+    let t = T::new().await;
+    let ch = t.connect().await;
+    let v = t.video(1000).await;
+    let s = with(json!({"ai": true, "tags": "a, b"}));
+    let p = t.schedule(&ch.id, &v, s, t0() + D::hours(2)).await.unwrap();
+    let p = t.settle(&p.id).await;
+    assert_eq!(p.status, PostStatus::Scheduled, "{:?}", p.error);
+    assert_eq!(t.yt().videos.len(), 1);
+    (t, p)
+}
+
+fn text(s: &str) -> PostPatch {
+    PostPatch {
+        content: Some(s.into()),
+        ..Default::default()
+    }
+}
+
+#[tokio::test]
+async fn edit_keeps_what_youtube_holds() {
+    let (t, p) = held().await;
+    {
+        // Set by the person in YouTube Studio.
+        let mut yt = t.yt();
+        let v = yt.videos.get_mut("vid1").unwrap();
+        for (k, x) in [("categoryId", "27"), ("defaultLanguage", "vi")] {
+            v["snippet"][k] = json!(x);
+        }
+        // Google tells these, but doesn't take them.
+        v["snippet"]["channelTitle"] = json!("Ada makes things");
+        v["snippet"]["publishedAt"] = json!("2026-12-22T00:00:00Z");
+        v["status"]["embeddable"] = json!(false);
+        v["status"]["license"] = json!("creativeCommon");
+        v["status"]["madeForKids"] = json!(false);
+    }
+    let patch = PostPatch {
+        settings: Some(with(json!({"title": "Better", "ai": true, "tags": "c"}))),
+        ..text("New text")
+    };
+    let saved = t.posta.update_post(&p.id, patch).await.unwrap();
+    assert_eq!(saved.content, "New text");
+    assert_eq!(saved.status, PostStatus::Scheduled);
+    let sent = t.yt().changes[0].clone();
+    let at = (t0() + D::hours(2)).to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+    assert_eq!(
+        sent,
+        json!({
+            "id": "vid1",
+            "snippet": {
+                "title": "Better", "description": "New text", "tags": ["c"],
+                "categoryId": "27", "defaultLanguage": "vi"
+            },
+            "status": {
+                "privacyStatus": "private", "publishAt": at, "embeddable": false,
+                "license": "creativeCommon", "selfDeclaredMadeForKids": false,
+                "containsSyntheticMedia": true
+            }
+        })
+    );
+    assert_eq!(t.counts(|y| (y.sessions.len(), y.videos.len())), (1, 1));
+}
+
+#[tokio::test]
+async fn edit_sends_the_ai_label_from_the_post() {
+    let (t, p) = held().await;
+    t.posta.update_post(&p.id, text("x")).await.unwrap();
+    let label = |t: &T, n: usize| t.yt().changes[n]["status"]["containsSyntheticMedia"].clone();
+    assert_eq!(label(&t, 0), true);
+    let patch = PostPatch {
+        settings: Some(with(json!({"ai": false}))),
+        ..Default::default()
+    };
+    t.posta.update_post(&p.id, patch).await.unwrap();
+    assert_eq!(label(&t, 1), false);
+}
+
+#[tokio::test]
+async fn move_changes_publish_at() {
+    let (t, p) = held().await;
+    let at = t0() + D::days(3);
+    let moved = t.posta.move_post(&p.id, Some(at)).await.unwrap();
+    assert_eq!(moved.publish_at, Some(at));
+    let s = t.yt().videos["vid1"]["status"]["publishAt"].clone();
+    assert_eq!(s.as_str().unwrap().parse::<DateTime<Utc>>().unwrap(), at);
+}
+
+#[tokio::test]
+async fn post_now_makes_it_public() {
+    let (t, p) = held().await;
+    let patch = PostPatch {
+        publish_at: Some(t.clock.now()),
+        ..Default::default()
+    };
+    let p = t.posta.update_post(&p.id, patch).await.unwrap();
+    assert_eq!(p.status, PostStatus::Published, "{:?}", p.error);
+    let s = t.yt().changes[0]["status"].clone();
+    assert_eq!(s["privacyStatus"], "public");
+    assert!(s.get("publishAt").is_none(), "{s}");
+}
+
+#[tokio::test]
+async fn unclear_edit_that_applied_is_saved() {
+    let (t, p) = held().await;
+    t.yt().unclear_change = Some(true);
+    let saved = t.posta.update_post(&p.id, text("Better")).await.unwrap();
+    assert_eq!(saved.content, "Better");
+    assert_eq!(t.yt().changes.len(), 1);
+}
+
+#[tokio::test]
+async fn unclear_edit_that_did_not_apply_is_refused() {
+    let (t, p) = held().await;
+    t.yt().unclear_change = Some(false);
+    let e = t.posta.update_post(&p.id, text("Better")).await;
+    let e = e.unwrap_err().to_string();
+    assert!(e.contains("Nothing was changed"), "{e}");
+    assert_eq!(t.post(&p.id).await.content, p.content);
+}
+
+#[tokio::test]
+async fn unclear_edit_that_cannot_be_read_says_so() {
+    let (t, p) = held().await;
+    t.yt().unclear_change = Some(true);
+    t.yt().unreadable = true;
+    let e = t.posta.update_post(&p.id, text("Better")).await;
+    let e = e.unwrap_err().to_string();
+    assert!(e.contains("did not say whether"), "{e}");
+}
+
+#[tokio::test]
+async fn edit_of_a_public_video_is_refused() {
+    let (t, p) = held().await;
+    t.yt().videos.get_mut("vid1").unwrap()["status"]["privacyStatus"] = json!("public");
+    let e = t.posta.update_post(&p.id, text("Better")).await;
+    let e = e.unwrap_err().to_string();
+    assert!(e.contains("already public"), "{e}");
+    assert!(t.yt().changes.is_empty());
+    let p = t.post(&p.id).await;
+    assert_eq!(p.status, PostStatus::Published);
+    assert!(p.release_url.unwrap().contains("vid1"));
+}
+
+#[tokio::test]
+async fn new_cover_sets_the_thumbnail() {
+    let (t, p) = held().await;
+    let v = p.media[0].id.clone();
+    covered(&t, &v).await;
+    let patch = |s: &str| PostPatch {
+        media: Some(vec![v.clone()]),
+        ..text(s)
+    };
+    t.posta.update_post(&p.id, patch("a")).await.unwrap();
+    assert_eq!(t.counts(|y| (y.thumbnails.len(), y.changes.len())), (1, 1));
+    assert_eq!(t.counts(|y| (y.sessions.len(), y.videos.len())), (1, 1));
+    // The same cover isn't sent again.
+    t.posta.update_post(&p.id, patch("b")).await.unwrap();
+    assert_eq!(t.counts(|y| (y.thumbnails.len(), y.changes.len())), (1, 2));
+}
+
+#[tokio::test]
+async fn refused_new_cover_is_a_note() {
+    let (t, p) = held().await;
+    let v = p.media[0].id.clone();
+    covered(&t, &v).await;
+    t.yt().refuse_thumbnail = Some((403, "forbidden"));
+    let patch = PostPatch {
+        media: Some(vec![v.clone()]),
+        ..Default::default()
+    };
+    let p = t.posta.update_post(&p.id, patch.clone()).await.unwrap();
+    assert!(p.note.unwrap().contains("YouTube Studio"));
+    // Verified in the meantime: the next save tries again.
+    t.yt().refuse_thumbnail = None;
+    let p = t.posta.update_post(&p.id, patch).await.unwrap();
+    assert_eq!((p.note, t.yt().thumbnails.len()), (None, 1));
+}
+
+#[tokio::test]
+async fn delete_removes_it_from_youtube() {
+    let (t, p) = held().await;
+    t.posta.delete_post(&p.id).await.unwrap();
+    assert!(t.yt().videos.is_empty());
+    assert!(t.posta.get_post(&p.id).await.is_err());
+}
+
+#[tokio::test]
+async fn delete_of_one_already_gone_works() {
+    let (t, p) = held().await;
+    t.yt().videos.clear();
+    t.posta.delete_post(&p.id).await.unwrap();
+    assert!(t.posta.get_post(&p.id).await.is_err());
+}
+
+#[tokio::test]
+async fn unclear_delete_is_settled_by_reading() {
+    let (t, p) = held().await;
+    t.yt().unclear_delete = true;
+    t.posta.delete_post(&p.id).await.unwrap();
+    assert!(t.posta.get_post(&p.id).await.is_err());
+}
+
+#[tokio::test]
+async fn state_table() {
+    use PostStatus::{Failed, NeedsReview, Published, Scheduled};
+    let later = (t0() + D::hours(9)).to_rfc3339();
+    for (status, expect, says) in [
+        (json!({}), Published, ""),
+        (json!({"privacyStatus": "unlisted"}), Published, ""),
+        (json!({"publishAt": later}), Scheduled, ""),
+        (
+            json!({"publishAt": null}),
+            NeedsReview,
+            "no longer scheduled",
+        ),
+        (
+            json!({"uploadStatus": "rejected", "rejectionReason": "duplicate"}),
+            Failed,
+            "YouTube rejected this video",
+        ),
+        (Value::Null, Failed, "deleted on YouTube"),
+    ] {
+        let (t, p) = held().await;
+        if status.is_null() {
+            t.yt().videos.clear();
+        } else {
+            let mut yt = t.yt();
+            let v = yt.videos.get_mut("vid1").unwrap();
+            for (k, x) in status.as_object().unwrap() {
+                v["status"][k] = x.clone();
+            }
+        }
+        t.clock.advance(D::minutes(125));
+        t.posta.tick().await.unwrap();
+        let got = t.post(&p.id).await;
+        assert_eq!(got.status, expect, "{status} {:?}", got.error);
+        let e = got.error.unwrap_or_default();
+        assert!(e.contains(says), "{status}: {e}");
+        if says.starts_with("YouTube") {
+            assert!(e.starts_with(says), "said once: {e}");
+        }
+        if expect == Published && status == json!({}) {
+            assert_eq!(got.published_at, Some(t0() + D::hours(2)));
+        }
+        if expect == Scheduled {
+            assert_eq!(got.publish_at, Some(t0() + D::hours(9)));
+        }
+    }
 }

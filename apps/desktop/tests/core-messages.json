@@ -102,7 +102,6 @@
   "held_change_failed": "nothing was changed: {platform} holds this post and the change could not be made there ({detail})",
   "held_change_unclear": "{platform} did not say whether it made the change, so nothing was saved in Posta. Look at the post on {platform}, then save again",
   "held_gone": "this post was deleted on {platform}, so it did not go out",
-  "held_rejected": "{platform} did not accept this post: {detail}",
   "held_unscheduled": "this post is on {platform} but no longer scheduled there, so it did not go out. Publish it on {platform}, or send it again from here",
   "image_unreadable": "could not read the image: {error}",
   "instagram_comment_empty": "the comment is empty",
