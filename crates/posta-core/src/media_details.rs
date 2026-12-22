@@ -16,6 +16,7 @@
 //! | Threads | images and videos: `alt_text`, at most 1000 (Posta's threads.rs, Threads reference) | not sent |
 //! | LinkedIn | images: `altText` (Posta's linkedin.rs) | not sent: Postiz sends none |
 //! | TikTok | none | direct posts: `video_cover_timestamp_ms` (tiktok.provider.ts:607) |
+//! | Pinterest | `alt_text` of the pin, from its first picture or its video, at most 500 | a picture (`cover_image_data`) or a second (`cover_image_key_frame_time`); no video in the test area |
 //! | X, Facebook | not sent: Postiz sends none | not sent |
 
 use rusqlite::params;
@@ -171,6 +172,22 @@ pub fn media_support() -> Vec<MediaSupport> {
             false,
             true,
             "The cover picture is the video's thumbnail on YouTube.",
+        ),
+        s(
+            "pinterest",
+            true,
+            Some(crate::providers::pinterest::MAX_ALT),
+            true,
+            true,
+            "The pin takes the alt text of its first picture, or of its video.",
+        ),
+        s(
+            "pinterest-sandbox",
+            true,
+            Some(crate::providers::pinterest::MAX_ALT),
+            false,
+            false,
+            "The pin takes the alt text of its first picture.",
         ),
         s(
             "x",

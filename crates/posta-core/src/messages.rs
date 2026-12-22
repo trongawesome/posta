@@ -684,6 +684,17 @@ messages! {
     YoutubeRejected { reason: String } = "youtube_rejected" => "YouTube did not accept this video ({reason}). YouTube Studio may have the details";
     YoutubeThumbnailRefused { detail: Detail } = "youtube_thumbnail_refused" => "the video is on YouTube, but its thumbnail could not be set ({detail}). Set it in YouTube Studio. Custom thumbnails need a channel verified by phone: youtube.com/verify";
     YoutubeSessionGone = "youtube_session_gone" => "YouTube no longer knows this upload, and its last part had been sent, so the video may be on YouTube";
+    // Pinterest
+    PinterestNeedsMedia = "pinterest_needs_media" => "add a picture or a video: a pin needs one";
+    PinterestPicturesOrVideo = "pinterest_pictures_or_video" => "a pin is 1 to 5 pictures or one video, not both";
+    PinterestOneVideo = "pinterest_one_video" => "a pin can have only one video";
+    PinterestTooManyPictures { max: usize, count: usize } = "pinterest_too_many_pictures" => "a pin can have at most {max} pictures (this one has {count})";
+    PinterestNoGif = "pinterest_no_gif" => "Pinterest doesn't take GIF pictures from apps; use JPEG, PNG or WebP";
+    PinterestSizes { first: String, n: usize, other: String } = "pinterest_sizes" => "all pictures of a pin must have the same size: picture 1 is {first}, picture {n} is {other}";
+    PinterestLink = "pinterest_link" => "the link must be a web address that starts with https:// or http://";
+    PinterestBoardNumber = "pinterest_board_number" => "the board must be the number of one of your boards, not its name; choose it from the list of boards";
+    PinterestNoTestVideo = "pinterest_no_test_video" => "Pinterest's test area takes pictures only, no video. For video, Pinterest has to give your app Standard access";
+    PinterestNeedsBusiness = "pinterest_needs_business" => "Pinterest doesn't let this app read the account's boards. New apps can need a business account for that: switch your Pinterest account to a business account (it is free), then try again";
     // TikTok
     TiktokNoThreads = "tiktok_no_threads" => "TikTok does not support threads";
     TiktokNeedsMedia = "tiktok_needs_media" => "add a video or at least one photo: a TikTok post needs media";

@@ -30,18 +30,20 @@ use crate::types::{
 };
 
 /// Declares the built-in provider modules and registers them. Each module
-/// has `pub fn register(env: &ProviderEnv) -> Option<Arc<dyn Provider>>`.
+/// has `pub fn register(env: &ProviderEnv) -> Option<Arc<dyn Provider>>`
+/// (a `Vec` for one that connects in several ways).
 /// **Adding a provider is one line here.**
 macro_rules! providers {
     ($($m:ident),* $(,)?) => {
         $(pub mod $m;)*
         /// The provider modules in the `providers!` list, in order. A
-        /// module's provider id is its name with `_` written as `-`.
+        /// module's provider id is its name with `_` written as `-`
+        /// (`pinterest` also has `pinterest-sandbox`).
         pub const BUILTIN_MODULES: &[&str] = &[$(stringify!($m)),*];
 
         fn builtin(env: &ProviderEnv) -> Vec<Arc<dyn Provider>> {
             let mut v: Vec<Arc<dyn Provider>> = Vec::new();
-            $( if let Some(p) = $m::register(env) { v.push(p); } )*
+            $( v.extend($m::register(env)); )*
             v
         }
     };
@@ -62,6 +64,7 @@ providers! {
     x,
     tiktok,
     youtube,
+    pinterest,
 }
 
 /// What a provider's `register` function gets.

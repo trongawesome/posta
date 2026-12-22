@@ -722,7 +722,7 @@ fn photo_host_error(e: ProviderError) -> ProviderError {
 }
 
 /// The photo's width and height as stored, or read from the file.
-fn photo_dims(m: &MediaFile) -> Option<(u32, u32)> {
+pub(crate) fn photo_dims(m: &MediaFile) -> Option<(u32, u32)> {
     match (m.width, m.height) {
         (Some(w), Some(h)) => Some((w, h)),
         _ => image::image_dimensions(&m.path).ok(),
