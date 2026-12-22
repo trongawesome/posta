@@ -669,6 +669,20 @@ messages! {
     YoutubeNoChannel = "youtube_no_channel" => "this Google account has no YouTube channel. Create a channel at youtube.com first, then connect again";
     YoutubeApiOff = "youtube_api_off" => "YouTube Data API v3 is turned off in your Google project. Turn it on in the Google Cloud console, wait a few minutes and try again";
     YoutubeSignInEnded = "youtube_sign_in_ended" => "the YouTube sign-in has ended; reconnect the channel. If this happens every 7 days, your Google app is still in \"Testing\": publish it in the Google Cloud console";
+    YoutubeDailyLimit = "youtube_daily_limit" => "your Google project has used up YouTube's daily limit. It resets at midnight Pacific time; send the post again after that";
+    YoutubeChannelLimit = "youtube_channel_limit" => "this channel has uploaded as many videos as YouTube allows for now. Try again in 24 hours";
+    YoutubeFileChanged { file: String } = "youtube_file_changed" => "the video file {file} changed during the upload, so Posta stopped. Add the video again";
+    YoutubeFileGone { file: String } = "youtube_file_gone" => "the video file {file} can't be read any more. Add the video again";
+    YoutubeUnreadable = "youtube_unreadable" => "YouTube can't read this video file. Export it again as MP4 (H.264 and AAC) and add it again";
+    YoutubeBrokeOff = "youtube_broke_off" => "YouTube says the upload was cut off. Send the post again";
+    YoutubeDuplicate = "youtube_duplicate" => "YouTube rejected this video: the same video is already on YouTube";
+    YoutubeTooLong = "youtube_too_long" => "YouTube rejected this video because it is too long. Videos over 15 minutes need a channel verified by phone: youtube.com/verify";
+    YoutubeCopyright = "youtube_copyright" => "YouTube rejected this video because of a copyright or trademark claim. YouTube Studio has the details";
+    YoutubeRules = "youtube_rules" => "YouTube rejected this video because it breaks YouTube's rules. YouTube Studio has the details";
+    YoutubeAccountClosed = "youtube_account_closed" => "YouTube rejected this video because the channel is closed or suspended";
+    YoutubeRejected { reason: String } = "youtube_rejected" => "YouTube did not accept this video ({reason}). YouTube Studio may have the details";
+    YoutubeThumbnailRefused { detail: Detail } = "youtube_thumbnail_refused" => "the video is on YouTube, but its thumbnail could not be set ({detail}). Set it in YouTube Studio. Custom thumbnails need a channel verified by phone: youtube.com/verify";
+    YoutubeSessionGone = "youtube_session_gone" => "YouTube no longer knows this upload, and its last part had been sent, so the video may be on YouTube";
     // TikTok
     TiktokNoThreads = "tiktok_no_threads" => "TikTok does not support threads";
     TiktokNeedsMedia = "tiktok_needs_media" => "add a video or at least one photo: a TikTok post needs media";

@@ -1302,7 +1302,12 @@ impl Posta {
             let checked = match checked {
                 // The platform says the upload is incomplete, and its time has
                 // passed by more than the person's window: ask before going on.
-                Ok(PendingCheck::Ready(d)) if overdue && provider.upload_progress(&d).is_some() => {
+                Ok(PendingCheck::Ready(d))
+                    if overdue
+                        && provider
+                            .upload_progress(&d)
+                            .is_some_and(|p| p.sent < p.total) =>
+                {
                     return Err(Outcome::Late);
                 }
                 Ok(PendingCheck::Ready(d)) => {

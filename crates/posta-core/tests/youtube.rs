@@ -7,7 +7,7 @@
 
 mod common;
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
@@ -18,11 +18,14 @@ use posta_core::providers::http::HttpClient;
 use posta_core::providers::youtube::{Youtube, tags_len, tags_of};
 use posta_core::*;
 use serde_json::{Value, json};
-use wiremock::matchers::{method, path};
+use wiremock::matchers::{method, path, path_regex};
 use wiremock::{Mock, MockServer, Request, ResponseTemplate};
 
 const SCOPE: &str = "https://www.googleapis.com/auth/youtube.force-ssl";
 const CHANNEL: &str = "UC123";
+/// The size of the pieces, and a video of three.
+const PIECE: usize = 8_388_608;
+const THREE: usize = 20_000_000;
 
 // ---------------------------------------------------------- the fake YouTube
 
@@ -35,6 +38,86 @@ struct St {
     no_channel: bool,
     /// The API is not turned on in the Google project.
     api_off: bool,
+    sessions: Vec<Session>,
+    /// Pieces that were stored.
+    pieces: usize,
+    /// Once this many pieces are stored, the rest are answered 503.
+    broken_after: Option<usize>,
+    /// The piece that completes a video is stored, and then the connection
+    /// drops before the answer.
+    lose_last_answer: bool,
+    /// Every piece takes this long (real time).
+    slow: Option<std::time::Duration>,
+    /// Opening an upload is refused with this status and reason.
+    refuse_upload: Option<(u16, &'static str)>,
+    videos: BTreeMap<String, Value>,
+    /// `status` of a new video, over the usual one.
+    lands_as: Value,
+    /// The thumbnails that were set: video and size in bytes.
+    thumbnails: Vec<(String, usize)>,
+    refuse_thumbnail: Option<(u16, &'static str)>,
+}
+
+#[derive(Default)]
+struct Session {
+    details: Value,
+    size: usize,
+    received: Vec<u8>,
+    /// Where each stored piece began and how long it was.
+    pieces: Vec<(usize, usize)>,
+    video: Option<String>,
+    expired: bool,
+}
+
+impl St {
+    /// Stores a piece; the video it completes, if it does.
+    fn store(&mut self, n: usize, r: &Request) -> Option<String> {
+        let range = header(r, "content-range");
+        let (first, rest) = range[6..].split_once('-').unwrap();
+        let (last, size) = rest.split_once('/').unwrap();
+        let [first, last, size]: [usize; 3] = [first, last, size].map(|n| n.parse().unwrap());
+        let s = &mut self.sessions[n];
+        assert_eq!(size, s.size);
+        assert_eq!(first, s.received.len(), "a byte is sent twice or left out");
+        assert_eq!(last + 1 - first, r.body.len());
+        assert!(last + 1 == size || r.body.len().is_multiple_of(262_144));
+        s.received.extend(&r.body);
+        s.pieces.push((first, r.body.len()));
+        self.pieces += 1;
+        if last + 1 < size {
+            return None;
+        }
+        let id = format!("vid{}", self.videos.len() + 1);
+        s.video = Some(id.clone());
+        let mut v = s.details.clone();
+        v["id"] = json!(id);
+        v["status"]["uploadStatus"] = json!("processed");
+        for (k, x) in self.lands_as.as_object().into_iter().flatten() {
+            v["status"][k] = x.clone();
+        }
+        self.videos.insert(id.clone(), v);
+        Some(id)
+    }
+}
+
+fn session_no(r: &Request) -> usize {
+    r.url.path().rsplit('/').next().unwrap().parse().unwrap()
+}
+
+fn query(r: &Request, k: &str) -> String {
+    let q = r.url.query_pairs().find(|(a, _)| a == k);
+    q.map(|(_, v)| v.into_owned()).unwrap_or_default()
+}
+
+/// What a session answers: the video, or how much of it has arrived.
+fn session_answer(s: &Session) -> ResponseTemplate {
+    match (&s.video, s.received.len()) {
+        (Some(id), _) => ResponseTemplate::new(200).set_body_json(json!({ "id": id })),
+        (None, 0) => ResponseTemplate::new(308),
+        (None, n) => {
+            ResponseTemplate::new(308).insert_header("Range", format!("bytes=0-{}", n - 1))
+        }
+    }
 }
 
 struct Fake {
@@ -126,6 +209,118 @@ impl Fake {
                         }
                     }
                 }]}))
+            })
+            .mount(&server)
+            .await;
+
+        let s = st.clone();
+        let uri = server.uri();
+        Mock::given(method("POST"))
+            .and(path("/upload/youtube/v3/videos"))
+            .respond_with(move |r: &Request| {
+                let mut s = s.lock().unwrap();
+                if let Some(no) = refused(&s, r) {
+                    return no;
+                }
+                if let Some((status, reason)) = s.refuse_upload {
+                    return google_error(status, reason);
+                }
+                assert_eq!(query(r, "uploadType"), "resumable");
+                assert_eq!(query(r, "part"), "snippet,status");
+                assert_eq!(header(r, "x-upload-content-type"), "video/mp4");
+                s.sessions.push(Session {
+                    details: serde_json::from_slice(&r.body).unwrap(),
+                    size: header(r, "x-upload-content-length").parse().unwrap(),
+                    ..Default::default()
+                });
+                let n = s.sessions.len() - 1;
+                ResponseTemplate::new(200).insert_header("Location", format!("{uri}/session/{n}"))
+            })
+            .mount(&server)
+            .await;
+
+        // The last piece lands, and the connection drops before the answer.
+        let s = st.clone();
+        Mock::given(path_regex(r"^/session/\d+$"))
+            .and(move |r: &Request| {
+                let mut s = s.lock().unwrap();
+                let n = session_no(r);
+                let whole = s.sessions[n].received.len() + r.body.len() == s.sessions[n].size;
+                let lose = s.lose_last_answer && whole && !r.body.is_empty();
+                if lose {
+                    s.lose_last_answer = false;
+                    s.store(n, r);
+                }
+                lose
+            })
+            .respond_with_err(|_: &Request| std::io::Error::other("connection reset"))
+            .with_priority(1)
+            .mount(&server)
+            .await;
+
+        let s = st.clone();
+        Mock::given(method("PUT"))
+            .and(path_regex(r"^/session/\d+$"))
+            .respond_with(move |r: &Request| {
+                let mut s = s.lock().unwrap();
+                if let Some(no) = refused(&s, r) {
+                    return no;
+                }
+                let n = session_no(r);
+                if s.sessions[n].expired {
+                    return ResponseTemplate::new(404);
+                }
+                if header(r, "content-range") == format!("bytes */{}", s.sessions[n].size) {
+                    assert_eq!(header(r, "content-length"), "0");
+                    return session_answer(&s.sessions[n]);
+                }
+                if s.broken_after.is_some_and(|n| s.pieces >= n) {
+                    return ResponseTemplate::new(503);
+                }
+                s.store(n, r);
+                let answer = session_answer(&s.sessions[n]);
+                match s.slow {
+                    Some(d) => answer.set_delay(d),
+                    None => answer,
+                }
+            })
+            .mount(&server)
+            .await;
+
+        let s = st.clone();
+        Mock::given(path("/youtube/v3/videos"))
+            .respond_with(move |r: &Request| {
+                let mut s = s.lock().unwrap();
+                if let Some(no) = refused(&s, r) {
+                    return no;
+                }
+                match r.method.as_str() {
+                    "GET" => {
+                        let v = s.videos.get(&query(r, "id"));
+                        ResponseTemplate::new(200)
+                            .set_body_json(json!({"items": v.into_iter().collect::<Vec<_>>()}))
+                    }
+                    "DELETE" => match s.videos.remove(&query(r, "id")) {
+                        Some(_) => ResponseTemplate::new(204),
+                        None => google_error(404, "videoNotFound"),
+                    },
+                    other => panic!("{other}"),
+                }
+            })
+            .mount(&server)
+            .await;
+
+        let s = st.clone();
+        Mock::given(method("POST"))
+            .and(path("/upload/youtube/v3/thumbnails/set"))
+            .respond_with(move |r: &Request| {
+                let mut s = s.lock().unwrap();
+                if let Some((status, reason)) = s.refuse_thumbnail {
+                    return google_error(status, reason);
+                }
+                assert_eq!(header(r, "content-type"), "image/png");
+                s.thumbnails.push((query(r, "videoId"), r.body.len()));
+                ResponseTemplate::new(200).set_body_json(json!({"items": []}))
             })
             .mount(&server)
             .await;
@@ -281,6 +476,61 @@ impl T {
         let c = posta_core::db::open(&self.dir.path().join("posta.db")).unwrap();
         let v = c.query_row(sql, [], |r| r.get::<_, Option<String>>(0));
         v.unwrap().unwrap_or_default()
+    }
+
+    fn yt(&self) -> std::sync::MutexGuard<'_, St> {
+        self.fake.st.lock().unwrap()
+    }
+
+    /// Reads two things of the server under one lock.
+    fn counts(&self, f: impl Fn(&St) -> (usize, usize)) -> (usize, usize) {
+        f(&self.yt())
+    }
+
+    /// Sends a video of `size` bytes now, until it is settled.
+    async fn send(&self, size: usize, settings: Value) -> Post {
+        let ch = self.connect().await;
+        let n = self.new_post(&ch.id, vec![self.video(size).await], settings);
+        let p = self.posta.create_post(n).await.unwrap().remove(0);
+        self.settle(&p.id).await
+    }
+
+    /// Runs the scheduler, a turn every 10 seconds for up to 2 minutes,
+    /// until the post is no longer being sent.
+    async fn settle(&self, id: &str) -> Post {
+        for _ in 0..12 {
+            self.posta.tick().await.unwrap();
+            if self.post(id).await.status != PostStatus::Publishing {
+                break;
+            }
+            self.clock.advance(D::seconds(10));
+        }
+        self.post(id).await
+    }
+
+    /// Closes the app and opens it again.
+    fn restart(&mut self) {
+        self.posta = open(self.dir.path(), &self.clock, self.fake.provider());
+    }
+
+    /// A post sent now whose upload is stuck after its first piece, and the
+    /// video's file.
+    async fn stuck(&self) -> (Post, PathBuf) {
+        self.yt().broken_after = Some(1);
+        let ch = self.connect().await;
+        let v = self.video(THREE).await;
+        let file = self.posta.get_media(&v).await.unwrap().path;
+        let n = self.new_post(&ch.id, vec![v], settings());
+        let p = self.posta.create_post(n).await.unwrap().remove(0);
+        for _ in 0..4 {
+            self.posta.tick().await.unwrap();
+            self.clock.advance(D::seconds(10));
+        }
+        assert_eq!(self.yt().pieces, 1);
+        let p = self.post(&p.id).await;
+        assert_eq!(p.status, PostStatus::Publishing, "{:?}", p.error);
+        self.yt().broken_after = None;
+        (p, file.into())
     }
 
     async fn post(&self, id: &str) -> Post {
@@ -462,4 +712,321 @@ async fn repeating_post_is_refused() {
         .into_iter()
         .find(|p| p.id == "youtube");
     assert!(!info.unwrap().repeats);
+}
+
+// ---------------------------------------------------------------- the upload
+
+#[tokio::test]
+async fn uploads_in_pieces() {
+    let t = T::new().await;
+    let p = t.send(THREE, settings()).await;
+    assert_eq!(p.status, PostStatus::Published, "{:?}", p.error);
+    assert_eq!(
+        p.release_url.as_deref(),
+        Some("https://www.youtube.com/watch?v=vid1")
+    );
+    let yt = t.yt();
+    let s = &yt.sessions[0];
+    assert_eq!(
+        s.pieces,
+        [(0, PIECE), (PIECE, PIECE), (2 * PIECE, THREE - 2 * PIECE)]
+    );
+    let file = std::fs::read(t.dir.path().join(format!("v{THREE}.mp4"))).unwrap();
+    assert!(s.received == file, "the bytes are the file's");
+    assert_eq!(
+        s.details["snippet"],
+        json!({
+            "title": "How I plan a week", "description": "What I do on Sundays",
+            "tags": [], "categoryId": "22"
+        })
+    );
+}
+
+#[tokio::test]
+async fn held_upload_carries_the_time() {
+    let t = T::new().await;
+    let ch = t.connect().await;
+    let v = t.video(1000).await;
+    let s = with(json!({"madeForKids": "yes", "ai": true, "tags": "a b, cd"}));
+    let at = t0() + D::minutes(20);
+    let p = t.schedule(&ch.id, &v, s, at).await.unwrap();
+    let p = t.settle(&p.id).await;
+    // On YouTube, not out yet.
+    assert_eq!(p.status, PostStatus::Scheduled, "{:?}", p.error);
+    assert_eq!(t.cell("SELECT CAST(handed_off AS TEXT) FROM posts"), "1");
+    let yt = t.yt();
+    let sent = &yt.sessions[0].details;
+    let mut status = sent["status"].clone();
+    let when = status["publishAt"].take();
+    assert_eq!(when.as_str().unwrap().parse::<DateTime<Utc>>().unwrap(), at);
+    assert_eq!(
+        status,
+        json!({
+            "privacyStatus": "private", "publishAt": null,
+            "selfDeclaredMadeForKids": true, "containsSyntheticMedia": true
+        })
+    );
+    assert_eq!(sent["snippet"]["tags"], json!(["a b", "cd"]));
+}
+
+#[tokio::test]
+async fn each_visibility_is_sent_now() {
+    for privacy in ["public", "unlisted", "private"] {
+        let t = T::new().await;
+        let p = t.send(1000, with(json!({ "privacy": privacy }))).await;
+        assert_eq!(p.status, PostStatus::Published, "{privacy} {:?}", p.error);
+        assert_eq!(
+            t.yt().sessions[0].details["status"],
+            json!({
+                "privacyStatus": privacy, "selfDeclaredMadeForKids": false,
+                "containsSyntheticMedia": false
+            })
+        );
+    }
+}
+
+#[tokio::test]
+async fn restart_continues_where_it_stopped() {
+    let mut t = T::new().await;
+    let (p, _) = t.stuck().await;
+    t.restart();
+    let p = t.settle(&p.id).await;
+    assert_eq!(p.status, PostStatus::Published, "{:?}", p.error);
+    // `store` refuses a byte that comes twice.
+    assert_eq!(t.counts(|y| (y.sessions.len(), y.pieces)), (1, 3));
+}
+
+#[tokio::test]
+async fn unclear_last_piece_that_landed_is_found() {
+    let t = T::new().await;
+    t.yt().lose_last_answer = true;
+    let p = t.send(THREE, settings()).await;
+    assert_eq!(p.status, PostStatus::Published, "{:?}", p.error);
+    assert!(!t.yt().lose_last_answer, "the answer was lost");
+    assert_eq!(t.counts(|y| (y.videos.len(), y.sessions.len())), (1, 1));
+}
+
+#[tokio::test]
+async fn expired_session_before_the_last_piece_restarts() {
+    let t = T::new().await;
+    let (p, _) = t.stuck().await;
+    t.yt().sessions[0].expired = true;
+    let p = t.settle(&p.id).await;
+    assert_eq!(p.status, PostStatus::Published, "{:?}", p.error);
+    assert_eq!(t.counts(|y| (y.sessions.len(), y.videos.len())), (2, 1));
+}
+
+#[tokio::test]
+async fn expired_session_after_the_last_piece_needs_review() {
+    let t = T::new().await;
+    t.yt().broken_after = Some(2);
+    let ch = t.connect().await;
+    let n = t.new_post(&ch.id, vec![t.video(THREE).await], settings());
+    let p = t.posta.create_post(n).await.unwrap().remove(0);
+    let stuck = t.settle(&p.id).await;
+    assert_eq!(stuck.status, PostStatus::Publishing, "{:?}", stuck.error);
+    t.yt().sessions[0].expired = true;
+    let p = t.settle(&p.id).await;
+    assert_eq!(p.status, PostStatus::NeedsReview, "{:?}", p.error);
+    assert_eq!(t.yt().sessions.len(), 1, "it is not uploaded again");
+}
+
+#[tokio::test]
+async fn changed_file_fails() {
+    use std::io::Write;
+    let t = T::new().await;
+    let (p, file) = t.stuck().await;
+    let mut f = std::fs::File::options().append(true).open(&file).unwrap();
+    f.write_all(b"more").unwrap();
+    drop(f);
+    let p = t.settle(&p.id).await;
+    assert_eq!(p.status, PostStatus::Failed);
+    let name = file.file_name().unwrap().to_str().unwrap();
+    let e = p.error.unwrap();
+    assert!(e.contains(name) && e.contains("changed"), "{e}");
+    assert_eq!(t.yt().pieces, 1);
+}
+
+#[tokio::test]
+async fn deleted_file_fails() {
+    let t = T::new().await;
+    let (p, file) = t.stuck().await;
+    std::fs::remove_file(&file).unwrap();
+    let p = t.settle(&p.id).await;
+    assert_eq!(p.status, PostStatus::Failed);
+    let name = file.file_name().unwrap().to_str().unwrap();
+    let e = p.error.unwrap();
+    assert!(e.contains(name), "{e}");
+    assert_eq!(t.yt().pieces, 1);
+}
+
+#[tokio::test]
+async fn rejected_video_fails_with_the_reason() {
+    for (key, status, reason, says) in [
+        ("rejectionReason", "rejected", "duplicate", "already"),
+        ("rejectionReason", "rejected", "length", "15 minutes"),
+        ("rejectionReason", "rejected", "copyright", "copyright"),
+        ("failureReason", "failed", "codec", "can't read"),
+        (
+            "rejectionReason",
+            "rejected",
+            "somethingNew",
+            "somethingNew",
+        ),
+    ] {
+        let t = T::new().await;
+        t.yt().lands_as = json!({"uploadStatus": status, key: reason});
+        let p = t.send(1000, settings()).await;
+        assert_eq!(p.status, PostStatus::Failed, "{reason}");
+        let e = p.error.unwrap();
+        assert!(e.contains(says), "{reason}: {e}");
+    }
+}
+
+#[tokio::test]
+async fn slow_processing_is_accepted_after_10_minutes() {
+    let t = T::new().await;
+    t.yt().lands_as = json!({"uploadStatus": "uploaded"});
+    let p = t.send(1000, settings()).await;
+    assert_eq!(p.status, PostStatus::Publishing, "{:?}", p.error);
+    t.clock.advance(D::minutes(9));
+    let p = t.settle(&p.id).await;
+    assert_eq!(p.status, PostStatus::Published, "{:?}", p.error);
+}
+
+/// A PNG chosen as the video's cover.
+async fn covered(t: &T, video: &str) {
+    let thumbnail_id = Some(Some(t.media(png(t.dir.path())).await));
+    let d = MediaDetailsInput {
+        thumbnail_id,
+        ..Default::default()
+    };
+    t.posta.set_media_details(video, d).await.unwrap();
+}
+
+#[tokio::test]
+async fn cover_becomes_the_thumbnail() {
+    let t = T::new().await;
+    let ch = t.connect().await;
+    let v = t.video(1000).await;
+    covered(&t, &v).await;
+    let n = t.new_post(&ch.id, vec![v], settings());
+    let p = t.posta.create_post(n).await.unwrap().remove(0);
+    let p = t.settle(&p.id).await;
+    assert_eq!(p.status, PostStatus::Published, "{:?}", p.error);
+    assert_eq!(p.note, None);
+    let size = std::fs::metadata(t.dir.path().join("pic.png"))
+        .unwrap()
+        .len();
+    assert_eq!(t.yt().thumbnails, [("vid1".to_string(), size as usize)]);
+}
+
+#[tokio::test]
+async fn refused_thumbnail_is_a_note() {
+    let t = T::new().await;
+    let ch = t.connect().await;
+    let v = t.video(1000).await;
+    covered(&t, &v).await;
+    t.yt().refuse_thumbnail = Some((403, "forbidden"));
+    let n = t.new_post(&ch.id, vec![v], settings());
+    let p = t.posta.create_post(n).await.unwrap().remove(0);
+    let p = t.settle(&p.id).await;
+    assert_eq!(p.status, PostStatus::Published, "{:?}", p.error);
+    let note = p.note.unwrap();
+    assert!(note.contains("YouTube Studio"), "{note}");
+    assert!(p.note_coded.is_some());
+}
+
+/// Posta was closed while YouTube processed the video, until after its time:
+/// the video is there, so nothing is asked and nothing is uploaded again.
+#[tokio::test]
+async fn late_start_after_landing_still_finishes() {
+    let mut t = T::new().await;
+    t.yt().lands_as = json!({"uploadStatus": "uploaded"});
+    let ch = t.connect().await;
+    let v = t.video(1000).await;
+    covered(&t, &v).await;
+    let at = t0() + D::minutes(20);
+    let p = t.schedule(&ch.id, &v, settings(), at).await.unwrap();
+    for _ in 0..5 {
+        t.posta.tick().await.unwrap();
+        t.clock.advance(D::seconds(10));
+    }
+    assert_eq!(t.yt().videos.len(), 1);
+    assert_eq!(t.post(&p.id).await.status, PostStatus::Publishing);
+    t.clock.advance(D::days(1));
+    t.restart();
+    let p = t.settle(&p.id).await;
+    // Finished as a held post; the next turn asks what became of it.
+    assert_eq!(p.status, PostStatus::Scheduled, "{:?}", p.error);
+    let p = t.settle(&p.id).await;
+    assert!(t.posta.late_posts().await.unwrap().is_empty());
+    assert_eq!(p.status, PostStatus::Published, "{:?}", p.error);
+    assert_eq!(t.yt().thumbnails.len(), 1);
+    assert_eq!(t.yt().sessions.len(), 1);
+}
+
+#[tokio::test]
+async fn daily_limit_names_midnight_pacific() {
+    let t = T::new().await;
+    t.yt().refuse_upload = Some((403, "quotaExceeded"));
+    let p = t.send(1000, settings()).await;
+    assert_eq!(p.status, PostStatus::Failed);
+    let e = p.error.unwrap();
+    assert!(e.contains("midnight Pacific"), "{e}");
+}
+
+#[tokio::test]
+async fn stop_between_pieces_sends_no_more() {
+    let t = T::new().await;
+    t.yt().slow = Some(std::time::Duration::from_millis(400));
+    let ch = t.connect().await;
+    let n = t.new_post(&ch.id, vec![t.video(THREE).await], settings());
+    let p = t.posta.create_post(n).await.unwrap().remove(0);
+    let (posta, clock) = (t.posta.clone(), t.clock.clone());
+    let scheduler = tokio::spawn(async move {
+        loop {
+            posta.tick().await.unwrap();
+            clock.advance(D::seconds(1));
+            // A turn with nothing to do never lets the test go on by itself.
+            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        }
+    });
+    for _ in 0..1000 {
+        if t.yt().pieces > 0 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    }
+    t.posta.delete_post(&p.id).await.unwrap();
+    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    scheduler.abort();
+    assert_eq!(t.counts(|y| (y.pieces, y.videos.len())), (1, 0));
+    assert!(t.posta.get_post(&p.id).await.is_err());
+}
+
+/// The person deletes a post whose video has landed but isn't settled yet.
+async fn deleted_after_landing(privacy: &str) -> (T, Result<()>) {
+    let t = T::new().await;
+    t.yt().lands_as = json!({"uploadStatus": "uploaded"});
+    let p = t.send(1000, with(json!({ "privacy": privacy }))).await;
+    assert_eq!(p.status, PostStatus::Publishing);
+    assert_eq!(t.yt().videos.len(), 1);
+    let r = t.posta.delete_post(&p.id).await;
+    (t, r)
+}
+
+#[tokio::test]
+async fn abandon_after_landing_deletes_a_private_video() {
+    let (t, r) = deleted_after_landing("private").await;
+    r.unwrap();
+    assert!(t.yt().videos.is_empty());
+}
+
+#[tokio::test]
+async fn abandon_after_landing_leaves_a_public_one() {
+    let (t, r) = deleted_after_landing("public").await;
+    let e = r.unwrap_err().to_string();
+    assert!(e.contains("already public"), "{e}");
+    assert_eq!(t.yt().videos.len(), 1);
 }

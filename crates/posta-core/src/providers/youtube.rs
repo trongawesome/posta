@@ -11,19 +11,34 @@
 //! |---|---|
 //! | sign-in | `GET accounts.google.com/o/oauth2/v2/auth` (any-port loopback, PKCE S256, offline), `POST oauth2.googleapis.com/token` |
 //! | who am I | `GET /youtube/v3/channels?part=snippet&mine=true` |
+//! | open an upload | `POST /upload/youtube/v3/videos?uploadType=resumable&part=snippet,status`; its address is the `Location` header |
+//! | how much arrived | `PUT {address}`, `Content-Range: bytes */{size}` -> `308` with `Range`, or the video |
+//! | send a piece | `PUT {address}`, `Content-Range: bytes {first}-{last}/{size}` -> `308`, or the video after the last one |
+//! | how is it doing | `GET /youtube/v3/videos?part=status&id=` |
+//! | thumbnail | `POST /upload/youtube/v3/thumbnails/set?videoId=`, once processed |
+//!
+//! No video exists until the last byte arrives, and the upload's address can
+//! always be asked, so an unclear answer is settled by asking and nothing is
+//! ever sent twice. The one gap: an address expires. When it does after the
+//! last piece was sent, the person has to look.
 //!
 //! Google's refresh gives no new refresh token: the first one is kept. While
 //! the Google app is in "Testing" it lasts 7 days.
 
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
+use chrono::{DateTime, SecondsFormat, Utc};
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use super::http::{Classified, Effect, HttpClient};
+use super::http::{Classified, Effect, HttpClient, HttpResponse, platform_message};
 use super::{
-    AccountDetails, Connected, Editor, OutgoingPost, Provider, ProviderContext, ProviderEnv,
-    ProviderError, Secrets, ValidationContext, VideoLimits,
+    Abandoned, AccountDetails, Connected, Editor, MediaFile, OutgoingPost, PendingCheck, Provider,
+    ProviderContext, ProviderEnv, ProviderError, PublishResult, Release, Secrets, UploadProgress,
+    ValidationContext, VideoLimits,
 };
 use crate::messages::Msg;
 use crate::oauth::{self, AppCredentials, OAuthSpec, Pkce, RedirectStyle, TokenSet};
@@ -39,6 +54,93 @@ pub const MAX_LENGTH: usize = 5000;
 pub const MAX_TITLE: usize = 100;
 /// All tags together, as [`tags_len`] counts them.
 pub const MAX_TAGS: usize = 500;
+/// A piece of the upload (Google wants multiples of 256 KB).
+pub const PIECE: u64 = 8 * 1024 * 1024;
+/// Sending stops after the piece that passes this, so the app can show how
+/// far it is. Never more than the design's 4 minutes.
+const SEND_FOR: Duration = Duration::from_secs(10);
+/// A video still being processed after this long counts as accepted.
+const PROCESSING_MINUTES: i64 = 10;
+/// "People & Blogs", what Google's own examples use.
+const CATEGORY: &str = "22";
+
+/// An upload between two turns of the scheduler.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Upload {
+    file: PathBuf,
+    size: u64,
+    modified: i64,
+    snippet: Value,
+    status: Value,
+    thumbnail: Option<Cover>,
+    /// The upload's address, once it is open.
+    session: Option<String>,
+    sent: u64,
+    /// The last piece may have been sent. Stored before it is.
+    last: bool,
+    video: Option<String>,
+    landed_at: Option<DateTime<Utc>>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Cover {
+    file: PathBuf,
+    mime: String,
+    modified: i64,
+}
+
+impl Upload {
+    fn of(pending: &Value) -> Result<Self, ProviderError> {
+        serde_json::from_value(pending.clone())
+            .map_err(|e| ProviderError::Unknown(format!("the stored upload can't be read: {e}")))
+    }
+    fn data(&self) -> Value {
+        serde_json::to_value(self).expect("an upload is plain data")
+    }
+    /// The file is the one the upload began with.
+    fn check_file(&self) -> Result<(), ProviderError> {
+        let file = file_name(&self.file);
+        match file_state(&self.file) {
+            None => Err(ProviderError::BadBody(Msg::YoutubeFileGone { file }.into())),
+            Some(s) if s != (self.size, self.modified) => Err(ProviderError::BadBody(
+                Msg::YoutubeFileChanged { file }.into(),
+            )),
+            Some(_) => Ok(()),
+        }
+    }
+    /// Processing has had its time.
+    fn waited_enough(&self, now: DateTime<Utc>) -> bool {
+        let wait = chrono::Duration::minutes(PROCESSING_MINUTES);
+        self.landed_at.is_some_and(|at| now >= at + wait)
+    }
+    fn landed(&mut self, id: String, now: DateTime<Utc>) {
+        self.sent = self.size;
+        self.video = Some(id);
+        self.landed_at = Some(now);
+    }
+}
+
+fn file_name(p: &Path) -> String {
+    let n = p.file_name().unwrap_or(p.as_os_str());
+    n.to_string_lossy().into_owned()
+}
+
+/// Size and time of change (milliseconds), to notice a file that changed.
+fn file_state(p: &Path) -> Option<(u64, i64)> {
+    let m = std::fs::metadata(p).ok()?;
+    let at = m.modified().ok().map(DateTime::<Utc>::from);
+    Some((m.len(), at.map_or(0, |t| t.timestamp_millis())))
+}
+
+/// What an upload's address says.
+enum Session {
+    /// This much has arrived.
+    Open(u64),
+    Video(String),
+    Expired,
+}
 
 pub struct Youtube {
     http: HttpClient,
@@ -115,6 +217,259 @@ impl Youtube {
             })
             .await
     }
+
+    /// Opens an upload; its address.
+    async fn open_session(&self, token: &str, up: &Upload) -> Result<String, ProviderError> {
+        let url = format!("{}/youtube/v3/videos", self.upload);
+        let body = json!({ "snippet": up.snippet, "status": up.status });
+        let r = self
+            .http
+            .send_once_effect(Effect::Safe, |c| {
+                c.post(&url)
+                    .bearer_auth(token)
+                    .query(&[("uploadType", "resumable"), ("part", "snippet,status")])
+                    .header("X-Upload-Content-Length", up.size)
+                    .header("X-Upload-Content-Type", "video/mp4")
+                    .json(&body)
+            })
+            .await?;
+        if r.status != 200 {
+            return Err(refusal(&r));
+        }
+        r.header("location").ok_or_else(|| {
+            ProviderError::BadBody("YouTube did not give an address for the upload".into())
+        })
+    }
+
+    /// Sends `body` to the upload's address: a piece, or a question (empty).
+    async fn session_put(
+        &self,
+        token: &str,
+        up: &Upload,
+        address: &str,
+        range: String,
+        body: Vec<u8>,
+    ) -> Result<Session, ProviderError> {
+        let r = self
+            .http
+            .send_once_effect(Effect::Safe, |c| {
+                c.put(address)
+                    .bearer_auth(token)
+                    .header("Content-Length", body.len())
+                    .header("Content-Range", format!("bytes {range}/{}", up.size))
+                    .body(body)
+            })
+            .await?;
+        match r.status {
+            // "Resume Incomplete": not a redirect.
+            308 => Ok(Session::Open(received(&r))),
+            200 | 201 => {
+                let v: Value = serde_json::from_slice(&r.body).unwrap_or(Value::Null);
+                // Without an id the next question is answered with it again.
+                let id = v["id"].as_str().ok_or_else(|| {
+                    ProviderError::Retryable("YouTube's answer could not be read".into())
+                })?;
+                Ok(Session::Video(id.into()))
+            }
+            404 | 410 => Ok(Session::Expired),
+            _ => Err(refusal(&r)),
+        }
+    }
+
+    /// Asks an open upload what has arrived.
+    async fn ask_session(&self, token: &str, up: &Upload) -> Result<Session, ProviderError> {
+        let Some(address) = &up.session else {
+            return Ok(Session::Expired);
+        };
+        self.session_put(token, up, address, "*".into(), Vec::new())
+            .await
+    }
+
+    /// Sends pieces from where the upload stands.
+    async fn send_pieces(
+        &self,
+        ctx: &ProviderContext,
+        token: &str,
+        mut up: Upload,
+    ) -> Result<Upload, ProviderError> {
+        let address = up.session.clone().unwrap_or_default();
+        let may_send_last = up.last;
+        let began = Instant::now();
+        let video = MediaFile {
+            path: up.file.clone(),
+            mime: "video/mp4".into(),
+            ..Default::default()
+        };
+        while began.elapsed() < SEND_FOR && !ctx.stop_requested() {
+            let len = PIECE.min(up.size - up.sent);
+            let end = up.sent + len;
+            if end == up.size && !may_send_last {
+                up.last = true;
+                break;
+            }
+            up.check_file()?;
+            let piece = ctx.media_chunk(&video, up.sent, len as usize).await?;
+            // Checked again: the piece must come from the same file.
+            up.check_file()?;
+            let range = format!("{}-{}", up.sent, end - 1);
+            match self.session_put(token, &up, &address, range, piece).await? {
+                // It kept nothing: the next turn asks again.
+                Session::Open(n) if n <= up.sent => break,
+                Session::Open(n) => up.sent = n,
+                Session::Video(id) => {
+                    up.landed(id, ctx.now());
+                    break;
+                }
+                // The next turn asks, and decides.
+                Session::Expired => break,
+            }
+        }
+        Ok(up)
+    }
+
+    /// One video, or `Null` when it isn't there.
+    async fn video(&self, token: &str, part: &str, id: &str) -> Result<Value, ProviderError> {
+        let v = self
+            .read(token, "videos", &[("part", part), ("id", id)])
+            .await?;
+        Ok(v["items"][0].clone())
+    }
+
+    async fn set_thumbnail(
+        &self,
+        token: &str,
+        id: &str,
+        cover: &Cover,
+    ) -> Result<(), ProviderError> {
+        let image = tokio::fs::read(&cover.file).await.map_err(|_| {
+            let file = file_name(&cover.file);
+            ProviderError::BadBody(Msg::YoutubeFileGone { file }.into())
+        })?;
+        let url = format!("{}/youtube/v3/thumbnails/set", self.upload);
+        let r = self
+            .http
+            .send_once_effect(Effect::Safe, |c| {
+                c.post(&url)
+                    .bearer_auth(token)
+                    .query(&[("videoId", id)])
+                    .header("Content-Type", &cover.mime)
+                    .body(image)
+            })
+            .await?;
+        match r.status {
+            200..=299 => Ok(()),
+            _ => Err(refusal(&r)),
+        }
+    }
+
+    /// Deletes a video. Already gone is fine; an unclear answer is settled
+    /// by reading.
+    async fn delete_video(&self, token: &str, id: &str) -> Result<(), ProviderError> {
+        let url = format!("{}/youtube/v3/videos", self.api);
+        let sent = self
+            .http
+            .send_once_effect(Effect::Safe, |c| {
+                c.delete(&url).bearer_auth(token).query(&[("id", id)])
+            })
+            .await;
+        let e = match sent {
+            Ok(r) if (200..300).contains(&r.status) || r.status == 404 => return Ok(()),
+            Ok(r) => refusal(&r),
+            Err(e) => e,
+        };
+        if matches!(e, ProviderError::Retryable(_))
+            && self.video(token, "status", id).await?.is_null()
+        {
+            return Ok(());
+        }
+        Err(e)
+    }
+}
+
+/// How much has arrived: `Range: bytes=0-999` is 1000 bytes; none is none.
+fn received(r: &HttpResponse) -> u64 {
+    r.header("range")
+        .and_then(|h| h.rsplit('-').next()?.trim().parse::<u64>().ok())
+        .map_or(0, |last| last + 1)
+}
+
+/// An answer that is not the expected one. Trouble at Google's end passes.
+fn refusal(r: &HttpResponse) -> ProviderError {
+    let body = r.text();
+    let other = || -> String {
+        Msg::PlatformHttpError {
+            status: r.status.into(),
+            answer: platform_message(&body),
+        }
+        .into()
+    };
+    match classify(&body, r.status) {
+        Some(Classified::RefreshToken(_)) => ProviderError::RefreshToken,
+        Some(Classified::BadBody(m)) => ProviderError::BadBody(m),
+        Some(Classified::Retry(m)) => ProviderError::Retryable(m),
+        _ if r.status >= 500 || [408, 429].contains(&r.status) => ProviderError::Retryable(other()),
+        _ => ProviderError::BadBody(other()),
+    }
+}
+
+/// Why YouTube turned a video down (`uploadStatus` `failed`, `rejected` or
+/// `deleted`); `None` when it didn't.
+fn turned_down(video: &Value) -> Option<String> {
+    let s = &video["status"];
+    let why = match s["uploadStatus"].as_str()? {
+        "failed" => s["failureReason"].as_str().unwrap_or("failed"),
+        "rejected" => s["rejectionReason"].as_str().unwrap_or("rejected"),
+        "deleted" => {
+            let platform = "YouTube".into();
+            return Some(Msg::HeldGone { platform }.into());
+        }
+        _ => return None,
+    };
+    let m = match why {
+        "codec" | "conversion" | "emptyFile" | "invalidFile" | "tooSmall" => Msg::YoutubeUnreadable,
+        "uploadAborted" => Msg::YoutubeBrokeOff,
+        "duplicate" => Msg::YoutubeDuplicate,
+        "length" => Msg::YoutubeTooLong,
+        "claim" | "copyright" | "trademark" => Msg::YoutubeCopyright,
+        "inappropriate" | "legal" | "termsOfUse" => Msg::YoutubeRules,
+        "uploaderAccountClosed" | "uploaderAccountSuspended" => Msg::YoutubeAccountClosed,
+        other => Msg::YoutubeRejected {
+            reason: other.into(),
+        },
+    };
+    Some(m.into())
+}
+
+fn release(id: &str, meta: Value) -> Release {
+    Release {
+        id: id.into(),
+        url: format!("https://www.youtube.com/watch?v={id}"),
+        meta,
+    }
+}
+
+/// The cover chosen for the video.
+fn cover_of(video: &MediaFile) -> Option<Cover> {
+    let c = video.thumbnail.as_ref()?;
+    Some(Cover {
+        file: c.path.clone(),
+        mime: c.mime.clone(),
+        modified: file_state(&c.path).map_or(0, |(_, at)| at),
+    })
+}
+
+/// The post's own part of a video's `status`.
+fn status_of(settings: &Value, publish_at: Option<DateTime<Utc>>) -> Value {
+    let mut s = json!({
+        "privacyStatus": privacy(settings),
+        "selfDeclaredMadeForKids": settings["madeForKids"] == "yes",
+        "containsSyntheticMedia": settings["ai"] == true,
+    });
+    if let Some(at) = publish_at {
+        s["privacyStatus"] = json!("private");
+        s["publishAt"] = json!(at.to_rfc3339_opts(SecondsFormat::Secs, true));
+    }
+    s
 }
 
 /// The `reason` of a Google error, the part meant for programs.
@@ -128,6 +483,11 @@ fn classify(body: &str, status: u16) -> Option<Classified> {
     match reason(body).as_deref() {
         Some("accessNotConfigured") => bad(Msg::YoutubeApiOff),
         Some("youtubeSignupRequired") => bad(Msg::YoutubeNoChannel),
+        Some("quotaExceeded" | "dailyLimitExceeded") => bad(Msg::YoutubeDailyLimit),
+        Some("uploadLimitExceeded") => bad(Msg::YoutubeChannelLimit),
+        Some("rateLimitExceeded" | "userRateLimitExceeded") => {
+            Some(Classified::Retry(platform_message(body)))
+        }
         _ if status == 401 => Some(Classified::RefreshToken("the sign-in expired".into())),
         _ => None,
     }
@@ -311,4 +671,173 @@ impl Provider for Youtube {
                 e => e,
             })
     }
+
+    /// Asks nothing of YouTube: the first `finalize` opens the upload, so
+    /// every step after this one can be repeated.
+    async fn publish_with(
+        &self,
+        ctx: &ProviderContext,
+        _secrets: &Secrets,
+        post: &OutgoingPost,
+    ) -> Result<PublishResult, ProviderError> {
+        self.validate(post, false).map_err(ProviderError::BadBody)?;
+        let video = &post.media[0];
+        ctx.media_len(video)?;
+        let (size, modified) = file_state(&video.path).unwrap_or_default();
+        let up = Upload {
+            file: video.path.clone(),
+            size,
+            modified,
+            snippet: json!({
+                "title": title(&post.settings),
+                "description": post.content,
+                "tags": tags_of(&post.settings),
+                "categoryId": CATEGORY,
+            }),
+            status: status_of(&post.settings, ctx.scheduled_for()),
+            thumbnail: cover_of(video),
+            session: None,
+            sent: 0,
+            last: false,
+            video: None,
+            landed_at: None,
+        };
+        Ok(PublishResult::Pending(up.data()))
+    }
+
+    async fn check_status(
+        &self,
+        ctx: &ProviderContext,
+        secrets: &Secrets,
+        pending: &Value,
+    ) -> Result<PendingCheck, ProviderError> {
+        let mut up = Upload::of(pending)?;
+        if up.session.is_none() {
+            return Ok(PendingCheck::Ready(up.data()));
+        }
+        let token = oauth::access_token(secrets)?;
+        if up.video.is_none() {
+            match self.ask_session(token, &up).await? {
+                Session::Open(sent) => {
+                    up.sent = sent;
+                    return Ok(PendingCheck::Ready(up.data()));
+                }
+                Session::Video(id) => up.landed(id, ctx.now()),
+                Session::Expired if up.last => {
+                    return Err(ProviderError::Unknown(Msg::YoutubeSessionGone.into()));
+                }
+                // The last piece was never sent, so there is no video.
+                Session::Expired => {
+                    up.session = None;
+                    up.sent = 0;
+                    return Ok(PendingCheck::Ready(up.data()));
+                }
+            }
+        }
+        let id = up.video.clone().unwrap_or_default();
+        let video = self.video(token, "status", &id).await?;
+        if let Some(why) = turned_down(&video) {
+            return Err(ProviderError::BadBody(why));
+        }
+        let processed = video["status"]["uploadStatus"] == "processed";
+        if !processed && !up.waited_enough(ctx.now()) {
+            return Ok(PendingCheck::Pending(up.data()));
+        }
+        if video.is_null() {
+            let platform = "YouTube".into();
+            return Err(ProviderError::BadBody(Msg::HeldGone { platform }.into()));
+        }
+        Ok(match up.thumbnail {
+            Some(_) => PendingCheck::Ready(up.data()),
+            None => PendingCheck::Completed(release(&id, json!({}))),
+        })
+    }
+
+    async fn finalize(
+        &self,
+        ctx: &ProviderContext,
+        secrets: &Secrets,
+        pending: &Value,
+    ) -> Result<PendingCheck, ProviderError> {
+        let mut up = Upload::of(pending)?;
+        let token = oauth::access_token(secrets)?;
+        if let Some(id) = &up.video {
+            let mut meta = json!({});
+            if let Some(cover) = &up.thumbnail {
+                match self.set_thumbnail(token, id, cover).await {
+                    Ok(()) => {}
+                    Err(ProviderError::BadBody(m)) => {
+                        meta["note"] = json!(thumbnail_refused(m));
+                    }
+                    // Trouble that lasts: the video is there all the same.
+                    Err(ProviderError::Retryable(m)) if up.waited_enough(ctx.now()) => {
+                        meta["note"] = json!(thumbnail_refused(m));
+                    }
+                    Err(e) => return Err(e),
+                }
+            }
+            return Ok(PendingCheck::Completed(release(id, meta)));
+        }
+        if ctx.stop_requested() {
+            return Ok(PendingCheck::Pending(up.data()));
+        }
+        if up.session.is_none() {
+            up.check_file()?;
+            up.session = Some(self.open_session(token, &up).await?);
+        } else {
+            up = self.send_pieces(ctx, token, up).await?;
+        }
+        Ok(PendingCheck::Pending(up.data()))
+    }
+
+    fn pending_check_after(&self, pending: &Value) -> Option<Duration> {
+        let landed = pending["video"].is_string();
+        Some(Duration::from_secs(if landed { 10 } else { 1 }))
+    }
+
+    fn upload_progress(&self, pending: &Value) -> Option<UploadProgress> {
+        let up = Upload::of(pending).ok()?;
+        Some(UploadProgress {
+            sent: up.sent,
+            total: up.size,
+            may_exist: up.last || up.video.is_some(),
+        })
+    }
+
+    async fn abandon_upload(
+        &self,
+        _ctx: &ProviderContext,
+        secrets: &Secrets,
+        pending: &Value,
+    ) -> Result<Abandoned, ProviderError> {
+        let up = Upload::of(pending)?;
+        if !up.last && up.video.is_none() {
+            return Ok(Abandoned::Nothing);
+        }
+        let token = oauth::access_token(secrets)?;
+        let id = match &up.video {
+            Some(id) => id.clone(),
+            None => match self.ask_session(token, &up).await? {
+                Session::Open(_) => return Ok(Abandoned::Nothing),
+                Session::Video(id) => id,
+                Session::Expired => {
+                    return Err(ProviderError::Unknown(Msg::YoutubeSessionGone.into()));
+                }
+            },
+        };
+        let video = self.video(token, "status", &id).await?;
+        // One that YouTube turned down is seen by nobody, whatever it says.
+        if video["status"]["privacyStatus"] == "public" && turned_down(&video).is_none() {
+            return Ok(Abandoned::AlreadyPublic(release(&id, json!({}))));
+        }
+        self.delete_video(token, &id).await?;
+        Ok(Abandoned::Nothing)
+    }
+}
+
+fn thumbnail_refused(detail: String) -> String {
+    Msg::YoutubeThumbnailRefused {
+        detail: detail.into(),
+    }
+    .into()
 }
