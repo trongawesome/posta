@@ -1,17 +1,18 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Copy01Icon, Tick02Icon } from "../components/icons";
+import { Tick02Icon } from "../components/icons";
 import * as api from "../lib/api";
 import { routeHref, useStore, type SettingsTab as Tab } from "../lib/store";
 import type { StorageSettings } from "../lib/types";
 import { Library, RecurringPosts } from "./LibrarySettings";
 import { AiSettingsTab } from "./AiSettings";
 import { AppearanceSettings } from "./AppearanceSettings";
+import { AssistantSettings } from "./AssistantSettings";
 import { NotificationSettings } from "./NotificationSettings";
 import { Automation } from "./AutomationSettings";
 import { LinkSettings } from "./LinkSettings";
 import { RelaySettings } from "./RelaySettings";
 import { WorkspaceSettings, useWorkspaceScope } from "./WorkspaceSettings";
-import { Button, ErrorNote, IconButton, PageHeader, Spinner, TextField, Toggle, useToast } from "../components/ui";
+import { Button, ErrorNote, PageHeader, Spinner, TextField, Toggle, useToast } from "../components/ui";
 import { errorText, t, tr } from "../i18n";
 
 const TABS: Tab[] = ["general", "recurring", "library", "media-hosting", "relay", "ai", "automation", "links", "assistants", "appearance", "notifications", "workspaces", "about"];
@@ -49,7 +50,7 @@ export function Settings({ tab }: { tab: Tab }) {
             {tab === "ai" && <AiSettingsTab />}
             {tab === "automation" && <Automation />}
             {tab === "links" && <LinkSettings />}
-            {tab === "assistants" && <Assistants />}
+            {tab === "assistants" && <AssistantSettings />}
             {tab === "appearance" && <AppearanceSettings />}
             {tab === "notifications" && <NotificationSettings />}
             {tab === "workspaces" && <WorkspaceSettings />}
@@ -468,55 +469,6 @@ function MediaHosting() {
         </form>
       )}
     </Section>
-  );
-}
-
-function CopyBlock({ label, code }: { label: string; code: string }) {
-  const [copied, setCopied] = useState(false);
-  return (
-    <div className="mt-2">
-      <p className="mb-1.5 text-[12px] text-muted">{label}</p>
-      <div className="flex items-center gap-2 rounded-btn border border-line bg-side py-1 pe-1 ps-3">
-        <code className="min-w-0 flex-1 overflow-x-auto font-mono text-[12px] whitespace-nowrap">{code}</code>
-        <IconButton
-          label={copied ? t("common.copied") : t("settings.copyLabel", { label })}
-          onClick={async () => {
-            try {
-              await navigator.clipboard.writeText(code);
-              setCopied(true);
-              setTimeout(() => setCopied(false), 1500);
-            } catch {
-              /* clipboard not available */
-            }
-          }}
-        >
-          {copied ? <Tick02Icon size={14} /> : <Copy01Icon size={14} />}
-        </IconButton>
-      </div>
-    </div>
-  );
-}
-
-function Assistants() {
-  return (
-    <>
-      <Section
-        title={t("settings.assistants.title")}
-        description={t("settings.assistants.description")}
-      >
-        <p className="text-muted">{t("settings.assistants.comingSoon")}</p>
-      </Section>
-      <Section title="Claude Code">
-        <CopyBlock label={t("settings.assistants.addMcp")} code="claude mcp add posta -- posta-mcp" />
-        <CopyBlock label={t("settings.assistants.useCli")} code="posta --help" />
-      </Section>
-      <Section title="Codex">
-        <CopyBlock label={t("settings.assistants.addMcp")} code="codex mcp add posta -- posta-mcp" />
-      </Section>
-      <Section title={t("settings.assistants.activityTitle")} description={t("settings.assistants.activityDescription")}>
-        <p className="rounded-btn border border-line px-4 py-6 text-center text-muted">{t("settings.assistants.noActivity")}</p>
-      </Section>
-    </>
   );
 }
 
