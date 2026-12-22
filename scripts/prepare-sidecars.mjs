@@ -15,6 +15,8 @@ import { copyFileSync, mkdirSync, chmodSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { checkProgram } from "./windows-runtime.mjs";
+
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
 function hostTriple() {
@@ -30,11 +32,19 @@ const targetDir = process.env.CARGO_TARGET_DIR
   ? path.resolve(process.env.CARGO_TARGET_DIR)
   : path.join(root, "target");
 
+// On Windows, put the Visual C++ runtime inside the programs: a clean Windows
+// does not have it (Tauri does the same for the app itself).
+const env = { ...process.env };
+if (triple.endsWith("-windows-msvc")) {
+  const name = `CARGO_TARGET_${triple.toUpperCase().replaceAll("-", "_")}_RUSTFLAGS`;
+  env[name] = `${env[name] ?? ""} -C target-feature=+crt-static`.trim();
+}
+
 console.log(`Building posta and posta-mcp for ${triple}`);
 execFileSync(
   "cargo",
   ["build", "--release", "--locked", "-p", "posta-cli", "-p", "posta-mcp", "--target", triple],
-  { cwd: root, stdio: "inherit" },
+  { cwd: root, stdio: "inherit", env },
 );
 
 const outDir = path.join(root, "target", "sidecars");
@@ -42,6 +52,7 @@ mkdirSync(outDir, { recursive: true });
 for (const name of ["posta", "posta-mcp"]) {
   const from = path.join(targetDir, triple, "release", name + exe);
   const to = path.join(outDir, `${name}-${triple}${exe}`);
+  if (exe) checkProgram(from);
   copyFileSync(from, to);
   if (!exe) chmodSync(to, 0o755);
   console.log(`  ${path.relative(root, to)}`);

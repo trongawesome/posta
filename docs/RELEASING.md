@@ -156,7 +156,7 @@ Notes:
 
 `release.yml` and `make package` put `posta` and `posta-mcp` inside the desktop app with Tauri's `bundle.externalBin`, so `posta-mcp --print-config` can point assistants at a stable path that is signed together with the app:
 
-1. `node scripts/prepare-sidecars.mjs [target-triple]` builds both programs in release mode and copies them to `target/sidecars/posta-<triple>` and `target/sidecars/posta-mcp-<triple>` (`.exe` on Windows), the names Tauri expects.
+1. `node scripts/prepare-sidecars.mjs [target-triple]` builds both programs in release mode and copies them to `target/sidecars/posta-<triple>` and `target/sidecars/posta-mcp-<triple>` (`.exe` on Windows), the names Tauri expects. On Windows it also builds the Visual C++ runtime into them and stops if a program still needs `VCRUNTIME140.dll`, which a clean Windows does not have. The standalone programs are built the same way.
 2. `pnpm tauri build --config ../../scripts/tauri.sidecars.conf.json` merges `externalBin` into the configuration for that build only.
 
 `externalBin` is deliberately kept out of `apps/desktop/src-tauri/tauri.conf.json`: Tauri's build script fails when an external binary is missing, so putting it there would break `cargo test`, `cargo clippy` and `pnpm tauri dev` for anyone who has not built the sidecars first.
