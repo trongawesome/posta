@@ -1390,6 +1390,111 @@
       }
     ]
   },
+  "youtube": {
+    "limits": [
+      "You can: Publish a video to your channel, with a title, description, tags, thumbnail and who can watch it.",
+      "You can: Schedule a public video up to a year ahead. YouTube holds it and publishes it at its time, so your computer can be off once the upload has finished.",
+      "You can: Edit, move or delete a scheduled video in Posta, also while YouTube holds it.",
+      "You can: Post Shorts and longer videos. YouTube decides which it is: up to 3 minutes, square or vertical, is a Short.",
+      "You can't: Schedule an unlisted or private video with your computer off. YouTube only holds videos that become public.",
+      "You can't: Change or delete a video in Posta after it is published. Do that in YouTube Studio.",
+      "You can't: Repeat a post. YouTube refuses the same video twice.",
+      "You can't: Upload more than 100 videos a day. That is Google's limit for one project.",
+      "If you would rather skip this setup, \"Connect with Posta\" will connect YouTube in one click. It is coming later and will be part of the paid service."
+    ],
+    "before": [
+      "You will create a developer app: a registration that lets Posta post for you. It lives in your own Google Account, in Google's \"Personal mode\", which needs no review.",
+      "The Google Account that owns your YouTube channel. Only the account that creates the app can sign in with it.",
+      "A YouTube channel in that account. If you have none, create one at youtube.com first.",
+      "For videos over 15 minutes and for thumbnails: a channel verified by phone at youtube.com/verify."
+    ],
+    "steps": [
+      {
+        "title": "Open Google's Personal mode page.",
+        "part": "Create the app",
+        "body": "Sign in with the Google Account that owns your channel.",
+        "link": "https://console.cloud.google.com/auth/overview/personal"
+      },
+      {
+        "title": "Under Personal mode project, keep the new project Google suggests.",
+        "part": "Create the app",
+        "body": "",
+        "link": null
+      },
+      {
+        "title": "Under Select an Application type, choose Desktop app.",
+        "part": "Create the app",
+        "body": "",
+        "link": null
+      },
+      {
+        "title": "Accept the terms and click Continue.",
+        "part": "Create the app",
+        "body": "",
+        "link": null
+      },
+      {
+        "title": "In OAuth client created, copy the Client ID and the Client secret into Posta.",
+        "part": "Create the app",
+        "body": "Google shows the whole secret only this once.",
+        "link": null
+      },
+      {
+        "title": "Open YouTube Data API v3 and click Enable.",
+        "part": "Turn on YouTube",
+        "body": "Check first that the project at the top is the one you just created.",
+        "link": "https://console.cloud.google.com/apis/library/youtube.googleapis.com"
+      },
+      {
+        "title": "In Posta, click the button to sign in.",
+        "part": "Sign in",
+        "body": "Your browser opens Google. Choose your account, then your channel if Google asks, and allow access. Google says Posta can permanently delete your videos: Posta needs this to change or delete a video you scheduled. It never deletes a published one.",
+        "link": null
+      }
+    ],
+    "fields": [
+      {
+        "key": "client_id",
+        "platformLabel": "Client ID",
+        "help": "Paste the Client ID from \"OAuth client created\"."
+      },
+      {
+        "key": "client_secret",
+        "platformLabel": "Client secret",
+        "help": "Paste the Client secret from \"OAuth client created\". Google shows it once. Keep it private."
+      }
+    ],
+    "troubleshooting": [
+      {
+        "problem": "\"client_user_mismatch\" on Google's screen",
+        "fix": "You signed in with a different Google Account than the one that created the app. Choose that account. If the channel belongs to someone else, make an External app instead: in a separate project turn on YouTube Data API v3, open Google Auth platform, click Get Started and choose External, then Publish app under Audience, and create a Desktop app under Clients."
+      },
+      {
+        "problem": "\"YouTube Data API v3 is turned off in your Google project\"",
+        "fix": "Open YouTube Data API v3 in the Google console and click Enable, in the same project as your Client ID. Wait a few minutes and try again."
+      },
+      {
+        "problem": "\"This Google account has no YouTube channel\"",
+        "fix": "Create a channel at youtube.com, then connect again."
+      },
+      {
+        "problem": "Posta asks you to reconnect every 7 days",
+        "fix": "Your app is External and still in \"Testing\". Open Audience in the Google console and click Publish app, then reconnect."
+      },
+      {
+        "problem": "Google warns that it hasn't verified the app",
+        "fix": "This is expected for an External app you made yourself. Open the details on that screen and continue. A Personal mode app doesn't show it."
+      },
+      {
+        "problem": "You lost the Client secret",
+        "fix": "In the Google console, open Clients, then your client, and click Add Secret. Paste the new one into Posta."
+      },
+      {
+        "problem": "\"Your Google project has used up YouTube's daily limit\"",
+        "fix": "It starts again at midnight Pacific time. Send the post again after that."
+      }
+    ]
+  },
   "storage-bucket": {
     "limits": [
       "Why: Instagram does not accept image files sent directly. It fetches each image from a public web address. A storage bucket (online file storage you own) gives Posta that address. Posta uploads the image just before posting and deletes it afterwards.",

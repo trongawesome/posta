@@ -60,6 +60,7 @@ Typing `@` in the composer searches accounts where Postiz does (`mention()` in i
 | Facebook | `https://posta.undivided.app/oauth/` | Same page |
 | Instagram (both methods) | `https://posta.undivided.app/oauth/` | Same page (for "Through Facebook", the same Facebook Login setting as Facebook Pages) |
 | Threads | `https://posta.undivided.app/oauth/` | Same page |
+| YouTube | Nothing to register | Loopback, any port (Google "Desktop app" client) |
 | Mastodon | Nothing to register: Posta registers `http://127.0.0.1:8724/mastodon/callback` on the server itself | Fixed loopback port |
 
 The sign-in page address is a setting (`Posta::set_sign_in_page_url`, or `POSTA_OAUTH_BOUNCE_URL`); the built-in value is the temporary domain above. The page itself is tested only by running its script against sample addresses; it is not deployed by this repository.
@@ -133,6 +134,17 @@ Added 2026-12-10 after a tester's Meta app offered only "API setup with Unified 
 | Covered by stand-in tests | All of the above (`tests/tiktok.rs`). |
 | Not verifiable from official docs | Whether the private-only rule for unaudited apps applies to inbox drafts (PLATFORM-RULES.md). The sandbox form fields and labels marked in the guide. |
 | Needs a real account | Domain or URL-prefix verification of the bucket address and TikTok pulling photos from it; the daily post cap; that `http://127.0.0.1:*/callback/` is accepted as registered. |
+
+## YouTube
+
+**Not run live.** Added 2026-12-23. Everything below is proven only against a stand-in for Google's API.
+
+| | |
+|---|---|
+| Implemented | Browser sign-in with the person's own Google "Desktop app" client (PKCE, any loopback port, refresh). One MP4 video per post with title, description, tags, visibility, "made for kids", "altered or AI content" and a thumbnail. Upload in parts of 8 MB, with progress; carries on after a restart or a lost connection, and stops if the file changed. A public video at least 15 minutes ahead is uploaded at once and held by YouTube (`publishAt`), so the computer can be off; unlisted and private ones are sent from this computer at their time. Editing, moving and deleting a scheduled video while it is uploading or while YouTube holds it. At its time Posta asks YouTube what became of the video before calling it published. |
+| Covered by stand-in tests | All of the above (`tests/youtube.rs`, `tests/held.rs`). |
+| Not verifiable from official docs | The words of Google's sign-in and warning screens. Whether a Personal mode app can choose a channel that belongs to a Brand Account. |
+| Needs a real account | A private upload; a public video 20 minutes ahead with the computer off at its time; one scheduled video edited and moved; one deleted; each checked in YouTube Studio. The labels in the guide. |
 
 ## Mastodon
 

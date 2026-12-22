@@ -100,14 +100,13 @@ Version 1 scope, decided 2026-12-10: everything that works locally or with a key
 
 ## Platforms Posta does not have
 
-All **Later**, by decision on 2026-12-10.
+All **Later**, by decision on 2026-12-10. YouTube was added on 2026-12-23 (not run live): without Postiz's statistics, and with scheduled videos held by YouTube, which Postiz does not do.
 
 | Platform | What it needs | Size |
 |---|---|---|
 | Telegram | A bot token | Small |
 | Discord | A bot token | Small to medium |
 | Slack | A Slack app | Medium |
-| YouTube | A Google Cloud app; unverified apps are limited | Large |
 | Pinterest | A developer app; review for production | Medium |
 | Reddit | An installed app | Medium |
 | WordPress, Dev.to, Hashnode, Medium, Lemmy, Listmonk | A key or password each | Small each |
