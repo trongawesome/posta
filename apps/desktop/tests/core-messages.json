@@ -346,6 +346,8 @@
   "too_many_requests": "The platform refused it because too many requests were sent (HTTP {status})",
   "unclear_answer": "{answer} (HTTP {status}), so it is not known whether it went out",
   "unexpected_response": "unexpected response from the platform: {error}",
+  "upload_no_progress": "the upload made no progress for 30 minutes. Check the internet connection and try again",
+  "upload_unsettled": "the upload was almost done when the connection was lost, so the video may be there",
   "video_too_large": "{platform} takes videos of up to {max} MB (this one is {size} MB). Export a smaller file",
   "video_too_long": "{platform} takes videos of up to {max} min here (this one is {length}). Use a shorter one",
   "webhook_status": "The address answered with status {status}.",

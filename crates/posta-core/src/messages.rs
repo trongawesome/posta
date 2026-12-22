@@ -627,6 +627,8 @@ messages! {
     PickChannel = "pick_channel" => "pick at least one channel";
     NeedsPublishAt = "needs_publish_at" => "a scheduled post needs publishAt";
     PublishAtPast = "publish_at_past" => "publishAt is in the past";
+    UploadNoProgress = "upload_no_progress" => "the upload made no progress for 30 minutes. Check the internet connection and try again";
+    UploadUnsettled = "upload_unsettled" => "the upload was almost done when the connection was lost, so the video may be there";
     PostBeingSent = "post_being_sent" => "the post is being sent right now";
     AlreadyScheduledOnPlatform = "already_scheduled_on_platform" => "this post is already scheduled on the platform. Change it there, or delete it there and here and create a new one";
     NoThreads { platform: String } = "no_threads" => "{platform} does not support threads";

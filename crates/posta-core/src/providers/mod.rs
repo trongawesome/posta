@@ -469,6 +469,16 @@ pub enum PendingCheck {
     Completed(Release),
 }
 
+/// Where an upload stands ([`Provider::upload_progress`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct UploadProgress {
+    pub sent: u64,
+    pub total: u64,
+    /// The last piece may have been sent, so the post may exist on the
+    /// platform. While this is false, stopping leaves nothing behind.
+    pub may_exist: bool,
+}
+
 /// Called with each key uploaded to the media host.
 pub(crate) type HostedHook = Arc<dyn Fn(&str) + Send + Sync>;
 
@@ -1048,6 +1058,16 @@ pub trait Provider: Send + Sync {
     /// `pending_interval`. Read it from the data, so it survives a restart.
     /// The scheduler keeps it between 1 second and 5 minutes.
     fn pending_check_after(&self, _pending: &Value) -> Option<std::time::Duration> {
+        None
+    }
+
+    /// How far the upload in this pending data is, for platforms that take a
+    /// file in pieces and can be asked where to go on (YouTube). `Some` gives
+    /// the post the upload rules: a lost connection is not counted as an
+    /// error, a held post keeps trying until its time, and one sent from this
+    /// computer stops after [`crate::scheduler::UPLOAD_PATIENCE`] without
+    /// progress. Read it from the data. Default: not an upload.
+    fn upload_progress(&self, _pending: &Value) -> Option<UploadProgress> {
         None
     }
 

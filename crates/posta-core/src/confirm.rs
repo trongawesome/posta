@@ -383,6 +383,9 @@ mod tests {
             tags: vec![],
             relay_state: None,
             relay_note: None,
+            upload: None,
+            note: None,
+            note_coded: None,
         }
     }
 

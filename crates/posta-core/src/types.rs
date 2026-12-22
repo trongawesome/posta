@@ -615,6 +615,25 @@ pub struct Post {
     /// said), for the person. Addition (0.19).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub relay_note: Option<String>,
+    /// How far the upload is, while the post is being uploaded in pieces.
+    /// Such a post can still be edited and deleted.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub upload: Option<UploadView>,
+    /// Something the person should know about a sent post that isn't an
+    /// error (a refused thumbnail).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+    /// `note` as a coded message.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note_coded: Option<crate::messages::Coded>,
+}
+
+/// Bytes of a post's upload.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct UploadView {
+    pub sent: u64,
+    pub total: u64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]

@@ -2111,6 +2111,8 @@
   "coreMsg.replies_relay_unreachable": "your relay answers this channel's comments and Posta couldn't reach it, so nothing changed. Check the internet connection and try again",
   "coreMsg.replies_relay_busy": "your relay is answering this channel's comments right now; try again in a minute",
   "coreMsg.replies_relay_refused": "your relay did not take this channel's comment replies ({detail})",
+  "coreMsg.upload_no_progress": "Der Upload kam 30 Minuten lang nicht voran. Prüfe die Internetverbindung und versuche es erneut",
+  "coreMsg.upload_unsettled": "Der Upload war fast fertig, als die Verbindung abbrach. Das Video könnte also schon dort sein",
   "channelReplies.relay.switch": "Also answer while this computer is off",
   "channelReplies.relay.privacy": "Your relay, in your own Cloudflare account, then checks comments every 5 minutes and answers them with these rules and the same limits. It keeps this channel's sign-in and rules there, encrypted, and the comments it answers until this computer collects them. Turning this off, removing the channel or removing the relay deletes them from the relay.",
   "channelReplies.relay.atRelay": "Your relay answers now. What it answered shows here after this computer syncs with it.",
