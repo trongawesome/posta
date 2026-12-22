@@ -8,6 +8,8 @@ import type { Channel, MediaRef, ProviderInfo } from "../lib/types";
 import { toPlainText, type MentionTarget } from "../lib/text";
 import { PlatformMark } from "../lib/platforms";
 import { listMedia } from "../lib/api";
+import { linkDomain } from "../lib/pinterest";
+import { useChoices } from "./useChoices";
 import { useVideoKind } from "./VideoKind";
 import { Avatar, MediaThumb } from "./ui";
 import { LinkedInCard } from "./LinkOptions";
@@ -62,6 +64,9 @@ function PreviewFor(props: PreviewProps) {
       return <TikTokPreview {...props} />;
     case "youtube":
       return <YouTubePreview {...props} />;
+    case "pinterest":
+    case "pinterest-sandbox":
+      return <PinterestPreview {...props} />;
     default:
       return <GenericPreview {...props} />;
   }
@@ -420,6 +425,71 @@ function YouTubePreview({ channel, text, media, settings }: PreviewProps) {
         </div>
         <div className="mt-2.5 rounded-[10px] bg-subtle px-3 py-2">
           <Body stored={text} className="line-clamp-4 text-[13px] leading-[1.45]" tint="#065fd4" limit={160} placeholder={t("preview.youtube.noDescription")} />
+        </div>
+      </div>
+    </Frame>
+  );
+}
+
+// ---------------------------------------------------------------- Pinterest
+
+function PinterestPreview({ channel, text, media, settings }: PreviewProps) {
+  const first = media[0];
+  const isVideo = !!first?.mime.startsWith("video/");
+  const cover = useCover(isVideo ? first : undefined);
+  const boards = useChoices(channel.id, "boards");
+  const board = boards.options?.find((b) => b.value === settings?.board)?.label;
+  const title = typeof settings?.title === "string" ? settings.title.trim() : "";
+  const site = linkDomain(settings?.link);
+  const plain = usePlain();
+  const hasText = !!plain(text).trim();
+  return (
+    <Frame className="mx-auto w-[260px] rounded-[16px]">
+      {first ? (
+        // A pin keeps its picture's own shape.
+        <div className="relative">
+          <MediaThumb media={cover ?? first} alt={first.alt ?? ""} className="block h-auto max-h-[520px] w-full object-cover" />
+          {isVideo && (
+            <span className="absolute inset-0 grid place-items-center" aria-hidden>
+              <span className="grid h-10 w-10 place-items-center rounded-full bg-black/60 text-white">
+                <PlayIcon size={18} fill="currentColor" />
+              </span>
+            </span>
+          )}
+          {media.length > 1 && (
+            <span role="img" aria-label={t("cover.photos", { count: media.length })} className="absolute inset-x-0 bottom-2.5 flex justify-center gap-1">
+              {media.map((m, i) => (
+                <span key={m.id} className={`h-1.5 w-1.5 rounded-full shadow-[0_0_2px_rgba(0,0,0,0.5)] ${i ? "bg-white/60" : "bg-white"}`} />
+              ))}
+            </span>
+          )}
+        </div>
+      ) : (
+        <div className="flex aspect-[2/3] items-center justify-center bg-subtle px-8 text-center text-[13px] text-muted">{t("preview.pinterest.needsMedia")}</div>
+      )}
+      <div className="flex flex-col gap-1.5 p-3">
+        {site && (
+          <p dir="ltr" className="flex min-w-0 items-center gap-1 text-[12px] text-muted">
+            <Globe02Icon size={12} className="shrink-0" aria-hidden />
+            <span className="truncate">{site}</span>
+          </p>
+        )}
+        {(title || !hasText) && (
+          <p dir="auto" className={`line-clamp-2 text-[15px] leading-[20px] font-semibold wrap-anywhere ${title ? "" : "text-faint"}`}>
+            {title || t("preview.youtube.noTitle")}
+          </p>
+        )}
+        {hasText && <Body stored={text} className="line-clamp-3 text-[13px] leading-[1.45]" tint="#111111" limit={140} />}
+        <div className="mt-1 flex items-center gap-2">
+          <Avatar channel={channel} size={24} badge={false} />
+          <span className="min-w-0">
+            <span className="block truncate text-[12px] leading-[16px] font-medium">{channel.name}</span>
+            {board && (
+              <span dir="auto" className="block truncate text-[12px] leading-[16px] text-muted">
+                {t("preview.pinterest.board", { board })}
+              </span>
+            )}
+          </span>
         </div>
       </div>
     </Frame>

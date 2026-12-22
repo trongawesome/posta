@@ -691,6 +691,8 @@
   "platform.oauth.signIn": "{platform}(으)로 로그인을 클릭하고 Posta를 승인하세요.",
   "platform.youtube.needs": "YouTube Data API v3를 켠 Google Cloud 프로젝트가 필요합니다.",
   "platform.youtube.appSettings": "myaccount.google.com/connections",
+  "platform.pinterest.needs": "Pinterest 개발자 앱. Pinterest가 앱을 승인해야 핀이 공개됩니다. 그 전에는 테스트 영역에서 핀을 시험해 볼 수 있습니다.",
+  "platform.pinterest.appSettings": "설정, 그다음 보안",
   "channels.title": "채널",
   "channels.description": "Posta가 게시하는 계정입니다. 키는 이 컴퓨터에만 저장됩니다.",
   "channels.loadError": "채널을 불러오지 못했습니다. {error}",
@@ -733,8 +735,6 @@
   "channels.setup.connectTitle": "{platform} 연결",
   "channels.setup.howToConnect": "{platform} 연결 방법",
   "channels.setup.methodChoiceNote": "Meta는 두 가지 설정 방식을 제공합니다. Meta 앱에 표시되는 방식을 선택하세요. 잘 모르겠다면 첫 번째부터 시작하세요.",
-  "channels.setup.methodOther": "My Instagram isn’t linked to a Facebook Page",
-  "channels.setup.methodBack": "Connect through a Facebook Page instead",
   "channels.toast.reconnected": "{name} 다시 연결됨",
   "channels.toast.accountsAdded": {
     "other": "{platform} 계정 {count}개 추가됨"
@@ -837,6 +837,7 @@
   "channels.removeNote.held": {
     "other": "{platform}에 이미 예약된 게시물이 {count}개 있습니다. 그곳에서 삭제하지 않으면 그대로 게시됩니다."
   },
+  "channels.connected.testAreaStays": "테스트 영역 채널은 삭제할 때까지 남아 있습니다. 거기에 예약한 핀은 계속 테스트 영역으로 갑니다. 공개하려면 이 채널용으로 다시 만드세요.",
   "channelOrg.menu.rename": "이름 변경",
   "channelOrg.menu.resetName": "이름 초기화",
   "channelOrg.toast.nameReset": "이름이 초기화됨",
@@ -2171,6 +2172,7 @@
   "composer.sendFrom.platformHolds": "{platform}에서 {when} 게시합니다. 컴퓨터를 꺼도 됩니다.",
   "composer.deleteThere": "이 게시물은 {platform}에 예약되어 있습니다. 여기서 삭제하면 {platform}에서도 삭제되어 게시되지 않습니다.",
   "composer.deleteStays": "이 게시물은 이미 {platform}에 예약되어 있습니다. 여기서 삭제하면 Posta의 기록만 삭제됩니다. {platform}에서 삭제하지 않으면 그대로 게시됩니다.",
+  "composer.pinterest.noBoards": "이 계정에는 아직 보드가 없습니다. 먼저 Pinterest에서 보드를 만드세요.",
   "cover.failedOf": {
     "other": "{total}개 중 {count}개 실패"
   },
@@ -2220,11 +2222,15 @@
   "preview.youtube.needsVideo": "YouTube에는 동영상이 필요합니다. 미디어에서 추가하세요.",
   "preview.youtube.noTitle": "제목이 여기에 표시됩니다.",
   "preview.youtube.noDescription": "설명 없음",
+  "preview.pinterest.needsMedia": "핀에는 사진이나 동영상이 필요합니다. 미디어에서 추가하세요.",
+  "preview.pinterest.board": "보드: {board}",
   "calendar.nowAt": "지금 · {time}",
   "calendar.dayEmpty": "이 날에는 아직 아무것도 없습니다.",
   "calendar.usuallyPosts": "{channel}은(는) 보통 이 시간에 게시",
   "cover.openOn": "{platform} 버전: {channel}",
   "upload.progress": "업로드 중 {percent}%",
   "upload.keepOn": "끝날 때까지 이 컴퓨터를 켜 두세요.",
-  "upload.changing": "변경 사항을 저장하면 이 업로드가 중지되고 새로 시작됩니다."
+  "upload.changing": "변경 사항을 저장하면 이 업로드가 중지되고 새로 시작됩니다.",
+  "testArea.label": "테스트 영역",
+  "testArea.note": "Pinterest의 테스트 영역에 올라갑니다. 이 핀은 나만 볼 수 있습니다."
 }

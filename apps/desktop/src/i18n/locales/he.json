@@ -743,6 +743,8 @@
   "platform.oauth.signIn": "יש ללחוץ על התחברות עם {platform} ולאשר את Posta.",
   "platform.youtube.needs": "פרויקט ב-Google Cloud עם YouTube Data API v3 מופעל.",
   "platform.youtube.appSettings": "myaccount.google.com/connections",
+  "platform.pinterest.needs": "אפליקציית מפתחים של Pinterest. ‏Pinterest צריכה לאשר אותה לפני שהפינים יהיו ציבוריים; עד אז אפשר לנסות פינים באזור הבדיקות.",
+  "platform.pinterest.appSettings": "הגדרות, ואז אבטחה",
   "channels.title": "ערוצים",
   "channels.description": "החשבונות ש-Posta מפרסמת בהם. המפתחות נשארים במחשב הזה.",
   "channels.loadError": "לא ניתן לטעון את הערוצים. {error}",
@@ -785,8 +787,6 @@
   "channels.setup.connectTitle": "חיבור {platform}",
   "channels.setup.howToConnect": "איך לחבר את {platform}",
   "channels.setup.methodChoiceNote": "Meta מציעה שתי הגדרות. יש לבחור את זו שאפליקציית ה-Meta שלך מציגה. אם לא בטוח, כדאי להתחיל בראשונה.",
-  "channels.setup.methodOther": "My Instagram isn’t linked to a Facebook Page",
-  "channels.setup.methodBack": "Connect through a Facebook Page instead",
   "channels.toast.reconnected": "{name} חובר מחדש",
   "channels.toast.accountsAdded": {
     "one": "נוסף חשבון {platform} אחד",
@@ -895,6 +895,7 @@
     "two": "אצל {platform} כבר נמצאים {count} פוסטים מתוזמנים, והם יפורסמו בכל זאת אלא אם תמחקו אותם שם.",
     "other": "אצל {platform} כבר נמצאים {count} פוסטים מתוזמנים, והם יפורסמו בכל זאת אלא אם תמחקו אותם שם."
   },
+  "channels.connected.testAreaStays": "ערוץ אזור הבדיקות נשאר עד שתסירו אותו. פינים שתוזמנו שם עדיין יתפרסמו באזור הבדיקות. כדי להפוך פין לציבורי, צרו אותו מחדש עבור הערוץ הזה.",
   "channelOrg.menu.rename": "שינוי שם",
   "channelOrg.menu.resetName": "איפוס השם",
   "channelOrg.toast.nameReset": "השם אופס",
@@ -2299,6 +2300,7 @@
   "composer.sendFrom.platformHolds": "{platform} תפרסם את זה {when}. אפשר לכבות את המחשב.",
   "composer.deleteThere": "הפוסט הזה נמצא אצל {platform}. מחיקה כאן מוחקת אותו גם ב-{platform}, והוא לא יפורסם.",
   "composer.deleteStays": "הפוסט הזה כבר נמצא אצל {platform}. מחיקה כאן מסירה רק את הרישום ב-Posta. {platform} תפרסם אותו בכל זאת, אלא אם תמחקו אותו שם.",
+  "composer.pinterest.noBoards": "אין עדיין לוחות בחשבון הזה. צרו קודם לוח ב-Pinterest.",
   "cover.failedOf": {
     "one": "{count} מתוך {total} נכשלו",
     "two": "{count} מתוך {total} נכשלו",
@@ -2368,11 +2370,15 @@
   "preview.youtube.needsVideo": "YouTube צריכה סרטון. אפשר להוסיף אחד בקטע מדיה.",
   "preview.youtube.noTitle": "הכותרת שלכם תופיע כאן.",
   "preview.youtube.noDescription": "אין תיאור",
+  "preview.pinterest.needsMedia": "פין צריך תמונה או סרטון. הוסיפו תחת מדיה.",
+  "preview.pinterest.board": "לוח: {board}",
   "calendar.nowAt": "עכשיו · {time}",
   "calendar.dayEmpty": "עדיין אין כלום ביום הזה.",
   "calendar.usuallyPosts": "{channel} מפרסם בדרך כלל בשעה הזו",
   "cover.openOn": "גרסת {platform}: {channel}",
   "upload.progress": "בהעלאה: {percent}%",
   "upload.keepOn": "השאירו את המחשב הזה דולק עד לסיום.",
-  "upload.changing": "שמירת שינוי עוצרת את ההעלאה הזו ומתחילה חדשה."
+  "upload.changing": "שמירת שינוי עוצרת את ההעלאה הזו ומתחילה חדשה.",
+  "testArea.label": "אזור בדיקות",
+  "testArea.note": "מתפרסם באזור הבדיקות של Pinterest. רק לך יש אפשרות לראות את הפין הזה."
 }

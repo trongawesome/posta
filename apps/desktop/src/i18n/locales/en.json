@@ -716,6 +716,8 @@
   "platform.oauth.signIn": "Click Sign in with {platform} and approve Posta.",
   "platform.youtube.needs": "A Google Cloud project with YouTube Data API v3 turned on.",
   "platform.youtube.appSettings": "myaccount.google.com/connections",
+  "platform.pinterest.needs": "A Pinterest developer app. Pinterest has to approve it before its pins are public; until then you can try pins in the test area.",
+  "platform.pinterest.appSettings": "Settings, then Security",
   "channels.title": "Channels",
   "channels.description": "The accounts Posta posts to. Keys stay on this computer.",
   "channels.loadError": "Couldn’t load channels. {error}",
@@ -758,8 +760,6 @@
   "channels.setup.connectTitle": "Connect {platform}",
   "channels.setup.howToConnect": "How to connect {platform}",
   "channels.setup.methodChoiceNote": "Meta offers two setups. Pick the one your Meta app shows. If you are not sure, start with the first.",
-  "channels.setup.methodOther": "My Instagram isn’t linked to a Facebook Page",
-  "channels.setup.methodBack": "Connect through a Facebook Page instead",
   "channels.toast.reconnected": "{name} reconnected",
   "channels.toast.accountsAdded": {
     "one": "{count} {platform} account added",
@@ -865,6 +865,7 @@
     "one": "{platform} already holds a scheduled post and still publishes it unless you delete it there.",
     "other": "{platform} already holds {count} scheduled posts and still publishes them unless you delete them there."
   },
+  "channels.connected.testAreaStays": "Your test area channel stays until you remove it. Pins scheduled there still go to the test area. To make one public, create it again for this channel.",
   "channelOrg.menu.rename": "Rename",
   "channelOrg.menu.resetName": "Reset name",
   "channelOrg.toast.nameReset": "Name reset",
@@ -2234,6 +2235,7 @@
   "composer.sendFrom.platformHolds": "{platform} publishes this {when}. Your computer can be off.",
   "composer.deleteThere": "{platform} holds this post. Deleting it here deletes it on {platform} too, so it isn’t published.",
   "composer.deleteStays": "{platform} already holds this post. Deleting it here removes only Posta’s record. {platform} still publishes it unless you delete it there.",
+  "composer.pinterest.noBoards": "This account has no boards yet. Create a board on Pinterest first.",
   "cover.failedOf": {
     "one": "{count} of {total} failed",
     "other": "{count} of {total} failed"
@@ -2293,11 +2295,15 @@
   "preview.youtube.needsVideo": "YouTube needs a video. Add one under Media.",
   "preview.youtube.noTitle": "Your title will appear here.",
   "preview.youtube.noDescription": "No description",
+  "preview.pinterest.needsMedia": "A pin needs a picture or a video. Add one under Media.",
+  "preview.pinterest.board": "Board: {board}",
   "calendar.nowAt": "Now · {time}",
   "calendar.dayEmpty": "Nothing on this day yet.",
   "calendar.usuallyPosts": "{channel} usually posts now",
   "cover.openOn": "{platform} version: {channel}",
   "upload.progress": "Uploading {percent}%",
   "upload.keepOn": "Keep this computer on until it finishes.",
-  "upload.changing": "Saving a change stops this upload and starts a new one."
+  "upload.changing": "Saving a change stops this upload and starts a new one.",
+  "testArea.label": "Test area",
+  "testArea.note": "Goes to Pinterest’s test area. Only you can see this pin."
 }

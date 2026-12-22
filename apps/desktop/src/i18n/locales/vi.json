@@ -691,6 +691,8 @@
   "platform.oauth.signIn": "Nhấn Đăng nhập bằng {platform} và cho phép Posta.",
   "platform.youtube.needs": "Một dự án Google Cloud đã bật YouTube Data API v3.",
   "platform.youtube.appSettings": "myaccount.google.com/connections",
+  "platform.pinterest.needs": "Một ứng dụng nhà phát triển Pinterest. Pinterest phải duyệt ứng dụng thì ghim mới công khai; trong lúc chờ, bạn có thể thử ghim trong khu vực thử nghiệm.",
+  "platform.pinterest.appSettings": "Cài đặt, rồi Bảo mật",
   "channels.title": "Kênh",
   "channels.description": "Các tài khoản Posta đăng bài lên. Khóa được lưu trên máy tính này.",
   "channels.loadError": "Không tải được kênh. {error}",
@@ -733,8 +735,6 @@
   "channels.setup.connectTitle": "Kết nối {platform}",
   "channels.setup.howToConnect": "Cách kết nối {platform}",
   "channels.setup.methodChoiceNote": "Meta có hai cách thiết lập. Hãy chọn cách mà ứng dụng Meta của bạn hiển thị. Nếu không chắc, hãy bắt đầu với cách đầu tiên.",
-  "channels.setup.methodOther": "My Instagram isn’t linked to a Facebook Page",
-  "channels.setup.methodBack": "Connect through a Facebook Page instead",
   "channels.toast.reconnected": "Đã kết nối lại {name}",
   "channels.toast.accountsAdded": {
     "other": "Đã thêm {count} tài khoản {platform}"
@@ -837,6 +837,7 @@
   "channels.removeNote.held": {
     "other": "{platform} đã giữ {count} bài đã lên lịch và vẫn sẽ đăng nếu bạn không xóa ở đó."
   },
+  "channels.connected.testAreaStays": "Kênh khu vực thử nghiệm vẫn còn cho đến khi bạn gỡ. Ghim đã lên lịch ở đó vẫn vào khu vực thử nghiệm. Muốn ghim nào công khai, hãy tạo lại cho kênh này.",
   "channelOrg.menu.rename": "Đổi tên",
   "channelOrg.menu.resetName": "Khôi phục tên",
   "channelOrg.toast.nameReset": "Đã khôi phục tên",
@@ -2171,6 +2172,7 @@
   "composer.sendFrom.platformHolds": "{platform} sẽ đăng bài này {when}. Bạn có thể tắt máy.",
   "composer.deleteThere": "{platform} đang giữ bài đăng này. Xóa ở đây sẽ xóa cả trên {platform}, nên bài sẽ không được đăng.",
   "composer.deleteStays": "{platform} đã giữ bài đăng này. Xóa ở đây chỉ xóa bản ghi trong Posta. {platform} vẫn sẽ đăng bài nếu bạn không xóa ở đó.",
+  "composer.pinterest.noBoards": "Tài khoản này chưa có bảng nào. Hãy tạo một bảng trên Pinterest trước.",
   "cover.failedOf": {
     "other": "{count}/{total} thất bại"
   },
@@ -2220,11 +2222,15 @@
   "preview.youtube.needsVideo": "YouTube cần một video. Hãy thêm trong mục Phương tiện.",
   "preview.youtube.noTitle": "Tiêu đề của bạn sẽ hiện ở đây.",
   "preview.youtube.noDescription": "Không có mô tả",
+  "preview.pinterest.needsMedia": "Ghim cần một ảnh hoặc một video. Hãy thêm trong mục Phương tiện.",
+  "preview.pinterest.board": "Bảng: {board}",
   "calendar.nowAt": "Bây giờ · {time}",
   "calendar.dayEmpty": "Chưa có gì trong ngày này.",
   "calendar.usuallyPosts": "{channel} thường đăng giờ này",
   "cover.openOn": "Bản {platform}: {channel}",
   "upload.progress": "Đang tải lên {percent}%",
   "upload.keepOn": "Hãy để máy này bật cho đến khi xong.",
-  "upload.changing": "Lưu thay đổi sẽ dừng lần tải này và bắt đầu tải lại."
+  "upload.changing": "Lưu thay đổi sẽ dừng lần tải này và bắt đầu tải lại.",
+  "testArea.label": "Khu vực thử",
+  "testArea.note": "Đăng vào khu vực thử nghiệm của Pinterest. Chỉ bạn thấy ghim này."
 }

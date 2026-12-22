@@ -717,6 +717,8 @@
   "platform.oauth.signIn": "{platform} ile oturum aç’a tıklayın ve Posta’yı onaylayın.",
   "platform.youtube.needs": "YouTube Data API v3 açık olan bir Google Cloud projesi.",
   "platform.youtube.appSettings": "myaccount.google.com/connections",
+  "platform.pinterest.needs": "Bir Pinterest geliştirici uygulaması. Pinlerin herkese açık olması için Pinterest’in uygulamayı onaylaması gerekir; o zamana kadar pinleri test alanında deneyebilirsiniz.",
+  "platform.pinterest.appSettings": "Ayarlar, ardından Güvenlik",
   "channels.title": "Kanallar",
   "channels.description": "Posta’nın paylaşım yaptığı hesaplar. Anahtarlar bu bilgisayarda kalır.",
   "channels.loadError": "Kanallar yüklenemedi. {error}",
@@ -759,8 +761,6 @@
   "channels.setup.connectTitle": "{platform} bağla",
   "channels.setup.howToConnect": "{platform} nasıl bağlanır",
   "channels.setup.methodChoiceNote": "Meta iki kurulum sunuyor. Meta uygulamanızın gösterdiğini seçin. Emin değilseniz ilkiyle başlayın.",
-  "channels.setup.methodOther": "My Instagram isn’t linked to a Facebook Page",
-  "channels.setup.methodBack": "Connect through a Facebook Page instead",
   "channels.toast.reconnected": "{name} yeniden bağlandı",
   "channels.toast.accountsAdded": {
     "one": "{count} {platform} hesabı eklendi",
@@ -866,6 +866,7 @@
     "one": "{platform} üzerinde zaten bekleyen bir planlanmış gönderi var; oradan silmezseniz yine de yayınlanır.",
     "other": "{platform} üzerinde zaten bekleyen {count} planlanmış gönderi var; oradan silmezseniz yine de yayınlanır."
   },
+  "channels.connected.testAreaStays": "Test alanı kanalınız siz kaldırana kadar kalır. Orada planlanan pinler yine test alanına gider. Birini herkese açık yapmak için bu kanal için yeniden oluşturun.",
   "channelOrg.menu.rename": "Yeniden adlandır",
   "channelOrg.menu.resetName": "Adı sıfırla",
   "channelOrg.toast.nameReset": "Ad sıfırlandı",
@@ -2235,6 +2236,7 @@
   "composer.sendFrom.platformHolds": "{platform} bunu {when} yayınlar. Bilgisayarınız kapalı olabilir.",
   "composer.deleteThere": "Bu gönderi {platform} üzerinde bekliyor. Buradan silerseniz {platform} üzerinden de silinir ve yayınlanmaz.",
   "composer.deleteStays": "Bu gönderi zaten {platform} üzerinde bekliyor. Buradan silmek yalnızca Posta’daki kaydı kaldırır. Oradan silmezseniz {platform} yine de yayınlar.",
+  "composer.pinterest.noBoards": "Bu hesapta henüz pano yok. Önce Pinterest’te bir pano oluşturun.",
   "cover.failedOf": {
     "one": "{total} gönderiden {count} başarısız",
     "other": "{total} gönderiden {count} başarısız"
@@ -2294,11 +2296,15 @@
   "preview.youtube.needsVideo": "YouTube için bir video gerekir. Medya bölümünden ekleyin.",
   "preview.youtube.noTitle": "Başlığınız burada görünecek.",
   "preview.youtube.noDescription": "Açıklama yok",
+  "preview.pinterest.needsMedia": "Bir pin için görsel veya video gerekir. Medya bölümünden ekleyin.",
+  "preview.pinterest.board": "Pano: {board}",
   "calendar.nowAt": "Şimdi · {time}",
   "calendar.dayEmpty": "Bu günde henüz bir şey yok.",
   "calendar.usuallyPosts": "{channel} genelde bu saatte paylaşır",
   "cover.openOn": "{platform} sürümü: {channel}",
   "upload.progress": "Yükleniyor: %{percent}",
   "upload.keepOn": "Bitene kadar bu bilgisayarı açık tutun.",
-  "upload.changing": "Bir değişikliği kaydetmek bu yüklemeyi durdurur ve yenisini başlatır."
+  "upload.changing": "Bir değişikliği kaydetmek bu yüklemeyi durdurur ve yenisini başlatır.",
+  "testArea.label": "Test alanı",
+  "testArea.note": "Pinterest’in test alanına gider. Bu pini yalnızca siz görebilirsiniz."
 }

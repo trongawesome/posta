@@ -351,6 +351,8 @@ const PROBLEM_FIELDS: Record<string, string> = {
   tiktok_title_too_long: "title",
   youtube_title_characters: "title",
   youtube_tags_too_long: "tags",
+  pinterest_link: "link",
+  pinterest_board_number: "board",
 };
 
 /** The DOM id of a channel's post setting, so a problem can point at it. */

@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffe
 import { Cancel01Icon, Loading03Icon, Tick02Icon, Video01Icon, ViewIcon, ViewOffSlashIcon } from "./icons";
 import type { Channel, PostStatus } from "../lib/types";
 import { PlatformMark } from "../lib/platforms";
+import { isTestArea } from "../lib/pinterest";
 import { mediaUrl } from "../lib/api";
 import { t } from "../i18n";
 
@@ -106,6 +107,16 @@ export function Avatar({ channel, size = 24, badge = true }: { channel: Pick<Cha
           <PlatformMark provider={channel.provider} size={badgeSize} />
         </span>
       )}
+    </span>
+  );
+}
+
+/** Says that a channel posts to Pinterest's test area; nothing for any other channel. */
+export function TestAreaTag({ provider, className = "" }: { provider: string | undefined; className?: string }) {
+  if (!isTestArea(provider)) return null;
+  return (
+    <span title={t("testArea.note")} className={`inline-flex shrink-0 items-center rounded-full border border-line-strong px-1.5 text-[11px] leading-[16px] whitespace-nowrap text-muted ${className}`}>
+      {t("testArea.label")}
     </span>
   );
 }

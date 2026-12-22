@@ -691,6 +691,8 @@
   "platform.oauth.signIn": "「{platform}でサインイン」をクリックしてPostaを承認します。",
   "platform.youtube.needs": "YouTube Data API v3を有効にしたGoogle Cloudプロジェクト。",
   "platform.youtube.appSettings": "myaccount.google.com/connections",
+  "platform.pinterest.needs": "Pinterestの開発者アプリ。ピンが公開されるにはPinterestの承認が必要です。それまではテスト環境でピンを試せます。",
+  "platform.pinterest.appSettings": "「設定」→「セキュリティ」",
   "channels.title": "チャンネル",
   "channels.description": "Postaが投稿するアカウントです。キーはこのコンピューターに保存されます。",
   "channels.loadError": "チャンネルを読み込めませんでした。{error}",
@@ -733,8 +735,6 @@
   "channels.setup.connectTitle": "{platform}を接続",
   "channels.setup.howToConnect": "{platform}の接続方法",
   "channels.setup.methodChoiceNote": "Metaには2種類の設定方法があります。Metaアプリに表示されている方を選んでください。わからない場合は、1つ目から始めてください。",
-  "channels.setup.methodOther": "My Instagram isn’t linked to a Facebook Page",
-  "channels.setup.methodBack": "Connect through a Facebook Page instead",
   "channels.toast.reconnected": "{name}を再接続しました",
   "channels.toast.accountsAdded": {
     "other": "{platform}アカウントを{count}件追加しました"
@@ -837,6 +837,7 @@
   "channels.removeNote.held": {
     "other": "{platform}にはすでに予約投稿が{count}件あります。そちらで削除しないと、そのまま公開されます。"
   },
+  "channels.connected.testAreaStays": "テスト環境のチャンネルは、削除するまで残ります。そこで予約したピンは引き続きテスト環境に投稿されます。公開するには、このチャンネル用にもう一度作成してください。",
   "channelOrg.menu.rename": "名前を変更",
   "channelOrg.menu.resetName": "名前をリセット",
   "channelOrg.toast.nameReset": "名前をリセットしました",
@@ -2171,6 +2172,7 @@
   "composer.sendFrom.platformHolds": "{platform}が{when}に公開します。コンピュータの電源を切ってもかまいません。",
   "composer.deleteThere": "この投稿は{platform}にあります。ここで削除すると{platform}からも削除され、公開されません。",
   "composer.deleteStays": "この投稿はすでに{platform}にあります。ここで削除しても消えるのはPostaの記録だけです。{platform}側で削除しないと、そのまま公開されます。",
+  "composer.pinterest.noBoards": "このアカウントにはまだボードがありません。先にPinterestでボードを作成してください。",
   "cover.failedOf": {
     "other": "{total}件中{count}件が失敗"
   },
@@ -2220,11 +2222,15 @@
   "preview.youtube.needsVideo": "YouTubeには動画が必要です。メディアから追加してください。",
   "preview.youtube.noTitle": "タイトルがここに表示されます。",
   "preview.youtube.noDescription": "説明なし",
+  "preview.pinterest.needsMedia": "ピンには画像か動画が必要です。「メディア」で追加してください。",
+  "preview.pinterest.board": "ボード: {board}",
   "calendar.nowAt": "現在 · {time}",
   "calendar.dayEmpty": "この日にはまだ何もありません。",
   "calendar.usuallyPosts": "{channel} はいつもこの時間に投稿",
   "cover.openOn": "{platform} 版: {channel}",
   "upload.progress": "アップロード中 {percent}%",
   "upload.keepOn": "終わるまでこのコンピュータの電源を切らないでください。",
-  "upload.changing": "変更を保存すると、このアップロードは止まり、新しく始まります。"
+  "upload.changing": "変更を保存すると、このアップロードは止まり、新しく始まります。",
+  "testArea.label": "テスト環境",
+  "testArea.note": "Pinterestのテスト環境に投稿されます。このピンはあなただけに表示されます。"
 }

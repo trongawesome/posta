@@ -717,6 +717,8 @@
   "platform.oauth.signIn": "Klicken Sie auf „Mit {platform} anmelden“ und erlauben Sie Posta den Zugriff.",
   "platform.youtube.needs": "Ein Google-Cloud-Projekt mit aktivierter YouTube Data API v3.",
   "platform.youtube.appSettings": "myaccount.google.com/connections",
+  "platform.pinterest.needs": "Eine Pinterest-Entwickler-App. Pinterest muss sie genehmigen, bevor ihre Pins öffentlich sind; bis dahin können Sie Pins im Testbereich ausprobieren.",
+  "platform.pinterest.appSettings": "Einstellungen, dann Sicherheit",
   "channels.title": "Kanäle",
   "channels.description": "Die Konten, auf denen Posta postet. Die Schlüssel bleiben auf diesem Computer.",
   "channels.loadError": "Kanäle konnten nicht geladen werden. {error}",
@@ -759,8 +761,6 @@
   "channels.setup.connectTitle": "{platform} verbinden",
   "channels.setup.howToConnect": "So verbinden Sie {platform}",
   "channels.setup.methodChoiceNote": "Meta bietet zwei Varianten. Wählen Sie die, die Ihre Meta-App anzeigt. Wenn Sie unsicher sind, beginnen Sie mit der ersten.",
-  "channels.setup.methodOther": "My Instagram isn’t linked to a Facebook Page",
-  "channels.setup.methodBack": "Connect through a Facebook Page instead",
   "channels.toast.reconnected": "{name} neu verbunden",
   "channels.toast.accountsAdded": {
     "one": "{count} {platform}-Konto hinzugefügt",
@@ -866,6 +866,7 @@
     "one": "{platform} hat schon einen geplanten Beitrag und veröffentlicht ihn trotzdem, wenn Sie ihn nicht dort löschen.",
     "other": "{platform} hat schon {count} geplante Beiträge und veröffentlicht sie trotzdem, wenn Sie sie nicht dort löschen."
   },
+  "channels.connected.testAreaStays": "Ihr Testbereich-Kanal bleibt, bis Sie ihn entfernen. Dort geplante Pins gehen weiterhin in den Testbereich. Um einen öffentlich zu machen, erstellen Sie ihn für diesen Kanal neu.",
   "channelOrg.menu.rename": "Umbenennen",
   "channelOrg.menu.resetName": "Namen zurücksetzen",
   "channelOrg.toast.nameReset": "Name zurückgesetzt",
@@ -2235,6 +2236,7 @@
   "composer.sendFrom.platformHolds": "{platform} veröffentlicht dies {when}. Ihr Computer kann aus sein.",
   "composer.deleteThere": "{platform} hat diesen Beitrag schon. Wenn Sie ihn hier löschen, wird er auch bei {platform} gelöscht und nicht veröffentlicht.",
   "composer.deleteStays": "{platform} hat diesen Beitrag schon. Wenn Sie ihn hier löschen, verschwindet nur der Eintrag in Posta. {platform} veröffentlicht ihn trotzdem, wenn Sie ihn nicht dort löschen.",
+  "composer.pinterest.noBoards": "Dieses Konto hat noch keine Pinnwände. Erstellen Sie zuerst eine Pinnwand auf Pinterest.",
   "cover.failedOf": {
     "one": "{count} von {total} fehlgeschlagen",
     "other": "{count} von {total} fehlgeschlagen"
@@ -2294,11 +2296,15 @@
   "preview.youtube.needsVideo": "YouTube braucht ein Video. Fügen Sie eines unter „Medien“ hinzu.",
   "preview.youtube.noTitle": "Ihr Titel erscheint hier.",
   "preview.youtube.noDescription": "Keine Beschreibung",
+  "preview.pinterest.needsMedia": "Ein Pin braucht ein Bild oder ein Video. Fügen Sie eines unter „Medien“ hinzu.",
+  "preview.pinterest.board": "Pinnwand: {board}",
   "calendar.nowAt": "Jetzt · {time}",
   "calendar.dayEmpty": "An diesem Tag ist noch nichts geplant.",
   "calendar.usuallyPosts": "{channel} postet meist um diese Zeit",
   "cover.openOn": "{platform}-Version: {channel}",
   "upload.progress": "Wird hochgeladen: {percent} %",
   "upload.keepOn": "Lassen Sie diesen Computer eingeschaltet, bis das Hochladen fertig ist.",
-  "upload.changing": "Wenn Sie eine Änderung speichern, wird dieser Upload gestoppt und neu begonnen."
+  "upload.changing": "Wenn Sie eine Änderung speichern, wird dieser Upload gestoppt und neu begonnen.",
+  "testArea.label": "Testbereich",
+  "testArea.note": "Geht in den Testbereich von Pinterest. Nur Sie können diesen Pin sehen."
 }

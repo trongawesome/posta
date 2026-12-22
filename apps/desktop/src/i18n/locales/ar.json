@@ -821,6 +821,8 @@
   "platform.oauth.signIn": "انقر على «تسجيل الدخول باستخدام {platform}» ووافق على Posta.",
   "platform.youtube.needs": "مشروع على Google Cloud مع تفعيل YouTube Data API v3.",
   "platform.youtube.appSettings": "myaccount.google.com/connections",
+  "platform.pinterest.needs": "تطبيق مطوّر على Pinterest. يجب أن يوافق عليه Pinterest قبل أن تصبح دبابيسه عامة؛ وحتى ذلك الحين يمكنك تجربة الدبابيس في منطقة الاختبار.",
+  "platform.pinterest.appSettings": "الإعدادات، ثم الأمان",
   "channels.title": "القنوات",
   "channels.description": "الحسابات التي ينشر عليها Posta. تبقى المفاتيح على هذا الكمبيوتر.",
   "channels.loadError": "تعذّر تحميل القنوات. {error}",
@@ -863,8 +865,6 @@
   "channels.setup.connectTitle": "ربط {platform}",
   "channels.setup.howToConnect": "كيفية ربط {platform}",
   "channels.setup.methodChoiceNote": "تقدم Meta طريقتين للإعداد. اختر الطريقة التي يعرضها تطبيق Meta الخاص بك. إذا لم تكن متأكدًا، فابدأ بالأولى.",
-  "channels.setup.methodOther": "My Instagram isn’t linked to a Facebook Page",
-  "channels.setup.methodBack": "Connect through a Facebook Page instead",
   "channels.toast.reconnected": "تمت إعادة ربط {name}",
   "channels.toast.accountsAdded": {
     "zero": "لم تتم إضافة أي حساب على {platform} ({count})",
@@ -982,6 +982,7 @@
     "many": "يحتفظ {platform} بـ {count} منشورًا مجدولًا وسينشرها ما لم تحذفها من هناك.",
     "other": "يحتفظ {platform} بـ {count} منشور مجدول وسينشرها ما لم تحذفها من هناك."
   },
+  "channels.connected.testAreaStays": "تبقى قناة منطقة الاختبار حتى تزيلها. الدبابيس المجدولة فيها تذهب إلى منطقة الاختبار كما هي. لجعل أحدها عامًا، أنشئه من جديد لهذه القناة.",
   "channelOrg.menu.rename": "إعادة التسمية",
   "channelOrg.menu.resetName": "إعادة تعيين الاسم",
   "channelOrg.toast.nameReset": "تمت إعادة تعيين الاسم",
@@ -2491,6 +2492,7 @@
   "composer.sendFrom.platformHolds": "ينشر {platform} هذا {when}. يمكنك إيقاف تشغيل حاسوبك.",
   "composer.deleteThere": "يحتفظ {platform} بهذا المنشور. حذفه هنا يحذفه من {platform} أيضًا، فلا يُنشر.",
   "composer.deleteStays": "يحتفظ {platform} بهذا المنشور بالفعل. حذفه هنا يزيل سجل Posta فقط، وسينشره {platform} ما لم تحذفه من هناك.",
+  "composer.pinterest.noBoards": "لا توجد لوحات في هذا الحساب بعد. أنشئ لوحة على Pinterest أولًا.",
   "cover.failedOf": {
     "few": "فشل {count} من {total}",
     "many": "فشل {count} من {total}",
@@ -2580,11 +2582,15 @@
   "preview.youtube.needsVideo": "يحتاج YouTube إلى فيديو. أضف واحدًا ضمن الوسائط.",
   "preview.youtube.noTitle": "سيظهر عنوانك هنا.",
   "preview.youtube.noDescription": "لا يوجد وصف",
+  "preview.pinterest.needsMedia": "يحتاج الدبوس إلى صورة أو فيديو. أضف واحدًا ضمن الوسائط.",
+  "preview.pinterest.board": "اللوحة: {board}",
   "calendar.nowAt": "الآن · {time}",
   "calendar.dayEmpty": "لا شيء في هذا اليوم بعد.",
   "calendar.usuallyPosts": "تنشر {channel} عادةً في هذا الوقت",
   "cover.openOn": "نسخة {platform}: {channel}",
   "upload.progress": "جارٍ الرفع: {percent}%",
   "upload.keepOn": "أبقِ هذا الحاسوب قيد التشغيل حتى ينتهي الرفع.",
-  "upload.changing": "حفظ أي تغيير يوقف هذا الرفع ويبدأ رفعًا جديدًا."
+  "upload.changing": "حفظ أي تغيير يوقف هذا الرفع ويبدأ رفعًا جديدًا.",
+  "testArea.label": "منطقة الاختبار",
+  "testArea.note": "يُنشر في منطقة اختبار Pinterest. أنت وحدك من يرى هذا الدبوس."
 }

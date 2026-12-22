@@ -254,6 +254,13 @@ const app = (idLabel: string, secretLabel?: string): ProviderInfo["fields"] => [
   ...(secretLabel ? [{ key: "client_secret", label: secretLabel, kind: "password" as const, hint: null, defaultValue: null, required: true }] : []),
 ];
 
+/** Core pinterest.rs settings_fields(), the same for both ways to connect. */
+const PINTEREST_SETTINGS = [
+  sf("board", "Board", "select", { required: true, optionsTool: "boards" }),
+  sf("title", "Title", "text", { maxLength: 100 }),
+  sf("link", "Link", "text", { maxLength: 2048, hint: "The page that opens when someone clicks the pin" }),
+];
+
 /** Accounts the mock "finds" when mentioning. */
 const MOCK_MENTIONS: Record<string, MentionCandidate[]> = {
   x: [
@@ -520,6 +527,44 @@ const providers: ProviderInfo[] = [
       sf("ai", "Altered or AI content that looks real", "checkbox", { defaultValue: false }),
     ],
   }),
+  // Pinterest and its test area (core pinterest.rs).
+  base({
+    id: "pinterest",
+    name: "Pinterest",
+    authKind: "oauth",
+    countedAs: "Unicode characters (code points)",
+    maxLength: 800,
+    supportsThreads: false,
+    supportsMedia: true,
+    fields: app("App ID", "App secret key"),
+    settingsFields: PINTEREST_SETTINGS,
+    tools: [{ name: "boards", description: "The account's boards" }],
+    connectionMethod: {
+      group: "pinterest",
+      label: "My app has Standard access",
+      description: "Pinterest has approved your app. Pins are public.",
+      rank: 1,
+    },
+  }),
+  base({
+    id: "pinterest-sandbox",
+    name: "Pinterest test area",
+    authKind: "oauth",
+    countedAs: "Unicode characters (code points)",
+    maxLength: 800,
+    supportsThreads: false,
+    supportsMedia: true,
+    fields: app("App ID", "App secret key"),
+    settingsFields: PINTEREST_SETTINGS,
+    tools: [{ name: "boards", description: "The account's boards" }],
+    connectionMethod: {
+      group: "pinterest",
+      label: "My app has Trial access",
+      description: "For a new app that Pinterest hasn't approved yet. Pins go to Pinterest's test area, where only you see them. Pictures only, no video.",
+      rank: 2,
+    },
+    sharesAppWith: "pinterest",
+  }),
   base({
     // The core registers this one only with POSTA_ENABLE_MOCK=1.
     id: "mock",
@@ -615,6 +660,8 @@ let channels: Channel[] = emptyStart
       // A second X account, so other accounts can repost (plugs, 0.16).
       newChannel({ id: uuid(), provider: "x", name: "Lindqvist Studio", username: "lindqvist_studio", avatarUrl: null, disabled: false, needsReconnect: false, createdAt: iso(subDays(now, 8)), customerId: studioGroup }),
       newChannel({ id: uuid(), provider: "youtube", name: "Lindqvist Studio", username: "@lindqviststudio", avatarUrl: null, disabled: false, needsReconnect: false, createdAt: iso(subDays(now, 2)), customerId: studioGroup }),
+      newChannel({ id: uuid(), provider: "pinterest", name: "Lindqvist Studio", username: "lindqviststudio", avatarUrl: null, disabled: false, needsReconnect: false, createdAt: iso(subDays(now, 1)), customerId: studioGroup }),
+      newChannel({ id: uuid(), provider: "pinterest-sandbox", name: "Lindqvist Studio", username: "lindqviststudio", avatarUrl: null, disabled: false, needsReconnect: false, createdAt: iso(subDays(now, 1)), customerId: studioGroup }),
     ];
 
 // Posts on the platform (core 0.18): what each platform allows, as in the core.
@@ -622,6 +669,8 @@ for (const p of providers) {
   p.platformPosts =
     p.id === "linkedin"
       ? { available: false, reason: "LinkedIn lets only apps it has approved read your posts, so Posta can't list them. Open the post on LinkedIn and copy its address instead", permissions: ["r_member_social"] }
+      : p.id.startsWith("pinterest")
+        ? { available: false, reason: `Posta can't list your posts on ${p.name} yet`, permissions: [] }
       : p.id === "tiktok"
         ? { available: true, permissions: ["video.list"], option: "analytics" }
         : p.id === "x"
@@ -639,6 +688,9 @@ const infoOf = (provider: string) => providers.find((p) => p.id === provider);
 // The relay (0.19). `?relay=on` starts with one set up, `?relay=update` with
 // an older one (an update is available), `?relay=problem` with one that
 // reported a problem.
+// `?boards=none`: the Pinterest account has no boards; `?boards=problem`: reading them fails twice, then works.
+const boardScene = typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("boards") : null;
+let boardsAsked = 0;
 const relayScene = typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("relay") : null;
 // The real Worker's version (read from relay/worker.ts by vite.config.ts).
 const RELAY_VERSION = __POSTA_RELAY_VERSION__;
@@ -655,7 +707,7 @@ let relayProblem: string | null =
 let relayAuto = true;
 /** The platforms whose threads and text posts a relay can send in the mock, as in the core. */
 // LinkedIn: text posts and their comments (0.25).
-const RELAYABLE = new Set(["x", "bluesky", "mastodon", "linkedin"]);
+const RELAYABLE = new Set(["x", "bluesky", "mastodon", "linkedin", "pinterest", "pinterest-sandbox"]);
 
 function planSendFrom(provider: string, publishAt: string | null | undefined, hasThread: boolean, settings: unknown = {}): SendFrom {
   const s = (settings ?? {}) as Record<string, unknown>;
@@ -741,6 +793,9 @@ let posts: Post[] = emptyStart
       seedPost(9, "Glazing the winter mugs, start to finish.", at(5, 11), "publishing", [4], { sendFrom: "platform", upload: { sent: 40_000_000, total: 100_000_000 }, settings: { title: "Glazing the winter mugs", privacy: "public", madeForKids: "no", tags: "glaze, winter mugs" } }),
       seedPost(9, "A walk through the studio.", at(6, 11), "scheduled", [4], { releaseUrl: "https://www.youtube.com/watch?v=mock1", settings: { title: "Studio tour", privacy: "public", madeForKids: "no" } }),
       seedPost(9, "How we pack a mug so it arrives whole.", at(0, 10), "published", [5], { releaseUrl: "https://www.youtube.com/watch?v=mock2", note: "the video is on YouTube, but its thumbnail could not be set (Forbidden). Set it in YouTube Studio. Custom thumbnails need a channel verified by phone: youtube.com/verify", settings: { title: "Packing a mug", privacy: "public", madeForKids: "no" } }),
+      // Pinterest: a carousel for everyone, and a pin only the owner sees.
+      seedPost(10, "Three glazes on the same mug, side by side.", at(3, 9), "scheduled", [0, 1, 2], { settings: { title: "Three winter glazes", board: "910000000000000001", link: "https://www.example.com/shop/mugs" } }),
+      seedPost(11, "First pin from Posta, just to see it work.", at(5, 9), "scheduled", [2], { settings: { title: "Trying the test area", board: "910000000000000002" } }),
       ...seedGroup([2, 3], "Holiday opening hours, so nobody comes to a locked door.", at(10, 12), "draft", [6]),
     ].map((p) => {
       // Keep seeded statuses consistent with the real clock.
@@ -2176,6 +2231,11 @@ export const mock = {
     // Sample answers in the shape of the core's TikTok tools (creator_info query).
     const privacy = opts(["FOLLOWER_OF_CREATOR", "Followers"], ["MUTUAL_FOLLOW_FRIENDS", "Friends (followers you follow back)"], ["SELF_ONLY", "Only me"]);
     if (args.tool === "privacy_levels") return privacy;
+    if (args.tool === "boards") {
+      if (boardScene === "none") return [];
+      if (boardScene === "problem" && boardsAsked++ < 2) throw new PostaError("network", "Could not reach Pinterest. Check your connection.");
+      return opts(["910000000000000001", "Mugs and bowls"], ["910000000000000002", "Studio days"], ["910000000000000003", "Winter market 2026"]);
+    }
     if (args.tool === "creator_info")
       return {
         nickname: ch.name,

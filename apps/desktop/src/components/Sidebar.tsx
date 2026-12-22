@@ -8,7 +8,8 @@ import { formatDate } from "../i18n/format";
 import { isTodayZoned, isTomorrowZoned, zoned } from "../lib/zone";
 import type { ReactNode } from "react";
 import { navigate, routeHref, useStore, type Route } from "../lib/store";
-import { Avatar } from "./ui";
+import { Avatar, TestAreaTag } from "./ui";
+import { isTestArea, platformLabel } from "../lib/pinterest";
 import { GroupFilter, byGroup } from "./ChannelOrg";
 import { WorkspaceSwitcher } from "./WorkspaceSwitcher";
 import { WindowColourButton } from "./WindowColour";
@@ -128,6 +129,7 @@ export function ChannelPane({ channelFilter, onChannelFilter }: { channelFilter:
             {g.channels.map((c) => {
               const active = channelFilter === c.id;
               const platform = provider(c.provider)?.name ?? c.provider;
+              const label = platformLabel(c.provider, platform);
               // Under a group of the same name the platform says which one it is; elsewhere it follows the name.
               const named = !(g.name && groups.length > 1 && c.name === g.name);
               return (
@@ -146,9 +148,10 @@ export function ChannelPane({ channelFilter, onChannelFilter }: { channelFilter:
                     <Avatar channel={c} size={22} />
                   </span>
                   <span className={`min-w-0 flex-1 truncate ${c.disabled ? "text-muted" : ""}`}>
-                    {named ? c.name : platform}
-                    <span className="ms-1.5 text-[12px] text-muted">{named ? platform : (c.username ?? "")}</span>
+                    {named ? c.name : label}
+                    <span className="ms-1.5 text-[12px] text-muted">{named ? label : isTestArea(c.provider) ? "" : (c.username ?? "")}</span>
                   </span>
+                  <TestAreaTag provider={c.provider} />
                   {c.disabled && !c.needsReconnect && <span className="text-[11px] text-muted">{t("common.off")}</span>}
                   {c.needsReconnect && <Alert02Icon size={13} className="text-st-review" aria-label={t("sidebar.needsReconnecting")} />}
                 </button>

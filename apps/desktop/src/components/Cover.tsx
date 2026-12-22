@@ -9,6 +9,7 @@ import { useStore } from "../lib/store";
 import type { Post, PostStatus } from "../lib/types";
 import { isOverdue } from "./MovePost";
 import { PlatformMark } from "../lib/platforms";
+import { onlyTestArea } from "../lib/pinterest";
 import { previewText } from "../lib/text";
 import { zoned } from "../lib/zone";
 import { coverKind, failedCount, type CoverGroup } from "../lib/coverGroups";
@@ -74,6 +75,16 @@ export function Cover({
       </CoverChip>
     ) : null;
 
+  const chips =
+    badges && onlyTestArea(group.posts.map((x) => channel(x.channelId)?.provider)) ? (
+      <span className="flex flex-col items-start gap-1">
+        {chip}
+        <CoverChip title={t("testArea.note")}>{t("testArea.label")}</CoverChip>
+      </span>
+    ) : (
+      chip
+    );
+
   if (kind === "text" && !badges) {
     // Too small for words: the platform's mark stands for them.
     return (
@@ -90,7 +101,7 @@ export function Cover({
         <span dir="auto" className={`font-medium tracking-[-0.01em] text-pretty wrap-anywhere ${size}`}>
           {text}
         </span>
-        {chip && <span className="mt-auto self-start">{chip}</span>}
+        {chips && <span className="mt-auto self-start">{chips}</span>}
         {upload && badges && <UploadBar upload={upload} />}
       </span>
     );
@@ -114,7 +125,7 @@ export function Cover({
           )}
         </span>
       )}
-      {chip && <span className="absolute start-2 top-2">{chip}</span>}
+      {chips && <span className="absolute start-2 top-2">{chips}</span>}
       {upload && badges && <UploadBar upload={upload} className="absolute inset-x-2 bottom-1.5 z-10" />}
       {caption && text && (
         <span className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/60 to-transparent px-2.5 pt-9 pb-2.5 text-start text-[12px] leading-4 font-medium text-white">

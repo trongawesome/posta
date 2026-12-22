@@ -691,6 +691,8 @@
   "platform.oauth.signIn": "点按“使用 {platform} 登录”并授权 Posta。",
   "platform.youtube.needs": "一个已启用 YouTube Data API v3 的 Google Cloud 项目。",
   "platform.youtube.appSettings": "myaccount.google.com/connections",
+  "platform.pinterest.needs": "一个 Pinterest 开发者应用。Pinterest 批准后，Pin 图才会公开；在此之前，你可以在测试区试发。",
+  "platform.pinterest.appSettings": "“设置”，然后“安全”",
   "channels.title": "频道",
   "channels.description": "Posta 发帖的账户。密钥只保存在这台电脑上。",
   "channels.loadError": "无法加载频道。{error}",
@@ -733,8 +735,6 @@
   "channels.setup.connectTitle": "连接 {platform}",
   "channels.setup.howToConnect": "如何连接 {platform}",
   "channels.setup.methodChoiceNote": "Meta 提供两种设置方式。请选择你的 Meta 应用显示的那种。如果不确定，先从第一种开始。",
-  "channels.setup.methodOther": "My Instagram isn’t linked to a Facebook Page",
-  "channels.setup.methodBack": "Connect through a Facebook Page instead",
   "channels.toast.reconnected": "已重新连接 {name}",
   "channels.toast.accountsAdded": {
     "other": "已添加 {count} 个 {platform} 账户"
@@ -837,6 +837,7 @@
   "channels.removeNote.held": {
     "other": "{platform} 已接收 {count} 条已排期的帖子。除非你在那里删除，否则仍会发布。"
   },
+  "channels.connected.testAreaStays": "你的测试区频道会一直保留，直到你移除它。在那里排定的 Pin 图仍会发布到测试区。要公开某个 Pin 图，请为此频道重新创建。",
   "channelOrg.menu.rename": "重命名",
   "channelOrg.menu.resetName": "恢复原名",
   "channelOrg.toast.nameReset": "已恢复原名",
@@ -2171,6 +2172,7 @@
   "composer.sendFrom.platformHolds": "{platform} 将在{when}发布。电脑可以关机。",
   "composer.deleteThere": "{platform} 已接收此帖子。在这里删除也会在 {platform} 上删除，因此不会发布。",
   "composer.deleteStays": "{platform} 已接收此帖子。在这里删除只会移除 Posta 中的记录。除非你在 {platform} 上删除，否则它仍会发布。",
+  "composer.pinterest.noBoards": "此账号还没有图板。请先在 Pinterest 上创建一个图板。",
   "cover.failedOf": {
     "other": "{total} 个中 {count} 个失败"
   },
@@ -2220,11 +2222,15 @@
   "preview.youtube.needsVideo": "YouTube 需要一个视频。请在“媒体”下添加。",
   "preview.youtube.noTitle": "你的标题将显示在这里。",
   "preview.youtube.noDescription": "没有说明",
+  "preview.pinterest.needsMedia": "Pin 图需要一张图片或一个视频。请在“媒体”中添加。",
+  "preview.pinterest.board": "图板：{board}",
   "calendar.nowAt": "现在 · {time}",
   "calendar.dayEmpty": "这一天还没有安排。",
   "calendar.usuallyPosts": "{channel} 通常在此时发布",
   "cover.openOn": "{platform} 版本：{channel}",
   "upload.progress": "正在上传 {percent}%",
   "upload.keepOn": "完成之前请保持这台电脑开机。",
-  "upload.changing": "保存更改会停止本次上传并重新开始。"
+  "upload.changing": "保存更改会停止本次上传并重新开始。",
+  "testArea.label": "测试区",
+  "testArea.note": "发布到 Pinterest 的测试区。只有你能看到这个 Pin 图。"
 }

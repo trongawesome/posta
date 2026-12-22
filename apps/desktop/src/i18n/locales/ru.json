@@ -769,6 +769,8 @@
   "platform.oauth.signIn": "Нажмите «Войти через {platform}» и разрешите доступ Posta.",
   "platform.youtube.needs": "Проект Google Cloud с включённым YouTube Data API v3.",
   "platform.youtube.appSettings": "myaccount.google.com/connections",
+  "platform.pinterest.needs": "Приложение разработчика Pinterest. Пины станут публичными только после одобрения приложения; до этого их можно пробовать в тестовой среде.",
+  "platform.pinterest.appSettings": "Настройки, затем «Безопасность»",
   "channels.title": "Каналы",
   "channels.description": "Аккаунты, в которые публикует Posta. Ключи хранятся на этом компьютере.",
   "channels.loadError": "Не удалось загрузить каналы. {error}",
@@ -811,8 +813,6 @@
   "channels.setup.connectTitle": "Подключить {platform}",
   "channels.setup.howToConnect": "Как подключить {platform}",
   "channels.setup.methodChoiceNote": "Meta предлагает два варианта настройки. Выберите тот, что показывает ваше приложение Meta. Если не уверены, начните с первого.",
-  "channels.setup.methodOther": "My Instagram isn’t linked to a Facebook Page",
-  "channels.setup.methodBack": "Connect through a Facebook Page instead",
   "channels.toast.reconnected": "{name} переподключён",
   "channels.toast.accountsAdded": {
     "one": "Добавлен {count} аккаунт {platform}",
@@ -924,6 +924,7 @@
     "many": "У {platform} уже есть {count} запланированных постов: они всё равно выйдут, если не удалить их там.",
     "other": "У {platform} уже есть {count} запланированных поста: они всё равно выйдут, если не удалить их там."
   },
+  "channels.connected.testAreaStays": "Канал тестовой среды останется, пока вы его не удалите. Запланированные там пины по-прежнему попадут в тестовую среду. Чтобы сделать пин публичным, создайте его заново для этого канала.",
   "channelOrg.menu.rename": "Переименовать",
   "channelOrg.menu.resetName": "Сбросить имя",
   "channelOrg.toast.nameReset": "Имя сброшено",
@@ -2363,6 +2364,7 @@
   "composer.sendFrom.platformHolds": "{platform} опубликует это {when}. Компьютер может быть выключен.",
   "composer.deleteThere": "Этот пост уже у {platform}. Если удалить его здесь, он удалится и на {platform} и не будет опубликован.",
   "composer.deleteStays": "Этот пост уже у {platform}. Если удалить его здесь, исчезнет только запись в Posta. {platform} всё равно опубликует его, если не удалить его там.",
+  "composer.pinterest.noBoards": "В этом аккаунте пока нет досок. Сначала создайте доску в Pinterest.",
   "cover.failedOf": {
     "few": "Не отправлено: {count} из {total}",
     "many": "Не отправлено: {count} из {total}",
@@ -2442,11 +2444,15 @@
   "preview.youtube.needsVideo": "Для YouTube нужно видео. Добавьте его в разделе «Медиа».",
   "preview.youtube.noTitle": "Здесь появится название.",
   "preview.youtube.noDescription": "Без описания",
+  "preview.pinterest.needsMedia": "Пину нужна картинка или видео. Добавьте их в разделе «Медиа».",
+  "preview.pinterest.board": "Доска: {board}",
   "calendar.nowAt": "Сейчас · {time}",
   "calendar.dayEmpty": "На этот день пока ничего нет.",
   "calendar.usuallyPosts": "{channel} обычно публикует в это время",
   "cover.openOn": "Версия для {platform}: {channel}",
   "upload.progress": "Загрузка: {percent} %",
   "upload.keepOn": "Не выключайте компьютер до конца загрузки.",
-  "upload.changing": "Если сохранить изменение, эта загрузка остановится и начнётся новая."
+  "upload.changing": "Если сохранить изменение, эта загрузка остановится и начнётся новая.",
+  "testArea.label": "Тестовая среда",
+  "testArea.note": "Публикуется в тестовой среде Pinterest. Этот пин видите только вы."
 }

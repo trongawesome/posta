@@ -717,6 +717,8 @@
   "platform.oauth.signIn": "{platform} দিয়ে সাইন ইন করুন-এ ক্লিক করে Posta-কে অনুমোদন দিন।",
   "platform.youtube.needs": "YouTube Data API v3 চালু করা একটি Google Cloud প্রকল্প।",
   "platform.youtube.appSettings": "myaccount.google.com/connections",
+  "platform.pinterest.needs": "একটি Pinterest ডেভেলপার অ্যাপ। পিন সবার জন্য উন্মুক্ত হওয়ার আগে Pinterest-কে অ্যাপটি অনুমোদন করতে হবে; ততদিন পরীক্ষার জায়গায় পিন চেষ্টা করতে পারেন।",
+  "platform.pinterest.appSettings": "সেটিংস, তারপর নিরাপত্তা",
   "channels.title": "চ্যানেল",
   "channels.description": "যে অ্যাকাউন্টগুলোতে Posta পোস্ট করে। কী-গুলো এই কম্পিউটারেই থাকে।",
   "channels.loadError": "চ্যানেল লোড করা যায়নি। {error}",
@@ -759,8 +761,6 @@
   "channels.setup.connectTitle": "{platform} সংযুক্ত করুন",
   "channels.setup.howToConnect": "কীভাবে {platform} সংযুক্ত করবেন",
   "channels.setup.methodChoiceNote": "Meta দুই ধরনের সেটআপ দেয়। আপনার Meta অ্যাপে যেটি দেখাচ্ছে সেটি বেছে নিন। নিশ্চিত না হলে প্রথমটি দিয়ে শুরু করুন।",
-  "channels.setup.methodOther": "My Instagram isn’t linked to a Facebook Page",
-  "channels.setup.methodBack": "Connect through a Facebook Page instead",
   "channels.toast.reconnected": "{name}-এ আবার সংযোগ হয়েছে",
   "channels.toast.accountsAdded": {
     "one": "{count}টি {platform} অ্যাকাউন্ট যোগ হয়েছে",
@@ -866,6 +866,7 @@
     "one": "{platform}-এর কাছে ইতিমধ্যে {count}টি নির্ধারিত পোস্ট আছে; সেখান থেকে না মুছলে সেটি প্রকাশ হবে।",
     "other": "{platform}-এর কাছে ইতিমধ্যে {count}টি নির্ধারিত পোস্ট আছে; সেখান থেকে না মুছলে সেগুলো প্রকাশ হবে।"
   },
+  "channels.connected.testAreaStays": "আপনি সরিয়ে না দেওয়া পর্যন্ত পরীক্ষার জায়গার চ্যানেলটি থাকবে। সেখানে নির্ধারিত পিন এখনও পরীক্ষার জায়গাতেই যাবে। কোনোটি সবার জন্য উন্মুক্ত করতে এই চ্যানেলের জন্য আবার তৈরি করুন।",
   "channelOrg.menu.rename": "নাম বদলান",
   "channelOrg.menu.resetName": "নাম রিসেট করুন",
   "channelOrg.toast.nameReset": "নাম রিসেট হয়েছে",
@@ -2235,6 +2236,7 @@
   "composer.sendFrom.platformHolds": "{platform} এটি {when} প্রকাশ করবে। কম্পিউটার বন্ধ রাখা যাবে।",
   "composer.deleteThere": "{platform}-এর কাছে এই পোস্ট আছে। এখানে মুছলে {platform} থেকেও মুছে যাবে, তাই এটি প্রকাশ হবে না।",
   "composer.deleteStays": "{platform}-এর কাছে এই পোস্ট ইতিমধ্যে আছে। এখানে মুছলে শুধু Posta-র রেকর্ড মুছবে। সেখান থেকে না মুছলে {platform} তবুও এটি প্রকাশ করবে।",
+  "composer.pinterest.noBoards": "এই অ্যাকাউন্টে এখনও কোনো বোর্ড নেই। আগে Pinterest-এ একটি বোর্ড তৈরি করুন।",
   "cover.failedOf": {
     "one": "{total}টির মধ্যে {count}টি ব্যর্থ",
     "other": "{total}টির মধ্যে {count}টি ব্যর্থ"
@@ -2294,11 +2296,15 @@
   "preview.youtube.needsVideo": "YouTube-এর জন্য একটি ভিডিও দরকার। মিডিয়া অংশে একটি যোগ করুন।",
   "preview.youtube.noTitle": "আপনার শিরোনাম এখানে দেখা যাবে।",
   "preview.youtube.noDescription": "কোনো বিবরণ নেই",
+  "preview.pinterest.needsMedia": "পিনের জন্য একটি ছবি বা ভিডিও লাগে। মিডিয়া অংশে যোগ করুন।",
+  "preview.pinterest.board": "বোর্ড: {board}",
   "calendar.nowAt": "এখন · {time}",
   "calendar.dayEmpty": "এই দিনে এখনও কিছু নেই।",
   "calendar.usuallyPosts": "{channel} সাধারণত এই সময়ে পোস্ট করে",
   "cover.openOn": "{platform} সংস্করণ: {channel}",
   "upload.progress": "আপলোড হচ্ছে: {percent}%",
   "upload.keepOn": "শেষ না হওয়া পর্যন্ত এই কম্পিউটার চালু রাখুন।",
-  "upload.changing": "পরিবর্তন সংরক্ষণ করলে এই আপলোড থেমে নতুন আপলোড শুরু হবে।"
+  "upload.changing": "পরিবর্তন সংরক্ষণ করলে এই আপলোড থেমে নতুন আপলোড শুরু হবে।",
+  "testArea.label": "পরীক্ষার জায়গা",
+  "testArea.note": "Pinterest-এর পরীক্ষার জায়গায় যাবে। এই পিন শুধু আপনিই দেখতে পাবেন।"
 }

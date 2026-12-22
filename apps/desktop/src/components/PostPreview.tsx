@@ -12,7 +12,7 @@ import { zoned } from "../lib/zone";
 import { isOverdue, useCantMove } from "./MovePost";
 import { Cover, groupTime } from "./Cover";
 import { UploadStatus, uploadLabel } from "./Upload";
-import { Avatar, Button, StatusDot, statusLabel } from "./ui";
+import { Avatar, Button, StatusDot, statusLabel, TestAreaTag } from "./ui";
 import type { CoverGroup } from "../lib/coverGroups";
 import type { ComposerRequest } from "../screens/Calendar";
 import { coreMessage, errorText, t } from "../i18n";
@@ -175,7 +175,10 @@ function ChannelRow({ post, onOpen }: { post: Post; onOpen: () => void }) {
       <div className="flex min-h-8 items-center gap-3">
         {ch && <Avatar channel={ch} size={28} />}
         <span className="flex min-w-0 flex-col leading-[17px]">
-          <span className="truncate font-medium">{ch?.name}</span>
+          <span className="flex min-w-0 items-center gap-1.5">
+            <span className="truncate font-medium">{ch?.name}</span>
+            <TestAreaTag provider={ch?.provider} />
+          </span>
           {ch?.username && <span className="truncate text-[12px] text-faint">{ch.username}</span>}
         </span>
         <span className="ms-auto inline-flex shrink-0 items-center gap-1.5 text-muted">

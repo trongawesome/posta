@@ -743,6 +743,8 @@
   "platform.oauth.signIn": "Haz clic en Iniciar sesión con {platform} y aprueba Posta.",
   "platform.youtube.needs": "Un proyecto de Google Cloud con YouTube Data API v3 activada.",
   "platform.youtube.appSettings": "myaccount.google.com/connections",
+  "platform.pinterest.needs": "Una aplicación de desarrollador de Pinterest. Pinterest tiene que aprobarla para que sus pines sean públicos; hasta entonces puedes probar pines en el área de pruebas.",
+  "platform.pinterest.appSettings": "Configuración, luego Seguridad",
   "channels.title": "Canales",
   "channels.description": "Las cuentas en las que publica Posta. Las claves se quedan en esta computadora.",
   "channels.loadError": "No se pudieron cargar los canales. {error}",
@@ -785,8 +787,6 @@
   "channels.setup.connectTitle": "Conectar {platform}",
   "channels.setup.howToConnect": "Cómo conectar {platform}",
   "channels.setup.methodChoiceNote": "Meta ofrece dos configuraciones. Elige la que muestre tu app de Meta. Si no estás seguro, empieza por la primera.",
-  "channels.setup.methodOther": "My Instagram isn’t linked to a Facebook Page",
-  "channels.setup.methodBack": "Connect through a Facebook Page instead",
   "channels.toast.reconnected": "{name} se volvió a conectar",
   "channels.toast.accountsAdded": {
     "one": "{count} cuenta de {platform} agregada",
@@ -895,6 +895,7 @@
     "many": "{platform} ya tiene {count} publicaciones programadas y las publicará igualmente si no las eliminas allí.",
     "other": "{platform} ya tiene {count} publicaciones programadas y las publicará igualmente si no las eliminas allí."
   },
+  "channels.connected.testAreaStays": "Tu canal del área de pruebas se queda hasta que lo quites. Los pines programados allí siguen yendo al área de pruebas. Para hacer público uno, créalo de nuevo para este canal.",
   "channelOrg.menu.rename": "Cambiar nombre",
   "channelOrg.menu.resetName": "Restablecer nombre",
   "channelOrg.toast.nameReset": "Nombre restablecido",
@@ -2299,6 +2300,7 @@
   "composer.sendFrom.platformHolds": "{platform} publica esto {when}. Tu ordenador puede estar apagado.",
   "composer.deleteThere": "{platform} ya tiene esta publicación. Si la eliminas aquí, también se elimina en {platform} y no se publica.",
   "composer.deleteStays": "{platform} ya tiene esta publicación. Si la eliminas aquí, solo se borra el registro de Posta. {platform} la publicará igualmente si no la eliminas allí.",
+  "composer.pinterest.noBoards": "Esta cuenta aún no tiene tableros. Crea primero un tablero en Pinterest.",
   "cover.failedOf": {
     "many": "{count} de {total} fallaron",
     "one": "{count} de {total} falló",
@@ -2368,11 +2370,15 @@
   "preview.youtube.needsVideo": "YouTube necesita un video. Agrega uno en Multimedia.",
   "preview.youtube.noTitle": "Tu título aparecerá aquí.",
   "preview.youtube.noDescription": "Sin descripción",
+  "preview.pinterest.needsMedia": "Un pin necesita una imagen o un vídeo. Añade uno en Multimedia.",
+  "preview.pinterest.board": "Tablero: {board}",
   "calendar.nowAt": "Ahora · {time}",
   "calendar.dayEmpty": "Todavía no hay nada este día.",
   "calendar.usuallyPosts": "{channel} suele publicar a esta hora",
   "cover.openOn": "Versión de {platform}: {channel}",
   "upload.progress": "Subiendo: {percent} %",
   "upload.keepOn": "Mantén este ordenador encendido hasta que termine.",
-  "upload.changing": "Si guardas un cambio, esta subida se detiene y empieza otra."
+  "upload.changing": "Si guardas un cambio, esta subida se detiene y empieza otra.",
+  "testArea.label": "Área de pruebas",
+  "testArea.note": "Va al área de pruebas de Pinterest. Solo tú puedes ver este pin."
 }

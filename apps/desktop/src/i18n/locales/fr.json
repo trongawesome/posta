@@ -743,6 +743,8 @@
   "platform.oauth.signIn": "Cliquez sur Se connecter avec {platform} et autorisez Posta.",
   "platform.youtube.needs": "Un projet Google Cloud avec YouTube Data API v3 activée.",
   "platform.youtube.appSettings": "myaccount.google.com/connections",
+  "platform.pinterest.needs": "Une application développeur Pinterest. Pinterest doit l’approuver avant que ses épingles soient publiques ; d’ici là, vous pouvez essayer des épingles dans l’espace de test.",
+  "platform.pinterest.appSettings": "Paramètres, puis Sécurité",
   "channels.title": "Canaux",
   "channels.description": "Les comptes sur lesquels Posta publie. Les clés restent sur cet ordinateur.",
   "channels.loadError": "Impossible de charger les canaux. {error}",
@@ -785,8 +787,6 @@
   "channels.setup.connectTitle": "Connecter {platform}",
   "channels.setup.howToConnect": "Comment connecter {platform}",
   "channels.setup.methodChoiceNote": "Meta propose deux configurations. Choisissez celle qu’affiche votre application Meta. En cas de doute, commencez par la première.",
-  "channels.setup.methodOther": "My Instagram isn’t linked to a Facebook Page",
-  "channels.setup.methodBack": "Connect through a Facebook Page instead",
   "channels.toast.reconnected": "{name} reconnecté",
   "channels.toast.accountsAdded": {
     "one": "{count} compte {platform} ajouté",
@@ -895,6 +895,7 @@
     "many": "{platform} détient déjà {count} posts programmés et les publiera quand même, sauf si vous les supprimez là-bas.",
     "other": "{platform} détient déjà {count} posts programmés et les publiera quand même, sauf si vous les supprimez là-bas."
   },
+  "channels.connected.testAreaStays": "Votre canal de l’espace de test reste jusqu’à ce que vous le supprimiez. Les épingles qui y sont planifiées vont toujours dans l’espace de test. Pour en rendre une publique, créez-la à nouveau pour ce canal.",
   "channelOrg.menu.rename": "Renommer",
   "channelOrg.menu.resetName": "Rétablir le nom",
   "channelOrg.toast.nameReset": "Nom rétabli",
@@ -2299,6 +2300,7 @@
   "composer.sendFrom.platformHolds": "{platform} publiera ceci {when}. Votre ordinateur peut être éteint.",
   "composer.deleteThere": "{platform} détient ce post. Le supprimer ici le supprime aussi sur {platform} : il ne sera pas publié.",
   "composer.deleteStays": "{platform} détient déjà ce post. Le supprimer ici n’efface que la trace dans Posta. {platform} le publiera quand même, sauf si vous le supprimez là-bas.",
+  "composer.pinterest.noBoards": "Ce compte n’a pas encore de tableau. Créez d’abord un tableau sur Pinterest.",
   "cover.failedOf": {
     "many": "{count} sur {total} ont échoué",
     "one": "{count} sur {total} a échoué",
@@ -2368,11 +2370,15 @@
   "preview.youtube.needsVideo": "YouTube nécessite une vidéo. Ajoutez-en une dans Médias.",
   "preview.youtube.noTitle": "Votre titre apparaîtra ici.",
   "preview.youtube.noDescription": "Aucune description",
+  "preview.pinterest.needsMedia": "Une épingle a besoin d’une image ou d’une vidéo. Ajoutez-en une dans Médias.",
+  "preview.pinterest.board": "Tableau : {board}",
   "calendar.nowAt": "Maintenant · {time}",
   "calendar.dayEmpty": "Rien pour ce jour pour l’instant.",
   "calendar.usuallyPosts": "{channel} publie souvent à cette heure",
   "cover.openOn": "Version {platform} : {channel}",
   "upload.progress": "Envoi en cours : {percent} %",
   "upload.keepOn": "Gardez cet ordinateur allumé jusqu’à la fin de l’envoi.",
-  "upload.changing": "Enregistrer une modification arrête cet envoi et en démarre un nouveau."
+  "upload.changing": "Enregistrer une modification arrête cet envoi et en démarre un nouveau.",
+  "testArea.label": "Espace de test",
+  "testArea.note": "Va dans l’espace de test de Pinterest. Vous seul pouvez voir cette épingle."
 }

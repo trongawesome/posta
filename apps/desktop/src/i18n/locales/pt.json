@@ -743,6 +743,8 @@
   "platform.oauth.signIn": "Clique em Entrar com {platform} e autorize o Posta.",
   "platform.youtube.needs": "Um projeto do Google Cloud com a YouTube Data API v3 ativada.",
   "platform.youtube.appSettings": "myaccount.google.com/connections",
+  "platform.pinterest.needs": "Um aplicativo de desenvolvedor do Pinterest. O Pinterest precisa aprová-lo para que os pins sejam públicos; até lá, você pode testar pins na área de testes.",
+  "platform.pinterest.appSettings": "Configurações e depois Segurança",
   "channels.title": "Canais",
   "channels.description": "As contas em que o Posta publica. As chaves ficam neste computador.",
   "channels.loadError": "Não foi possível carregar os canais. {error}",
@@ -785,8 +787,6 @@
   "channels.setup.connectTitle": "Conectar {platform}",
   "channels.setup.howToConnect": "Como conectar o {platform}",
   "channels.setup.methodChoiceNote": "A Meta oferece duas configurações. Escolha a que o seu app da Meta mostra. Se não tiver certeza, comece pela primeira.",
-  "channels.setup.methodOther": "My Instagram isn’t linked to a Facebook Page",
-  "channels.setup.methodBack": "Connect through a Facebook Page instead",
   "channels.toast.reconnected": "{name} reconectado",
   "channels.toast.accountsAdded": {
     "one": "{count} conta do {platform} adicionada",
@@ -895,6 +895,7 @@
     "many": "{platform} já está com {count} posts agendados e ainda os publica, a menos que você os exclua por lá.",
     "other": "{platform} já está com {count} posts agendados e ainda os publica, a menos que você os exclua por lá."
   },
+  "channels.connected.testAreaStays": "Seu canal da área de testes continua até você removê-lo. Os pins agendados nele ainda vão para a área de testes. Para tornar um público, crie-o de novo para este canal.",
   "channelOrg.menu.rename": "Renomear",
   "channelOrg.menu.resetName": "Redefinir nome",
   "channelOrg.toast.nameReset": "Nome redefinido",
@@ -2299,6 +2300,7 @@
   "composer.sendFrom.platformHolds": "{platform} publica isto {when}. Seu computador pode ficar desligado.",
   "composer.deleteThere": "{platform} já está com este post. Excluir aqui também exclui em {platform}, e ele não é publicado.",
   "composer.deleteStays": "{platform} já está com este post. Excluir aqui remove apenas o registro do Posta. {platform} ainda o publica, a menos que você o exclua por lá.",
+  "composer.pinterest.noBoards": "Esta conta ainda não tem pastas. Crie primeiro uma pasta no Pinterest.",
   "cover.failedOf": {
     "many": "{count} de {total} falharam",
     "one": "{count} de {total} falhou",
@@ -2368,11 +2370,15 @@
   "preview.youtube.needsVideo": "O YouTube precisa de um vídeo. Adicione em Mídia.",
   "preview.youtube.noTitle": "Seu título aparecerá aqui.",
   "preview.youtube.noDescription": "Sem descrição",
+  "preview.pinterest.needsMedia": "Um pin precisa de uma imagem ou de um vídeo. Adicione em Mídia.",
+  "preview.pinterest.board": "Pasta: {board}",
   "calendar.nowAt": "Agora · {time}",
   "calendar.dayEmpty": "Ainda nada neste dia.",
   "calendar.usuallyPosts": "{channel} costuma publicar neste horário",
   "cover.openOn": "Versão do {platform}: {channel}",
   "upload.progress": "Enviando: {percent}%",
   "upload.keepOn": "Mantenha este computador ligado até terminar.",
-  "upload.changing": "Salvar uma alteração interrompe este envio e inicia outro."
+  "upload.changing": "Salvar uma alteração interrompe este envio e inicia outro.",
+  "testArea.label": "Área de testes",
+  "testArea.note": "Vai para a área de testes do Pinterest. Só você pode ver este pin."
 }

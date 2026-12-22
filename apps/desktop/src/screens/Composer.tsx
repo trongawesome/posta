@@ -10,10 +10,12 @@ import type { Attempt, Channel, ChannelProblem, CopyKind, Held, Media, MediaRef,
 import { LibraryInsert, SaveAsSet, useMenu, useMenuSide, RepeatDetails, RepeatPicker, TagsField, autoSignature } from "../components/Library";
 import { repeatPhrase, repeatProblem } from "../lib/repeat";
 import { PlatformMark } from "../lib/platforms";
+import { isTestArea, platformLabel } from "../lib/pinterest";
+import { useChoices } from "../components/useChoices";
 import { countStored, isBlank, toEditorHtml, type MentionTarget } from "../lib/text";
 import { PostEditor, type MentionSetup } from "../components/PostEditor";
 import { PlatformPreview } from "../components/Previews";
-import { Avatar, Button, ErrorNote, IconButton, MediaThumb, Modal, ModalHeader, statusLabel, Segmented, Spinner, StatusDot, useToast } from "../components/ui";
+import { Avatar, Button, ErrorNote, IconButton, MediaThumb, Modal, ModalHeader, statusLabel, Segmented, Spinner, StatusDot, useToast, TestAreaTag } from "../components/ui";
 import type { ComposerRequest } from "./Calendar";
 import { NextFreeSlotButton } from "../components/ChannelOrg";
 import { DateTimePicker } from "../components/DateTimePicker";
@@ -708,7 +710,7 @@ export function Composer({ request, onClose, onOpen }: { request: ComposerReques
                   </p>
                 )}
 
-                <ChannelPicker channels={(channels ?? []).filter((c) => inGroup(c) || selected.includes(c.id))} selected={selected} onToggle={toggleChannel} locked={editing} platformOf={platformOf} />
+                <ChannelPicker channels={(channels ?? []).filter((c) => inGroup(c) || selected.includes(c.id))} selected={selected} onToggle={toggleChannel} locked={editing} platformOf={(c) => platformLabel(c.provider, platformOf(c))} />
                 {shownProblems.length > 0 && (
                   <ul className="-mt-2 flex flex-col gap-1" aria-label={t("composer.problemsLabel")}>
                     {shownProblems.map(({ channel: c, problem }) => (
@@ -1183,6 +1185,7 @@ function ChannelChip({ channel: c, on, platform, locked, onToggle }: { channel: 
       </span>
       <span className={on ? "text-ink" : ""}>{c.name}</span>
       <span className="text-muted">{platform}</span>
+      <TestAreaTag provider={c.provider} />
       {note && (
         <span className={`text-[11px] ${c.needsReconnect ? "text-st-review" : "text-muted"}`}>
           {c.needsReconnect ? <Alert02Icon size={12} aria-label={note} /> : t("common.off")}
@@ -1259,6 +1262,7 @@ function MoreChannels({ channels, selected, onToggle, platformOf, count }: { cha
                 <Avatar channel={c} size={22} />
                 <span className="min-w-0 truncate">{c.name}</span>
                 <span className="shrink-0 text-muted">{platformOf(c)}</span>
+                <TestAreaTag provider={c.provider} />
                 <span className="flex-1" />
                 {c.needsReconnect && <Alert02Icon size={12} className="shrink-0 text-st-review" aria-label={t("composer.picker.needsReconnect")} />}
                 {off && <span className="text-[12px] text-muted">{t("common.off")}</span>}
@@ -1527,6 +1531,7 @@ function ChannelSettings({
         <span className="flex-1" />
         <ArrowDown01Icon size={15} className={`text-muted transition-transform ${open ? "rotate-180" : ""}`} aria-hidden />
       </button>
+      {isTestArea(channel.provider) && <p className="ps-9 pe-3.5 pb-2.5 text-[12px] text-muted">{t("testArea.note")}</p>}
       {open && (
         <div id={bodyId} className="flex flex-col gap-3.5 ps-9 pe-3.5 pt-0.5 pb-4">
           {creator.enabled && <CreatorFacts state={creator} platform={info?.name ?? channel.provider} />}
@@ -1645,23 +1650,6 @@ function CreatorFacts({ state, platform }: { state: CreatorState; platform: stri
   );
 }
 
-/** Choices for a select whose list comes from the account (SettingField.optionsTool). */
-function useToolOptions(channelId: string, tool: string | null | undefined) {
-  const [state, setState] = useState<{ options: { value: string; label: string }[] | null; error: string | null }>({ options: null, error: null });
-  useEffect(() => {
-    if (!tool) return;
-    let live = true;
-    api
-      .settingOptions(channelId, tool)
-      .then((options) => live && setState({ options, error: null }))
-      .catch((e: Error) => live && setState({ options: [], error: errorText(e) }));
-    return () => {
-      live = false;
-    };
-  }, [channelId, tool]);
-  return state;
-}
-
 function SettingInput({
   field,
   channelId,
@@ -1685,11 +1673,17 @@ function SettingInput({
   counted?: { n: number; max: number };
 }) {
   const id = api.settingDomId(channelId, field.key);
-  const tool = useToolOptions(channelId, field.kind === "select" ? field.optionsTool : null);
-  const hintText = tool.error ? t("composer.field.choicesFailed", { error: tool.error }) : (lockedNote ?? field.hint);
+  const tool = useChoices(channelId, field.kind === "select" ? field.optionsTool : null);
+  const noBoards = field.optionsTool === "boards" && !tool.error && tool.options?.length === 0;
+  const hintText = tool.error ? t("composer.field.choicesFailed", { error: errorText(tool.error) }) : noBoards ? t("composer.pinterest.noBoards") : (lockedNote ?? field.hint);
   const hint = hintText ? (
     <p id={`${id}-hint`} className={`mt-0.5 text-[12px] ${tool.error ? "text-st-failed" : "text-muted"}`}>
       {hintText}
+      {(!!tool.error || noBoards) && (
+        <button type="button" onClick={tool.again} disabled={disabled} className="ms-1.5 text-ink underline underline-offset-2">
+          {t("common.tryAgain")}
+        </button>
+      )}
     </p>
   ) : null;
   const describedBy = hintText ? `${id}-hint` : undefined;
@@ -1728,7 +1722,7 @@ function SettingInput({
     control = (
       <select
         id={id}
-        value={text}
+        value={loading ? "" : text}
         disabled={disabled || loading}
         aria-describedby={describedBy}
         aria-required={field.required || undefined}
@@ -1741,6 +1735,8 @@ function SettingInput({
             {loading ? t("composer.field.loading") : field.required ? t("composer.field.choose") : t("composer.field.none")}
           </option>
         )}
+        {/* The saved choice stays chosen when the account's list no longer has it, or couldn't be read. */}
+        {!!field.optionsTool && !loading && text && !options.some((o) => o.value === text) && <option value={text}>{text}</option>}
         {options.map((o) => (
           <option key={o.value} value={o.value}>
             {o.label}
