@@ -6,6 +6,10 @@
 
 DESKTOP := apps/desktop
 
+# The macOS certificate `make package` signs with. It is this computer's own
+# setting, not the repository's; without one the app is built unsigned.
+SIGN_AS = $(or $(APPLE_SIGNING_IDENTITY),$(shell git config --get posta.signingIdentity))
+
 .DEFAULT_GOAL := help
 
 .PHONY: help setup dev dev-app test test-rust test-frontend lint fmt fmt-check clippy typecheck build package clean
@@ -60,7 +64,8 @@ build: ## Build release binaries of the posta CLI and posta-mcp server
 
 package: $(DESKTOP)/node_modules ## Build the desktop app installers for this OS, with posta and posta-mcp inside
 	node scripts/prepare-sidecars.mjs
-	cd $(DESKTOP) && pnpm tauri build --config ../../scripts/tauri.sidecars.conf.json
+	@if [ -n "$(SIGN_AS)" ]; then echo "Signing as $(SIGN_AS)"; else echo "Not signing (see docs/RELEASING.md, \"Signing your own builds\")"; fi
+	cd $(DESKTOP) && $(if $(SIGN_AS),APPLE_SIGNING_IDENTITY="$(SIGN_AS)") pnpm tauri build --config ../../scripts/tauri.sidecars.conf.json
 	@echo "Installers are in target/release/bundle/"
 
 clean: ## Remove Rust build output and the frontend build

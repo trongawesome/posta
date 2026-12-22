@@ -66,6 +66,16 @@ Repository secrets read by `release.yml`:
 
 When `APPLE_CERTIFICATE` and `APPLE_SIGNING_IDENTITY` are present, the Tauri CLI signs the app; when notarisation credentials are also present it notarises and staples it. When they are absent the step prints "skipped" and the build continues unsigned.
 
+#### Signing your own builds
+
+`make package` signs with a Developer ID certificate from your login keychain when you name it once on that computer:
+
+```sh
+git config --local posta.signingIdentity "Developer ID Application: Name (TEAMID)"
+```
+
+Without it macOS sees every build as a new program, so the keychain asks for permission again after each install. These builds are signed but not notarised: fine on your own Mac, not for giving to others. The name stays in this copy's `.git/config`.
+
 Not covered yet: the standalone `posta` and `posta-mcp` binaries in the CLI archives are not signed or notarised. Downloaded with a browser, macOS will block them too. They need `codesign --options runtime` with the same Developer ID certificate and a `notarytool submit` of the zip, added to the `binaries` job. If they are shipped inside the app bundle instead (see "Bundling the CLI and MCP server" below), Tauri signs them with the app.
 
 ### Windows: code signing
