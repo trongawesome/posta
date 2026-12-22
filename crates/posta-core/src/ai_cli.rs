@@ -1112,7 +1112,7 @@ impl CliEnv {
 
     /// The config folders the person chose, from this program's environment
     /// or the login shell's. Ordinary requests don't get them.
-    fn config_vars(&self) -> Vec<(String, String)> {
+    pub(crate) fn config_vars(&self) -> Vec<(String, String)> {
         let shell = if self.system {
             shell_vars().config
         } else {

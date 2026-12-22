@@ -867,6 +867,18 @@ messages! {
     AiToolUnreadable { tool: String } = "ai_tool_unreadable" => "Posta couldn’t read {tool}’s answer. Updating {tool} may fix this.";
     AiToolFailed { tool: String, error: String } = "ai_tool_failed" => "{tool} answered with an error: {error}";
     AiToolWorks { tool: String } = "ai_tool_works" => "It works: {tool} answered with your own sign-in.";
+
+    // ------------------------------------------------------------ adding Posta to an assistant (assistant_setup.rs)
+    McpMoveApp = "mcp_move_app" => "Move Posta to your Applications folder first, then open it from there.";
+    McpNotIncluded = "mcp_not_included" => "This build of Posta doesn’t include the MCP server.";
+    McpAppImage = "mcp_app_image" => "Posta can’t add itself from an AppImage. Set the assistant up by hand.";
+    McpServerBroken { error: String } = "mcp_server_broken" => "Posta’s MCP server didn’t start, so nothing was changed: {error}";
+    McpToolNotFound { tool: String } = "mcp_tool_not_found" => "Posta couldn’t find {tool} on this computer.";
+    McpNotOurs { tool: String, command: String } = "mcp_not_ours" => "{tool} already has a server named posta that isn’t this app’s: {command}";
+    McpCannotKeep { tool: String } = "mcp_cannot_keep" => "Posta can’t keep a copy of the posta entry {tool} has now, so it won’t replace it. Change it in {tool} by hand.";
+    McpUnreadable { tool: String, error: String } = "mcp_unreadable" => "Posta couldn’t read the setup {tool} has now, so nothing was changed: {error}";
+    McpFailed { tool: String, error: String } = "mcp_failed" => "{tool} didn’t make the change: {error}";
+    McpEntryLost { tool: String, command: String, error: String } = "mcp_entry_lost" => "{tool} didn’t make the change, and the old posta entry could not be put back. It started {command}. {tool} said: {error}";
 }
 
 impl Msg {

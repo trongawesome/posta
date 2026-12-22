@@ -5,7 +5,7 @@ use std::path::Path;
 
 use posta_core::ai_cli::CliTool;
 pub use posta_core::assistant_setup::server_name;
-use posta_core::assistant_setup::{ServerSpec, add_args, server_spec};
+use posta_core::assistant_setup::{ServerSpec, server_json, server_spec, shell_command};
 
 /// Assistants we know how to configure.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -26,18 +26,6 @@ impl Client {
     }
 }
 
-/// Quote a string for a POSIX shell (single quotes, only when needed).
-fn shell_quote(s: &str) -> String {
-    let safe = !s.is_empty()
-        && s.chars()
-            .all(|c| c.is_ascii_alphanumeric() || "/._-+:=@%,".contains(c));
-    if safe {
-        s.to_string()
-    } else {
-        format!("'{}'", s.replace('\'', r"'\''"))
-    }
-}
-
 /// A JSON string literal; also a valid TOML basic string.
 fn quoted(s: &str) -> String {
     serde_json::to_string(s).expect("strings always serialize")
@@ -50,13 +38,8 @@ pub fn render(client: Client, exe: &Path, data_dir: Option<&str>) -> String {
     render_for(client, exe, data_dir, None)
 }
 
-/// The command that adds `spec` to `tool`, quoted for a terminal.
-fn shell_command(tool: CliTool, spec: &ServerSpec) -> String {
-    let args = add_args(tool, spec).expect("a tool Posta sets up");
-    std::iter::once(tool.program().to_string())
-        .chain(args.iter().map(|a| shell_quote(a)))
-        .collect::<Vec<_>>()
-        .join(" ")
+fn command(tool: CliTool, spec: &ServerSpec) -> String {
+    shell_command(tool, spec).expect("a tool Posta sets up")
 }
 
 /// [`render`] for one workspace: the server is named after it and started
@@ -72,14 +55,14 @@ pub fn render_for(
     let (name, args) = (&spec.name, &spec.args);
     match client {
         Client::Claude => {
-            let json = server_json(&exe, data_dir, "mcpServers", name, args);
+            let json = server_json(&spec);
             format!(
                 "# Register Posta with Claude Code (available in every project):\n\
                  {add}\n\
                  \n\
                  # Or, for one project only, put this in .mcp.json at the project root:\n\
                  {json}\n",
-                add = shell_command(CliTool::Claude, &spec),
+                add = command(CliTool::Claude, &spec),
             )
         }
         Client::Codex => {
@@ -96,13 +79,13 @@ pub fn render_for(
                  command = {exe_q}\n\
                  args = [{args_toml}]\n\
                  {env_toml}",
-                add = shell_command(CliTool::Codex, &spec),
+                add = command(CliTool::Codex, &spec),
                 exe_q = quoted(&exe),
                 args_toml = args_toml.join(", "),
             )
         }
         Client::Cursor => {
-            let json = server_json(&exe, data_dir, "mcpServers", name, args);
+            let json = server_json(&spec);
             format!(
                 "# Add this to ~/.cursor/mcp.json (all projects) or .cursor/mcp.json (one project).\n\
                  # If the file already has an \"mcpServers\" object, add the \"{name}\" entry to it.\n\
@@ -112,24 +95,10 @@ pub fn render_for(
     }
 }
 
-fn server_json(
-    exe: &str,
-    data_dir: Option<&str>,
-    key: &str,
-    name: &str,
-    args: &[String],
-) -> String {
-    let mut server = serde_json::json!({ "type": "stdio", "command": exe, "args": args });
-    if let Some(d) = data_dir {
-        server["env"] = serde_json::json!({ "POSTA_DATA_DIR": d });
-    }
-    let root = serde_json::json!({ key: { name: server } });
-    serde_json::to_string_pretty(&root).expect("json always serializes")
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use posta_core::assistant_setup::shell_quote;
 
     #[test]
     fn quotes_paths_with_spaces() {
