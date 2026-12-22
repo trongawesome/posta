@@ -778,7 +778,7 @@
   "channels.setup.copyRedirect": "リダイレクトアドレスをコピー",
   "channels.setup.pasteAppKeys": "アプリのキーを貼り付け",
   "channels.setup.keysSaved": "前回のサインインのキーが保存されています。保存済みのキーを使う場合は、欄を空のままにしてください。",
-  "channels.setup.sharedKeys": "{platform}用に保存されたキーを使います（同じMetaアプリです）。保存済みのキーを使う場合は欄を空のままにし、別のキーを使う場合は貼り付けてください。",
+  "channels.setup.sharedKeys": "{platform}用に保存されたキーを使います（同じアプリです）。保存済みのキーを使う場合は欄を空のままにし、別のキーを使う場合は貼り付けてください。",
   "channels.setup.savedPlaceholder": "保存済み。置き換えるには新しいものを貼り付け",
   "channels.setup.signInWith": "{site}でサインイン",
   "channels.setup.turnPageOn": "サインインするには、Postaのサインインページをオンに戻してください",

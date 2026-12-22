@@ -913,7 +913,7 @@
   "channels.setup.copyRedirect": "انسخ عنوان إعادة التوجيه",
   "channels.setup.pasteAppKeys": "الصق مفاتيح تطبيقك",
   "channels.setup.keysSaved": "المفاتيح من آخر تسجيل دخول محفوظة. اترك الحقل فارغًا لاستخدام المحفوظ.",
-  "channels.setup.sharedKeys": "استخدام المفاتيح المحفوظة لـ {platform}: إنه تطبيق Meta نفسه. اترك الحقل فارغًا لاستخدام المحفوظ، أو الصق مفاتيح أخرى.",
+  "channels.setup.sharedKeys": "استخدام المفاتيح المحفوظة لـ {platform}: إنه التطبيق نفسه. اترك الحقل فارغًا لاستخدام المحفوظ، أو الصق مفاتيح أخرى.",
   "channels.setup.savedPlaceholder": "محفوظ. الصق قيمة جديدة لاستبداله",
   "channels.setup.signInWith": "تسجيل الدخول باستخدام {site}",
   "channels.setup.turnPageOn": "أعد تشغيل صفحة تسجيل الدخول الخاصة بـ Posta لتسجيل الدخول",

@@ -805,7 +805,7 @@
   "channels.setup.copyRedirect": "রিডাইরেক্ট ঠিকানাটি কপি করুন",
   "channels.setup.pasteAppKeys": "আপনার অ্যাপের কী পেস্ট করুন",
   "channels.setup.keysSaved": "আপনার শেষ সাইন-ইনের কী-গুলো সেভ করা আছে। সেভ করাটি ব্যবহার করতে ঘর খালি রাখুন।",
-  "channels.setup.sharedKeys": "{platform}-এর জন্য সেভ করা কী ব্যবহার হচ্ছে: এটি একই Meta অ্যাপ। সেভ করাটি ব্যবহার করতে ঘর খালি রাখুন, অথবা অন্য কী পেস্ট করুন।",
+  "channels.setup.sharedKeys": "{platform}-এর জন্য সেভ করা কী ব্যবহার হচ্ছে: এটি একই অ্যাপ। সেভ করাটি ব্যবহার করতে ঘর খালি রাখুন, অথবা অন্য কী পেস্ট করুন।",
   "channels.setup.savedPlaceholder": "সেভ করা আছে। বদলাতে নতুন একটি পেস্ট করুন",
   "channels.setup.signInWith": "{site} দিয়ে সাইন ইন করুন",
   "channels.setup.turnPageOn": "সাইন ইন করতে Posta-র সাইন-ইন পেজ আবার চালু করুন",

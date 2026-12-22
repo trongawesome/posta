@@ -832,7 +832,7 @@
   "channels.setup.copyRedirect": "Copia la dirección de redirección",
   "channels.setup.pasteAppKeys": "Pega las claves de tu app",
   "channels.setup.keysSaved": "Las claves de tu último inicio de sesión están guardadas. Deja un campo vacío para usar la guardada.",
-  "channels.setup.sharedKeys": "Se usan las claves guardadas para {platform}: es la misma app de Meta. Deja un campo vacío para usar la guardada o pega otras claves.",
+  "channels.setup.sharedKeys": "Se usan las claves guardadas para {platform}: es la misma app. Deja un campo vacío para usar la guardada o pega otras claves.",
   "channels.setup.savedPlaceholder": "Guardada. Pega una nueva para reemplazarla",
   "channels.setup.signInWith": "Iniciar sesión con {site}",
   "channels.setup.turnPageOn": "Vuelve a activar la página de inicio de sesión de Posta para iniciar sesión",

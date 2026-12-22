@@ -275,6 +275,71 @@ async fn refresh_saves_the_new_refresh_token() {
     assert_eq!(s["refreshToken"], "refresh-2");
 }
 
+/// Apps made before 25 September 2025 only get a sign-in that can be renewed
+/// when it is asked for.
+#[tokio::test]
+async fn sign_in_asks_for_a_renewable_one() {
+    let t = T::new().await;
+    t.connect(LIVE).await;
+    t.connect(TEST).await;
+    for fake in [&t.live, &t.test] {
+        let sent = fake.requests("POST", "/v5/oauth/token").await;
+        let form: HashMap<String, String> =
+            form_urlencoded::parse(&sent[0].body).into_owned().collect();
+        assert_eq!(form["grant_type"], "authorization_code");
+        assert_eq!(form.get("continuous_refresh").map(|s| &**s), Some("true"));
+    }
+}
+
+/// The app's keys are typed once: a new app starts with Trial access, and the
+/// same app gets Standard access later.
+#[tokio::test]
+async fn keys_typed_for_trial_serve_standard_access() {
+    let t = T::new().await;
+    t.connect(TEST).await;
+    let saved = t.posta.oauth_app(LIVE).await.unwrap();
+    assert_eq!(saved.shared_from.as_deref(), Some("Pinterest test area"));
+    assert_eq!(saved.fields["client_id"], "app-1");
+    t.posta.begin_connect(LIVE, Fields::new()).await.unwrap();
+}
+
+/// Pinterest ends a sign-in that isn't renewed for 60 days. A pin may be
+/// scheduled further ahead, and nothing else uses the channel meanwhile.
+#[tokio::test]
+async fn unused_channel_stays_signed_in() {
+    let t = T::new().await;
+    let ch = t.connect(LIVE).await;
+    let wait = |token: &'static str| {
+        let (path, id) = (t.dir.path().join("secrets.json"), ch.id.clone());
+        async move {
+            for _ in 0..100 {
+                let all: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+                if all[&id]["refreshToken"] == token {
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+            }
+        }
+    };
+    t.clock.advance(D::days(5));
+    t.posta.renew_idle_sign_ins().await;
+    assert_eq!(t.secrets(&ch.id)["refreshToken"], "refresh-1", "too early");
+    t.clock.advance(D::days(3));
+    t.posta.run_scheduler(wait("refresh-2")).await.unwrap();
+    assert_eq!(t.secrets(&ch.id)["refreshToken"], "refresh-2");
+}
+
+/// When the renewal is refused, the channel says so before a pin fails.
+#[tokio::test]
+async fn unused_channel_whose_sign_in_ended_asks_to_reconnect() {
+    let t = T::new().await;
+    let ch = t.connect(LIVE).await;
+    t.live.st.lock().unwrap().refresh = "withdrawn".into();
+    t.clock.advance(D::days(31));
+    t.posta.renew_idle_sign_ins().await;
+    assert!(t.posta.get_channel(&ch.id).await.unwrap().needs_reconnect);
+}
+
 // --------------------------------------------------------------- the boards
 
 #[tokio::test]

@@ -4,7 +4,7 @@ import * as api from "../lib/api";
 import { navigate, routeHref, useStore } from "../lib/store";
 import type { Channel, DeclinedOption, PickableAccount, ProviderInfo, ScopeOption, SignInSession } from "../lib/types";
 import { PlatformMark, oauthSteps, platformMeta, setupSteps } from "../lib/platforms";
-import { firstWay, isTestArea, platformLabel } from "../lib/pinterest";
+import { startingWay, isTestArea, platformLabel } from "../lib/pinterest";
 import { guideFor, SITE_VALUES, visibleSteps, type Guide } from "../lib/guides";
 import { CopyBox, GuideBefore, GuideLimits, GuideSteps, GuideTroubleshooting, StepList, type GuideValues } from "../components/Guide";
 import { Avatar, Button, EmptyState, ErrorNote, PageHeader, Spinner, TextField, useToast, TestAreaTag } from "../components/ui";
@@ -330,7 +330,8 @@ export function ChannelSetup({ providerId, reconnect, options }: { providerId: s
   const [methodId, setMethodId] = useState<string | null>(null);
   const fromList = info?.connectionMethod?.group === info?.id;
   const inUse = useMethodInUse(fromList && !reconnecting ? methods : [], channels ?? []);
-  const pinterestWay = info?.id === "pinterest" && !reconnecting ? firstWay((channels ?? []).map((c) => c.provider)) : null;
+  const [startWay] = useState(startingWay);
+  const pinterestWay = info?.id === "pinterest" && !reconnecting ? startWay(channels?.map((c) => c.provider) ?? null) : null;
   const chosen = methods.find((m) => m.id === (methodId ?? pinterestWay ?? inUse)) ?? (fromList ? methods[0] : info) ?? info;
 
   if (!providers) {

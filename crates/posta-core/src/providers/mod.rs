@@ -959,6 +959,13 @@ pub trait Provider: Send + Sync {
         None
     }
 
+    /// For a platform that ends a sign-in nobody renews: how much of the
+    /// access token's life may be left when the scheduler renews the sign-in
+    /// of a channel that isn't used. Default: `None`, renewed only when used.
+    fn renew_idle(&self) -> Option<chrono::Duration> {
+        None
+    }
+
     // ------------------------------------------- browser sign-in per server
 
     /// The person signs in on a server they name (Mastodon and servers with

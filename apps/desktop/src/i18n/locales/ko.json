@@ -778,7 +778,7 @@
   "channels.setup.copyRedirect": "리디렉션 주소 복사",
   "channels.setup.pasteAppKeys": "앱 키 붙여넣기",
   "channels.setup.keysSaved": "마지막 로그인 때의 키가 저장되어 있습니다. 저장된 키를 사용하려면 필드를 비워 두세요.",
-  "channels.setup.sharedKeys": "{platform}용으로 저장된 키를 사용합니다. 같은 Meta 앱이기 때문입니다. 저장된 키를 사용하려면 필드를 비워 두거나 다른 키를 붙여넣으세요.",
+  "channels.setup.sharedKeys": "{platform}용으로 저장된 키를 사용합니다. 같은 앱이기 때문입니다. 저장된 키를 사용하려면 필드를 비워 두거나 다른 키를 붙여넣으세요.",
   "channels.setup.savedPlaceholder": "저장됨. 바꾸려면 새 값을 붙여넣으세요",
   "channels.setup.signInWith": "{site}(으)로 로그인",
   "channels.setup.turnPageOn": "로그인하려면 Posta의 로그인 페이지를 다시 켜세요",

@@ -1017,8 +1017,9 @@ Tests: `crates/posta-core/tests/{held,youtube}.rs`, `crates/posta-cli/tests/uplo
 
 ## Pinterest (0.27)
 
-- Providers `pinterest` and `pinterest-sandbox` (connection group `pinterest`; the second shares the first's app keys). They differ in address, name and the video rule. Settings: `board` (required; the board's number), `title` (100), `link` (2,048). Tool `boards`: `[{value, label}]`.
+- Providers `pinterest` and `pinterest-sandbox` (connection group `pinterest`; each can use the app keys saved for the other). They differ in address, name and the video rule. Settings: `board` (required; the board's number), `title` (100), `link` (2,048). Tool `boards`: `[{value, label}]`.
 - Message codes: `pinterest_*` in `messages.rs`. Upload fields the relay passes on are the ones Pinterest documents; a missing one fails the post before a pin is made. Relay plans use version 3 or lower, so no relay needs an update.
+- `Provider::renew_idle() -> Option<Duration>` (default `None`): the scheduler renews the sign-in of a channel nothing uses, once an hour at most, when less than this is left of its access token (`Posta::renew_idle_sign_ins`). Pinterest ends a sign-in after 60 days without a renewal. `OAuthSpec.extra_token_params`: extra fields of the code exchange.
 - App: a channel of `pinterest-sandbox` carries a "Test area" label. `GuideStep.copy`: text a guide step offers to copy.
 
 Tests: `crates/posta-core/tests/{pinterest,relay_plan,relay_e2e}.rs`, `apps/desktop/tests/pinterest.test.mjs`.

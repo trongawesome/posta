@@ -778,7 +778,7 @@
   "channels.setup.copyRedirect": "Sao chép địa chỉ chuyển hướng",
   "channels.setup.pasteAppKeys": "Dán khóa ứng dụng của bạn",
   "channels.setup.keysSaved": "Khóa từ lần đăng nhập trước đã được lưu. Để trống ô nào thì dùng khóa đã lưu cho ô đó.",
-  "channels.setup.sharedKeys": "Đang dùng khóa đã lưu cho {platform}: đây là cùng một ứng dụng Meta. Để trống ô nào thì dùng khóa đã lưu, hoặc dán khóa khác.",
+  "channels.setup.sharedKeys": "Đang dùng khóa đã lưu cho {platform}: đây là cùng một ứng dụng. Để trống ô nào thì dùng khóa đã lưu, hoặc dán khóa khác.",
   "channels.setup.savedPlaceholder": "Đã lưu. Dán khóa mới để thay thế",
   "channels.setup.signInWith": "Đăng nhập bằng {site}",
   "channels.setup.turnPageOn": "Bật lại trang đăng nhập của Posta để đăng nhập",

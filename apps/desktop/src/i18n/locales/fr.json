@@ -832,7 +832,7 @@
   "channels.setup.copyRedirect": "Copiez l’adresse de redirection",
   "channels.setup.pasteAppKeys": "Collez les clés de votre application",
   "channels.setup.keysSaved": "Les clés de votre dernière connexion sont enregistrées. Laissez un champ vide pour utiliser la valeur enregistrée.",
-  "channels.setup.sharedKeys": "Utilisation des clés enregistrées pour {platform} : il s’agit de la même application Meta. Laissez un champ vide pour utiliser la valeur enregistrée, ou collez d’autres clés.",
+  "channels.setup.sharedKeys": "Utilisation des clés enregistrées pour {platform} : il s’agit de la même application. Laissez un champ vide pour utiliser la valeur enregistrée, ou collez d’autres clés.",
   "channels.setup.savedPlaceholder": "Enregistré. Collez-en un nouveau pour le remplacer",
   "channels.setup.signInWith": "Se connecter avec {site}",
   "channels.setup.turnPageOn": "Réactivez la page de connexion de Posta pour vous connecter",

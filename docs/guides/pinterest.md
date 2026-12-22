@@ -66,7 +66,7 @@ The test area has its own boards. Boards you make on pinterest.com don't show up
 2. Check what you wrote about the app and the address of your privacy policy.
 3. Add a video. It has to show the whole sign-in (Posta opening Pinterest, you allowing access, Posta saying it is connected) and then Posta creating a pin that shows up on Pinterest. The test area is enough for that. Drawings and general product videos are turned down.
 4. Send it and wait for Pinterest's email.
-5. In Posta, add Pinterest again and choose **My app has Standard access**. The app ID and secret are already there. The test channel stays until you remove it, and pins scheduled on it still go to the test area. To make one public, create it again for the new channel.
+5. In Posta, add Pinterest again and choose **My app has Standard access**. Posta still has the app ID and the secret, so you can leave both fields empty. The test channel stays until you remove it, and pins scheduled on it still go to the test area. To make one public, create it again for the new channel.
 
 ## Copy these into Posta
 
@@ -88,7 +88,7 @@ Keep the secret private. Do not paste it anywhere except Posta.
 | "Pinterest blocked the link of this pin" | Pinterest thinks the website may be spam. Check the link, or ask Pinterest's Help Center about your website. |
 | You lost the app secret, or someone else saw it | On the Configure tab click **Reset app secret**, then **Reset**. Paste the new one into Posta and sign in again. |
 
-Posta stays signed in by itself. If it hasn't been opened for about 60 days, Pinterest ends the sign-in and Posta asks you to reconnect.
+Posta stays signed in by itself while it is running. If it hasn't been opened for about 50 days, Pinterest ends the sign-in and Posta asks you to reconnect.
 
 ## Sources
 

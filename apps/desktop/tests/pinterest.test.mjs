@@ -4,7 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { firstWay, isTestArea, linkDomain, noBoards, onlyTestArea, platformLabel } from "../src/lib/pinterest.ts";
+import { firstWay, startingWay, isTestArea, linkDomain, noBoards, onlyTestArea, platformLabel } from "../src/lib/pinterest.ts";
 import { choiceStore } from "../src/lib/choices.ts";
 
 test("only the test area's channel is the test area", () => {
@@ -109,4 +109,21 @@ test("the test area's guide has the command that makes a board, the same as the 
 test("without boards, the test area says where its boards come from", () => {
   assert.equal(noBoards("pinterest"), "composer.pinterest.noBoards");
   assert.equal(noBoards("pinterest-sandbox"), "testArea.noBoards");
+});
+
+test("the way to connect chosen at the start stays when the first channel arrives", () => {
+  const way = startingWay();
+  assert.equal(way(null), "pinterest-sandbox"); // channels not read yet
+  assert.equal(way([]), "pinterest-sandbox");
+  assert.equal(way(["pinterest-sandbox"]), "pinterest-sandbox"); // the sign-in just worked
+  const back = startingWay();
+  assert.equal(back(null), "pinterest-sandbox");
+  assert.equal(back(["pinterest-sandbox"]), "pinterest");
+});
+
+test("sharing one app's keys doesn't call every app Meta's", () => {
+  for (const l of ["en", "de", "ja", "ar"]) {
+    const words = JSON.parse(readFileSync(new URL(`../src/i18n/locales/${l}.json`, import.meta.url), "utf8"));
+    assert.doesNotMatch(words["channels.setup.sharedKeys"], /Meta/);
+  }
 });

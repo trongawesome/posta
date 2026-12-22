@@ -1082,6 +1082,23 @@ async fn relay_unclear_pinterest_create_needs_review() {
     assert_eq!(e.pinterest.pins().await.len(), 1);
 }
 
+/// Pinterest couldn't fetch the picture this minute: no pin was made, so the
+/// relay asks again.
+#[tokio::test]
+async fn relay_asks_again_when_pinterest_cannot_fetch_the_picture() {
+    let Some(e) = PinRelay::new(57).await else {
+        return;
+    };
+    let id = e.hand_over(vec![e.picture().await]).await;
+    e.pinterest.s().refuse_pin = Some((400, 1, "Unable to reach the URL. Please try again."));
+    e.relay_runs(e.at(), 1).await;
+    e.pinterest.s().refuse_pin = None;
+    e.relay_runs(e.at() + Duration::minutes(2), 6).await;
+    let p = e.back(&id).await;
+    assert_eq!(p.status, PostStatus::Published, "{:?}", p.error);
+    assert_eq!(e.pinterest.pins().await.len(), 2, "refused once, made once");
+}
+
 /// What Pinterest refuses is explained as when this computer sends it.
 #[tokio::test]
 async fn relay_explains_a_pinterest_refusal() {

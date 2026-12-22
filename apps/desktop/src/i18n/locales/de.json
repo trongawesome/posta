@@ -805,7 +805,7 @@
   "channels.setup.copyRedirect": "Weiterleitungsadresse kopieren",
   "channels.setup.pasteAppKeys": "Schlüssel Ihrer App einfügen",
   "channels.setup.keysSaved": "Die Schlüssel Ihrer letzten Anmeldung sind gespeichert. Lassen Sie ein Feld leer, um den gespeicherten zu nutzen.",
-  "channels.setup.sharedKeys": "Es werden die für {platform} gespeicherten Schlüssel genutzt, da es dieselbe Meta-App ist. Lassen Sie ein Feld leer, um den gespeicherten zu nutzen, oder fügen Sie andere Schlüssel ein.",
+  "channels.setup.sharedKeys": "Es werden die für {platform} gespeicherten Schlüssel genutzt, da es dieselbe App ist. Lassen Sie ein Feld leer, um den gespeicherten zu nutzen, oder fügen Sie andere Schlüssel ein.",
   "channels.setup.savedPlaceholder": "Gespeichert. Zum Ersetzen neuen einfügen",
   "channels.setup.signInWith": "Mit {site} anmelden",
   "channels.setup.turnPageOn": "Schalten Sie Postas Anmeldeseite wieder ein, um sich anzumelden",

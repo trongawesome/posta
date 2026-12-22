@@ -805,7 +805,7 @@
   "channels.setup.copyRedirect": "Yönlendirme adresini kopyalayın",
   "channels.setup.pasteAppKeys": "Uygulamanızın anahtarlarını yapıştırın",
   "channels.setup.keysSaved": "Son oturum açışınızdaki anahtarlar kayıtlı. Kayıtlı olanı kullanmak için alanı boş bırakın.",
-  "channels.setup.sharedKeys": "{platform} için kaydedilen anahtarlar kullanılıyor: aynı Meta uygulaması. Kayıtlı olanı kullanmak için alanı boş bırakın ya da başka anahtarlar yapıştırın.",
+  "channels.setup.sharedKeys": "{platform} için kaydedilen anahtarlar kullanılıyor: aynı uygulama. Kayıtlı olanı kullanmak için alanı boş bırakın ya da başka anahtarlar yapıştırın.",
   "channels.setup.savedPlaceholder": "Kayıtlı. Değiştirmek için yenisini yapıştırın",
   "channels.setup.signInWith": "{site} ile oturum aç",
   "channels.setup.turnPageOn": "Oturum açmak için Posta’nın oturum açma sayfasını tekrar açın",

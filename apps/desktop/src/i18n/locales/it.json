@@ -832,7 +832,7 @@
   "channels.setup.copyRedirect": "Copia l’indirizzo di reindirizzamento",
   "channels.setup.pasteAppKeys": "Incolla le chiavi della tua app",
   "channels.setup.keysSaved": "Le chiavi dell’ultimo accesso sono salvate. Lascia vuoto un campo per usare quella salvata.",
-  "channels.setup.sharedKeys": "Uso delle chiavi salvate per {platform}: è la stessa app Meta. Lascia vuoto un campo per usare quella salvata, oppure incolla altre chiavi.",
+  "channels.setup.sharedKeys": "Uso delle chiavi salvate per {platform}: è la stessa app. Lascia vuoto un campo per usare quella salvata, oppure incolla altre chiavi.",
   "channels.setup.savedPlaceholder": "Salvata. Incollane una nuova per sostituirla",
   "channels.setup.signInWith": "Accedi con {site}",
   "channels.setup.turnPageOn": "Riattiva la pagina di accesso di Posta per accedere",

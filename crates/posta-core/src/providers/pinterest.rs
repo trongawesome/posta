@@ -148,6 +148,9 @@ impl Pinterest {
         );
         s.scope_separator = ",".into();
         s.token_auth = TokenAuth::Basic;
+        // Without it, apps made before 25 September 2025 are asked for a kind
+        // of refresh token Pinterest no longer supports. Others ignore it.
+        s.extra_token_params = vec![("continuous_refresh".into(), "true".into())];
         s
     }
 
@@ -476,7 +479,15 @@ impl Provider for Pinterest {
     }
 
     fn shares_app_with(&self) -> Option<&'static str> {
-        self.sandbox.then_some(ID)
+        // Both ways: a new app starts in the test area, and is the same app
+        // once Pinterest gives it Standard access.
+        Some(if self.sandbox { ID } else { SANDBOX_ID })
+    }
+
+    /// The access token lasts 30 days and the refresh token 60: renewed once
+    /// a week, a channel survives Posta being closed for over 50 days.
+    fn renew_idle(&self) -> Option<chrono::Duration> {
+        Some(chrono::Duration::days(23))
     }
 
     fn editor(&self) -> Editor {
@@ -760,6 +771,13 @@ impl Provider for Pinterest {
             class: ClassAs::Unclear,
             message: None,
         });
+        // Pinterest couldn't fetch the relay's copy; nothing was pinned.
+        create = create.classify(ClassifyRule {
+            status: None,
+            contains: Some("Unable to reach the URL".into()),
+            class: ClassAs::Retry,
+            message: None,
+        });
         steps.push(create);
         parts.segments = vec![Segment {
             post_id: post.post_id.clone(),
@@ -830,6 +848,11 @@ impl Provider for Pinterest {
         ctx: &ProviderContext,
         secrets: &Secrets,
     ) -> Result<Secrets, ProviderError> {
-        oauth::refresh_secrets(ctx.http(), &self.spec(), secrets, ctx.now()).await
+        // Pinterest refuses in its own form, without the standard codes. A
+        // renewal that is refused, whatever the words, takes a new sign-in.
+        match oauth::refresh_secrets(ctx.http(), &self.spec(), secrets, ctx.now()).await {
+            Err(ProviderError::BadBody(why)) => Err(ProviderError::Disconnected(why)),
+            r => r,
+        }
     }
 }

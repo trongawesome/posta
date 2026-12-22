@@ -510,6 +510,16 @@ impl Posta {
                 }
             })
         };
+        // Channels nothing uses keep their sign-in.
+        let idle = {
+            let this = self.clone();
+            tokio::spawn(async move {
+                loop {
+                    this.renew_idle_sign_ins().await;
+                    tokio::time::sleep(Duration::from_secs(3600)).await;
+                }
+            })
+        };
         tokio::pin!(shutdown);
         let mut running: Vec<JoinHandle<()>> = Vec::new();
         loop {
@@ -535,6 +545,7 @@ impl Posta {
         plugs.abort();
         replies.abort();
         relay.abort();
+        idle.abort();
         // Let sends in progress finish so they are not left unconfirmed.
         let _ = tokio::time::timeout(Duration::from_secs(30), async {
             for h in running {

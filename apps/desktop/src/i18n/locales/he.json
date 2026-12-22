@@ -832,7 +832,7 @@
   "channels.setup.copyRedirect": "העתקת כתובת ההפניה",
   "channels.setup.pasteAppKeys": "הדבקת המפתחות של האפליקציה שלך",
   "channels.setup.keysSaved": "המפתחות מההתחברות האחרונה שלך שמורים. אפשר להשאיר שדה ריק כדי להשתמש בערך השמור.",
-  "channels.setup.sharedKeys": "בשימוש המפתחות שנשמרו עבור {platform}: זו אותה אפליקציית Meta. אפשר להשאיר שדה ריק כדי להשתמש בערך השמור, או להדביק מפתחות אחרים.",
+  "channels.setup.sharedKeys": "בשימוש המפתחות שנשמרו עבור {platform}: זו אותה אפליקציה. אפשר להשאיר שדה ריק כדי להשתמש בערך השמור, או להדביק מפתחות אחרים.",
   "channels.setup.savedPlaceholder": "נשמר. אפשר להדביק ערך חדש כדי להחליף אותו",
   "channels.setup.signInWith": "התחברות עם {site}",
   "channels.setup.turnPageOn": "יש להפעיל מחדש את דף ההתחברות של Posta כדי להתחבר",

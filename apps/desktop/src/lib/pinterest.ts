@@ -28,5 +28,14 @@ export function linkDomain(link: unknown): string | null {
  */
 export const firstWay = (providers: string[]): "pinterest" | "pinterest-sandbox" => (providers.some((p) => p.startsWith("pinterest")) ? "pinterest" : "pinterest-sandbox");
 
+/**
+ * `firstWay`, decided once the channels are known and kept from then on: the
+ * channel a sign-in has just made must not switch the screen to the other way.
+ */
+export function startingWay(): (providers: string[] | null) => ReturnType<typeof firstWay> {
+  let kept: ReturnType<typeof firstWay> | null = null;
+  return (providers) => kept ?? (providers ? (kept = firstWay(providers)) : firstWay([]));
+}
+
 /** What to say when the account has no boards: the test area has its own, which pinterest.com can't make. */
 export const noBoards = (provider: string): "composer.pinterest.noBoards" | "testArea.noBoards" => (isTestArea(provider) ? "testArea.noBoards" : "composer.pinterest.noBoards");

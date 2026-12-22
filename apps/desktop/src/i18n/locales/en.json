@@ -804,7 +804,7 @@
   "channels.setup.copyRedirect": "Copy the redirect address",
   "channels.setup.pasteAppKeys": "Paste your app’s keys",
   "channels.setup.keysSaved": "Keys from your last sign-in are saved. Leave a field empty to use the saved one.",
-  "channels.setup.sharedKeys": "Using the keys saved for {platform}: it is the same Meta app. Leave a field empty to use the saved one, or paste other keys.",
+  "channels.setup.sharedKeys": "Using the keys saved for {platform}: it is the same app. Leave a field empty to use the saved one, or paste other keys.",
   "channels.setup.savedPlaceholder": "Saved. Paste a new one to replace it",
   "channels.setup.signInWith": "Sign in with {site}",
   "channels.setup.turnPageOn": "Turn Posta’s sign-in page back on to sign in",

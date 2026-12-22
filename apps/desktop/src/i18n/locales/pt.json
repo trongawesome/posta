@@ -832,7 +832,7 @@
   "channels.setup.copyRedirect": "Copie o endereço de redirecionamento",
   "channels.setup.pasteAppKeys": "Cole as chaves do seu app",
   "channels.setup.keysSaved": "As chaves do seu último login estão salvas. Deixe um campo vazio para usar a salva.",
-  "channels.setup.sharedKeys": "Usando as chaves salvas para o {platform}: é o mesmo app da Meta. Deixe um campo vazio para usar a salva ou cole outras chaves.",
+  "channels.setup.sharedKeys": "Usando as chaves salvas para o {platform}: é o mesmo app. Deixe um campo vazio para usar a salva ou cole outras chaves.",
   "channels.setup.savedPlaceholder": "Salva. Cole uma nova para substituí-la",
   "channels.setup.signInWith": "Entrar com {site}",
   "channels.setup.turnPageOn": "Reative a página de login do Posta para entrar",
