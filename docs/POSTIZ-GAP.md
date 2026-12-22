@@ -100,14 +100,13 @@ Version 1 scope, decided 2026-12-10: everything that works locally or with a key
 
 ## Platforms Posta does not have
 
-All **Later**, by decision on 2026-12-10. YouTube was added on 2026-12-23 (not run live): without Postiz's statistics, and with scheduled videos held by YouTube, which Postiz does not do.
+All **Later**, by decision on 2026-12-10. YouTube was added on 2026-12-23 (not run live): without Postiz's statistics, and with scheduled videos held by YouTube, which Postiz does not do. Pinterest was added on 2026-12-23 (not run live): without Postiz's statistics and pins from a web address, and with alt text and Pinterest's test area for apps it has not approved, which Postiz does not have.
 
 | Platform | What it needs | Size |
 |---|---|---|
 | Telegram | A bot token | Small |
 | Discord | A bot token | Small to medium |
 | Slack | A Slack app | Medium |
-| Pinterest | A developer app; review for production | Medium |
 | Reddit | An installed app | Medium |
 | WordPress, Dev.to, Hashnode, Medium, Lemmy, Listmonk | A key or password each | Small each |
 | Tumblr, VK, Twitch, Kick, Whop, Dribbble, Nostr | An app or key each | Small to medium each |

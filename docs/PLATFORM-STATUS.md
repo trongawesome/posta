@@ -61,6 +61,7 @@ Typing `@` in the composer searches accounts where Postiz does (`mention()` in i
 | Instagram (both methods) | `https://posta.undivided.app/oauth/` | Same page (for "Through Facebook", the same Facebook Login setting as Facebook Pages) |
 | Threads | `https://posta.undivided.app/oauth/` | Same page |
 | YouTube | Nothing to register | Loopback, any port (Google "Desktop app" client) |
+| Pinterest (both ways) | `https://posta.undivided.app/oauth/` | Same page |
 | Mastodon | Nothing to register: Posta registers `http://127.0.0.1:8724/mastodon/callback` on the server itself | Fixed loopback port |
 
 The sign-in page address is a setting (`Posta::set_sign_in_page_url`, or `POSTA_OAUTH_BOUNCE_URL`); the built-in value is the temporary domain above. The page itself is tested only by running its script against sample addresses; it is not deployed by this repository.
@@ -145,6 +146,17 @@ Added 2026-12-10 after a tester's Meta app offered only "API setup with Unified 
 | Covered by stand-in tests | All of the above (`tests/youtube.rs`, `tests/held.rs`). |
 | Not verifiable from official docs | The words of Google's sign-in and warning screens. Whether a Personal mode app can choose a channel that belongs to a Brand Account. |
 | Needs a real account | A private upload; a public video 20 minutes ahead with the computer off at its time; one scheduled video edited and moved; one deleted; each checked in YouTube Studio. The labels in the guide. |
+
+## Pinterest
+
+**Not run live.** Added 2026-12-23. Everything below is proven only against a stand-in for Pinterest's API, and the relay's part with the real relay program running locally.
+
+| | |
+|---|---|
+| Implemented | Two ways to connect, `pinterest` (Standard access, public pins) and `pinterest-sandbox` (Trial access, Pinterest's test area), with the same app ID and secret. Sign-in through Posta's sign-in page; every renewal's new key is kept. Boards from every page. A pin from one picture (sent in the request; WebP as JPEG), 2 to 5 pictures of one size, or one video (registered, sent with every field Pinterest gives, checked until processed) with a chosen cover or second. Title, description, link, alt text. Creating a pin is never repeated: an unclear answer goes to review. The relay sends pictures, carousels and videos up to 40 MB, and Posta takes back the sign-in the relay renewed. |
+| Covered by stand-in tests | All of the above (`tests/pinterest.rs`, `tests/relay_plan.rs`, `tests/relay_e2e.rs`). |
+| Not verifiable from official docs | That code 29 is what a Trial app gets on the normal address (from Pinterest's forum). Whether Pinterest reads a picture's address while it creates the pin (the relay deletes the picture after that). Whether a local return address would work. The app form's fields. |
+| Needs a real account | In the test area: a board made with the guide's command, a picture from this computer, a picture through the relay with the computer off. After Pinterest's approval: a public picture, a carousel, a video from this computer, a video through the relay. The labels in the guide. |
 
 ## Mastodon
 

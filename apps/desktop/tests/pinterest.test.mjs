@@ -3,7 +3,8 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { firstWay, isTestArea, linkDomain, onlyTestArea, platformLabel } from "../src/lib/pinterest.ts";
+import { readFileSync } from "node:fs";
+import { firstWay, isTestArea, linkDomain, noBoards, onlyTestArea, platformLabel } from "../src/lib/pinterest.ts";
 import { choiceStore } from "../src/lib/choices.ts";
 
 test("only the test area's channel is the test area", () => {
@@ -95,4 +96,17 @@ test("connecting starts with Trial access, which every new app has, and with Sta
   assert.equal(firstWay(["x", "youtube"]), "pinterest-sandbox");
   assert.equal(firstWay(["pinterest-sandbox"]), "pinterest");
   assert.equal(firstWay(["pinterest"]), "pinterest");
+});
+
+const guides = JSON.parse(readFileSync(new URL("../../../docs/guides/steps.json", import.meta.url), "utf8"));
+
+test("the test area's guide has the command that makes a board, the same as the written guide", () => {
+  const command = guides["pinterest-sandbox"].steps.map((s) => s.copy).find(Boolean);
+  assert.match(command ?? "", /api-sandbox\.pinterest\.com\/v5\/boards/);
+  assert.ok(readFileSync(new URL("../../../docs/guides/pinterest.md", import.meta.url), "utf8").includes(command));
+});
+
+test("without boards, the test area says where its boards come from", () => {
+  assert.equal(noBoards("pinterest"), "composer.pinterest.noBoards");
+  assert.equal(noBoards("pinterest-sandbox"), "testArea.noBoards");
 });

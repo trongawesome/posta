@@ -27,3 +27,6 @@ export function linkDomain(link: unknown): string | null {
  * once Pinterest has approved the app.
  */
 export const firstWay = (providers: string[]): "pinterest" | "pinterest-sandbox" => (providers.some((p) => p.startsWith("pinterest")) ? "pinterest" : "pinterest-sandbox");
+
+/** What to say when the account has no boards: the test area has its own, which pinterest.com can't make. */
+export const noBoards = (provider: string): "composer.pinterest.noBoards" | "testArea.noBoards" => (isTestArea(provider) ? "testArea.noBoards" : "composer.pinterest.noBoards");

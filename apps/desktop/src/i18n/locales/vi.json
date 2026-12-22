@@ -2232,5 +2232,6 @@
   "upload.keepOn": "Hãy để máy này bật cho đến khi xong.",
   "upload.changing": "Lưu thay đổi sẽ dừng lần tải này và bắt đầu tải lại.",
   "testArea.label": "Khu vực thử",
-  "testArea.note": "Đăng vào khu vực thử nghiệm của Pinterest. Chỉ bạn thấy ghim này."
+  "testArea.note": "Đăng vào khu vực thử nghiệm của Pinterest. Chỉ bạn thấy ghim này.",
+  "testArea.noBoards": "Khu vực thử nghiệm của Pinterest có bảng riêng và hiện chưa có bảng nào. Hướng dẫn ở màn hình kết nối Pinterest chỉ cách tạo."
 }

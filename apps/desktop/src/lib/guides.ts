@@ -25,6 +25,8 @@ export interface GuideStep {
    */
   check?: "bucket" | "bucket_domain" | "bucket_domain_done" | "bucket_domain_copy";
   body: string;
+  /** Something to copy as it is, such as a command, shown in a copy box. */
+  copy?: string;
   link: string | null;
   /** Shown only when this sign-in choice (`OAuthInfo.optionalScopes` key) is turned on. */
   option?: string;

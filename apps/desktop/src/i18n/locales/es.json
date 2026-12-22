@@ -2380,5 +2380,6 @@
   "upload.keepOn": "Mantén este ordenador encendido hasta que termine.",
   "upload.changing": "Si guardas un cambio, esta subida se detiene y empieza otra.",
   "testArea.label": "Área de pruebas",
-  "testArea.note": "Va al área de pruebas de Pinterest. Solo tú puedes ver este pin."
+  "testArea.note": "Va al área de pruebas de Pinterest. Solo tú puedes ver este pin.",
+  "testArea.noBoards": "El área de pruebas de Pinterest tiene sus propios tableros y todavía no hay ninguno. La guía de la pantalla para conectar Pinterest explica cómo crear uno."
 }

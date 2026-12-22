@@ -10,7 +10,7 @@ import type { Attempt, Channel, ChannelProblem, CopyKind, Held, Media, MediaRef,
 import { LibraryInsert, SaveAsSet, useMenu, useMenuSide, RepeatDetails, RepeatPicker, TagsField, autoSignature } from "../components/Library";
 import { repeatPhrase, repeatProblem } from "../lib/repeat";
 import { PlatformMark } from "../lib/platforms";
-import { isTestArea, platformLabel } from "../lib/pinterest";
+import { isTestArea, noBoards, platformLabel } from "../lib/pinterest";
 import { useChoices } from "../components/useChoices";
 import { countStored, isBlank, toEditorHtml, type MentionTarget } from "../lib/text";
 import { PostEditor, type MentionSetup } from "../components/PostEditor";
@@ -1540,6 +1540,7 @@ function ChannelSettings({
               key={f.key}
               field={f}
               channelId={channel.id}
+              provider={channel.provider}
               value={lockedOff(f.key) ? false : value[f.key]}
               onChange={(v) => set(f.key, v)}
               disabled={disabled || lockedOff(f.key)}
@@ -1653,6 +1654,7 @@ function CreatorFacts({ state, platform }: { state: CreatorState; platform: stri
 function SettingInput({
   field,
   channelId,
+  provider,
   value,
   onChange,
   disabled,
@@ -1662,6 +1664,7 @@ function SettingInput({
 }: {
   field: SettingField;
   channelId: string;
+  provider: string;
   value: unknown;
   onChange: (v: unknown) => void;
   disabled?: boolean;
@@ -1674,12 +1677,12 @@ function SettingInput({
 }) {
   const id = api.settingDomId(channelId, field.key);
   const tool = useChoices(channelId, field.kind === "select" ? field.optionsTool : null);
-  const noBoards = field.optionsTool === "boards" && !tool.error && tool.options?.length === 0;
-  const hintText = tool.error ? t("composer.field.choicesFailed", { error: errorText(tool.error) }) : noBoards ? t("composer.pinterest.noBoards") : (lockedNote ?? field.hint);
+  const boardless = field.optionsTool === "boards" && !tool.error && tool.options?.length === 0;
+  const hintText = tool.error ? t("composer.field.choicesFailed", { error: errorText(tool.error) }) : boardless ? t(noBoards(provider)) : (lockedNote ?? field.hint);
   const hint = hintText ? (
     <p id={`${id}-hint`} className={`mt-0.5 text-[12px] ${tool.error ? "text-st-failed" : "text-muted"}`}>
       {hintText}
-      {(!!tool.error || noBoards) && (
+      {(!!tool.error || boardless) && (
         <button type="button" onClick={tool.again} disabled={disabled} className="ms-1.5 text-ink underline underline-offset-2">
           {t("common.tryAgain")}
         </button>

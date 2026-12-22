@@ -2232,5 +2232,6 @@
   "upload.keepOn": "끝날 때까지 이 컴퓨터를 켜 두세요.",
   "upload.changing": "변경 사항을 저장하면 이 업로드가 중지되고 새로 시작됩니다.",
   "testArea.label": "테스트 영역",
-  "testArea.note": "Pinterest의 테스트 영역에 올라갑니다. 이 핀은 나만 볼 수 있습니다."
+  "testArea.note": "Pinterest의 테스트 영역에 올라갑니다. 이 핀은 나만 볼 수 있습니다.",
+  "testArea.noBoards": "Pinterest 테스트 영역에는 별도의 보드가 있으며 아직 하나도 없습니다. Pinterest 연결 화면의 가이드에서 만드는 방법을 볼 수 있습니다."
 }

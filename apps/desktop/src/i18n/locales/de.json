@@ -2306,5 +2306,6 @@
   "upload.keepOn": "Lassen Sie diesen Computer eingeschaltet, bis das Hochladen fertig ist.",
   "upload.changing": "Wenn Sie eine Änderung speichern, wird dieser Upload gestoppt und neu begonnen.",
   "testArea.label": "Testbereich",
-  "testArea.note": "Geht in den Testbereich von Pinterest. Nur Sie können diesen Pin sehen."
+  "testArea.note": "Geht in den Testbereich von Pinterest. Nur Sie können diesen Pin sehen.",
+  "testArea.noBoards": "Der Testbereich von Pinterest hat eigene Pinnwände, und es gibt noch keine. Die Anleitung auf der Verbindungsseite für Pinterest zeigt, wie Sie eine erstellen."
 }

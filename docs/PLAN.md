@@ -72,7 +72,7 @@ The core runs as a background service from day one, with or without the window. 
 | TikTok video | Drafts, or private then switch by hand (verify) | Automatic public posting |
 | TikTok slideshow | Needs the user's own verified domain; effectively unavailable | Works through our verified relay domain |
 
-Also shipped early because they need no developer app: Bluesky and Mastodon. Telegram and similar paste-a-token platforms have not shipped. YouTube was added on 2026-12-23, with the user's own Google app.
+Also shipped early because they need no developer app: Bluesky and Mastodon. Telegram and similar paste-a-token platforms have not shipped. YouTube was added on 2026-12-23, with the user's own Google app. Pinterest was added the same day, with the user's own Pinterest app.
 
 ### Media that must be at a public address
 

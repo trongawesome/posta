@@ -1014,3 +1014,11 @@ A platform that takes a large file in pieces and publishes it at its time (YouTu
 - CLI: `post create --now` keeps going until an upload is done and prints how far it is (not with `--json`).
 
 Tests: `crates/posta-core/tests/{held,youtube}.rs`, `crates/posta-cli/tests/uploads.rs`, `crates/posta-mcp/tests/stdio.rs` (`an_uploading_post_can_be_changed_and_deleted`).
+
+## Pinterest (0.27)
+
+- Providers `pinterest` and `pinterest-sandbox` (connection group `pinterest`; the second shares the first's app keys). They differ in address, name and the video rule. Settings: `board` (required; the board's number), `title` (100), `link` (2,048). Tool `boards`: `[{value, label}]`.
+- Message codes: `pinterest_*` in `messages.rs`. Upload fields the relay passes on are the ones Pinterest documents; a missing one fails the post before a pin is made. Relay plans use version 3 or lower, so no relay needs an update.
+- App: a channel of `pinterest-sandbox` carries a "Test area" label. `GuideStep.copy`: text a guide step offers to copy.
+
+Tests: `crates/posta-core/tests/{pinterest,relay_plan,relay_e2e}.rs`, `apps/desktop/tests/pinterest.test.mjs`.

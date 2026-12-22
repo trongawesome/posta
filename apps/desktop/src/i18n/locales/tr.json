@@ -2306,5 +2306,6 @@
   "upload.keepOn": "Bitene kadar bu bilgisayarı açık tutun.",
   "upload.changing": "Bir değişikliği kaydetmek bu yüklemeyi durdurur ve yenisini başlatır.",
   "testArea.label": "Test alanı",
-  "testArea.note": "Pinterest’in test alanına gider. Bu pini yalnızca siz görebilirsiniz."
+  "testArea.note": "Pinterest’in test alanına gider. Bu pini yalnızca siz görebilirsiniz.",
+  "testArea.noBoards": "Pinterest’in test alanının kendi panoları vardır ve henüz hiç pano yok. Pinterest bağlantı ekranındaki kılavuz nasıl oluşturulacağını gösterir."
 }

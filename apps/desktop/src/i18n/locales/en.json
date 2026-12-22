@@ -2305,5 +2305,6 @@
   "upload.keepOn": "Keep this computer on until it finishes.",
   "upload.changing": "Saving a change stops this upload and starts a new one.",
   "testArea.label": "Test area",
-  "testArea.note": "Goes to Pinterest’s test area. Only you can see this pin."
+  "testArea.note": "Goes to Pinterest’s test area. Only you can see this pin.",
+  "testArea.noBoards": "Pinterest’s test area has its own boards, and there are none yet. The guide on the Pinterest connect screen shows how to make one."
 }

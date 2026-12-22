@@ -1495,6 +1495,193 @@
       }
     ]
   },
+  "pinterest": {
+    "limits": [
+      "Only for an app that Pinterest has given Standard access. A new app has Trial access: connect it with \"My app has Trial access\" first.",
+      "You can: Pin a picture, a carousel of 2 to 5 pictures, or a video to one of your boards, with a title, a description, a link and alt text. Pins are public.",
+      "You can: Edit, move or delete a pin in Posta until it goes out.",
+      "You can: Have a scheduled pin sent while your computer is off, with Posta Relay (Settings → Computer off) and a storage bucket. Videos over 40 MB are sent from your computer.",
+      "You can't: Have Pinterest hold a scheduled pin. Posta or your relay sends it at its time.",
+      "You can't: Change or delete a pin in Posta after it is published. Do that on Pinterest.",
+      "You can't: Post GIF pictures, or a carousel whose pictures have different sizes.",
+      "If you would rather skip this setup, \"Connect with Posta\" will connect Pinterest in one click. It is coming later and will be part of the paid service."
+    ],
+    "before": [
+      "You will use the developer app you made for Trial access: a registration that lets Posta post for you. Pinterest has to have approved it for Standard access.",
+      "Standard access. Ask for it in My apps with Upgrade, the address of your privacy policy, and a video that shows the whole sign-in and Posta creating a pin. The test area is enough for the video. Pinterest answers by email; people report waiting weeks.",
+      "A Pinterest business account. It is free, and Pinterest asks for one to manage apps. Its email address has to be confirmed."
+    ],
+    "steps": [
+      {
+        "title": "In My apps, click Manage on your app and open the Configure tab.",
+        "part": "Add the redirect address",
+        "body": "",
+        "link": "https://developers.pinterest.com/apps/"
+      },
+      {
+        "title": "Under Redirect URIs, enter {{redirect_uri}} exactly as Posta shows it, with the slash at the end, and click Add.",
+        "part": "Add the redirect address",
+        "body": "Unless you changed it in Posta, it is https://posta.undivided.app/oauth/",
+        "link": null
+      },
+      {
+        "title": "On the Configure tab, copy the app ID and the app secret into Posta.",
+        "part": "Copy the keys and sign in",
+        "body": "",
+        "link": null
+      },
+      {
+        "title": "In Posta, click the button to sign in.",
+        "part": "Copy the keys and sign in",
+        "body": "Your browser opens Pinterest. Allow access.",
+        "link": null
+      }
+    ],
+    "fields": [
+      {
+        "key": "client_id",
+        "platformLabel": "App ID",
+        "help": "Paste the app ID from your app's Configure tab."
+      },
+      {
+        "key": "client_secret",
+        "platformLabel": "App secret",
+        "help": "Paste the app secret from your app's Configure tab. Keep it private."
+      }
+    ],
+    "troubleshooting": [
+      {
+        "problem": "\"Pinterest hasn't given this app Standard access yet\"",
+        "fix": "Your app still has Trial access. Choose \"My app has Trial access\" above and connect again."
+      },
+      {
+        "problem": "My apps shows no Upgrade button",
+        "fix": "Pinterest shows it only when the app may ask for Standard access. The app has to have Trial access first."
+      },
+      {
+        "problem": "Pinterest turned down the request",
+        "fix": "Most often the video doesn't show the whole sign-in or the pin on Pinterest, or the privacy policy can't be opened or isn't on the app's own website. Change that and ask again."
+      },
+      {
+        "problem": "Pinterest says the redirect address is wrong",
+        "fix": "The address under Redirect URIs has to be exactly the one Posta shows, with the slash at the end."
+      },
+      {
+        "problem": "\"Pinterest doesn't let this app read the account's boards\"",
+        "fix": "Switch the Pinterest account you post to into a business account (free), then try again. Pinterest may require this for apps registered since 14 September 2026."
+      },
+      {
+        "problem": "You lost the app secret, or someone else saw it",
+        "fix": "On the Configure tab click Reset app secret, then Reset. Paste the new one into Posta and sign in again."
+      },
+      {
+        "problem": "\"Pinterest blocked the link of this pin\"",
+        "fix": "Pinterest thinks the website may be spam. Check the link, or ask Pinterest's Help Center about your website."
+      }
+    ]
+  },
+  "pinterest-sandbox": {
+    "limits": [
+      "Pins from a new Pinterest app go to Pinterest's test area, where only you can see them. You find them in your own Pinterest profile.",
+      "For public pins, Pinterest has to give your app Standard access. You ask for it with a privacy policy and a short video of Posta signing in and creating a pin, also when you are the only person who uses it. People report waiting weeks for the answer.",
+      "You can: Try everything with pictures: single pins, carousels of 2 to 5 pictures, titles, links and scheduling.",
+      "You can't: Post a video. Pinterest's test area doesn't take any.",
+      "You can't: Use the boards you have on Pinterest. The test area has its own, and you make the first one with a command (last step).",
+      "If you would rather skip this setup, \"Connect with Posta\" will connect Pinterest in one click. It is coming later and will be part of the paid service."
+    ],
+    "before": [
+      "You will create a developer app: a registration that lets Posta post for you.",
+      "A Pinterest business account. It is free, and Pinterest asks for one to manage apps. Its email address has to be confirmed.",
+      "The address of your privacy policy. Pinterest turns down apps whose policy can't be opened or isn't on the app's own website."
+    ],
+    "steps": [
+      {
+        "title": "Open My apps and sign in with your business account.",
+        "part": "Create the app",
+        "body": "Accept the Developer Terms of Service if Pinterest asks.",
+        "link": "https://developers.pinterest.com/apps/"
+      },
+      {
+        "title": "Click Connect app and fill in the form.",
+        "part": "Create the app",
+        "body": "The name needs at least three letters or numbers and can't contain the word \"Pinterest\". Say plainly what the app does: it publishes your own pins to your own boards.",
+        "link": null
+      },
+      {
+        "title": "Send the request for Trial access and wait for Pinterest's email.",
+        "part": "Create the app",
+        "body": "",
+        "link": null
+      },
+      {
+        "title": "In My apps, click Manage on your app and open the Configure tab.",
+        "part": "Add the redirect address",
+        "body": "",
+        "link": "https://developers.pinterest.com/apps/"
+      },
+      {
+        "title": "Under Redirect URIs, enter {{redirect_uri}} exactly as Posta shows it, with the slash at the end, and click Add.",
+        "part": "Add the redirect address",
+        "body": "Unless you changed it in Posta, it is https://posta.undivided.app/oauth/",
+        "link": null
+      },
+      {
+        "title": "On the Configure tab, copy the app ID and the app secret into Posta.",
+        "part": "Copy the keys and sign in",
+        "body": "",
+        "link": null
+      },
+      {
+        "title": "In Posta, click the button to sign in.",
+        "part": "Copy the keys and sign in",
+        "body": "Your browser opens Pinterest. Allow access.",
+        "link": null
+      },
+      {
+        "title": "On the Configure tab, find Generate Access Token, choose Sandbox and click Generate token.",
+        "part": "Make a test board",
+        "body": "Copy the token. You need it only for the next step.",
+        "link": null
+      },
+      {
+        "title": "On a Mac or Linux, open Terminal, paste the command below and press Enter.",
+        "part": "Make a test board",
+        "body": "It asks for the token and doesn't show it while you paste. The answer names the new board, which you can then choose in Posta.",
+        "copy": "printf 'Token: '; read -rs T; echo; printf 'Authorization: Bearer %s' \"$T\" | curl -sS -H @- -H 'Content-Type: application/json' -d '{\"name\": \"Posta test\"}' https://api-sandbox.pinterest.com/v5/boards; unset T",
+        "link": null
+      }
+    ],
+    "fields": [
+      {
+        "key": "client_id",
+        "platformLabel": "App ID",
+        "help": "Paste the app ID from your app's Configure tab."
+      },
+      {
+        "key": "client_secret",
+        "platformLabel": "App secret",
+        "help": "Paste the app secret from your app's Configure tab. Keep it private."
+      }
+    ],
+    "troubleshooting": [
+      {
+        "problem": "No boards to choose",
+        "fix": "The test area has its own boards. Make one with the last two steps, then choose Try again under Board."
+      },
+      {
+        "problem": "Pinterest says the redirect address is wrong",
+        "fix": "The address under Redirect URIs has to be exactly the one Posta shows, with the slash at the end."
+      },
+      {
+        "problem": "\"Pinterest doesn't let this app read the account's boards\"",
+        "fix": "Switch the Pinterest account you post to into a business account (free), then try again. Pinterest may require this for apps registered since 14 September 2026."
+      },
+      {
+        "problem": "You lost the app secret, or someone else saw it",
+        "fix": "On the Configure tab click Reset app secret, then Reset. Paste the new one into Posta and sign in again."
+      }
+    ]
+  },
   "storage-bucket": {
     "limits": [
       "Why: Instagram does not accept image files sent directly. It fetches each image from a public web address. A storage bucket (online file storage you own) gives Posta that address. Posta uploads the image just before posting and deletes it afterwards.",

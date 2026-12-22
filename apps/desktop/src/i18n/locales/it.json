@@ -2380,5 +2380,6 @@
   "upload.keepOn": "Tieni acceso questo computer finché non finisce.",
   "upload.changing": "Se salvi una modifica, questo caricamento si ferma e ne parte uno nuovo.",
   "testArea.label": "Area di prova",
-  "testArea.note": "Va nell’area di prova di Pinterest. Solo tu puoi vedere questo pin."
+  "testArea.note": "Va nell’area di prova di Pinterest. Solo tu puoi vedere questo pin.",
+  "testArea.noBoards": "L’area di prova di Pinterest ha le sue bacheche e non ce n’è ancora nessuna. La guida nella schermata di connessione di Pinterest mostra come crearne una."
 }

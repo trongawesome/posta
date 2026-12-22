@@ -2232,5 +2232,6 @@
   "upload.keepOn": "終わるまでこのコンピュータの電源を切らないでください。",
   "upload.changing": "変更を保存すると、このアップロードは止まり、新しく始まります。",
   "testArea.label": "テスト環境",
-  "testArea.note": "Pinterestのテスト環境に投稿されます。このピンはあなただけに表示されます。"
+  "testArea.note": "Pinterestのテスト環境に投稿されます。このピンはあなただけに表示されます。",
+  "testArea.noBoards": "Pinterestのテスト環境には専用のボードがあり、まだ1つもありません。Pinterestの接続画面にあるガイドで作り方を説明しています。"
 }

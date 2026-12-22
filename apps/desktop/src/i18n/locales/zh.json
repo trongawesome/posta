@@ -2232,5 +2232,6 @@
   "upload.keepOn": "完成之前请保持这台电脑开机。",
   "upload.changing": "保存更改会停止本次上传并重新开始。",
   "testArea.label": "测试区",
-  "testArea.note": "发布到 Pinterest 的测试区。只有你能看到这个 Pin 图。"
+  "testArea.note": "发布到 Pinterest 的测试区。只有你能看到这个 Pin 图。",
+  "testArea.noBoards": "Pinterest 的测试区有自己的图板，目前还没有。Pinterest 连接页面上的指南说明了如何创建。"
 }

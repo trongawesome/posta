@@ -2380,5 +2380,6 @@
   "upload.keepOn": "Mantenha este computador ligado até terminar.",
   "upload.changing": "Salvar uma alteração interrompe este envio e inicia outro.",
   "testArea.label": "Área de testes",
-  "testArea.note": "Vai para a área de testes do Pinterest. Só você pode ver este pin."
+  "testArea.note": "Vai para a área de testes do Pinterest. Só você pode ver este pin.",
+  "testArea.noBoards": "A área de testes do Pinterest tem suas próprias pastas, e ainda não há nenhuma. O guia na tela de conexão do Pinterest mostra como criar uma."
 }

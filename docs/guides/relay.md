@@ -17,6 +17,7 @@ Your relay runs in your own free Cloudflare account, not on a Posta server, and 
   - LinkedIn: text posts, with mentions, and threads (each later post a comment on the first). Your relay needs to be updated to this version first: Settings offers **Update relay**.
   - TikTok: videos up to 1 GB (the largest video Posta takes), posted directly or sent to your TikTok inbox as a draft. The relay sends the file to TikTok itself, a large one in parts over a few minutes, then checks until TikTok has finished with it. Videos over 64 MB need a relay updated to this version: Settings offers **Update relay**.
   - TikTok photo posts (slideshows), when your media bucket has a public address on your own domain and that domain is verified with TikTok (see the TikTok guide, "Let TikTok fetch your photos"). Posta puts the photos in the bucket when it hands the post over, and at its time the relay asks TikTok to fetch them from your domain.
+  - Pinterest: pictures, carousels, and videos up to 40 MB. Larger videos stay on your computer. Not yet tried with a real account.
   - Pictures and video need your media hosting to be the R2 bucket the relay is connected to (see "Pictures and videos" below).
 - See, for each post, where it is sent from: "This computer", "Your relay" or "Held by Facebook" (or Mastodon), and why a post stays on this computer.
 - Edit, move or delete a post the relay holds. Posta takes it back first.
@@ -63,7 +64,7 @@ If your token can use more than one Cloudflare account, Posta lists them by name
 If your media hosting (Settings, Media hosting) is a Cloudflare R2 bucket in the same account, Posta connects the relay to it when you set up or update the relay, and says so. Then:
 
 1. When Posta hands a post to the relay, it puts the post's pictures and videos in that bucket, in a folder `posta/relay/`.
-2. At the post's time, the relay gives the platform a private link to each file, valid for one hour, or sends the file itself (X, Bluesky, Mastodon, TikTok videos). TikTok photos are the exception: TikTok gets each photo's address on your bucket's own domain. The relay makes these links with its own key: no new secret goes to Cloudflare.
+2. At the post's time, the relay gives the platform a private link to each file, valid for one hour, or sends the file itself (X, Bluesky, Mastodon, TikTok videos, Pinterest videos). TikTok photos are the exception: TikTok gets each photo's address on your bucket's own domain. The relay makes these links with its own key: no new secret goes to Cloudflare.
 3. Once the post is out, or comes back to your computer, the relay and Posta delete the files.
 
 If your media hosting is another kind of bucket, or you changed it after setting up the relay, posts with pictures or video stay on your computer. Choose **Update relay** after switching to an R2 bucket in the same account.
