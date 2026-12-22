@@ -8,8 +8,9 @@
 use std::path::{Path, PathBuf};
 
 use serde::Serialize;
+use serde_json::Value;
 
-use crate::ai_cli::CliTool;
+use crate::ai_cli::{CliEnv, CliTool, Output, where_label};
 
 /// What an assistant is told to start.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -116,6 +117,137 @@ pub fn add_args(tool: CliTool, s: &ServerSpec) -> Option<Vec<String>> {
     a.push(s.command.to_string_lossy().into_owned());
     a.extend(s.args.iter().cloned());
     Some(a)
+}
+
+/// What an assistant has under the name `posta`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase", tag = "state")]
+pub enum SetupState {
+    /// The assistant isn't on this computer.
+    NotFound,
+    NotAdded,
+    Added,
+    /// Another copy of Posta, often one that has moved.
+    Moved {
+        command: String,
+    },
+    /// Something that isn't Posta's, or that Posta doesn't manage.
+    Foreign {
+        command: String,
+    },
+    /// The assistant's answer made no sense: never taken as "not added".
+    Unreadable {
+        message: String,
+    },
+}
+
+/// One assistant, for the settings screen.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AssistantSetup {
+    pub tool: CliTool,
+    pub name: String,
+    /// Where it was found: `~/.local/bin`, `ChatGPT.app`.
+    pub place: Option<String>,
+    pub setup: SetupState,
+}
+
+/// Asks `tool` what it has under `spec`'s name.
+pub async fn read_state(env: &CliEnv, tool: CliTool, spec: &ServerSpec) -> AssistantSetup {
+    let found = env.find(tool).await.map(|(path, _)| path);
+    let setup = match &found {
+        Some(program) => read_entry(env, tool, program, spec).await,
+        None => SetupState::NotFound,
+    };
+    AssistantSetup {
+        tool,
+        name: tool.name().into(),
+        place: found.map(|p| where_label(&p, env.home())),
+        setup,
+    }
+}
+
+async fn read_entry(env: &CliEnv, tool: CliTool, program: &Path, spec: &ServerSpec) -> SetupState {
+    let mut args = vec!["mcp".to_string(), "get".into(), spec.name.clone()];
+    if tool == CliTool::Codex {
+        args.push("--json".into());
+    }
+    match env.run_setup(program, args, None).await {
+        Ok(Some(out)) => parse_entry(tool, &out, spec),
+        Ok(None) => SetupState::Unreadable {
+            message: format!("{} took too long to answer", tool.name()),
+        },
+        Err(e) => SetupState::Unreadable {
+            message: e.to_string(),
+        },
+    }
+}
+
+/// What a tool said, its errors first, short enough to show.
+fn tool_words(tool: CliTool, out: &Output) -> String {
+    let text = [out.stderr.trim(), out.stdout.trim()]
+        .into_iter()
+        .find(|t| !t.is_empty())
+        .unwrap_or_default();
+    if text.is_empty() {
+        format!("{} gave no answer", tool.name())
+    } else {
+        text.chars().take(300).collect()
+    }
+}
+
+fn parse_entry(tool: CliTool, out: &Output, spec: &ServerSpec) -> SetupState {
+    let unreadable = || SetupState::Unreadable {
+        message: tool_words(tool, out),
+    };
+    if out.code == Some(1)
+        && format!("{}\n{}", out.stdout, out.stderr).contains("No MCP server named")
+    {
+        return SetupState::NotAdded;
+    }
+    if out.code != Some(0) {
+        return unreadable();
+    }
+    // (what it starts or where it is, whether it is the person's own entry)
+    let entry = match tool {
+        CliTool::Claude => {
+            let line = |label: &str| {
+                out.stdout
+                    .lines()
+                    .find_map(|l| l.trim().strip_prefix(label))
+                    .map(|v| v.trim().to_string())
+            };
+            line("Command:").or_else(|| line("URL:")).map(|c| {
+                let user = line("Scope:").is_some_and(|s| s.starts_with("User config"));
+                (c, user)
+            })
+        }
+        _ => serde_json::from_str::<Value>(&out.stdout)
+            .ok()
+            .and_then(|v| {
+                let t = &v["transport"];
+                let c = t["command"].as_str().or_else(|| t["url"].as_str())?;
+                Some((c.to_string(), true))
+            }),
+    };
+    match entry {
+        Some((command, _)) if command.is_empty() => unreadable(),
+        Some((command, false)) => SetupState::Foreign { command },
+        Some((command, true)) if same_file(Path::new(&command), &spec.command) => SetupState::Added,
+        Some((command, true)) if is_posta_server(&command) => SetupState::Moved { command },
+        Some((command, true)) => SetupState::Foreign { command },
+        None => unreadable(),
+    }
+}
+
+fn same_file(a: &Path, b: &Path) -> bool {
+    let real = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+    a == b || real(a) == real(b)
+}
+
+fn is_posta_server(command: &str) -> bool {
+    let file = command.rsplit(['/', '\\']).next().unwrap_or(command);
+    file == "posta-mcp" || file.eq_ignore_ascii_case("posta-mcp.exe")
 }
 
 #[cfg(test)]
