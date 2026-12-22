@@ -42,6 +42,7 @@ Also tried live: the hosted sign-in page (`posta.undivided.app/oauth/`), the R2 
 | AI writing tools (rewrite, write, thread, pictures) | Yes | Codex for writing | Pictures need an OpenAI key with credit |
 | **Assistant chat** (your own AI, 47 tools, Apply cards) | Yes (11 Dec) | Real Codex turns: lookups, a scheduling card, the right time | Claude Code, Gemini CLI, local models, picture generation |
 | MCP server for Claude Code, Codex, Cursor | Yes | — | Its own test over stdio |
+| One-click setup in Settings → Assistants (Claude Code, Codex) | Yes (22 Dec) | — | Adding, repairing and removing from the installed app; putting an old Claude Code entry back after a failed Replace (`real_claude_code_round_trip`, run from a normal terminal); whether macOS asks about the keychain, unsigned and signed |
 | New look (after Pond) | Yes (11 Dec) | Desktop build | Windows and Linux |
 
 ## Compared with Postiz
@@ -77,7 +78,7 @@ Full list: [POSTIZ-GAP.md](POSTIZ-GAP.md).
 ## What's next
 
 1. **Live tests for the untested platforms**: X, TikTok, Bluesky, Mastodon; Instagram Unified login posting; video and carousels everywhere.
-2. **The assistant**: web research tools, routines ("every Monday, draft..."), one-click MCP setup in Settings → Assistants.
+2. **The assistant**: web research tools, routines ("every Monday, draft...").
 3. **Release prep**: Apple Developer ID signing (decided: when we're ready to release), the `main` branch after your test pass, installers for Windows and Linux.
 4. **"Connect with Posta"**: reviewed apps so people don't need their own developer apps (paid).
 5. **An automatic live test run** on private test accounts, and frontend tests.
