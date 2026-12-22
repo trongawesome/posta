@@ -90,7 +90,7 @@ pub const CLAIM_HEARTBEAT: Duration = Duration::from_secs(30);
 pub const CLAIM_STALE: Duration = Duration::from_secs(120);
 
 /// Confirms a claim every [`CLAIM_HEARTBEAT`] until dropped.
-struct ClaimHeartbeat(JoinHandle<()>);
+pub(crate) struct ClaimHeartbeat(JoinHandle<()>);
 impl Drop for ClaimHeartbeat {
     fn drop(&mut self) {
         self.0.abort();
@@ -795,10 +795,14 @@ impl Posta {
 
     /// The context for one publish: uploads to the bucket are recorded
     /// against the post at once, so they are deleted even after a crash.
-    fn publish_ctx(&self, p: &dyn Provider, post_id: &str) -> ProviderContext {
+    pub(crate) fn publish_ctx(&self, p: &dyn Provider, post_id: &str) -> ProviderContext {
         let this = self.clone();
         let pid = post_id.to_string();
-        self.provider_ctx(p).with_post_id(post_id).on_hosted(Arc::new(move |key: &str| {
+        let (stop, stop_id) = (self.clone(), post_id.to_string());
+        self.provider_ctx(p)
+            .with_post_id(post_id)
+            .on_stop(Arc::new(move || stop.stop_requested(&stop_id)))
+            .on_hosted(Arc::new(move |key: &str| {
             let _ = this.db(|c| {
                 c.execute(
                     "INSERT OR IGNORE INTO hosted_media (key, post_id, created_at) VALUES (?1, ?2, ?3)",
@@ -1055,8 +1059,9 @@ impl Posta {
             Ok(c.execute(
                 "UPDATE posts SET pending_next_at = NULL, claim_owner = ?3, claimed_at = ?2 \
                  WHERE id = ?1 AND status = 'publishing' \
-                 AND pending_data IS NOT NULL AND pending_next_at IS NOT NULL AND pending_next_at <= ?2",
-                params![id, now, self.inner.owner],
+                 AND pending_data IS NOT NULL AND pending_next_at IS NOT NULL AND pending_next_at <= ?2 \
+                 AND stop_requested <= ?4",
+                params![id, now, self.inner.owner, self.stop_stale()],
             )?)
         })?;
         if claimed == 0 {
@@ -1082,7 +1087,7 @@ impl Posta {
     }
 
     /// Confirms the claim on `id` while the returned guard lives.
-    fn claim_heartbeat(&self, id: &str) -> ClaimHeartbeat {
+    pub(crate) fn claim_heartbeat(&self, id: &str) -> ClaimHeartbeat {
         let this = self.clone();
         let id = id.to_string();
         ClaimHeartbeat(tokio::spawn(async move {
@@ -1505,7 +1510,7 @@ impl Posta {
         })
     }
 
-    fn finish(&self, id: &str, attempt: i64, outcome: Outcome) -> Result<()> {
+    pub(crate) fn finish(&self, id: &str, attempt: i64, outcome: Outcome) -> Result<()> {
         self.finish_with(id, attempt, outcome, &db::RECORD_RETRY_WAITS)
     }
 

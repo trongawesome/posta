@@ -9,7 +9,7 @@ use std::time::Duration;
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use posta_core::providers::{
-    AccountDetails, Connected, OutgoingPost, PendingCheck, Provider, ProviderContext,
+    Abandoned, AccountDetails, Connected, OutgoingPost, PendingCheck, Provider, ProviderContext,
     ProviderError, PublishResult, Release, Secrets, UploadProgress,
 };
 use posta_core::*;
@@ -29,6 +29,8 @@ pub struct Video {
 pub struct Session {
     pub received: u64,
     pub video: Option<String>,
+    /// Stopped for good.
+    pub closed: bool,
     details: Video,
 }
 
@@ -44,6 +46,8 @@ pub struct Server {
     pub sessions: Vec<Session>,
     pub videos: BTreeMap<String, Video>,
     pub pieces: usize,
+    /// Uploads that were stopped.
+    pub abandoned: usize,
 }
 
 #[derive(Clone, Default)]
@@ -174,7 +178,7 @@ impl Provider for UploadMock {
     /// One piece a call.
     async fn finalize(
         &self,
-        _: &ProviderContext,
+        ctx: &ProviderContext,
         _: &Secrets,
         p: &Value,
     ) -> Result<PendingCheck, ProviderError> {
@@ -196,11 +200,15 @@ impl Provider for UploadMock {
         let slow = self.s().slow;
         if let Some(d) = slow {
             tokio::time::sleep(d).await;
+            if ctx.stop_requested() {
+                return Ok(PendingCheck::Pending(p));
+            }
         }
         let mut s = self.s();
         s.pieces += 1;
         let n = s.videos.len();
         let session = &mut s.sessions[k as usize];
+        assert!(!session.closed, "a piece was sent to a stopped upload");
         session.received = (session.received + PIECE).min(TOTAL);
         p["sent"] = json!(session.received);
         if session.received == TOTAL {
@@ -214,6 +222,28 @@ impl Provider for UploadMock {
             return Err(ProviderError::Retryable("the answer was lost".into()));
         }
         Ok(PendingCheck::Pending(p))
+    }
+
+    async fn abandon_upload(
+        &self,
+        _: &ProviderContext,
+        _: &Secrets,
+        p: &Value,
+    ) -> Result<Abandoned, ProviderError> {
+        self.reach()?;
+        let mut s = self.s();
+        if let Some(k) = p["session"].as_u64() {
+            let session = &mut s.sessions[k as usize];
+            session.closed = true;
+            if let Some(id) = session.video.clone() {
+                if s.videos[&id].public {
+                    return Ok(Abandoned::AlreadyPublic(Self::release(&id)));
+                }
+                s.videos.remove(&id);
+            }
+        }
+        s.abandoned += 1;
+        Ok(Abandoned::Nothing)
     }
 }
 

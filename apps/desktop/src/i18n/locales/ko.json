@@ -2050,6 +2050,8 @@
   "coreMsg.replies_relay_refused": "your relay did not take this channel's comment replies ({detail})",
   "coreMsg.upload_no_progress": "30분 동안 업로드가 진행되지 않았습니다. 인터넷 연결을 확인하고 다시 시도하세요",
   "coreMsg.upload_unsettled": "연결이 끊겼을 때 업로드가 거의 끝난 상태였으므로 동영상이 이미 올라가 있을 수 있습니다",
+  "coreMsg.upload_not_stopped": "아무것도 변경되지 않았습니다. 업로드가 거의 끝났지만 Posta가 확인하지 못했습니다({detail}). 끝난 뒤 다시 시도하세요",
+  "coreMsg.already_public": "게시물이 이미 공개되어 Posta에서 변경하거나 삭제할 수 없습니다",
   "channelReplies.relay.switch": "Also answer while this computer is off",
   "channelReplies.relay.privacy": "Your relay, in your own Cloudflare account, then checks comments every 5 minutes and answers them with these rules and the same limits. It keeps this channel's sign-in and rules there, encrypted, and the comments it answers until this computer collects them. Turning this off, removing the channel or removing the relay deletes them from the relay.",
   "channelReplies.relay.atRelay": "Your relay answers now. What it answered shows here after this computer syncs with it.",

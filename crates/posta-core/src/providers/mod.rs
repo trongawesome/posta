@@ -479,8 +479,19 @@ pub struct UploadProgress {
     pub may_exist: bool,
 }
 
+/// What was left of a stopped upload ([`Provider::abandon_upload`]).
+#[derive(Debug, Clone)]
+pub enum Abandoned {
+    /// Nothing is on the platform.
+    Nothing,
+    /// It landed and is public: the post was sent.
+    AlreadyPublic(Release),
+}
+
 /// Called with each key uploaded to the media host.
 pub(crate) type HostedHook = Arc<dyn Fn(&str) + Send + Sync>;
+/// Whether the person asked to stop this post's upload.
+pub(crate) type StopHook = Arc<dyn Fn() -> bool + Send + Sync>;
 
 /// Everything a provider call may need besides secrets and the post. Cheap to
 /// clone.
@@ -495,6 +506,7 @@ pub struct ProviderContext {
     hosted: Arc<Mutex<Vec<String>>>,
     on_hosted: Option<HostedHook>,
     temp_dir: Option<PathBuf>,
+    stop: Option<StopHook>,
 }
 
 impl ProviderContext {
@@ -510,7 +522,18 @@ impl ProviderContext {
             hosted: Arc::new(Mutex::new(Vec::new())),
             on_hosted: None,
             temp_dir: None,
+            stop: None,
         }
+    }
+    pub(crate) fn on_stop(mut self, f: StopHook) -> Self {
+        self.stop = Some(f);
+        self
+    }
+    /// The person edits or deletes this post while it is being uploaded: send
+    /// nothing more and return what `finalize` has so far. Ask before every
+    /// piece.
+    pub fn stop_requested(&self) -> bool {
+        self.stop.as_ref().is_some_and(|f| f())
     }
     /// Where providers write temporary files (converted images): the
     /// workspace's `tmp/` folder. Without one, the system's.
@@ -1069,6 +1092,18 @@ pub trait Provider: Send + Sync {
     /// progress. Read it from the data. Default: not an upload.
     fn upload_progress(&self, _pending: &Value) -> Option<UploadProgress> {
         None
+    }
+
+    /// Makes sure nothing of this upload is left on the platform, because the
+    /// person edits or deletes the post. Called only while nobody sends. A
+    /// video that landed is removed, unless it is already public.
+    async fn abandon_upload(
+        &self,
+        _ctx: &ProviderContext,
+        _secrets: &Secrets,
+        _pending: &Value,
+    ) -> Result<Abandoned, ProviderError> {
+        Ok(Abandoned::Nothing)
     }
 
     // ---------------------------------------------------------- analytics

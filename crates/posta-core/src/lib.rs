@@ -22,6 +22,7 @@ pub mod db;
 pub mod email;
 pub mod error;
 mod extras;
+mod held;
 mod library;
 pub mod links;
 pub mod media;
@@ -960,8 +961,14 @@ impl Posta {
     /// Edits a post that has not been sent. Setting `status` to `scheduled`
     /// on a `failed` or `needs_review` post queues it again (the user's
     /// explicit decision); the change applies to the rest of its thread.
-    pub async fn update_post(&self, id: &str, patch: PostPatch) -> Result<Post> {
-        let post = self.get_post(id).await?;
+    pub async fn update_post(&self, id: &str, mut patch: PostPatch) -> Result<Post> {
+        let mut post = self.get_post(id).await?;
+        // A post being uploaded is stopped first, once the change is known
+        // to be valid; until then it counts as scheduled.
+        let uploading = self.is_uploading(id)?;
+        if uploading {
+            post.status = PostStatus::Scheduled;
+        }
         if matches!(post.status, PostStatus::Publishing | PostStatus::Published) {
             return Err(Error::Invalid(format!(
                 "a {} post can't be edited",
@@ -1018,6 +1025,16 @@ impl Posta {
             self.check_one(p.as_ref(), &base, &content, &media_refs, &settings, reply)?;
         }
         let has_thread = self.db(|c| Ok(!scheduler::descendants(c, id)?.is_empty()))?;
+        let mut publish_at = publish_at;
+        if uploading {
+            self.stop_upload(id).await?;
+            // It was going out already: it goes out again at once, however
+            // long the upload took.
+            if new_status == PostStatus::Scheduled && publish_at.is_some_and(|t| t <= self.now()) {
+                publish_at = Some(self.now());
+                patch.publish_at = publish_at;
+            }
+        }
         let (send_from, handoff_at) =
             if new_status == PostStatus::Scheduled && post.parent_id.is_none() {
                 plan_send_from(
@@ -1154,7 +1171,9 @@ impl Posta {
     /// Deletes a post and the rest of its thread (local records only).
     pub async fn delete_post(&self, id: &str) -> Result<()> {
         let post = self.get_post(id).await?;
-        if post.status == PostStatus::Publishing {
+        if self.is_uploading(id)? {
+            self.stop_upload(id).await?;
+        } else if post.status == PostStatus::Publishing {
             return Err(crate::messages::Msg::PostBeingSent.into());
         }
         self.relay_take_back(id).await?;

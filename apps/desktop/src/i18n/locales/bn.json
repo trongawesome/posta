@@ -2113,6 +2113,8 @@
   "coreMsg.replies_relay_refused": "your relay did not take this channel's comment replies ({detail})",
   "coreMsg.upload_no_progress": "30 মিনিট ধরে আপলোড এগোয়নি। ইন্টারনেট সংযোগ দেখে আবার চেষ্টা করুন",
   "coreMsg.upload_unsettled": "সংযোগ বিচ্ছিন্ন হওয়ার সময় আপলোড প্রায় শেষ ছিল, তাই ভিডিওটি সেখানে থাকতে পারে",
+  "coreMsg.upload_not_stopped": "কিছুই বদলানো হয়নি: আপলোড প্রায় শেষ, আর Posta তা যাচাই করতে পারেনি ({detail})। শেষ হলে আবার চেষ্টা করুন",
+  "coreMsg.already_public": "পোস্টটি ইতিমধ্যে সর্বজনীন, তাই Posta থেকে এটি বদলানো বা মোছা যাবে না",
   "channelReplies.relay.switch": "Also answer while this computer is off",
   "channelReplies.relay.privacy": "Your relay, in your own Cloudflare account, then checks comments every 5 minutes and answers them with these rules and the same limits. It keeps this channel's sign-in and rules there, encrypted, and the comments it answers until this computer collects them. Turning this off, removing the channel or removing the relay deletes them from the relay.",
   "channelReplies.relay.atRelay": "Your relay answers now. What it answered shows here after this computer syncs with it.",

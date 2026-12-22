@@ -2113,6 +2113,8 @@
   "coreMsg.replies_relay_refused": "your relay did not take this channel's comment replies ({detail})",
   "coreMsg.upload_no_progress": "yükleme 30 dakika boyunca ilerlemedi. İnternet bağlantısını kontrol edip yeniden deneyin",
   "coreMsg.upload_unsettled": "bağlantı koptuğunda yükleme neredeyse bitmişti, bu yüzden video orada olabilir",
+  "coreMsg.upload_not_stopped": "hiçbir şey değiştirilmedi: yükleme neredeyse bitti ve Posta kontrol edemedi ({detail}). Bittiğinde yeniden deneyin",
+  "coreMsg.already_public": "gönderi zaten herkese açık, bu yüzden Posta'dan değiştirilemez veya silinemez",
   "channelReplies.relay.switch": "Also answer while this computer is off",
   "channelReplies.relay.privacy": "Your relay, in your own Cloudflare account, then checks comments every 5 minutes and answers them with these rules and the same limits. It keeps this channel's sign-in and rules there, encrypted, and the comments it answers until this computer collects them. Turning this off, removing the channel or removing the relay deletes them from the relay.",
   "channelReplies.relay.atRelay": "Your relay answers now. What it answered shows here after this computer syncs with it.",

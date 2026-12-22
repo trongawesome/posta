@@ -2112,6 +2112,8 @@
   "coreMsg.replies_relay_refused": "your relay did not take this channel's comment replies ({detail})",
   "coreMsg.upload_no_progress": "the upload made no progress for 30 minutes. Check the internet connection and try again",
   "coreMsg.upload_unsettled": "the upload was almost done when the connection was lost, so the video may be there",
+  "coreMsg.upload_not_stopped": "nothing was changed: the upload is almost done and Posta couldn't check it ({detail}). Try again when it is finished",
+  "coreMsg.already_public": "the post is already public, so it can't be changed or deleted from Posta",
   "channelReplies.relay.switch": "Also answer while this computer is off",
   "channelReplies.relay.privacy": "Your relay, in your own Cloudflare account, then checks comments every 5 minutes and answers them with these rules and the same limits. It keeps this channel's sign-in and rules there, encrypted, and the comments it answers until this computer collects them. Turning this off, removing the channel or removing the relay deletes them from the relay.",
   "channelReplies.relay.atRelay": "Your relay answers now. What it answered shows here after this computer syncs with it.",

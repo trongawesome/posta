@@ -249,7 +249,7 @@ impl Posta {
     /// Runs `f` with the channel's sign-in: renewed first when it is about
     /// to expire, once more after `RefreshToken`; `Disconnected` marks the
     /// channel for reconnecting.
-    async fn with_sign_in<T, F, Fut>(
+    pub(crate) async fn with_sign_in<T, F, Fut>(
         &self,
         p: &Arc<dyn Provider>,
         channel_id: &str,

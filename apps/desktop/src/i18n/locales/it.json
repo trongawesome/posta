@@ -2176,6 +2176,8 @@
   "coreMsg.replies_relay_refused": "your relay did not take this channel's comment replies ({detail})",
   "coreMsg.upload_no_progress": "il caricamento non è avanzato per 30 minuti. Controlla la connessione a internet e riprova",
   "coreMsg.upload_unsettled": "il caricamento era quasi finito quando la connessione è caduta, quindi il video potrebbe esserci",
+  "coreMsg.upload_not_stopped": "non è stato modificato nulla: il caricamento è quasi finito e Posta non ha potuto controllarlo ({detail}). Riprova quando è terminato",
+  "coreMsg.already_public": "il post è già pubblico, quindi non può essere modificato o eliminato da Posta",
   "channelReplies.relay.switch": "Also answer while this computer is off",
   "channelReplies.relay.privacy": "Your relay, in your own Cloudflare account, then checks comments every 5 minutes and answers them with these rules and the same limits. It keeps this channel's sign-in and rules there, encrypted, and the comments it answers until this computer collects them. Turning this off, removing the channel or removing the relay deletes them from the relay.",
   "channelReplies.relay.atRelay": "Your relay answers now. What it answered shows here after this computer syncs with it.",
