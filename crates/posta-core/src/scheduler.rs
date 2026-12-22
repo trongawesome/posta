@@ -818,7 +818,7 @@ impl Posta {
         let outcome = self.attempt(id, provider.clone(), scheduled_for).await;
         let pending = matches!(outcome, Outcome::Pending(..));
         if let (Outcome::Pending(data, _), Some(p)) = (&outcome, &provider) {
-            self.record_upload(id, p.upload_progress(data));
+            self.record_progress(id, p.upload_progress(data));
         }
         self.finish(id, attempt, outcome)?;
         if !pending {
@@ -833,9 +833,13 @@ impl Posta {
         let this = self.clone();
         let pid = post_id.to_string();
         let (stop, stop_id) = (self.clone(), post_id.to_string());
+        let (up, up_id) = (self.clone(), post_id.to_string());
         self.provider_ctx(p)
             .with_post_id(post_id)
             .on_stop(Arc::new(move || stop.stop_requested(&stop_id)))
+            .on_uploaded(Arc::new(move |sent, total| {
+                up.record_upload(&up_id, sent, total);
+            }))
             .on_hosted(Arc::new(move |key: &str| {
             let _ = this.db(|c| {
                 c.execute(
@@ -1171,7 +1175,7 @@ impl Posta {
         match result {
             Ok(next) => {
                 if let Some(p) = self.inner.registry.get(provider_id) {
-                    self.record_upload(id, p.upload_progress(&next.data));
+                    self.record_progress(id, p.upload_progress(&next.data));
                 }
                 self.reschedule_check(id, next)
             }
@@ -1463,18 +1467,24 @@ impl Posta {
 
     /// Keeps how far an upload is with its post, for the app. Only shown, so
     /// a busy database here never gets in the way of the send's own result.
-    fn record_upload(&self, id: &str, p: Option<UploadProgress>) {
-        let Some(p) = p else { return };
+    fn record_progress(&self, id: &str, p: Option<UploadProgress>) {
+        if let Some(p) = p {
+            self.record_upload(id, p.sent, p.total);
+        }
+    }
+
+    fn record_upload(&self, id: &str, sent: u64, total: u64) {
         let saved = self.db(|c| {
             c.execute(
                 "UPDATE posts SET upload_sent = ?2, upload_total = ?3 \
                  WHERE id = ?1 AND status = 'publishing'",
-                params![id, p.sent as i64, p.total as i64],
+                params![id, sent as i64, total as i64],
             )?;
             Ok(())
         });
-        if let Err(e) = saved {
-            tracing::warn!("post {id}: its upload progress was not saved: {e}");
+        match saved {
+            Ok(()) => self.changed(),
+            Err(e) => tracing::warn!("post {id}: its upload progress was not saved: {e}"),
         }
     }
 

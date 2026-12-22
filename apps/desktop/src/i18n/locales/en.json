@@ -714,6 +714,8 @@
   "platform.oauth.copyKeysOne": "Copy the app’s {keys} and paste it here.",
   "platform.oauth.signInChoose": "Click Sign in with {platform}, approve Posta, then choose the accounts to add.",
   "platform.oauth.signIn": "Click Sign in with {platform} and approve Posta.",
+  "platform.youtube.needs": "A Google Cloud project with YouTube Data API v3 turned on.",
+  "platform.youtube.appSettings": "myaccount.google.com/connections",
   "channels.title": "Channels",
   "channels.description": "The accounts Posta posts to. Keys stay on this computer.",
   "channels.loadError": "Couldn’t load channels. {error}",
@@ -859,6 +861,10 @@
   "channels.connected.goToCalendar": "Go to calendar",
   "channels.connected.backToChannels": "Back to channels",
   "channels.connected.addAnother": "Add another",
+  "channels.removeNote.held": {
+    "one": "{platform} already holds a scheduled post and still publishes it unless you delete it there.",
+    "other": "{platform} already holds {count} scheduled posts and still publishes them unless you delete them there."
+  },
   "channelOrg.menu.rename": "Rename",
   "channelOrg.menu.resetName": "Reset name",
   "channelOrg.toast.nameReset": "Name reset",
@@ -2141,6 +2147,7 @@
   "coreMsg.youtube_rejected": "YouTube did not accept this video ({reason}). YouTube Studio may have the details",
   "coreMsg.youtube_thumbnail_refused": "the video is on YouTube, but its thumbnail could not be set ({detail}). Set it in YouTube Studio. Custom thumbnails need a channel verified by phone: youtube.com/verify",
   "coreMsg.youtube_session_gone": "YouTube no longer knows this upload, and its last part had been sent, so the video may be on YouTube",
+  "coreMsg.youtube_no_edit": "Posta can't change a video after it is published; change it in YouTube Studio",
   "channelReplies.relay.switch": "Also answer while this computer is off",
   "channelReplies.relay.privacy": "Your relay, in your own Cloudflare account, then checks comments every 5 minutes and answers them with these rules and the same limits. It keeps this channel's sign-in and rules there, encrypted, and the comments it answers until this computer collects them. Turning this off, removing the channel or removing the relay deletes them from the relay.",
   "channelReplies.relay.atRelay": "Your relay answers now. What it answered shows here after this computer syncs with it.",
@@ -2201,6 +2208,14 @@
   "composer.discard.confirm": "Discard",
   "composer.picker.more": "Choose more channels ({count} not chosen)",
   "composer.settings.defaults": "Default settings",
+  "composer.youtube.short": "This will be a Short.",
+  "composer.youtube.regular": "This will be a regular video.",
+  "composer.youtube.phone": "It is over 15 minutes, so your channel must be verified by phone at youtube.com/verify.",
+  "composer.repeatNotFor": "Repeats aren’t available for {platforms}.",
+  "composer.sendFrom.platformUploads": "{platform} publishes this {when}. Your computer can be off once the upload has finished.",
+  "composer.sendFrom.platformHolds": "{platform} publishes this {when}. Your computer can be off.",
+  "composer.deleteThere": "{platform} holds this post. Deleting it here deletes it on {platform} too, so it isn’t published.",
+  "composer.deleteStays": "{platform} already holds this post. Deleting it here removes only Posta’s record. {platform} still publishes it unless you delete it there.",
   "cover.failedOf": {
     "one": "{count} of {total} failed",
     "other": "{count} of {total} failed"
@@ -2257,8 +2272,14 @@
     "one": "{count} reply in the thread",
     "other": "{count} replies in the thread"
   },
+  "preview.youtube.needsVideo": "YouTube needs a video. Add one under Media.",
+  "preview.youtube.noTitle": "Your title will appear here.",
+  "preview.youtube.noDescription": "No description",
   "calendar.nowAt": "Now · {time}",
   "calendar.dayEmpty": "Nothing on this day yet.",
   "calendar.usuallyPosts": "{channel} usually posts now",
-  "cover.openOn": "{platform} version: {channel}"
+  "cover.openOn": "{platform} version: {channel}",
+  "upload.progress": "Uploading {percent}%",
+  "upload.keepOn": "Keep this computer on until it finishes.",
+  "upload.changing": "Saving a change stops this upload and starts a new one."
 }

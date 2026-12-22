@@ -16,6 +16,7 @@ const SUPPORT: MediaSupport[] = [
   { provider: "threads", altText: true, altMax: 1000, coverFrame: false, coverImage: false, note: "Alt text goes with pictures and videos." },
   { provider: "linkedin", altText: true, altMax: null, coverFrame: false, coverImage: false, note: "Alt text goes with pictures." },
   { provider: "tiktok", altText: false, altMax: null, coverFrame: true, coverImage: false, note: "TikTok takes a video frame as the cover when posting directly." },
+  { provider: "youtube", altText: false, altMax: null, coverFrame: false, coverImage: true, note: "YouTube uses a picture as the video's thumbnail. It takes JPEG and PNG." },
   { provider: "x", altText: false, altMax: null, coverFrame: false, coverImage: false, note: "Posta doesn't send alt text or covers to X yet." },
   { provider: "facebook", altText: false, altMax: null, coverFrame: false, coverImage: false, note: "Posta doesn't send alt text or covers to Facebook yet." },
 ];

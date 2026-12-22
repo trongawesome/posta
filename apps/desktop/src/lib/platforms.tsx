@@ -84,6 +84,13 @@ const META: Record<string, PlatformKeys> = {
     effort: "platform.effort.developerApp",
     ownKeysAdvanced: true,
   },
+  youtube: {
+    color: "#FF0033",
+    portal: { label: "console.cloud.google.com", url: "https://console.cloud.google.com/apis/dashboard" },
+    needs: "platform.youtube.needs",
+    appSettings: "platform.youtube.appSettings",
+    effort: "platform.effort.developerApp",
+  },
   bluesky: {
     color: "#1185FE",
     portal: { label: "bsky.app/settings", url: "https://bsky.app/settings/app-passwords" },
@@ -204,6 +211,13 @@ function glyph(provider: string, color: string): ReactNode {
       );
     case "tiktok":
       return <path d="M13.4 3.5h2.7c.2 1.9 1.5 3.3 3.5 3.5v2.7c-1.3 0-2.5-.4-3.5-1v5.7a5.1 5.1 0 1 1-5.1-5.1h.3v2.8h-.3a2.3 2.3 0 1 0 2.4 2.3z" fill={color} />;
+    case "youtube":
+      return (
+        <>
+          <rect x="2" y="5.2" width="20" height="13.6" rx="4" fill={color} />
+          <path d="M10.1 8.9v6.2l5.3-3.1z" fill="#fff" />
+        </>
+      );
     case "bluesky":
       return (
         <path

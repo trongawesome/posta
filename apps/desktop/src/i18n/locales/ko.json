@@ -689,6 +689,8 @@
   "platform.oauth.copyKeysOne": "앱의 {keys}을(를) 복사해 여기에 붙여넣으세요.",
   "platform.oauth.signInChoose": "{platform}(으)로 로그인을 클릭하고 Posta를 승인한 다음 추가할 계정을 선택하세요.",
   "platform.oauth.signIn": "{platform}(으)로 로그인을 클릭하고 Posta를 승인하세요.",
+  "platform.youtube.needs": "YouTube Data API v3를 켠 Google Cloud 프로젝트가 필요합니다.",
+  "platform.youtube.appSettings": "myaccount.google.com/connections",
   "channels.title": "채널",
   "channels.description": "Posta가 게시하는 계정입니다. 키는 이 컴퓨터에만 저장됩니다.",
   "channels.loadError": "채널을 불러오지 못했습니다. {error}",
@@ -832,6 +834,9 @@
   "channels.connected.goToCalendar": "캘린더로 이동",
   "channels.connected.backToChannels": "채널로 돌아가기",
   "channels.connected.addAnother": "하나 더 추가",
+  "channels.removeNote.held": {
+    "other": "{platform}에 이미 예약된 게시물이 {count}개 있습니다. 그곳에서 삭제하지 않으면 그대로 게시됩니다."
+  },
   "channelOrg.menu.rename": "이름 변경",
   "channelOrg.menu.resetName": "이름 초기화",
   "channelOrg.toast.nameReset": "이름이 초기화됨",
@@ -2079,6 +2084,7 @@
   "coreMsg.youtube_rejected": "YouTube가 이 동영상을 받아들이지 않았습니다({reason}). YouTube Studio에 자세한 내용이 있을 수 있습니다",
   "coreMsg.youtube_thumbnail_refused": "동영상은 YouTube에 있지만 썸네일을 설정하지 못했습니다({detail}). YouTube Studio에서 설정하세요. 맞춤 썸네일은 전화로 인증된 채널이 필요합니다: youtube.com/verify",
   "coreMsg.youtube_session_gone": "YouTube가 더 이상 이 업로드를 알지 못하지만 마지막 부분은 이미 전송되었으므로 동영상이 YouTube에 있을 수 있습니다",
+  "coreMsg.youtube_no_edit": "게시된 동영상은 Posta에서 변경할 수 없습니다. YouTube Studio에서 변경하세요",
   "channelReplies.relay.switch": "Also answer while this computer is off",
   "channelReplies.relay.privacy": "Your relay, in your own Cloudflare account, then checks comments every 5 minutes and answers them with these rules and the same limits. It keeps this channel's sign-in and rules there, encrypted, and the comments it answers until this computer collects them. Turning this off, removing the channel or removing the relay deletes them from the relay.",
   "channelReplies.relay.atRelay": "Your relay answers now. What it answered shows here after this computer syncs with it.",
@@ -2139,6 +2145,14 @@
   "composer.discard.confirm": "버리기",
   "composer.picker.more": "채널 더 고르기 ({count}개 선택 안 됨)",
   "composer.settings.defaults": "기본 설정",
+  "composer.youtube.short": "이 동영상은 Shorts로 게시됩니다.",
+  "composer.youtube.regular": "이 동영상은 일반 동영상으로 게시됩니다.",
+  "composer.youtube.phone": "15분이 넘으므로 youtube.com/verify에서 채널의 전화 인증을 받아야 합니다.",
+  "composer.repeatNotFor": "{platforms}에서는 반복을 사용할 수 없습니다.",
+  "composer.sendFrom.platformUploads": "{platform}에서 {when} 게시합니다. 업로드가 끝나면 컴퓨터를 꺼도 됩니다.",
+  "composer.sendFrom.platformHolds": "{platform}에서 {when} 게시합니다. 컴퓨터를 꺼도 됩니다.",
+  "composer.deleteThere": "이 게시물은 {platform}에 예약되어 있습니다. 여기서 삭제하면 {platform}에서도 삭제되어 게시되지 않습니다.",
+  "composer.deleteStays": "이 게시물은 이미 {platform}에 예약되어 있습니다. 여기서 삭제하면 Posta의 기록만 삭제됩니다. {platform}에서 삭제하지 않으면 그대로 게시됩니다.",
   "cover.failedOf": {
     "other": "{total}개 중 {count}개 실패"
   },
@@ -2185,8 +2199,14 @@
   "preview.replies": {
     "other": "스레드 답글 {count}개"
   },
+  "preview.youtube.needsVideo": "YouTube에는 동영상이 필요합니다. 미디어에서 추가하세요.",
+  "preview.youtube.noTitle": "제목이 여기에 표시됩니다.",
+  "preview.youtube.noDescription": "설명 없음",
   "calendar.nowAt": "지금 · {time}",
   "calendar.dayEmpty": "이 날에는 아직 아무것도 없습니다.",
   "calendar.usuallyPosts": "{channel}은(는) 보통 이 시간에 게시",
-  "cover.openOn": "{platform} 버전: {channel}"
+  "cover.openOn": "{platform} 버전: {channel}",
+  "upload.progress": "업로드 중 {percent}%",
+  "upload.keepOn": "끝날 때까지 이 컴퓨터를 켜 두세요.",
+  "upload.changing": "변경 사항을 저장하면 이 업로드가 중지되고 새로 시작됩니다."
 }

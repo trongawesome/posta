@@ -191,6 +191,8 @@ pub fn run() {
             commands::save_thread,
             commands::post_family,
             commands::disconnect_channel,
+            commands::held_by,
+            commands::held_count,
             commands::sign_in_page_url,
             commands::set_sign_in_page_url,
             commands::channel_analytics,

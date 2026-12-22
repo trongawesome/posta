@@ -9,8 +9,9 @@ import { useStore } from "../lib/store";
 import type { Post } from "../lib/types";
 import { toPlainText } from "../lib/text";
 import { zoned } from "../lib/zone";
-import { cantMoveReason, isOverdue } from "./MovePost";
+import { isOverdue, useCantMove } from "./MovePost";
 import { Cover, groupTime } from "./Cover";
+import { UploadStatus, uploadLabel } from "./Upload";
 import { Avatar, Button, StatusDot, statusLabel } from "./ui";
 import type { CoverGroup } from "../lib/coverGroups";
 import type { ComposerRequest } from "../screens/Calendar";
@@ -29,6 +30,7 @@ export function PostPreview({
   onMove: (g: CoverGroup) => void;
 }) {
   const { postsChanged } = useStore();
+  const cantMove = useCantMove();
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -43,7 +45,7 @@ export function PostPreview({
   // Due while Posta wasn't running: send now, or keep as a draft (the late notice's choice).
   const late = all.filter(isOverdue);
   const allPosted = all.every((x) => x.status === "published");
-  const moveReason = all.map(cantMoveReason).find(Boolean) ?? null;
+  const moveReason = all.map(cantMove).find(Boolean) ?? null;
   // Move is offered (with its reason when refused) only where Edit and Move are the actions.
   const offersMove = late.length === 0 && !allPosted && group.status !== "failed" && group.status !== "needs_review";
 
@@ -167,7 +169,7 @@ export function PostPreview({
 function ChannelRow({ post, onOpen }: { post: Post; onOpen: () => void }) {
   const { channel } = useStore();
   const ch = channel(post.channelId);
-  const why = post.status === "failed" || post.status === "needs_review" ? coreMessage(post.error, post.errorCoded) : null;
+  const why = post.status === "failed" || post.status === "needs_review" ? coreMessage(post.error, post.errorCoded) : post.note ? coreMessage(post.note, post.noteCoded) : null;
   return (
     <div className="border-b border-line/60 py-2 last:border-b-0">
       <div className="flex min-h-8 items-center gap-3">
@@ -178,13 +180,18 @@ function ChannelRow({ post, onOpen }: { post: Post; onOpen: () => void }) {
         </span>
         <span className="ms-auto inline-flex shrink-0 items-center gap-1.5 text-muted">
           <StatusDot status={post.status} />
-          {statusLabel(post.status)}
+          {post.upload ? <span className="tabular-nums">{uploadLabel(post.upload)}</span> : statusLabel(post.status)}
         </span>
         {/* Every channel's own version opens here; a failed one stands out to fix. */}
         <Button size="sm" variant={post.status === "failed" ? undefined : "ghost"} onClick={onOpen}>
           {t("preview.open")}
         </Button>
       </div>
+      {post.upload && (
+        <div className="mt-1.5 ms-10">
+          <UploadStatus upload={post.upload} />
+        </div>
+      )}
       {why && <p className={`mt-1.5 ms-10 text-[12px] leading-[17px] ${post.status === "failed" ? "text-danger-ink" : "text-muted"}`}>{why}</p>}
     </div>
   );

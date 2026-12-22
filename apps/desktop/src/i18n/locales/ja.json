@@ -689,6 +689,8 @@
   "platform.oauth.copyKeysOne": "アプリの{keys}をコピーして、ここに貼り付けます。",
   "platform.oauth.signInChoose": "「{platform}でサインイン」をクリックしてPostaを承認し、追加するアカウントを選びます。",
   "platform.oauth.signIn": "「{platform}でサインイン」をクリックしてPostaを承認します。",
+  "platform.youtube.needs": "YouTube Data API v3を有効にしたGoogle Cloudプロジェクト。",
+  "platform.youtube.appSettings": "myaccount.google.com/connections",
   "channels.title": "チャンネル",
   "channels.description": "Postaが投稿するアカウントです。キーはこのコンピューターに保存されます。",
   "channels.loadError": "チャンネルを読み込めませんでした。{error}",
@@ -832,6 +834,9 @@
   "channels.connected.goToCalendar": "カレンダーへ",
   "channels.connected.backToChannels": "チャンネルに戻る",
   "channels.connected.addAnother": "別のチャンネルを追加",
+  "channels.removeNote.held": {
+    "other": "{platform}にはすでに予約投稿が{count}件あります。そちらで削除しないと、そのまま公開されます。"
+  },
   "channelOrg.menu.rename": "名前を変更",
   "channelOrg.menu.resetName": "名前をリセット",
   "channelOrg.toast.nameReset": "名前をリセットしました",
@@ -2079,6 +2084,7 @@
   "coreMsg.youtube_rejected": "YouTube はこの動画を受け付けませんでした（{reason}）。詳細は YouTube Studio にある場合があります",
   "coreMsg.youtube_thumbnail_refused": "動画は YouTube にありますが、サムネイルを設定できませんでした（{detail}）。YouTube Studio で設定してください。カスタム サムネイルには電話で確認済みのチャンネルが必要です: youtube.com/verify",
   "coreMsg.youtube_session_gone": "YouTube はこのアップロードを認識しなくなりましたが、最後の部分は送信済みのため、動画は YouTube にある可能性があります",
+  "coreMsg.youtube_no_edit": "公開後の動画はPostaでは変更できません。YouTube Studioで変更してください",
   "channelReplies.relay.switch": "Also answer while this computer is off",
   "channelReplies.relay.privacy": "Your relay, in your own Cloudflare account, then checks comments every 5 minutes and answers them with these rules and the same limits. It keeps this channel's sign-in and rules there, encrypted, and the comments it answers until this computer collects them. Turning this off, removing the channel or removing the relay deletes them from the relay.",
   "channelReplies.relay.atRelay": "Your relay answers now. What it answered shows here after this computer syncs with it.",
@@ -2139,6 +2145,14 @@
   "composer.discard.confirm": "破棄",
   "composer.picker.more": "ほかのチャンネルを選ぶ（未選択 {count}）",
   "composer.settings.defaults": "既定の設定",
+  "composer.youtube.short": "これはショート動画になります。",
+  "composer.youtube.regular": "これは通常の動画になります。",
+  "composer.youtube.phone": "15分を超えるため、youtube.com/verifyでチャンネルの電話確認が必要です。",
+  "composer.repeatNotFor": "{platforms}では繰り返しを使えません。",
+  "composer.sendFrom.platformUploads": "{platform}が{when}に公開します。アップロードが終われば、コンピュータの電源を切ってもかまいません。",
+  "composer.sendFrom.platformHolds": "{platform}が{when}に公開します。コンピュータの電源を切ってもかまいません。",
+  "composer.deleteThere": "この投稿は{platform}にあります。ここで削除すると{platform}からも削除され、公開されません。",
+  "composer.deleteStays": "この投稿はすでに{platform}にあります。ここで削除しても消えるのはPostaの記録だけです。{platform}側で削除しないと、そのまま公開されます。",
   "cover.failedOf": {
     "other": "{total}件中{count}件が失敗"
   },
@@ -2185,8 +2199,14 @@
   "preview.replies": {
     "other": "スレッド内の返信 {count}件"
   },
+  "preview.youtube.needsVideo": "YouTubeには動画が必要です。メディアから追加してください。",
+  "preview.youtube.noTitle": "タイトルがここに表示されます。",
+  "preview.youtube.noDescription": "説明なし",
   "calendar.nowAt": "現在 · {time}",
   "calendar.dayEmpty": "この日にはまだ何もありません。",
   "calendar.usuallyPosts": "{channel} はいつもこの時間に投稿",
-  "cover.openOn": "{platform} 版: {channel}"
+  "cover.openOn": "{platform} 版: {channel}",
+  "upload.progress": "アップロード中 {percent}%",
+  "upload.keepOn": "終わるまでこのコンピュータの電源を切らないでください。",
+  "upload.changing": "変更を保存すると、このアップロードは止まり、新しく始まります。"
 }

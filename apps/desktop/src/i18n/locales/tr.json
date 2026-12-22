@@ -715,6 +715,8 @@
   "platform.oauth.copyKeysOne": "Uygulamanın {keys} değerini kopyalayıp buraya yapıştırın.",
   "platform.oauth.signInChoose": "{platform} ile oturum aç’a tıklayın, Posta’yı onaylayın, ardından eklenecek hesapları seçin.",
   "platform.oauth.signIn": "{platform} ile oturum aç’a tıklayın ve Posta’yı onaylayın.",
+  "platform.youtube.needs": "YouTube Data API v3 açık olan bir Google Cloud projesi.",
+  "platform.youtube.appSettings": "myaccount.google.com/connections",
   "channels.title": "Kanallar",
   "channels.description": "Posta’nın paylaşım yaptığı hesaplar. Anahtarlar bu bilgisayarda kalır.",
   "channels.loadError": "Kanallar yüklenemedi. {error}",
@@ -860,6 +862,10 @@
   "channels.connected.goToCalendar": "Takvime git",
   "channels.connected.backToChannels": "Kanallara dön",
   "channels.connected.addAnother": "Başka ekle",
+  "channels.removeNote.held": {
+    "one": "{platform} üzerinde zaten bekleyen bir planlanmış gönderi var; oradan silmezseniz yine de yayınlanır.",
+    "other": "{platform} üzerinde zaten bekleyen {count} planlanmış gönderi var; oradan silmezseniz yine de yayınlanır."
+  },
   "channelOrg.menu.rename": "Yeniden adlandır",
   "channelOrg.menu.resetName": "Adı sıfırla",
   "channelOrg.toast.nameReset": "Ad sıfırlandı",
@@ -2142,6 +2148,7 @@
   "coreMsg.youtube_rejected": "YouTube bu videoyu kabul etmedi ({reason}). Ayrıntılar YouTube Studio'da olabilir",
   "coreMsg.youtube_thumbnail_refused": "video YouTube'da, ancak küçük resmi ayarlanamadı ({detail}). YouTube Studio'da ayarla. Özel küçük resimler için telefonla doğrulanmış kanal gerekir: youtube.com/verify",
   "coreMsg.youtube_session_gone": "YouTube bu yüklemeyi artık tanımıyor ve son parçası gönderilmişti; video YouTube'da olabilir",
+  "coreMsg.youtube_no_edit": "Posta, yayınlandıktan sonra bir videoyu değiştiremez; YouTube Studio'da değiştirin",
   "channelReplies.relay.switch": "Also answer while this computer is off",
   "channelReplies.relay.privacy": "Your relay, in your own Cloudflare account, then checks comments every 5 minutes and answers them with these rules and the same limits. It keeps this channel's sign-in and rules there, encrypted, and the comments it answers until this computer collects them. Turning this off, removing the channel or removing the relay deletes them from the relay.",
   "channelReplies.relay.atRelay": "Your relay answers now. What it answered shows here after this computer syncs with it.",
@@ -2202,6 +2209,14 @@
   "composer.discard.confirm": "Sil",
   "composer.picker.more": "Daha fazla kanal seç ({count} seçilmedi)",
   "composer.settings.defaults": "Varsayılan ayarlar",
+  "composer.youtube.short": "Bu bir Short olacak.",
+  "composer.youtube.regular": "Bu normal bir video olacak.",
+  "composer.youtube.phone": "15 dakikadan uzun, bu yüzden kanalınızın youtube.com/verify adresinde telefonla doğrulanmış olması gerekir.",
+  "composer.repeatNotFor": "{platforms} için tekrarlama kullanılamaz.",
+  "composer.sendFrom.platformUploads": "{platform} bunu {when} yayınlar. Yükleme bitince bilgisayarınız kapalı olabilir.",
+  "composer.sendFrom.platformHolds": "{platform} bunu {when} yayınlar. Bilgisayarınız kapalı olabilir.",
+  "composer.deleteThere": "Bu gönderi {platform} üzerinde bekliyor. Buradan silerseniz {platform} üzerinden de silinir ve yayınlanmaz.",
+  "composer.deleteStays": "Bu gönderi zaten {platform} üzerinde bekliyor. Buradan silmek yalnızca Posta’daki kaydı kaldırır. Oradan silmezseniz {platform} yine de yayınlar.",
   "cover.failedOf": {
     "one": "{total} gönderiden {count} başarısız",
     "other": "{total} gönderiden {count} başarısız"
@@ -2258,8 +2273,14 @@
     "one": "Dizide {count} yanıt",
     "other": "Dizide {count} yanıt"
   },
+  "preview.youtube.needsVideo": "YouTube için bir video gerekir. Medya bölümünden ekleyin.",
+  "preview.youtube.noTitle": "Başlığınız burada görünecek.",
+  "preview.youtube.noDescription": "Açıklama yok",
   "calendar.nowAt": "Şimdi · {time}",
   "calendar.dayEmpty": "Bu günde henüz bir şey yok.",
   "calendar.usuallyPosts": "{channel} genelde bu saatte paylaşır",
-  "cover.openOn": "{platform} sürümü: {channel}"
+  "cover.openOn": "{platform} sürümü: {channel}",
+  "upload.progress": "Yükleniyor: %{percent}",
+  "upload.keepOn": "Bitene kadar bu bilgisayarı açık tutun.",
+  "upload.changing": "Bir değişikliği kaydetmek bu yüklemeyi durdurur ve yenisini başlatır."
 }

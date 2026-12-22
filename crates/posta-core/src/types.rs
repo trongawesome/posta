@@ -201,6 +201,10 @@ pub struct ProviderInfo {
     /// Posts can repeat (`Provider::repeats`; not on YouTube).
     #[serde(default)]
     pub repeats: bool,
+    /// A scheduled post the platform already holds can still be edited, moved
+    /// and deleted from here (`Provider::manages_held`; YouTube).
+    #[serde(default)]
+    pub manages_held: bool,
 }
 
 /// Listing an account's recent posts on a platform

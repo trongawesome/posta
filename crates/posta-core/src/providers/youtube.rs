@@ -46,6 +46,7 @@ use super::{
 use crate::messages::Msg;
 use crate::oauth::{self, AppCredentials, OAuthSpec, Pkce, RedirectStyle, TokenSet};
 use crate::types::{
+    LiveEditInfo,
     FieldKind, FieldSpec, PlatformScheduling, ProviderInfo, SettingField, SettingKind,
 };
 
@@ -318,7 +319,10 @@ impl Youtube {
             match self.session_put(token, &up, &address, range, piece).await? {
                 // It kept nothing: the next turn asks again.
                 Session::Open(n) if n <= up.sent => break,
-                Session::Open(n) => up.sent = n,
+                Session::Open(n) => {
+                    up.sent = n;
+                    ctx.uploaded(up.sent, up.size);
+                }
                 Session::Video(id) => {
                     up.landed(id, ctx.now());
                     break;
@@ -735,6 +739,15 @@ impl Provider for Youtube {
         (privacy(settings) == "public")
             .then(|| self.platform_scheduling())
             .flatten()
+    }
+
+    /// YouTube's API could, but a published post stays as it is in Posta.
+    fn live_edit(&self) -> LiveEditInfo {
+        LiveEditInfo {
+            available: false,
+            reason: Some(Msg::YoutubeNoEdit.into()),
+            replies: false,
+        }
     }
 
     /// Later repeats would not be on YouTube with the computer off, and each

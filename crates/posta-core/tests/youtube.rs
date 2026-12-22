@@ -776,7 +776,16 @@ async fn repeating_post_is_refused() {
         .await
         .into_iter()
         .find(|p| p.id == "youtube");
-    assert!(!info.unwrap().repeats);
+    let info = info.unwrap();
+    assert!(!info.repeats);
+    assert!(info.manages_held);
+    // YouTube has an edit call, so the reason must not say that it doesn't.
+    let live = &info.live_edit;
+    assert!(!live.available);
+    assert_eq!(
+        live.reason.as_deref(),
+        Some("Posta can't change a video after it is published; change it in YouTube Studio")
+    );
 }
 
 // ---------------------------------------------------------------- the upload
@@ -1068,6 +1077,39 @@ async fn stop_between_pieces_sends_no_more() {
     scheduler.abort();
     assert_eq!(t.counts(|y| (y.pieces, y.videos.len())), (1, 0));
     assert!(t.posta.get_post(&p.id).await.is_err());
+}
+
+/// Several pieces go in one turn of minutes: the person sees each one arrive.
+#[tokio::test]
+async fn progress_is_saved_after_every_piece() {
+    let t = T::new().await;
+    t.yt().slow = Some(std::time::Duration::from_millis(100));
+    let ch = t.connect().await;
+    let n = t.new_post(&ch.id, vec![t.video(THREE).await], settings());
+    let p = t.posta.create_post(n).await.unwrap().remove(0);
+    let (posta, clock) = (t.posta.clone(), t.clock.clone());
+    let scheduler = tokio::spawn(async move {
+        loop {
+            posta.tick().await.unwrap();
+            clock.advance(D::seconds(1));
+            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        }
+    });
+    let mut seen = std::collections::BTreeMap::new();
+    for _ in 0..1000 {
+        let p = t.posta.get_post(&p.id).await.unwrap();
+        if p.status == PostStatus::Published {
+            break;
+        }
+        if let Some(up) = p.upload {
+            seen.entry(up.sent).or_insert(t.posta.change_seq());
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    }
+    scheduler.abort();
+    let (one, two) = (seen.get(&(PIECE as u64)), seen.get(&(2 * PIECE as u64)));
+    assert!(one.is_some() && two.is_some(), "{seen:?}");
+    assert!(one < two, "the app is told about each piece: {seen:?}");
 }
 
 /// The person deletes a post whose video has landed but isn't settled yet.

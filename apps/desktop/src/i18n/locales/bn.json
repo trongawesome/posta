@@ -715,6 +715,8 @@
   "platform.oauth.copyKeysOne": "অ্যাপের {keys} কপি করে এখানে পেস্ট করুন।",
   "platform.oauth.signInChoose": "{platform} দিয়ে সাইন ইন করুন-এ ক্লিক করুন, Posta-কে অনুমোদন দিন, তারপর কোন অ্যাকাউন্টগুলো যোগ করবেন তা বেছে নিন।",
   "platform.oauth.signIn": "{platform} দিয়ে সাইন ইন করুন-এ ক্লিক করে Posta-কে অনুমোদন দিন।",
+  "platform.youtube.needs": "YouTube Data API v3 চালু করা একটি Google Cloud প্রকল্প।",
+  "platform.youtube.appSettings": "myaccount.google.com/connections",
   "channels.title": "চ্যানেল",
   "channels.description": "যে অ্যাকাউন্টগুলোতে Posta পোস্ট করে। কী-গুলো এই কম্পিউটারেই থাকে।",
   "channels.loadError": "চ্যানেল লোড করা যায়নি। {error}",
@@ -860,6 +862,10 @@
   "channels.connected.goToCalendar": "ক্যালেন্ডারে যান",
   "channels.connected.backToChannels": "চ্যানেলে ফিরে যান",
   "channels.connected.addAnother": "আরেকটি যোগ করুন",
+  "channels.removeNote.held": {
+    "one": "{platform}-এর কাছে ইতিমধ্যে {count}টি নির্ধারিত পোস্ট আছে; সেখান থেকে না মুছলে সেটি প্রকাশ হবে।",
+    "other": "{platform}-এর কাছে ইতিমধ্যে {count}টি নির্ধারিত পোস্ট আছে; সেখান থেকে না মুছলে সেগুলো প্রকাশ হবে।"
+  },
   "channelOrg.menu.rename": "নাম বদলান",
   "channelOrg.menu.resetName": "নাম রিসেট করুন",
   "channelOrg.toast.nameReset": "নাম রিসেট হয়েছে",
@@ -2142,6 +2148,7 @@
   "coreMsg.youtube_rejected": "YouTube এই ভিডিওটি গ্রহণ করেনি ({reason})। বিস্তারিত YouTube Studio-তে থাকতে পারে",
   "coreMsg.youtube_thumbnail_refused": "ভিডিওটি YouTube-এ আছে, কিন্তু থাম্বনেইল সেট করা যায়নি ({detail})। YouTube Studio-তে সেট করুন। কাস্টম থাম্বনেইলের জন্য ফোনে যাচাই করা চ্যানেল দরকার: youtube.com/verify",
   "coreMsg.youtube_session_gone": "YouTube এই আপলোডটি আর চিনতে পারছে না, আর শেষ অংশ পাঠানো হয়ে গিয়েছিল, তাই ভিডিওটি YouTube-এ থাকতে পারে",
+  "coreMsg.youtube_no_edit": "প্রকাশের পর Posta ভিডিও বদলাতে পারে না; YouTube Studio-তে বদলান",
   "channelReplies.relay.switch": "Also answer while this computer is off",
   "channelReplies.relay.privacy": "Your relay, in your own Cloudflare account, then checks comments every 5 minutes and answers them with these rules and the same limits. It keeps this channel's sign-in and rules there, encrypted, and the comments it answers until this computer collects them. Turning this off, removing the channel or removing the relay deletes them from the relay.",
   "channelReplies.relay.atRelay": "Your relay answers now. What it answered shows here after this computer syncs with it.",
@@ -2202,6 +2209,14 @@
   "composer.discard.confirm": "বাদ দিন",
   "composer.picker.more": "আরও চ্যানেল বাছুন ({count}টি বাছা হয়নি)",
   "composer.settings.defaults": "ডিফল্ট সেটিংস",
+  "composer.youtube.short": "এটি একটি Short হবে।",
+  "composer.youtube.regular": "এটি একটি সাধারণ ভিডিও হবে।",
+  "composer.youtube.phone": "এটি ১৫ মিনিটের বেশি, তাই আপনার চ্যানেল youtube.com/verify-এ ফোন দিয়ে যাচাই করা থাকতে হবে।",
+  "composer.repeatNotFor": "{platforms}-এ পুনরাবৃত্তি করা যায় না।",
+  "composer.sendFrom.platformUploads": "{platform} এটি {when} প্রকাশ করবে। আপলোড শেষ হলে কম্পিউটার বন্ধ রাখা যাবে।",
+  "composer.sendFrom.platformHolds": "{platform} এটি {when} প্রকাশ করবে। কম্পিউটার বন্ধ রাখা যাবে।",
+  "composer.deleteThere": "{platform}-এর কাছে এই পোস্ট আছে। এখানে মুছলে {platform} থেকেও মুছে যাবে, তাই এটি প্রকাশ হবে না।",
+  "composer.deleteStays": "{platform}-এর কাছে এই পোস্ট ইতিমধ্যে আছে। এখানে মুছলে শুধু Posta-র রেকর্ড মুছবে। সেখান থেকে না মুছলে {platform} তবুও এটি প্রকাশ করবে।",
   "cover.failedOf": {
     "one": "{total}টির মধ্যে {count}টি ব্যর্থ",
     "other": "{total}টির মধ্যে {count}টি ব্যর্থ"
@@ -2258,8 +2273,14 @@
     "one": "থ্রেডে {count}টি উত্তর",
     "other": "থ্রেডে {count}টি উত্তর"
   },
+  "preview.youtube.needsVideo": "YouTube-এর জন্য একটি ভিডিও দরকার। মিডিয়া অংশে একটি যোগ করুন।",
+  "preview.youtube.noTitle": "আপনার শিরোনাম এখানে দেখা যাবে।",
+  "preview.youtube.noDescription": "কোনো বিবরণ নেই",
   "calendar.nowAt": "এখন · {time}",
   "calendar.dayEmpty": "এই দিনে এখনও কিছু নেই।",
   "calendar.usuallyPosts": "{channel} সাধারণত এই সময়ে পোস্ট করে",
-  "cover.openOn": "{platform} সংস্করণ: {channel}"
+  "cover.openOn": "{platform} সংস্করণ: {channel}",
+  "upload.progress": "আপলোড হচ্ছে: {percent}%",
+  "upload.keepOn": "শেষ না হওয়া পর্যন্ত এই কম্পিউটার চালু রাখুন।",
+  "upload.changing": "পরিবর্তন সংরক্ষণ করলে এই আপলোড থেমে নতুন আপলোড শুরু হবে।"
 }

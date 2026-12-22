@@ -689,6 +689,8 @@
   "platform.oauth.copyKeysOne": "Sao chép {keys} của ứng dụng và dán vào đây.",
   "platform.oauth.signInChoose": "Nhấn Đăng nhập bằng {platform}, cho phép Posta, rồi chọn các tài khoản cần thêm.",
   "platform.oauth.signIn": "Nhấn Đăng nhập bằng {platform} và cho phép Posta.",
+  "platform.youtube.needs": "Một dự án Google Cloud đã bật YouTube Data API v3.",
+  "platform.youtube.appSettings": "myaccount.google.com/connections",
   "channels.title": "Kênh",
   "channels.description": "Các tài khoản Posta đăng bài lên. Khóa được lưu trên máy tính này.",
   "channels.loadError": "Không tải được kênh. {error}",
@@ -832,6 +834,9 @@
   "channels.connected.goToCalendar": "Đến lịch",
   "channels.connected.backToChannels": "Quay lại kênh",
   "channels.connected.addAnother": "Thêm kênh khác",
+  "channels.removeNote.held": {
+    "other": "{platform} đã giữ {count} bài đã lên lịch và vẫn sẽ đăng nếu bạn không xóa ở đó."
+  },
   "channelOrg.menu.rename": "Đổi tên",
   "channelOrg.menu.resetName": "Khôi phục tên",
   "channelOrg.toast.nameReset": "Đã khôi phục tên",
@@ -2079,6 +2084,7 @@
   "coreMsg.youtube_rejected": "YouTube không chấp nhận video này ({reason}). YouTube Studio có thể có chi tiết",
   "coreMsg.youtube_thumbnail_refused": "video đã có trên YouTube nhưng không đặt được hình thu nhỏ ({detail}). Hãy đặt trong YouTube Studio. Hình thu nhỏ tùy chỉnh cần kênh đã xác minh qua điện thoại: youtube.com/verify",
   "coreMsg.youtube_session_gone": "YouTube không còn nhận ra lượt tải lên này, mà phần cuối đã được gửi, nên video có thể đã ở trên YouTube",
+  "coreMsg.youtube_no_edit": "Posta không thể sửa video sau khi đã đăng; hãy sửa trong YouTube Studio",
   "channelReplies.relay.switch": "Also answer while this computer is off",
   "channelReplies.relay.privacy": "Your relay, in your own Cloudflare account, then checks comments every 5 minutes and answers them with these rules and the same limits. It keeps this channel's sign-in and rules there, encrypted, and the comments it answers until this computer collects them. Turning this off, removing the channel or removing the relay deletes them from the relay.",
   "channelReplies.relay.atRelay": "Your relay answers now. What it answered shows here after this computer syncs with it.",
@@ -2139,6 +2145,14 @@
   "composer.discard.confirm": "Bỏ",
   "composer.picker.more": "Chọn thêm kênh ({count} chưa chọn)",
   "composer.settings.defaults": "Cài đặt mặc định",
+  "composer.youtube.short": "Đây sẽ là video Shorts.",
+  "composer.youtube.regular": "Đây sẽ là video thường.",
+  "composer.youtube.phone": "Video dài hơn 15 phút nên kênh của bạn phải được xác minh bằng điện thoại tại youtube.com/verify.",
+  "composer.repeatNotFor": "Không thể lặp lại bài đăng trên {platforms}.",
+  "composer.sendFrom.platformUploads": "{platform} sẽ đăng bài này {when}. Bạn có thể tắt máy khi tải lên xong.",
+  "composer.sendFrom.platformHolds": "{platform} sẽ đăng bài này {when}. Bạn có thể tắt máy.",
+  "composer.deleteThere": "{platform} đang giữ bài đăng này. Xóa ở đây sẽ xóa cả trên {platform}, nên bài sẽ không được đăng.",
+  "composer.deleteStays": "{platform} đã giữ bài đăng này. Xóa ở đây chỉ xóa bản ghi trong Posta. {platform} vẫn sẽ đăng bài nếu bạn không xóa ở đó.",
   "cover.failedOf": {
     "other": "{count}/{total} thất bại"
   },
@@ -2185,8 +2199,14 @@
   "preview.replies": {
     "other": "{count} trả lời trong chuỗi"
   },
+  "preview.youtube.needsVideo": "YouTube cần một video. Hãy thêm trong mục Phương tiện.",
+  "preview.youtube.noTitle": "Tiêu đề của bạn sẽ hiện ở đây.",
+  "preview.youtube.noDescription": "Không có mô tả",
   "calendar.nowAt": "Bây giờ · {time}",
   "calendar.dayEmpty": "Chưa có gì trong ngày này.",
   "calendar.usuallyPosts": "{channel} thường đăng giờ này",
-  "cover.openOn": "Bản {platform}: {channel}"
+  "cover.openOn": "Bản {platform}: {channel}",
+  "upload.progress": "Đang tải lên {percent}%",
+  "upload.keepOn": "Hãy để máy này bật cho đến khi xong.",
+  "upload.changing": "Lưu thay đổi sẽ dừng lần tải này và bắt đầu tải lại."
 }

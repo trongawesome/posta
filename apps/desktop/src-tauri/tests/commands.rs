@@ -1154,6 +1154,49 @@ async fn saved_threads_family_sign_in_page_and_disconnect() {
     assert!(ops::channels(&posta).await.unwrap().is_empty());
 }
 
+/// What the app says before a scheduled post is deleted, or its channel
+/// removed, when the platform already holds the post.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_app_can_ask_what_the_platform_holds() {
+    let dir = tempfile::tempdir().unwrap();
+    let posta = open(dir.path());
+    let fields = json!({ "name": "Studio", "pieces": "1" });
+    let ch = ops::add_channel(
+        &posta,
+        AddChannelArgs {
+            provider: "mock-upload".into(),
+            fields: fields.as_object().unwrap().clone(),
+        },
+    )
+    .await
+    .unwrap();
+    let n: NewPost = serde_json::from_value(json!({
+        "channelIds": [ch.id],
+        "content": "tomorrow",
+        "mode": "schedule",
+        "publishAt": chrono::Utc::now() + chrono::Duration::days(1),
+    }))
+    .unwrap();
+    let post = ops::create_post(&posta, n).await.unwrap().remove(0);
+    let id = |s: &str| IdArgs { id: s.into() };
+    assert_eq!(ops::held_by(&posta, id(&post.id)).await.unwrap(), None);
+    assert_eq!(ops::held_count(&posta, id(&ch.id)).await.unwrap(), 0);
+
+    for _ in 0..200 {
+        posta.tick().await.unwrap();
+        if ops::held_count(&posta, id(&ch.id)).await.unwrap() == 1 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    let held = ops::held_by(&posta, id(&post.id)).await.unwrap();
+    assert_eq!(
+        serde_json::to_value(held).unwrap(),
+        json!({ "platform": "Mock uploads (testing)", "deletedThere": true })
+    );
+    assert_eq!(ops::held_count(&posta, id(&ch.id)).await.unwrap(), 1);
+}
+
 /// Series, copies and the library through the commands, with the JSON the
 /// frontend sends.
 #[tokio::test(flavor = "multi_thread")]

@@ -660,6 +660,7 @@ messages! {
     XTooManyPictures = "x_too_many_pictures" => "X posts can have at most 4 pictures";
     XCommunityUrl = "x_community_url" => "Invalid X community URL. It should be in the format: https://x.com/i/communities/1493446837214187523";
     // YouTube
+    YoutubeNoEdit = "youtube_no_edit" => "Posta can't change a video after it is published; change it in YouTube Studio";
     YoutubeNeedsVideo = "youtube_needs_video" => "a YouTube post is one MP4 video";
     YoutubeTitleCharacters = "youtube_title_characters" => "the title can't contain < or > (YouTube doesn't allow them)";
     YoutubeTextCharacters = "youtube_text_characters" => "the description can't contain < or > (YouTube doesn't allow them)";

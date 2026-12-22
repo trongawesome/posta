@@ -715,6 +715,8 @@
   "platform.oauth.copyKeysOne": "Kopieren Sie {keys} aus der App und fügen Sie den Wert hier ein.",
   "platform.oauth.signInChoose": "Klicken Sie auf „Mit {platform} anmelden“, erlauben Sie Posta den Zugriff und wählen Sie dann die Konten aus.",
   "platform.oauth.signIn": "Klicken Sie auf „Mit {platform} anmelden“ und erlauben Sie Posta den Zugriff.",
+  "platform.youtube.needs": "Ein Google-Cloud-Projekt mit aktivierter YouTube Data API v3.",
+  "platform.youtube.appSettings": "myaccount.google.com/connections",
   "channels.title": "Kanäle",
   "channels.description": "Die Konten, auf denen Posta postet. Die Schlüssel bleiben auf diesem Computer.",
   "channels.loadError": "Kanäle konnten nicht geladen werden. {error}",
@@ -860,6 +862,10 @@
   "channels.connected.goToCalendar": "Zum Kalender",
   "channels.connected.backToChannels": "Zurück zu den Kanälen",
   "channels.connected.addAnother": "Weiteren hinzufügen",
+  "channels.removeNote.held": {
+    "one": "{platform} hat schon einen geplanten Beitrag und veröffentlicht ihn trotzdem, wenn Sie ihn nicht dort löschen.",
+    "other": "{platform} hat schon {count} geplante Beiträge und veröffentlicht sie trotzdem, wenn Sie sie nicht dort löschen."
+  },
   "channelOrg.menu.rename": "Umbenennen",
   "channelOrg.menu.resetName": "Namen zurücksetzen",
   "channelOrg.toast.nameReset": "Name zurückgesetzt",
@@ -2142,6 +2148,7 @@
   "coreMsg.youtube_rejected": "YouTube hat dieses Video nicht angenommen ({reason}). Einzelheiten stehen vielleicht in YouTube Studio",
   "coreMsg.youtube_thumbnail_refused": "das Video ist auf YouTube, aber das Vorschaubild konnte nicht gesetzt werden ({detail}). Setze es in YouTube Studio. Eigene Vorschaubilder brauchen einen per Telefon bestätigten Kanal: youtube.com/verify",
   "coreMsg.youtube_session_gone": "YouTube kennt dieses Hochladen nicht mehr, und der letzte Teil war schon gesendet; das Video ist also vielleicht auf YouTube",
+  "coreMsg.youtube_no_edit": "Posta kann ein Video nach der Veröffentlichung nicht ändern; ändern Sie es in YouTube Studio",
   "channelReplies.relay.switch": "Also answer while this computer is off",
   "channelReplies.relay.privacy": "Your relay, in your own Cloudflare account, then checks comments every 5 minutes and answers them with these rules and the same limits. It keeps this channel's sign-in and rules there, encrypted, and the comments it answers until this computer collects them. Turning this off, removing the channel or removing the relay deletes them from the relay.",
   "channelReplies.relay.atRelay": "Your relay answers now. What it answered shows here after this computer syncs with it.",
@@ -2202,6 +2209,14 @@
   "composer.discard.confirm": "Verwerfen",
   "composer.picker.more": "Weitere Kanäle wählen ({count} nicht gewählt)",
   "composer.settings.defaults": "Standardeinstellungen",
+  "composer.youtube.short": "Das wird ein Short.",
+  "composer.youtube.regular": "Das wird ein normales Video.",
+  "composer.youtube.phone": "Es ist länger als 15 Minuten, daher muss Ihr Kanal unter youtube.com/verify per Telefon bestätigt sein.",
+  "composer.repeatNotFor": "Wiederholungen gibt es für {platforms} nicht.",
+  "composer.sendFrom.platformUploads": "{platform} veröffentlicht dies {when}. Ihr Computer kann aus sein, sobald das Hochladen fertig ist.",
+  "composer.sendFrom.platformHolds": "{platform} veröffentlicht dies {when}. Ihr Computer kann aus sein.",
+  "composer.deleteThere": "{platform} hat diesen Beitrag schon. Wenn Sie ihn hier löschen, wird er auch bei {platform} gelöscht und nicht veröffentlicht.",
+  "composer.deleteStays": "{platform} hat diesen Beitrag schon. Wenn Sie ihn hier löschen, verschwindet nur der Eintrag in Posta. {platform} veröffentlicht ihn trotzdem, wenn Sie ihn nicht dort löschen.",
   "cover.failedOf": {
     "one": "{count} von {total} fehlgeschlagen",
     "other": "{count} von {total} fehlgeschlagen"
@@ -2258,8 +2273,14 @@
     "one": "{count} Antwort im Thread",
     "other": "{count} Antworten im Thread"
   },
+  "preview.youtube.needsVideo": "YouTube braucht ein Video. Fügen Sie eines unter „Medien“ hinzu.",
+  "preview.youtube.noTitle": "Ihr Titel erscheint hier.",
+  "preview.youtube.noDescription": "Keine Beschreibung",
   "calendar.nowAt": "Jetzt · {time}",
   "calendar.dayEmpty": "An diesem Tag ist noch nichts geplant.",
   "calendar.usuallyPosts": "{channel} postet meist um diese Zeit",
-  "cover.openOn": "{platform}-Version: {channel}"
+  "cover.openOn": "{platform}-Version: {channel}",
+  "upload.progress": "Wird hochgeladen: {percent} %",
+  "upload.keepOn": "Lassen Sie diesen Computer eingeschaltet, bis das Hochladen fertig ist.",
+  "upload.changing": "Wenn Sie eine Änderung speichern, wird dieser Upload gestoppt und neu begonnen."
 }

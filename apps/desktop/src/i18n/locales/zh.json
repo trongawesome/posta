@@ -689,6 +689,8 @@
   "platform.oauth.copyKeysOne": "复制应用的{keys}并粘贴到这里。",
   "platform.oauth.signInChoose": "点按“使用 {platform} 登录”，授权 Posta，然后选择要添加的账户。",
   "platform.oauth.signIn": "点按“使用 {platform} 登录”并授权 Posta。",
+  "platform.youtube.needs": "一个已启用 YouTube Data API v3 的 Google Cloud 项目。",
+  "platform.youtube.appSettings": "myaccount.google.com/connections",
   "channels.title": "频道",
   "channels.description": "Posta 发帖的账户。密钥只保存在这台电脑上。",
   "channels.loadError": "无法加载频道。{error}",
@@ -832,6 +834,9 @@
   "channels.connected.goToCalendar": "前往日历",
   "channels.connected.backToChannels": "返回频道",
   "channels.connected.addAnother": "再添加一个",
+  "channels.removeNote.held": {
+    "other": "{platform} 已接收 {count} 条已排期的帖子。除非你在那里删除，否则仍会发布。"
+  },
   "channelOrg.menu.rename": "重命名",
   "channelOrg.menu.resetName": "恢复原名",
   "channelOrg.toast.nameReset": "已恢复原名",
@@ -2079,6 +2084,7 @@
   "coreMsg.youtube_rejected": "YouTube 未接受此视频（{reason}）。YouTube Studio 中可能有详情",
   "coreMsg.youtube_thumbnail_refused": "视频已在 YouTube 上，但无法设置缩略图（{detail}）。请在 YouTube Studio 中设置。自定义缩略图需要通过手机验证的频道：youtube.com/verify",
   "coreMsg.youtube_session_gone": "YouTube 已不再识别此次上传，而最后一部分已经发送，因此视频可能已在 YouTube 上",
+  "coreMsg.youtube_no_edit": "视频发布后，Posta 无法更改；请在 YouTube Studio 中更改",
   "channelReplies.relay.switch": "Also answer while this computer is off",
   "channelReplies.relay.privacy": "Your relay, in your own Cloudflare account, then checks comments every 5 minutes and answers them with these rules and the same limits. It keeps this channel's sign-in and rules there, encrypted, and the comments it answers until this computer collects them. Turning this off, removing the channel or removing the relay deletes them from the relay.",
   "channelReplies.relay.atRelay": "Your relay answers now. What it answered shows here after this computer syncs with it.",
@@ -2139,6 +2145,14 @@
   "composer.discard.confirm": "放弃",
   "composer.picker.more": "选择更多频道（{count} 个未选）",
   "composer.settings.defaults": "默认设置",
+  "composer.youtube.short": "这将是一个 Shorts 短视频。",
+  "composer.youtube.regular": "这将是一个普通视频。",
+  "composer.youtube.phone": "视频超过 15 分钟，因此你的频道必须在 youtube.com/verify 通过手机验证。",
+  "composer.repeatNotFor": "{platforms} 不支持重复发布。",
+  "composer.sendFrom.platformUploads": "{platform} 将在{when}发布。上传完成后，电脑可以关机。",
+  "composer.sendFrom.platformHolds": "{platform} 将在{when}发布。电脑可以关机。",
+  "composer.deleteThere": "{platform} 已接收此帖子。在这里删除也会在 {platform} 上删除，因此不会发布。",
+  "composer.deleteStays": "{platform} 已接收此帖子。在这里删除只会移除 Posta 中的记录。除非你在 {platform} 上删除，否则它仍会发布。",
   "cover.failedOf": {
     "other": "{total} 个中 {count} 个失败"
   },
@@ -2185,8 +2199,14 @@
   "preview.replies": {
     "other": "串中有 {count} 条回复"
   },
+  "preview.youtube.needsVideo": "YouTube 需要一个视频。请在“媒体”下添加。",
+  "preview.youtube.noTitle": "你的标题将显示在这里。",
+  "preview.youtube.noDescription": "没有说明",
   "calendar.nowAt": "现在 · {time}",
   "calendar.dayEmpty": "这一天还没有安排。",
   "calendar.usuallyPosts": "{channel} 通常在此时发布",
-  "cover.openOn": "{platform} 版本：{channel}"
+  "cover.openOn": "{platform} 版本：{channel}",
+  "upload.progress": "正在上传 {percent}%",
+  "upload.keepOn": "完成之前请保持这台电脑开机。",
+  "upload.changing": "保存更改会停止本次上传并重新开始。"
 }

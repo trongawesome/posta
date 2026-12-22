@@ -741,6 +741,8 @@
   "platform.oauth.copyKeysOne": "Copia {keys} dell’app e incollalo qui.",
   "platform.oauth.signInChoose": "Fai clic su Accedi con {platform}, autorizza Posta, poi scegli gli account da aggiungere.",
   "platform.oauth.signIn": "Fai clic su Accedi con {platform} e autorizza Posta.",
+  "platform.youtube.needs": "Un progetto Google Cloud con YouTube Data API v3 attiva.",
+  "platform.youtube.appSettings": "myaccount.google.com/connections",
   "channels.title": "Canali",
   "channels.description": "Gli account su cui Posta pubblica. Le chiavi restano su questo computer.",
   "channels.loadError": "Impossibile caricare i canali. {error}",
@@ -888,6 +890,11 @@
   "channels.connected.goToCalendar": "Vai al calendario",
   "channels.connected.backToChannels": "Torna ai canali",
   "channels.connected.addAnother": "Aggiungine un altro",
+  "channels.removeNote.held": {
+    "one": "{platform} ha già un post programmato e lo pubblica comunque, a meno che tu non lo elimini lì.",
+    "many": "{platform} ha già {count} post programmati e li pubblica comunque, a meno che tu non li elimini lì.",
+    "other": "{platform} ha già {count} post programmati e li pubblica comunque, a meno che tu non li elimini lì."
+  },
   "channelOrg.menu.rename": "Rinomina",
   "channelOrg.menu.resetName": "Ripristina nome",
   "channelOrg.toast.nameReset": "Nome ripristinato",
@@ -2205,6 +2212,7 @@
   "coreMsg.youtube_rejected": "YouTube non ha accettato questo video ({reason}). I dettagli potrebbero essere in YouTube Studio",
   "coreMsg.youtube_thumbnail_refused": "il video è su YouTube, ma non è stato possibile impostare la miniatura ({detail}). Impostala in YouTube Studio. Le miniature personalizzate richiedono un canale verificato per telefono: youtube.com/verify",
   "coreMsg.youtube_session_gone": "YouTube non riconosce più questo caricamento e l'ultima parte era già stata inviata, quindi il video potrebbe essere su YouTube",
+  "coreMsg.youtube_no_edit": "Posta non può modificare un video dopo la pubblicazione; modificalo in YouTube Studio",
   "channelReplies.relay.switch": "Also answer while this computer is off",
   "channelReplies.relay.privacy": "Your relay, in your own Cloudflare account, then checks comments every 5 minutes and answers them with these rules and the same limits. It keeps this channel's sign-in and rules there, encrypted, and the comments it answers until this computer collects them. Turning this off, removing the channel or removing the relay deletes them from the relay.",
   "channelReplies.relay.atRelay": "Your relay answers now. What it answered shows here after this computer syncs with it.",
@@ -2265,6 +2273,14 @@
   "composer.discard.confirm": "Scarta",
   "composer.picker.more": "Scegli altri canali ({count} non scelti)",
   "composer.settings.defaults": "Impostazioni predefinite",
+  "composer.youtube.short": "Sarà uno Short.",
+  "composer.youtube.regular": "Sarà un video normale.",
+  "composer.youtube.phone": "Dura più di 15 minuti, quindi il tuo canale deve essere verificato per telefono su youtube.com/verify.",
+  "composer.repeatNotFor": "Le ripetizioni non sono disponibili per {platforms}.",
+  "composer.sendFrom.platformUploads": "{platform} pubblica questo post {when}. Puoi spegnere il computer quando il caricamento è finito.",
+  "composer.sendFrom.platformHolds": "{platform} pubblica questo post {when}. Il computer può essere spento.",
+  "composer.deleteThere": "{platform} ha già questo post. Se lo elimini qui, viene eliminato anche su {platform} e non viene pubblicato.",
+  "composer.deleteStays": "{platform} ha già questo post. Se lo elimini qui, sparisce solo da Posta. {platform} lo pubblica comunque, a meno che tu non lo elimini lì.",
   "cover.failedOf": {
     "many": "{count} su {total} non riusciti",
     "one": "{count} su {total} non riusciti",
@@ -2331,8 +2347,14 @@
     "one": "{count} risposta nel thread",
     "other": "{count} risposte nel thread"
   },
+  "preview.youtube.needsVideo": "YouTube richiede un video. Aggiungine uno in Media.",
+  "preview.youtube.noTitle": "Il titolo apparirà qui.",
+  "preview.youtube.noDescription": "Nessuna descrizione",
   "calendar.nowAt": "Ora · {time}",
   "calendar.dayEmpty": "Ancora niente in questo giorno.",
   "calendar.usuallyPosts": "{channel} di solito pubblica a quest’ora",
-  "cover.openOn": "Versione {platform}: {channel}"
+  "cover.openOn": "Versione {platform}: {channel}",
+  "upload.progress": "Caricamento: {percent}%",
+  "upload.keepOn": "Tieni acceso questo computer finché non finisce.",
+  "upload.changing": "Se salvi una modifica, questo caricamento si ferma e ne parte uno nuovo."
 }

@@ -29,6 +29,7 @@ import type {
   CopyPost,
   DeclinedOption,
   Customer,
+  Held,
   LateAction,
   Media,
   MediaRef,
@@ -237,6 +238,8 @@ function base(p: Pick<ProviderInfo, "id" | "name" | "authKind" | "fields" | "max
     settingsFields: [],
     tools: [],
     platformScheduling: null,
+    repeats: true,
+    managesHeld: false,
     needsMediaHost: false,
     accountSelection: false,
     oauth: null,
@@ -497,6 +500,27 @@ const providers: ProviderInfo[] = [
     ],
   }),
   base({
+    id: "youtube",
+    name: "YouTube",
+    authKind: "oauth",
+    countedAs: "bytes",
+    maxLength: 5000,
+    supportsThreads: false,
+    supportsMedia: true,
+    fields: app("Client ID", "Client secret"),
+    platformScheduling: { minLeadMinutes: 15, maxLeadMinutes: 365 * 24 * 60 },
+    repeats: false,
+    managesHeld: true,
+    // Core youtube.rs settings_fields().
+    settingsFields: [
+      sf("title", "Title", "text", { required: true, maxLength: 100 }),
+      sf("privacy", "Who can watch", "select", { defaultValue: "public", options: opts(["public", "Public"], ["unlisted", "Unlisted"], ["private", "Private"]) }),
+      sf("madeForKids", "Made for kids", "select", { required: true, options: opts(["no", "No"], ["yes", "Yes"]), hint: "YouTube asks this for every video. Say yes when children are the audience." }),
+      sf("tags", "Tags", "text", { hint: "Separate tags with commas" }),
+      sf("ai", "Altered or AI content that looks real", "checkbox", { defaultValue: false }),
+    ],
+  }),
+  base({
     // The core registers this one only with POSTA_ENABLE_MOCK=1.
     id: "mock",
     name: "Mock (testing)",
@@ -590,6 +614,7 @@ let channels: Channel[] = emptyStart
       newChannel({ id: uuid(), provider: "mastodon", name: "Maya", username: "maya", avatarUrl: null, disabled: false, needsReconnect: false, createdAt: iso(subDays(now, 9)), customerId: personalGroup }),
       // A second X account, so other accounts can repost (plugs, 0.16).
       newChannel({ id: uuid(), provider: "x", name: "Lindqvist Studio", username: "lindqvist_studio", avatarUrl: null, disabled: false, needsReconnect: false, createdAt: iso(subDays(now, 8)), customerId: studioGroup }),
+      newChannel({ id: uuid(), provider: "youtube", name: "Lindqvist Studio", username: "@lindqviststudio", avatarUrl: null, disabled: false, needsReconnect: false, createdAt: iso(subDays(now, 2)), customerId: studioGroup }),
     ];
 
 // Posts on the platform (core 0.18): what each platform allows, as in the core.
@@ -604,7 +629,7 @@ for (const p of providers) {
           : { available: true, permissions: [] };
   p.liveEdit = ["mastodon", "linkedin", "facebook", "mock"].includes(p.id)
     ? { available: true, replies: p.id === "mastodon" || p.id === "mock" }
-    : { available: false, reason: `${p.name} doesn't let apps change a post after it is published`, replies: false };
+    : { available: false, reason: p.id === "youtube" ? "Posta can't change a video after it is published; change it in YouTube Studio" : `${p.name} doesn't let apps change a post after it is published`, replies: false };
 }
 
 const infoOf = (provider: string) => providers.find((p) => p.id === provider);
@@ -635,7 +660,7 @@ const RELAYABLE = new Set(["x", "bluesky", "mastodon", "linkedin"]);
 function planSendFrom(provider: string, publishAt: string | null | undefined, hasThread: boolean, settings: unknown = {}): SendFrom {
   const s = (settings ?? {}) as Record<string, unknown>;
   const flagged = (v: unknown) => v === true || v === "true";
-  const keptHere = provider === "facebook" && (s.post_type === "story" || flagged(s.made_with_ai));
+  const keptHere = (provider === "facebook" && (s.post_type === "story" || flagged(s.made_with_ai))) || (provider === "youtube" && !!s.privacy && s.privacy !== "public");
   const ps = keptHere ? null : infoOf(provider)?.platformScheduling;
   // A set-up relay takes scheduled posts of the platforms it can send (see RELAYABLE).
   const here: SendFrom = publishAt && relay && relayAuto && RELAYABLE.has(provider) ? "relay" : "this_computer";
@@ -712,6 +737,10 @@ let posts: Post[] = emptyStart
       ...seedGroup([2, 3, 8], "Studio sale this weekend. Seconds and test pieces at half price, while they last.", at(2, 13), "published", [3], { 3: tokenExpired }),
       ...seedGroup([2, 3, 8, 4], "A peek at the new mug shapes, glazed and fired this week.", at(4, 18), "scheduled", [2, 3]),
       ...seedGroup([0, 1, 6, 4], "Taking two commissions for January. Reply or write in if you'd like one.", at(8, 10), "scheduled"),
+      // YouTube: a video still going up, one it holds, and one whose thumbnail it refused.
+      seedPost(9, "Glazing the winter mugs, start to finish.", at(5, 11), "publishing", [4], { sendFrom: "platform", upload: { sent: 40_000_000, total: 100_000_000 }, settings: { title: "Glazing the winter mugs", privacy: "public", madeForKids: "no", tags: "glaze, winter mugs" } }),
+      seedPost(9, "A walk through the studio.", at(6, 11), "scheduled", [4], { releaseUrl: "https://www.youtube.com/watch?v=mock1", settings: { title: "Studio tour", privacy: "public", madeForKids: "no" } }),
+      seedPost(9, "How we pack a mug so it arrives whole.", at(0, 10), "published", [5], { releaseUrl: "https://www.youtube.com/watch?v=mock2", note: "the video is on YouTube, but its thumbnail could not be set (Forbidden). Set it in YouTube Studio. Custom thumbnails need a channel verified by phone: youtube.com/verify", settings: { title: "Packing a mug", privacy: "public", madeForKids: "no" } }),
       ...seedGroup([2, 3], "Holiday opening hours, so nobody comes to a locked door.", at(10, 12), "draft", [6]),
     ].map((p) => {
       // Keep seeded statuses consistent with the real clock.
@@ -1491,9 +1520,20 @@ export const mock = {
     await delay(400);
     const ch = requireChannel(args.id);
     const supported = !!infoOf(ch.provider)?.revokesAccess;
+    const stillHeld = await mock.held_count(args);
     channels = channels.filter((c) => c.id !== args.id);
     posts = posts.filter((p) => p.channelId !== args.id);
-    return { revokeSupported: supported, revoked: supported, revokeError: null };
+    return { revokeSupported: supported, revoked: supported, revokeError: null, stillHeld };
+  },
+
+  async held_by(args: { id: string }): Promise<Held | null> {
+    const p = requirePost(args.id);
+    const info = infoOf(requireChannel(p.channelId).provider);
+    return p.status === "scheduled" && p.releaseUrl && info ? { platform: info.name, deletedThere: !!info.managesHeld } : null;
+  },
+
+  async held_count(args: { id: string }): Promise<number> {
+    return posts.filter((p) => p.channelId === args.id && p.status === "scheduled" && p.releaseUrl).length;
   },
 
   async create_post(args: NewPost): Promise<Post[]> {
@@ -1578,7 +1618,12 @@ export const mock = {
     await delay(200);
     const p = requirePost(args.id);
     const patch = args.patch;
-    if (p.status === "publishing" || p.status === "published") throw new Error(`A ${p.status} post can't be edited`);
+    if ((p.status === "publishing" && !p.upload) || p.status === "published") throw new Error(`A ${p.status} post can't be edited`);
+    // A held post is changed on the platform first, which takes a moment and can fail (a title with "refuse").
+    if (p.upload || (p.releaseUrl && infoOf(requireChannel(p.channelId).provider)?.managesHeld)) {
+      await delay(1_500);
+      if (/refuse/i.test(String((patch.settings as Record<string, unknown> | undefined)?.title ?? ""))) throw new PostaError("invalid", "nothing was changed: YouTube holds this post and the change could not be made there (the title is not allowed)");
+    }
     if (patch.status && patch.status !== "draft" && patch.status !== "scheduled") throw new Error("Status can only be set to draft or scheduled");
     const publishAt = patch.publishAt ?? p.publishAt ?? null;
     if (patch.status === "scheduled" && !publishAt) throw new Error("A scheduled post needs publishAt");
@@ -1589,6 +1634,7 @@ export const mock = {
       media: patch.media ? refsFor(patch.media) : p.media,
       publishAt,
       updatedAt: iso(new Date()),
+      ...(p.upload ? { status: "scheduled" as const, upload: null } : {}),
     };
     // Like the core: a post set to be sent is checked again, and gets its sendFrom.
     if ((patch.status ?? p.status) === "scheduled" && !p.parentId) {
@@ -1632,7 +1678,7 @@ export const mock = {
   async delete_post(args: { id: string }): Promise<void> {
     await delay();
     const p = requirePost(args.id);
-    if (p.status === "publishing") throw new Error("The post is being sent right now");
+    if (p.status === "publishing" && !p.upload) throw new Error("The post is being sent right now");
     const gone = new Set([p.id, ...descendants(p.id)]);
     posts = posts.filter((x) => !gone.has(x.id));
   },
@@ -2679,7 +2725,7 @@ export const mock = {
   async move_post(args: { id: string; at: string | null }): Promise<Post> {
     const p = requirePost(args.id);
     if (p.parentId) throw new PostaError("invalid", "A reply moves with its thread. Move the first post of the thread.");
-    if (p.status === "publishing") throw new PostaError("invalid", "The post is being sent right now, so it can't move.");
+    if (p.status === "publishing" && !p.upload) throw new PostaError("invalid", "The post is being sent right now, so it can't move.");
     if (p.status === "published") throw new PostaError("invalid", "A published post can't move. Use “Publish again” to post it at another time.");
     if (p.status !== "draft" && p.status !== "scheduled")
       throw new PostaError("invalid", `Only scheduled posts and drafts can move; this one is ${p.status.replace("_", " ")}. Open it to send it again.`);

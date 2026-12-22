@@ -148,6 +148,20 @@ function ChannelRow({ channel }: { channel: Channel }) {
       ? t("channels.removeNote.notToldWhere", { platform, where })
       : t("channels.removeNote.notTold", { platform });
 
+  // Posts the platform already has go out whatever happens here: said before, not after.
+  const [heldPosts, setHeldPosts] = useState(0);
+  useEffect(() => {
+    if (!confirm) return;
+    let live = true;
+    api
+      .heldCount(channel.id)
+      .then((n) => live && setHeldPosts(n))
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [confirm, channel.id]);
+
   const remove = async () => {
     setBusy("remove");
     try {
@@ -233,7 +247,10 @@ function ChannelRow({ channel }: { channel: Channel }) {
       {error && <p className="basis-full pb-2 ps-[42px] text-st-failed">{error}</p>}
       {confirm && (
         <div className="mb-2 flex basis-full flex-wrap items-center gap-3 rounded-btn bg-danger-bg px-3 py-2 ms-[42px]" role="alertdialog" aria-label={t("common.remove")}>
-          <p className="min-w-0 flex-1 text-[12px] text-ink">{removeNote}</p>
+          <p className="min-w-0 flex-1 text-[12px] text-ink">
+            {removeNote}
+            {heldPosts > 0 && <> {t("channels.removeNote.held", { platform, count: heldPosts })}</>}
+          </p>
           <div className="flex items-center gap-1">
             <Button size="sm" variant="ghost" onClick={() => setConfirm(false)}>
               {t("channels.row.keep")}

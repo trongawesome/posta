@@ -114,6 +114,10 @@ export interface ProviderInfo {
   liveEdit?: LiveEditInfo;
   /** Set when the person signs in on a server they name (Mastodon): begin_server_connect. The `fields` stay as the other way (a pasted token). */
   serverSignIn?: ServerSignInInfo;
+  /** False where a post can't repeat (YouTube refuses the same video twice). */
+  repeats?: boolean;
+  /** A scheduled post the platform already holds can still be edited, moved and deleted from Posta. */
+  managesHeld?: boolean;
 }
 
 export interface PlatformPostsInfo {
@@ -356,6 +360,24 @@ export interface Post {
   sourceKind?: CopyKind | null;
   /** Tag names on the post's group (every channel of it). */
   tags?: string[];
+  /** Set while a `publishing` post is uploaded in pieces: it can still be edited, moved and deleted. */
+  upload?: UploadView | null;
+  /** Something to know about a sent post that is not an error (a thumbnail the platform refused). */
+  note?: string | null;
+  noteCoded?: Coded | null;
+}
+
+/** Bytes of an upload. */
+export interface UploadView {
+  sent: number;
+  total: number;
+}
+
+/** The platform that already holds a scheduled post (held_by). */
+export interface Held {
+  platform: string;
+  /** Deleting the post in Posta deletes it there too. False: the platform still publishes it. */
+  deletedThere: boolean;
 }
 
 /** A post's thread on its channel and the same post on other channels (post_family). */
@@ -371,6 +393,8 @@ export interface ChannelRemoval {
   revokeSupported: boolean;
   revoked: boolean;
   revokeError?: string | null;
+  /** Scheduled posts the platform still publishes. */
+  stillHeld: number;
 }
 
 /** One problem from validate_post_all. */

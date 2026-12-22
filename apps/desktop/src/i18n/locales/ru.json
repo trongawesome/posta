@@ -767,6 +767,8 @@
   "platform.oauth.copyKeysOne": "Скопируйте {keys} приложения и вставьте сюда.",
   "platform.oauth.signInChoose": "Нажмите «Войти через {platform}», разрешите доступ Posta, затем выберите аккаунты, которые нужно добавить.",
   "platform.oauth.signIn": "Нажмите «Войти через {platform}» и разрешите доступ Posta.",
+  "platform.youtube.needs": "Проект Google Cloud с включённым YouTube Data API v3.",
+  "platform.youtube.appSettings": "myaccount.google.com/connections",
   "channels.title": "Каналы",
   "channels.description": "Аккаунты, в которые публикует Posta. Ключи хранятся на этом компьютере.",
   "channels.loadError": "Не удалось загрузить каналы. {error}",
@@ -916,6 +918,12 @@
   "channels.connected.goToCalendar": "Перейти в календарь",
   "channels.connected.backToChannels": "Назад к каналам",
   "channels.connected.addAnother": "Добавить ещё",
+  "channels.removeNote.held": {
+    "one": "У {platform} уже есть {count} запланированный пост: он всё равно выйдет, если не удалить его там.",
+    "few": "У {platform} уже есть {count} запланированных поста: они всё равно выйдут, если не удалить их там.",
+    "many": "У {platform} уже есть {count} запланированных постов: они всё равно выйдут, если не удалить их там.",
+    "other": "У {platform} уже есть {count} запланированных поста: они всё равно выйдут, если не удалить их там."
+  },
   "channelOrg.menu.rename": "Переименовать",
   "channelOrg.menu.resetName": "Сбросить имя",
   "channelOrg.toast.nameReset": "Имя сброшено",
@@ -2268,6 +2276,7 @@
   "coreMsg.youtube_rejected": "YouTube не принял это видео ({reason}). Подробности могут быть в YouTube Studio",
   "coreMsg.youtube_thumbnail_refused": "видео на YouTube, но значок установить не удалось ({detail}). Установите его в YouTube Studio. Для своих значков канал нужно подтвердить по телефону: youtube.com/verify",
   "coreMsg.youtube_session_gone": "YouTube больше не знает об этой загрузке, а её последняя часть уже была отправлена, поэтому видео может быть на YouTube",
+  "coreMsg.youtube_no_edit": "Posta не может изменить видео после публикации; измените его в YouTube Studio",
   "channelReplies.relay.switch": "Also answer while this computer is off",
   "channelReplies.relay.privacy": "Your relay, in your own Cloudflare account, then checks comments every 5 minutes and answers them with these rules and the same limits. It keeps this channel's sign-in and rules there, encrypted, and the comments it answers until this computer collects them. Turning this off, removing the channel or removing the relay deletes them from the relay.",
   "channelReplies.relay.atRelay": "Your relay answers now. What it answered shows here after this computer syncs with it.",
@@ -2328,6 +2337,14 @@
   "composer.discard.confirm": "Удалить",
   "composer.picker.more": "Выбрать ещё каналы (не выбрано: {count})",
   "composer.settings.defaults": "Настройки по умолчанию",
+  "composer.youtube.short": "Это будет Shorts.",
+  "composer.youtube.regular": "Это будет обычное видео.",
+  "composer.youtube.phone": "Оно длиннее 15 минут, поэтому канал должен быть подтверждён по телефону на youtube.com/verify.",
+  "composer.repeatNotFor": "Повторы недоступны для {platforms}.",
+  "composer.sendFrom.platformUploads": "{platform} опубликует это {when}. Компьютер можно выключить, когда загрузка закончится.",
+  "composer.sendFrom.platformHolds": "{platform} опубликует это {when}. Компьютер может быть выключен.",
+  "composer.deleteThere": "Этот пост уже у {platform}. Если удалить его здесь, он удалится и на {platform} и не будет опубликован.",
+  "composer.deleteStays": "Этот пост уже у {platform}. Если удалить его здесь, исчезнет только запись в Posta. {platform} всё равно опубликует его, если не удалить его там.",
   "cover.failedOf": {
     "few": "Не отправлено: {count} из {total}",
     "many": "Не отправлено: {count} из {total}",
@@ -2404,8 +2421,14 @@
     "one": "Ответов в ветке: {count}",
     "other": "Ответов в ветке: {count}"
   },
+  "preview.youtube.needsVideo": "Для YouTube нужно видео. Добавьте его в разделе «Медиа».",
+  "preview.youtube.noTitle": "Здесь появится название.",
+  "preview.youtube.noDescription": "Без описания",
   "calendar.nowAt": "Сейчас · {time}",
   "calendar.dayEmpty": "На этот день пока ничего нет.",
   "calendar.usuallyPosts": "{channel} обычно публикует в это время",
-  "cover.openOn": "Версия для {platform}: {channel}"
+  "cover.openOn": "Версия для {platform}: {channel}",
+  "upload.progress": "Загрузка: {percent} %",
+  "upload.keepOn": "Не выключайте компьютер до конца загрузки.",
+  "upload.changing": "Если сохранить изменение, эта загрузка остановится и начнётся новая."
 }

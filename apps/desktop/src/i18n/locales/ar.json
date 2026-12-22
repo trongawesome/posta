@@ -819,6 +819,8 @@
   "platform.oauth.copyKeysOne": "انسخ {keys} الخاص بالتطبيق والصقه هنا.",
   "platform.oauth.signInChoose": "انقر على «تسجيل الدخول باستخدام {platform}»، ووافق على Posta، ثم اختر الحسابات التي تريد إضافتها.",
   "platform.oauth.signIn": "انقر على «تسجيل الدخول باستخدام {platform}» ووافق على Posta.",
+  "platform.youtube.needs": "مشروع على Google Cloud مع تفعيل YouTube Data API v3.",
+  "platform.youtube.appSettings": "myaccount.google.com/connections",
   "channels.title": "القنوات",
   "channels.description": "الحسابات التي ينشر عليها Posta. تبقى المفاتيح على هذا الكمبيوتر.",
   "channels.loadError": "تعذّر تحميل القنوات. {error}",
@@ -972,6 +974,14 @@
   "channels.connected.goToCalendar": "الانتقال إلى التقويم",
   "channels.connected.backToChannels": "العودة إلى القنوات",
   "channels.connected.addAnother": "إضافة قناة أخرى",
+  "channels.removeNote.held": {
+    "zero": "لا يحتفظ {platform} بأي منشورات مجدولة.",
+    "one": "يحتفظ {platform} بمنشور مجدول واحد وسينشره ما لم تحذفه من هناك.",
+    "two": "يحتفظ {platform} بمنشورين مجدولين وسينشرهما ما لم تحذفهما من هناك.",
+    "few": "يحتفظ {platform} بـ {count} منشورات مجدولة وسينشرها ما لم تحذفها من هناك.",
+    "many": "يحتفظ {platform} بـ {count} منشورًا مجدولًا وسينشرها ما لم تحذفها من هناك.",
+    "other": "يحتفظ {platform} بـ {count} منشور مجدول وسينشرها ما لم تحذفها من هناك."
+  },
   "channelOrg.menu.rename": "إعادة التسمية",
   "channelOrg.menu.resetName": "إعادة تعيين الاسم",
   "channelOrg.toast.nameReset": "تمت إعادة تعيين الاسم",
@@ -2394,6 +2404,7 @@
   "coreMsg.youtube_rejected": "لم يقبل YouTube هذا الفيديو ({reason}). قد تجد التفاصيل في YouTube Studio",
   "coreMsg.youtube_thumbnail_refused": "الفيديو على YouTube، لكن تعذّر تعيين صورته المصغّرة ({detail}). عيّنها في YouTube Studio. الصور المصغّرة المخصصة تحتاج إلى قناة مُثبتة بالهاتف: youtube.com/verify",
   "coreMsg.youtube_session_gone": "لم يعد YouTube يتعرف على هذا الرفع، وكان الجزء الأخير قد أُرسل، لذا قد يكون الفيديو على YouTube",
+  "coreMsg.youtube_no_edit": "لا يمكن لـ Posta تغيير الفيديو بعد نشره؛ غيّره في YouTube Studio",
   "channelReplies.relay.switch": "Also answer while this computer is off",
   "channelReplies.relay.privacy": "Your relay, in your own Cloudflare account, then checks comments every 5 minutes and answers them with these rules and the same limits. It keeps this channel's sign-in and rules there, encrypted, and the comments it answers until this computer collects them. Turning this off, removing the channel or removing the relay deletes them from the relay.",
   "channelReplies.relay.atRelay": "Your relay answers now. What it answered shows here after this computer syncs with it.",
@@ -2454,6 +2465,14 @@
   "composer.discard.confirm": "تجاهل",
   "composer.picker.more": "اختيار قنوات أخرى ({count} غير مختارة)",
   "composer.settings.defaults": "الإعدادات الافتراضية",
+  "composer.youtube.short": "سيكون هذا فيديو Shorts.",
+  "composer.youtube.regular": "سيكون هذا فيديو عاديًا.",
+  "composer.youtube.phone": "مدته أكثر من 15 دقيقة، لذا يجب توثيق قناتك بالهاتف على youtube.com/verify.",
+  "composer.repeatNotFor": "التكرار غير متاح لـ {platforms}.",
+  "composer.sendFrom.platformUploads": "ينشر {platform} هذا {when}. يمكنك إيقاف تشغيل حاسوبك بعد انتهاء الرفع.",
+  "composer.sendFrom.platformHolds": "ينشر {platform} هذا {when}. يمكنك إيقاف تشغيل حاسوبك.",
+  "composer.deleteThere": "يحتفظ {platform} بهذا المنشور. حذفه هنا يحذفه من {platform} أيضًا، فلا يُنشر.",
+  "composer.deleteStays": "يحتفظ {platform} بهذا المنشور بالفعل. حذفه هنا يزيل سجل Posta فقط، وسينشره {platform} ما لم تحذفه من هناك.",
   "cover.failedOf": {
     "few": "فشل {count} من {total}",
     "many": "فشل {count} من {total}",
@@ -2540,8 +2559,14 @@
     "two": "الردود في السلسلة: {count}",
     "other": "الردود في السلسلة: {count}"
   },
+  "preview.youtube.needsVideo": "يحتاج YouTube إلى فيديو. أضف واحدًا ضمن الوسائط.",
+  "preview.youtube.noTitle": "سيظهر عنوانك هنا.",
+  "preview.youtube.noDescription": "لا يوجد وصف",
   "calendar.nowAt": "الآن · {time}",
   "calendar.dayEmpty": "لا شيء في هذا اليوم بعد.",
   "calendar.usuallyPosts": "تنشر {channel} عادةً في هذا الوقت",
-  "cover.openOn": "نسخة {platform}: {channel}"
+  "cover.openOn": "نسخة {platform}: {channel}",
+  "upload.progress": "جارٍ الرفع: {percent}%",
+  "upload.keepOn": "أبقِ هذا الحاسوب قيد التشغيل حتى ينتهي الرفع.",
+  "upload.changing": "حفظ أي تغيير يوقف هذا الرفع ويبدأ رفعًا جديدًا."
 }

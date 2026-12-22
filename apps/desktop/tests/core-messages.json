@@ -384,6 +384,7 @@
   "youtube_file_gone": "the video file {file} can't be read any more. Add the video again",
   "youtube_needs_video": "a YouTube post is one MP4 video",
   "youtube_no_channel": "this Google account has no YouTube channel. Create a channel at youtube.com first, then connect again",
+  "youtube_no_edit": "Posta can't change a video after it is published; change it in YouTube Studio",
   "youtube_rejected": "YouTube did not accept this video ({reason}). YouTube Studio may have the details",
   "youtube_rules": "YouTube rejected this video because it breaks YouTube's rules. YouTube Studio has the details",
   "youtube_session_gone": "YouTube no longer knows this upload, and its last part had been sent, so the video may be on YouTube",

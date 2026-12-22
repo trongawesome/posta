@@ -1009,6 +1009,8 @@ A platform that takes a large file in pieces and publishes it at its time (YouTu
 - An edit, a move or a deletion of a post the platform holds is made on the platform first, and saved here only when it worked. Errors: `held_change_failed` (nothing changed), `held_change_unclear` (the platform didn't say), `already_public`, `upload_not_stopped`.
 - When its time comes, Posta asks the platform what became of the post, and records it: published, moved, no longer scheduled (`needs_review`), deleted or rejected (`failed`). A platform that can't be reached is asked again.
 - `held_by(post_id) -> confirm::HeldBy {Nobody, PlatformCancels(name), PlatformKeeps(name)}`, `held_count(channel_id)`, `uploads_ahead(post)`. `confirm::for_delete(post, held)` says what a deletion does. `ChannelRemoval.stillHeld`: scheduled posts the platform still publishes after the channel is removed.
+- `ProviderContext::uploaded(sent, total)`: a provider calls it after each part the platform took. The post's progress is saved and announced then, so "Uploading 40%" moves while one call to `finalize` is still running.
+- `ProviderInfo.managesHeld`: the platform's held posts can be edited, moved and deleted from Posta (`manages_held`). App commands `held_by {id} -> {platform, deletedThere} | null` and `held_count {id} -> number`.
 - CLI: `post create --now` keeps going until an upload is done and prints how far it is (not with `--json`).
 
 Tests: `crates/posta-core/tests/{held,youtube}.rs`, `crates/posta-cli/tests/uploads.rs`, `crates/posta-mcp/tests/stdio.rs` (`an_uploading_post_can_be_changed_and_deleted`).

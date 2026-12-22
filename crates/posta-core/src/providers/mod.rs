@@ -520,6 +520,8 @@ pub enum HeldResult {
 pub(crate) type HostedHook = Arc<dyn Fn(&str) + Send + Sync>;
 /// Whether the person asked to stop this post's upload.
 pub(crate) type StopHook = Arc<dyn Fn() -> bool + Send + Sync>;
+/// Called with (sent, total) bytes after a piece of an upload arrived.
+pub(crate) type UploadedHook = Arc<dyn Fn(u64, u64) + Send + Sync>;
 
 /// Everything a provider call may need besides secrets and the post. Cheap to
 /// clone.
@@ -535,6 +537,7 @@ pub struct ProviderContext {
     on_hosted: Option<HostedHook>,
     temp_dir: Option<PathBuf>,
     stop: Option<StopHook>,
+    on_uploaded: Option<UploadedHook>,
 }
 
 impl ProviderContext {
@@ -551,6 +554,7 @@ impl ProviderContext {
             on_hosted: None,
             temp_dir: None,
             stop: None,
+            on_uploaded: None,
         }
     }
     pub(crate) fn on_stop(mut self, f: StopHook) -> Self {
@@ -562,6 +566,18 @@ impl ProviderContext {
     /// piece.
     pub fn stop_requested(&self) -> bool {
         self.stop.as_ref().is_some_and(|f| f())
+    }
+    pub(crate) fn on_uploaded(mut self, f: UploadedHook) -> Self {
+        self.on_uploaded = Some(f);
+        self
+    }
+    /// The platform has `sent` of the upload's `total` bytes. Call it after
+    /// every piece, so the person sees the upload move during a long
+    /// `finalize`.
+    pub fn uploaded(&self, sent: u64, total: u64) {
+        if let Some(f) = &self.on_uploaded {
+            f(sent, total);
+        }
     }
     /// Where providers write temporary files (converted images): the
     /// workspace's `tmp/` folder. Without one, the system's.
@@ -1584,6 +1600,7 @@ pub fn describe(p: &dyn Provider) -> ProviderInfo {
     info.platform_posts = p.platform_posts();
     info.live_edit = p.live_edit();
     info.repeats = p.repeats();
+    info.manages_held = p.manages_held();
     if let Some(spec) = p.oauth() {
         info.auth_kind = crate::types::AuthKind::Oauth;
         info.oauth = Some(spec.public_info());
