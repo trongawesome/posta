@@ -9,8 +9,8 @@ use std::time::Duration;
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use posta_core::providers::{
-    Abandoned, AccountDetails, Connected, HeldResult, OutgoingPost, PendingCheck, Provider,
-    ProviderContext, ProviderError, PublishResult, Release, Secrets, UploadProgress,
+    Abandoned, AccountDetails, Connected, HeldResult, HeldState, OutgoingPost, PendingCheck,
+    Provider, ProviderContext, ProviderError, PublishResult, Release, Secrets, UploadProgress,
 };
 use posta_core::*;
 use serde_json::{Value, json};
@@ -64,6 +64,10 @@ pub struct Server {
     pub unclear: bool,
     /// Held posts can't be changed on this platform (Facebook, Mastodon).
     pub unmanaged: bool,
+    /// What the platform says of a held post, instead of what it is.
+    pub says: Option<HeldState>,
+    /// How often it was asked.
+    pub asked: usize,
 }
 
 impl Server {
@@ -300,6 +304,28 @@ impl Provider for UploadMock {
         v.publish_at = publish_at;
         v.public = publish_at.is_none();
         Ok(HeldResult::Done(release.clone()))
+    }
+
+    async fn held_state(
+        &self,
+        ctx: &ProviderContext,
+        _: &Secrets,
+        release: &Release,
+    ) -> Result<HeldState, ProviderError> {
+        self.s().asked += 1;
+        self.reach()?;
+        let s = self.s();
+        if let Some(x) = &s.says {
+            return Ok(x.clone());
+        }
+        Ok(match s.videos.get(&release.id) {
+            None => HeldState::Gone,
+            Some(v) if v.is_public(ctx.now()) => HeldState::Public {
+                release: release.clone(),
+                at: v.publish_at,
+            },
+            Some(v) => v.publish_at.map_or(HeldState::Unscheduled, HeldState::Held),
+        })
     }
 
     async fn cancel_held(

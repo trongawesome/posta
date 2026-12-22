@@ -4,6 +4,7 @@
 mod common;
 
 use common::upload::{PIECE, UEnv};
+use posta_core::providers::HeldState;
 use posta_core::*;
 
 // ------------------------------------------------------ uploads in stages
@@ -664,4 +665,191 @@ async fn saving_a_held_post_with_no_replies_is_not_refused() {
     let r = e.posta.save_thread(&p.id, vec![]).await.unwrap();
     assert_eq!(r.len(), 1);
     assert_eq!(e.post(&p.id).await.send_from, SendFrom::Platform);
+}
+
+// ------------------------------------------------- asking at its time
+
+fn mins(m: i64) -> chrono::Duration {
+    chrono::Duration::minutes(m)
+}
+
+#[tokio::test]
+async fn nothing_is_asked_before_the_time() {
+    let e = UEnv::new().await;
+    let p = held(&e, 60).await;
+    e.closed_for(59 - 1);
+    e.tick().await;
+    assert_eq!(e.mock.s().asked, 0);
+    e.minutes(3).await;
+    assert_eq!(e.mock.s().asked, 1);
+    let p2 = e.post(&p.id).await;
+    assert_eq!(p2.status, PostStatus::Published);
+    assert_eq!(p2.published_at, p.publish_at);
+}
+
+#[tokio::test]
+async fn app_opened_a_day_later_asks_then_publishes() {
+    let e = UEnv::new().await;
+    let p = held(&e, 60).await;
+    let real = p.publish_at.unwrap() + mins(2);
+    e.mock.s().videos.get_mut("v0").unwrap().publish_at = Some(real);
+    e.closed_for(24 * 60);
+    e.tick().await;
+    let p = e.post(&p.id).await;
+    assert_eq!(p.status, PostStatus::Published);
+    assert_eq!(p.published_at, Some(real));
+    assert!(e.posta.late_posts().await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn later_time_set_on_the_platform_moves_the_post() {
+    let e = UEnv::new().await;
+    let p = held(&e, 60).await;
+    let later = p.publish_at.unwrap() + mins(180);
+    e.mock.s().videos.get_mut("v0").unwrap().publish_at = Some(later);
+    e.closed_for(61);
+    e.tick().await;
+    let p = e.post(&p.id).await;
+    assert_eq!(p.status, PostStatus::Scheduled);
+    assert_eq!(p.publish_at, Some(later));
+    let asked = e.mock.s().asked;
+    e.minutes(30).await;
+    assert_eq!(e.mock.s().asked, asked, "not asked again before then");
+    e.closed_for(180);
+    e.tick().await;
+    assert_eq!(e.post(&p.id).await.status, PostStatus::Published);
+}
+
+#[tokio::test]
+async fn platform_slow_to_publish_is_asked_again_each_minute() {
+    let e = UEnv::new().await;
+    let p = held(&e, 60).await;
+    e.mock.s().says = Some(HeldState::Held(p.publish_at.unwrap()));
+    e.closed_for(60);
+    e.minutes(3).await;
+    assert_eq!(e.post(&p.id).await.status, PostStatus::Scheduled);
+    let asked = e.mock.s().asked;
+    assert!((3..=4).contains(&asked), "asked {asked} times in 3 minutes");
+    e.mock.s().says = None;
+    e.minutes(2).await;
+    assert_eq!(e.post(&p.id).await.status, PostStatus::Published);
+}
+
+#[tokio::test]
+async fn unscheduled_gone_and_rejected_videos_are_reported() {
+    for (says, status, word) in [
+        (
+            HeldState::Unscheduled,
+            PostStatus::NeedsReview,
+            "no longer scheduled",
+        ),
+        (HeldState::Gone, PostStatus::Failed, "deleted on"),
+        (
+            HeldState::Rejected("duplicate".into()),
+            PostStatus::Failed,
+            "duplicate",
+        ),
+    ] {
+        let e = UEnv::new().await;
+        let p = held(&e, 60).await;
+        e.mock.s().says = Some(says);
+        e.closed_for(61);
+        e.tick().await;
+        let now = e.post(&p.id).await;
+        assert_eq!(now.status, status);
+        assert_eq!(now.publish_at, p.publish_at);
+        assert_eq!(now.published_at, None);
+        assert!(now.error.unwrap().to_lowercase().contains(word), "{word}");
+        // It is Posta's again: it can be edited, and deleting asks nothing.
+        let changes = e.mock.s().changes;
+        e.posta.update_post(&p.id, text("x")).await.unwrap();
+        assert_eq!(e.mock.s().changes, changes);
+    }
+}
+
+#[tokio::test]
+async fn unreachable_platform_leaves_it_scheduled() {
+    let e = UEnv::new().await;
+    let p = held(&e, 60).await;
+    e.mock.s().offline = true;
+    e.closed_for(60);
+    e.minutes(11).await;
+    assert_eq!(e.post(&p.id).await.status, PostStatus::Scheduled);
+    let asked = e.mock.s().asked;
+    assert!(
+        (2..=3).contains(&asked),
+        "asked {asked} times in 11 minutes"
+    );
+    assert!(e.posta.late_posts().await.unwrap().is_empty());
+    e.mock.s().offline = false;
+    e.minutes(6).await;
+    assert_eq!(e.post(&p.id).await.status, PostStatus::Published);
+}
+
+#[tokio::test]
+async fn expired_sign_in_waits_for_reconnect() {
+    let e = UEnv::new().await;
+    let p = held(&e, 60).await;
+    e.mock.s().signed_out = true;
+    e.closed_for(61);
+    e.tick().await;
+    assert_eq!(e.post(&p.id).await.status, PostStatus::Scheduled);
+    assert!(
+        e.posta
+            .get_channel(&e.channel)
+            .await
+            .unwrap()
+            .needs_reconnect
+    );
+    e.mock.s().signed_out = false;
+    e.minutes(6).await;
+    assert_eq!(e.post(&p.id).await.status, PostStatus::Published);
+}
+
+#[tokio::test]
+async fn platform_that_cannot_be_asked_is_marked_as_before() {
+    let e = UEnv::new().await;
+    let p = held(&e, 60).await;
+    e.mock.s().unmanaged = true;
+    e.mock.s().offline = true;
+    e.closed_for(61);
+    e.tick().await;
+    let p = e.post(&p.id).await;
+    assert_eq!(p.status, PostStatus::Published);
+    assert_eq!(p.published_at, p.publish_at);
+    assert_eq!(e.mock.s().asked, 0);
+}
+
+#[tokio::test]
+async fn webhook_is_sent_once_by_two_programs() {
+    use wiremock::matchers::method;
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+    let hook = MockServer::start().await;
+    Mock::given(method("POST"))
+        .respond_with(ResponseTemplate::new(200))
+        .mount(&hook)
+        .await;
+    let e = UEnv::new().await;
+    e.posta
+        .save_webhook(WebhookInput {
+            id: None,
+            name: "hook".into(),
+            url: hook.uri(),
+            events: vec![WebhookEvent::PostPublished],
+            channel_ids: vec![],
+            enabled: Some(true),
+            secret: None,
+        })
+        .await
+        .unwrap();
+    let p = held(&e, 60).await;
+    let b = common::upload::open(e.dir.path(), &e.clock, &e.mock);
+    e.closed_for(61);
+    let (x, y) = tokio::join!(e.posta.tick(), b.tick());
+    x.unwrap();
+    y.unwrap();
+    e.posta.flush_webhooks().await;
+    b.flush_webhooks().await;
+    assert_eq!(e.post(&p.id).await.status, PostStatus::Published);
+    assert_eq!(hook.received_requests().await.unwrap().len(), 1);
 }

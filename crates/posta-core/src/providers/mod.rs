@@ -488,6 +488,24 @@ pub enum Abandoned {
     AlreadyPublic(Release),
 }
 
+/// What a platform says of a post it held ([`Provider::held_state`]).
+#[derive(Debug, Clone)]
+pub enum HeldState {
+    /// It went out, `at` when the platform says so.
+    Public {
+        release: Release,
+        at: Option<DateTime<Utc>>,
+    },
+    /// Still held, until then.
+    Held(DateTime<Utc>),
+    /// There, but it will not go out by itself any more.
+    Unscheduled,
+    /// Deleted.
+    Gone,
+    /// The platform refused it, with its reason.
+    Rejected(String),
+}
+
 /// The result of changing or cancelling a post the platform holds.
 #[derive(Debug, Clone)]
 pub enum HeldResult {
@@ -1134,6 +1152,16 @@ pub trait Provider: Send + Sync {
         _post: &OutgoingPost,
         _publish_at: Option<DateTime<Utc>>,
     ) -> Result<HeldResult, ProviderError> {
+        Err(ProviderError::BadBody("not supported".into()))
+    }
+
+    /// What became of a held post, asked at its time. Only read.
+    async fn held_state(
+        &self,
+        _ctx: &ProviderContext,
+        _secrets: &Secrets,
+        _release: &Release,
+    ) -> Result<HeldState, ProviderError> {
         Err(ProviderError::BadBody("not supported".into()))
     }
 

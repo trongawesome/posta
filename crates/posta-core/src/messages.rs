@@ -633,6 +633,9 @@ messages! {
     AlreadyPublic = "already_public" => "the post is already public, so it can't be changed or deleted from Posta";
     HeldChangeFailed { platform: String, detail: Detail } = "held_change_failed" => "nothing was changed: {platform} holds this post and the change could not be made there ({detail})";
     HeldChangeUnclear { platform: String } = "held_change_unclear" => "{platform} did not say whether it made the change, so nothing was saved in Posta. Look at the post on {platform}, then save again";
+    HeldUnscheduled { platform: String } = "held_unscheduled" => "this post is on {platform} but no longer scheduled there, so it did not go out. Publish it on {platform}, or send it again from here";
+    HeldGone { platform: String } = "held_gone" => "this post was deleted on {platform}, so it did not go out";
+    HeldRejected { platform: String, detail: Detail } = "held_rejected" => "{platform} did not accept this post: {detail}";
     PostBeingSent = "post_being_sent" => "the post is being sent right now";
     AlreadyScheduledOnPlatform = "already_scheduled_on_platform" => "this post is already scheduled on the platform. Change it there, or delete it there and here and create a new one";
     NoThreads { platform: String } = "no_threads" => "{platform} does not support threads";

@@ -552,7 +552,7 @@ impl Posta {
                 "SELECT MIN(t) FROM ( \
                    SELECT COALESCE(retry_at, handoff_at, publish_at) AS t FROM posts \
                      WHERE status = 'scheduled' AND handed_off = 0 \
-                   UNION ALL SELECT publish_at FROM posts \
+                   UNION ALL SELECT COALESCE(held_next_at, publish_at) FROM posts \
                      WHERE status = 'scheduled' AND handed_off = 1 \
                    UNION ALL SELECT pending_next_at FROM posts \
                      WHERE status = 'publishing' AND pending_next_at IS NOT NULL \
@@ -640,26 +640,35 @@ impl Posta {
         }
         let now = self.now();
         let window = chrono::Duration::minutes(self.late_window_minutes().await?);
+        // Posts a platform held until now. One that can be asked is asked
+        // (`held::check_held`); the others are taken as gone out.
+        let due: Vec<(String, String)> = self.db(|c| {
+            let mut st = c.prepare(
+                "SELECT p.id, ch.provider FROM posts p JOIN channels ch ON ch.id = p.channel_id \
+                 WHERE p.status = 'scheduled' AND p.handed_off = 1 \
+                   AND COALESCE(p.held_next_at, p.publish_at) <= ?1",
+            )?;
+            let rows = st.query_map(params![ts(now)], |r| Ok((r.get(0)?, r.get(1)?)))?;
+            Ok(rows.collect::<rusqlite::Result<_>>()?)
+        })?;
+        let (to_ask, ids): (Vec<_>, Vec<_>) = due.into_iter().partition(|(_, provider)| {
+            self.inner
+                .registry
+                .get(provider)
+                .is_some_and(|p| p.manages_held())
+        });
         let went_out: Vec<String> = self.db(|c| {
-            let ids: Vec<String> = {
-                let mut st = c.prepare(
-                    "SELECT id FROM posts WHERE status = 'scheduled' AND handed_off = 1 \
-                     AND publish_at <= ?1",
-                )?;
-                let rows = st.query_map(params![ts(now)], |r| r.get(0))?;
-                rows.collect::<rusqlite::Result<_>>()?
-            };
             // Only the posts this call moved: another program moving the
             // same post at once sends its webhook itself.
             let mut moved = Vec::new();
-            for id in ids {
+            for (id, _) in &ids {
                 let n = c.execute(
                     "UPDATE posts SET status = 'published', published_at = publish_at, \
                      updated_at = ?2 WHERE id = ?1 AND status = 'scheduled' AND handed_off = 1",
                     params![id, ts(now)],
                 )?;
                 if n == 1 {
-                    moved.push(id);
+                    moved.push(id.clone());
                 }
             }
             Ok(moved)
@@ -671,6 +680,18 @@ impl Posta {
             self.post_event(id, WebhookEvent::PostPublished);
         }
         let mut handles = Vec::new();
+        for (id, _) in to_ask {
+            if !self.inner.in_flight.lock().unwrap().insert(id.clone()) {
+                continue;
+            }
+            let this = self.clone();
+            handles.push(tokio::spawn(async move {
+                if let Err(e) = this.check_held(&id).await {
+                    tracing::error!("scheduler: held post {id}: {e}");
+                }
+                this.inner.in_flight.lock().unwrap().remove(&id);
+            }));
+        }
         for c in self.candidates(Some(now))? {
             if !c.late_ok && c.late_ref < now - window {
                 continue; // late: waits for resolve_late

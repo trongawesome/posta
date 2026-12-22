@@ -17,7 +17,7 @@ use crate::automation::WebhookEvent;
 use crate::db::ts;
 use crate::error::{Error, Result};
 use crate::messages::Msg;
-use crate::providers::{Abandoned, HeldResult, ProviderError, Release};
+use crate::providers::{Abandoned, HeldResult, HeldState, ProviderError, Release};
 use crate::scheduler::{CLAIM_STALE, Outcome};
 use crate::types::{Post, PostStatus};
 
@@ -58,6 +58,11 @@ impl Drop for Held {
         });
     }
 }
+
+/// The wait before asking again about a post whose time came: while the
+/// platform is publishing it, and when it couldn't be asked.
+const HELD_SOON: chrono::Duration = chrono::Duration::minutes(1);
+const HELD_RETRY: chrono::Duration = chrono::Duration::minutes(5);
 
 /// `posts` rows the platform holds.
 pub(crate) const HELD: &str = "status = 'scheduled' AND handed_off = 1";
@@ -230,6 +235,114 @@ impl Posta {
             }
             .into()),
         }
+    }
+
+    /// A held post's time came: asks the platform what became of it.
+    pub(crate) async fn check_held(&self, id: &str) -> Result<()> {
+        // Another program may be asking, or an edit is being made.
+        let Some(claim) = self.claim_held(id, HELD, Duration::ZERO).await? else {
+            return Ok(());
+        };
+        let post = self.get_post(id).await?;
+        let now = self.now();
+        if post.publish_at.is_none_or(|t| t > now) {
+            return Ok(()); // moved in the meantime
+        }
+        let ch = self.get_channel(&post.channel_id).await?;
+        let provider = self.provider(&ch.provider)?;
+        let platform = provider.info().name;
+        let release = self.held_release(id)?;
+        let state = self
+            .with_sign_in(&provider, &ch.id, |ctx, s| {
+                let (p, c) = (provider.clone(), ctx.with_post_id(id));
+                let release = release.clone();
+                async move { p.held_state(&c, &s, &release).await }
+            })
+            .await;
+        let ask_again = |at: DateTime<Utc>| {
+            self.db(|c| {
+                c.execute(
+                    &format!("UPDATE posts SET held_next_at = ?2 WHERE id = ?1 AND {HELD}"),
+                    params![id, ts(at)],
+                )?;
+                Ok(())
+            })
+        };
+        match state {
+            Ok(HeldState::Public { release, at }) => self.record_went_out(id, &release, at)?,
+            Ok(HeldState::Held(at)) if at > now => {
+                self.db(|c| {
+                    c.execute(
+                        &format!(
+                            "UPDATE posts SET publish_at = ?2, held_next_at = NULL, \
+                             updated_at = ?3 WHERE id = ?1 AND {HELD}"
+                        ),
+                        params![id, ts(at), ts(now)],
+                    )?;
+                    Ok(())
+                })?;
+                self.changed();
+            }
+            Ok(HeldState::Held(_)) => ask_again(now + HELD_SOON)?,
+            Ok(HeldState::Unscheduled) => self.record_not_out(
+                id,
+                PostStatus::NeedsReview,
+                &Msg::HeldUnscheduled { platform }.to_string(),
+            )?,
+            Ok(HeldState::Gone) => self.record_not_out(
+                id,
+                PostStatus::Failed,
+                &Msg::HeldGone { platform }.to_string(),
+            )?,
+            Ok(HeldState::Rejected(m)) => self.record_not_out(
+                id,
+                PostStatus::Failed,
+                &Msg::HeldRejected {
+                    platform,
+                    detail: m.into(),
+                }
+                .to_string(),
+            )?,
+            Err(e) => {
+                tracing::warn!("post {id}: {platform} could not be asked about it: {e}");
+                ask_again(now + HELD_RETRY)?;
+            }
+        }
+        drop(claim);
+        self.inner.notify.notify_one();
+        Ok(())
+    }
+
+    /// A held post did not go out, with the reason. It is Posta's again.
+    fn record_not_out(&self, id: &str, status: PostStatus, reason: &str) -> Result<()> {
+        let now = ts(self.now());
+        // A video that is still there keeps its link, to open it.
+        let keep = status == PostStatus::NeedsReview;
+        let n = self.db_record(&format!("post {id}: it did not go out"), |c| {
+            Ok(c.execute(
+                &format!(
+                    "UPDATE posts SET status = ?2, error = ?3, handed_off = 0, \
+                     send_from = 'this_computer', handoff_at = NULL, held_next_at = NULL, \
+                     release_id = CASE WHEN ?4 THEN release_id END, \
+                     release_url = CASE WHEN ?4 THEN release_url END, \
+                     release_meta = CASE WHEN ?4 THEN release_meta END, \
+                     updated_at = ?5 WHERE id = ?1 AND {HELD}"
+                ),
+                params![id, status.as_str(), reason, keep, now],
+            )?)
+        })?;
+        if n == 1 {
+            self.changed();
+            self.post_event(
+                id,
+                if keep {
+                    WebhookEvent::PostNeedsAttention
+                } else {
+                    WebhookEvent::PostFailed
+                },
+            );
+        }
+        Ok(())
     }
 
     /// A held post is public on the platform: since `at`, or its own time
