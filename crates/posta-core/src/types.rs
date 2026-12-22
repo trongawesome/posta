@@ -198,6 +198,9 @@ pub struct ProviderInfo {
     /// other way. Addition (0.18).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub server_sign_in: Option<ServerSignInInfo>,
+    /// Posts can repeat (`Provider::repeats`; not on YouTube).
+    #[serde(default)]
+    pub repeats: bool,
 }
 
 /// Listing an account's recent posts on a platform

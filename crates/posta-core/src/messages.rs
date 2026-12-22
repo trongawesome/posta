@@ -638,6 +638,7 @@ messages! {
     HeldRejected { platform: String, detail: Detail } = "held_rejected" => "{platform} did not accept this post: {detail}";
     PostBeingSent = "post_being_sent" => "the post is being sent right now";
     AlreadyScheduledOnPlatform = "already_scheduled_on_platform" => "this post is already scheduled on the platform. Change it there, or delete it there and here and create a new one";
+    NoRepeats { platform: String } = "no_repeats" => "{platform} posts can't repeat: every repeat would upload the same video again";
     NoThreads { platform: String } = "no_threads" => "{platform} does not support threads";
     NoMedia { platform: String } = "no_media" => "{platform} does not support media";
     PostsTooLong { platform: String, max: usize, count: usize } = "posts_too_long" => "{platform} posts can be at most {max} characters (this one has {count})";
@@ -659,6 +660,15 @@ messages! {
     XPicturesOrVideo = "x_pictures_or_video" => "X posts can have up to 4 pictures or one video, not both";
     XTooManyPictures = "x_too_many_pictures" => "X posts can have at most 4 pictures";
     XCommunityUrl = "x_community_url" => "Invalid X community URL. It should be in the format: https://x.com/i/communities/1493446837214187523";
+    // YouTube
+    YoutubeNeedsVideo = "youtube_needs_video" => "a YouTube post is one MP4 video";
+    YoutubeTitleCharacters = "youtube_title_characters" => "the title can't contain < or > (YouTube doesn't allow them)";
+    YoutubeTextCharacters = "youtube_text_characters" => "the description can't contain < or > (YouTube doesn't allow them)";
+    YoutubeTagsTooLong { count: usize } = "youtube_tags_too_long" => "YouTube takes at most 500 characters of tags in total (these are {count})";
+    YoutubeCoverType = "youtube_cover_type" => "the thumbnail must be a JPEG or PNG picture";
+    YoutubeNoChannel = "youtube_no_channel" => "this Google account has no YouTube channel. Create a channel at youtube.com first, then connect again";
+    YoutubeApiOff = "youtube_api_off" => "YouTube Data API v3 is turned off in your Google project. Turn it on in the Google Cloud console, wait a few minutes and try again";
+    YoutubeSignInEnded = "youtube_sign_in_ended" => "the YouTube sign-in has ended; reconnect the channel. If this happens every 7 days, your Google app is still in \"Testing\": publish it in the Google Cloud console";
     // TikTok
     TiktokNoThreads = "tiktok_no_threads" => "TikTok does not support threads";
     TiktokNeedsMedia = "tiktok_needs_media" => "add a video or at least one photo: a TikTok post needs media";

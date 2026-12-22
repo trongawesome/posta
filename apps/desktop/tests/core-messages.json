@@ -159,6 +159,7 @@
   "no_file_locks": "Could not lock {path} ({error}); the folder may be on a drive that does not support file locks",
   "no_like_count": "The platform gave no like count for this post",
   "no_media": "{platform} does not support media",
+  "no_repeats": "{platform} posts can't repeat: every repeat would upload the same video again",
   "no_shortener": "no link shortener is set up. Choose one in Settings, Links",
   "no_shortener_now": "No link shortener is set up now",
   "no_statistics": "The platform gave no statistics for this post",
@@ -371,5 +372,13 @@
   "x_file_type": "X does not accept {mime} files; use JPEG, PNG, GIF, WebP, MP4 or MOV",
   "x_length_hint": "X counts links as 23 and some characters as 2. If your account has X Premium, turn on \"Verified account\" to allow up to 4,000",
   "x_pictures_or_video": "X posts can have up to 4 pictures or one video, not both",
-  "x_too_many_pictures": "X posts can have at most 4 pictures"
+  "x_too_many_pictures": "X posts can have at most 4 pictures",
+  "youtube_api_off": "YouTube Data API v3 is turned off in your Google project. Turn it on in the Google Cloud console, wait a few minutes and try again",
+  "youtube_cover_type": "the thumbnail must be a JPEG or PNG picture",
+  "youtube_needs_video": "a YouTube post is one MP4 video",
+  "youtube_no_channel": "this Google account has no YouTube channel. Create a channel at youtube.com first, then connect again",
+  "youtube_sign_in_ended": "the YouTube sign-in has ended; reconnect the channel. If this happens every 7 days, your Google app is still in \"Testing\": publish it in the Google Cloud console",
+  "youtube_tags_too_long": "YouTube takes at most 500 characters of tags in total (these are {count})",
+  "youtube_text_characters": "the description can't contain < or > (YouTube doesn't allow them)",
+  "youtube_title_characters": "the title can't contain < or > (YouTube doesn't allow them)"
 }

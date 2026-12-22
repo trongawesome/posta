@@ -60,6 +60,7 @@ providers! {
     mock_oauth,
     x,
     tiktok,
+    youtube,
 }
 
 /// What a provider's `register` function gets.
@@ -842,6 +843,11 @@ pub trait Provider: Send + Sync {
         self.platform_scheduling()
     }
 
+    /// Whether a post can repeat (`create_series`). Default: yes.
+    fn repeats(&self) -> bool {
+        true
+    }
+
     /// Media must be at a public URL (`ctx.public_url`). Used to tell the
     /// user to connect a bucket before scheduling.
     fn needs_media_host(&self) -> bool {
@@ -1576,6 +1582,7 @@ pub fn describe(p: &dyn Provider) -> ProviderInfo {
     });
     info.platform_posts = p.platform_posts();
     info.live_edit = p.live_edit();
+    info.repeats = p.repeats();
     if let Some(spec) = p.oauth() {
         info.auth_kind = crate::types::AuthKind::Oauth;
         info.oauth = Some(spec.public_info());

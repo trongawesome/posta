@@ -165,6 +165,14 @@ pub fn media_support() -> Vec<MediaSupport> {
             "TikTok takes a video frame as the cover when posting directly.",
         ),
         s(
+            "youtube",
+            false,
+            None,
+            false,
+            true,
+            "The cover picture is the video's thumbnail on YouTube.",
+        ),
+        s(
             "x",
             false,
             None,
