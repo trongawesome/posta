@@ -42,7 +42,7 @@ Also tried live: the hosted sign-in page (`posta.undivided.app/oauth/`), the R2 
 | Relay (publishing while the computer is off, in your own Cloudflare) | Yes | — | Stand-ins and its own worker tests |
 | Notifications (desktop, email), dark mode, time zone, 15 languages, workspaces | Yes | Desktop UI | Email against a real mail server |
 | AI writing tools (rewrite, write, thread, pictures) | Yes | Codex for writing | Pictures need an OpenAI key with credit |
-| **Assistant chat** (your own AI, 47 tools, Apply cards) | Yes (11 Dec) | Real Codex turns: lookups, a scheduling card, the right time | Claude Code, Gemini CLI, local models, picture generation |
+| **Assistant chat** (your own AI, 48 tools, Apply cards) | Yes (11 Dec) | Real Codex turns: lookups, a scheduling card, the right time | Claude Code, Gemini CLI, local models, picture generation |
 | MCP server for Claude Code, Codex, Cursor | Yes | — | Its own test over stdio |
 | One-click setup in Settings → Assistants (Claude Code, Codex) | Yes (22 Dec) | — | Adding, repairing and removing from the installed app; putting an old Claude Code entry back after a failed Replace (`real_claude_code_round_trip`, run from a normal terminal); whether macOS asks about the keychain, unsigned and signed |
 | New look (after Pond) | Yes (11 Dec) | Desktop build | Windows and Linux |

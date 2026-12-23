@@ -17,7 +17,7 @@ use anyhow::{Context, Result, anyhow, bail};
 use chrono::{DateTime, Utc};
 use clap::{Args, Parser, Subcommand};
 use posta_core::{
-    AnalyticsMetric, ConnectOutcome, CopyKind, CopyPost, Fields, FindOptions, LateAction, NewPost,
+    AnalyticsMetric, ConnectOutcome, CopyKind, CopyPost, Fields, FindOptions, LateAction,
     PlatformPostList, PlatformPostsStatus, PostMode, PostQuery, PostStatus, Posta, Repeat,
     SeriesPatch, SignatureInput, TemplateInput, default_data_dir,
 };
@@ -27,6 +27,7 @@ mod ai;
 mod automation;
 mod org;
 mod plugs;
+mod posts;
 mod relay;
 mod replies;
 mod settings;
@@ -171,13 +172,33 @@ enum ChannelsCmd {
         #[arg(long)]
         no_browser: bool,
     },
+    /// The fields the channel's platform adds to a post (YouTube's title,
+    /// Pinterest's board), for `posta post create --set`. With a field's
+    /// name: its choices, such as the account's boards.
+    Settings {
+        id: String,
+        key: Option<String>,
+    },
     #[command(flatten)]
     Org(org::OrgCmd),
 }
 
 #[derive(Subcommand)]
 enum PostCmd {
+    /// Save, schedule or publish a post on one or more channels:
+    /// `posta post create --channel <id> --text "..." --media cake.mp4
+    /// --set title="Lemon cake" --at 2026-12-24T09:00:00+01:00`.
     Create(CreateArgs),
+    /// Every problem a post would have, per channel, without saving it.
+    /// Takes what `create` takes; exits with 1 when there is a problem.
+    Check(posts::DraftArgs),
+    /// One post in full: text, fields, media, thread, and what went wrong.
+    Show {
+        id: String,
+    },
+    /// Change or reschedule a post that has not been sent. What you don't
+    /// name stays as it is.
+    Edit(posts::EditArgs),
     List {
         /// RFC 3339 start time.
         #[arg(long, value_parser = parse_time)]
@@ -267,17 +288,8 @@ enum PostCmd {
 #[derive(Args)]
 #[command(group = clap::ArgGroup::new("when").args(["at", "now", "draft"]))]
 struct CreateArgs {
-    /// Channel id, repeatable.
-    #[arg(long = "channel", required = true)]
-    channels: Vec<String>,
-    #[arg(long)]
-    text: String,
-    /// File to attach (imported into the media library), repeatable.
-    #[arg(long)]
-    media: Vec<PathBuf>,
-    /// Publish time, RFC 3339 (for example 2026-12-24T09:00:00+01:00).
-    #[arg(long, value_parser = parse_time)]
-    at: Option<DateTime<Utc>>,
+    #[command(flatten)]
+    post: posts::DraftArgs,
     /// Publish right away (sends it before returning).
     #[arg(long)]
     now: bool,
@@ -416,6 +428,9 @@ enum MediaCmd {
     Add {
         path: PathBuf,
     },
+    /// Describe a file for people who can't see it (--alt), or choose a
+    /// video's cover. Posts take these over when they are saved.
+    Details(posts::DetailsArgs),
     /// Download an image or video into the library. Addresses on this
     /// computer or a private network need --allow-local (which covers the
     /// address given: a redirect elsewhere must still be public).
@@ -746,6 +761,9 @@ async fn run(cli: Cli) -> Result<()> {
                         .join("\n")
                 })?;
             }
+            ChannelsCmd::Settings { id, key } => {
+                posts::settings(&posta, &out, &id, key.as_deref()).await?
+            }
             ChannelsCmd::Add { provider, fields } => {
                 let mut map = Fields::new();
                 for (k, v) in fields {
@@ -882,28 +900,32 @@ async fn run(cli: Cli) -> Result<()> {
             }
         },
         Cmd::Post(p) => match p {
-            PostCmd::Create(a) => {
-                let mut media = Vec::new();
-                for path in &a.media {
-                    media.push(posta.import_media(path).await?.id);
+            PostCmd::Check(d) => {
+                if !posts::check(&posta, &out, d).await? {
+                    // The answer is printed; an error would add to it.
+                    std::process::exit(1);
                 }
+            }
+            PostCmd::Show { id } => posts::show(&posta, &out, &id).await?,
+            PostCmd::Edit(a) => {
+                let p = posts::edit(&posta, a).await?;
+                note_upload(&posta, std::slice::from_ref(&p)).await?;
+                out.print(&p, || post_line(&p))?;
+            }
+            PostCmd::Create(a) => {
                 let mode = if a.now {
                     PostMode::Now
-                } else if a.at.is_some() && !a.draft {
+                } else if a.post.at.is_some() && !a.draft {
                     PostMode::Schedule
                 } else {
                     PostMode::Draft
                 };
-                let new = NewPost {
-                    channel_ids: a.channels,
-                    content: a.text,
-                    media,
-                    publish_at: a.at,
-                    mode,
-                    ..Default::default()
-                };
                 if let Some(rule) = a.repeat {
-                    let made = posta.create_series(new, rule, a.tags).await?;
+                    let made = posts::with_draft(&posta, a.post, |mut new| {
+                        new.mode = mode;
+                        posta.create_series(new, rule, a.tags)
+                    })
+                    .await?;
                     out.print(&made, || {
                         format!(
                             "{}\n{}",
@@ -917,7 +939,11 @@ async fn run(cli: Cli) -> Result<()> {
                     })?;
                     return Ok(());
                 }
-                let mut posts = posta.create_post(new).await?;
+                let mut posts = posts::with_draft(&posta, a.post, |mut new| {
+                    new.mode = mode;
+                    posta.create_post(new)
+                })
+                .await?;
                 if !a.tags.is_empty()
                     && let Some(first) = posts.first()
                 {
@@ -928,14 +954,8 @@ async fn run(cli: Cli) -> Result<()> {
                 }
                 if a.now {
                     send_now(&posta, &out, &mut posts).await?;
-                } else if !posta.scheduler_status().await?.running {
-                    let mut uploads = false;
-                    for p in &posts {
-                        uploads |= posta.uploads_ahead(p).await?;
-                    }
-                    if uploads {
-                        note!("The upload starts when Posta or `posta daemon` runs.");
-                    }
+                } else {
+                    note_upload(&posta, &posts).await?;
                 }
                 out.print(&posts, || {
                     posts.iter().map(post_line).collect::<Vec<_>>().join("\n")
@@ -1079,6 +1099,7 @@ async fn run(cli: Cli) -> Result<()> {
             }
         },
         Cmd::Media(m) => match m {
+            MediaCmd::Details(a) => posts::details(&posta, &out, a).await?,
             MediaCmd::Add { path } => {
                 let m = posta.import_media(&path).await?;
                 out.print(&m, || format!("{}  {}  {} bytes", m.id, m.mime, m.size))?;
@@ -1394,6 +1415,21 @@ async fn run(cli: Cli) -> Result<()> {
     // Webhook deliveries started by this command (a post resolved, a daemon
     // run) get up to 20 seconds to finish before the process exits.
     let _ = tokio::time::timeout(std::time::Duration::from_secs(20), posta.flush_webhooks()).await;
+    Ok(())
+}
+
+/// Says when the upload of a scheduled post starts, if nothing runs that
+/// would start it.
+async fn note_upload(posta: &Posta, posts: &[posta_core::Post]) -> Result<()> {
+    if posta.scheduler_status().await?.running {
+        return Ok(());
+    }
+    for p in posts {
+        if posta.uploads_ahead(p).await? {
+            note!("The upload starts when Posta or `posta daemon` runs.");
+            break;
+        }
+    }
     Ok(())
 }
 

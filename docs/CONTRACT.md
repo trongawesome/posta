@@ -1023,3 +1023,14 @@ Tests: `crates/posta-core/tests/{held,youtube}.rs`, `crates/posta-cli/tests/uplo
 - App: a channel of `pinterest-sandbox` carries a "Test area" label. `GuideStep.copy`: text a guide step offers to copy.
 
 Tests: `crates/posta-core/tests/{pinterest,relay_plan,relay_e2e}.rs`, `apps/desktop/tests/pinterest.test.mjs`.
+
+## Platform settings from the command line, and media details over MCP (0.27)
+
+No change to the core.
+
+- CLI: `post create` takes `--set [<channel id>:]key=value` (typed by the field's kind; goes to every channel that has the field, the channel's own value wins; a field no channel has is refused), `--text-for <channel id>=<text>`, and a media id in place of a file for `--media`. Files imported for a post that is then refused are removed again.
+- CLI: `post check` (create's options) prints `{ok, channels: [{channelId, ok, problems, characters}]}` and exits with 1 when there is a problem. `post show <id>` prints the post, with `thread` and `attempts` when there are any. `post edit <id>` takes `--text --set --unset --media --no-media --at --draft --schedule`; settings not named stay.
+- CLI: `channels settings <id> [key]` lists a platform's fields, or a field's choices (`[{value, label}]`). `media details <id>` takes `--alt --cover --cover-at --no-cover`.
+- MCP: tool `set_media_details {id, alt?, coverMediaId?, coverAtSeconds?, removeCover?}`. `list_media` and `get_post` show `alt`, `coverMediaId` and `coverAtSeconds` when set.
+
+Tests: `crates/posta-cli/tests/platform_settings.rs`, `crates/posta-mcp/tests/stdio.rs` (`youtube_and_pinterest_posts`).

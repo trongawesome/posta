@@ -8,7 +8,7 @@ Posta also has a command-line program (`posta`) and an MCP server (`posta-mcp`) 
 
 Posta is in early development. There is no released version and no installer to download yet; to try it you have to build it from source (below). Expect missing features and breaking changes.
 
-Seven platforms have code in Posta:
+Ten platforms have code in Posta:
 
 | Platform | How you connect it |
 |---|---|
@@ -18,10 +18,12 @@ Seven platforms have code in Posta:
 | Instagram | Your own Meta developer app, then sign in and choose accounts: through a Facebook Page, or without one (Unified login). Photos need a storage bucket |
 | Threads | Your own Meta developer app, then sign in. Photos and videos need a storage bucket |
 | TikTok | Your own TikTok developer app, then sign in. Photos need a storage bucket |
+| YouTube | Your own Google app, then sign in |
+| Pinterest | Your own Pinterest developer app (Pinterest has to approve it), then sign in |
 | Bluesky | Your handle and an app password |
 | Mastodon | Your server's address and an access token |
 
-Every platform is tested against stand-in servers that imitate its documented API. Facebook Pages, Instagram, Threads and LinkedIn have also published real posts from real accounts (by hand, December 2026); X, TikTok, Bluesky and Mastodon haven't been tried live yet, so expect problems the first time you use one of those. A one-page summary of what's built and tested is in [`docs/STATUS.md`](docs/STATUS.md). Per-platform state, limits and what is still missing are in [`docs/PLATFORM-STATUS.md`](docs/PLATFORM-STATUS.md). Step-by-step setup for each platform is in [`docs/guides/`](docs/guides/).
+Every platform is tested against stand-in servers that imitate its documented API. Facebook Pages, Instagram, Threads and LinkedIn have also published real posts from real accounts (by hand, December 2026); X, TikTok, YouTube, Pinterest, Bluesky and Mastodon haven't been tried live yet, so expect problems the first time you use one of those. A one-page summary of what's built and tested is in [`docs/STATUS.md`](docs/STATUS.md). Per-platform state, limits and what is still missing are in [`docs/PLATFORM-STATUS.md`](docs/PLATFORM-STATUS.md). Step-by-step setup for each platform is in [`docs/guides/`](docs/guides/).
 
 Other things to know:
 
@@ -34,7 +36,10 @@ Other things to know:
   | Bluesky | Text, mentions and pictures; not video or GIFs |
   | Mastodon | Threads, with pictures and video (single posts are held by Mastodon itself) |
   | Facebook | Held by Facebook itself |
-  | LinkedIn, TikTok | No: these need your computer on (the guide says why) |
+  | YouTube | Held by YouTube itself, once Posta has uploaded the video |
+  | Pinterest | Pictures, carousels, and videos up to 40 MB |
+  | LinkedIn | Text posts; not pictures, video, documents or links |
+  | TikTok | Videos; photo posts if your media bucket's own domain is verified with TikTok |
 - On Linux, account sign-ins are kept by the Secret Service (GNOME Keyring, KWallet or another provider), which must be installed and running. Posta has not been built or tested on Linux yet.
 
 ## Build and run from source
@@ -140,6 +145,30 @@ posta post create --channel <channel-id> --text "Hello" --at 2026-12-24T09:00:00
 posta post create --channel <channel-id> --text "Hello" --media photo.jpg --now
 posta post create --channel <channel-id> --text "Hello" --draft
 
+# Some platforms need more than text: YouTube a title, Pinterest a board.
+# List a channel's fields, and the choices of one (your boards)
+posta channels settings <channel-id>
+posta channels settings <channel-id> board
+
+# Give them with --set. A field goes to every channel that has it; for one
+# channel only, write <channel-id>:title="..."
+posta post create --channel <youtube-id> --text "Recipe below" --media cake.mp4 \
+  --set title="Lemon cake" --set madeForKids=no --set privacy=private \
+  --at 2026-12-24T09:00:00+01:00
+
+# A video's cover: add both files, then create the post with the video's id
+posta media add cake.mp4
+posta media add cover.png
+posta media details <video-id> --cover <picture-id>
+
+# Every problem a post would have, without saving it (same options as create)
+posta post check --channel <channel-id> --text "Hello" --media photo.jpg
+
+# Read a post in full, and change one that has not been sent
+posta post show <post-id>
+posta post edit <post-id> --set title="Lemon drizzle cake" --at 2026-12-25T09:00:00+01:00
+posta post delete <post-id>
+
 # See what is scheduled, and the scheduler's state
 posta post list --status scheduled
 posta status
@@ -158,13 +187,13 @@ posta relay status
 posta daemon
 ```
 
-Every command accepts `--json` for machine-readable output and `--data-dir <folder>` to use a different data folder. Run `posta <command> --help` for details.
+Scripts and AI agents can use all of this: every command accepts `--json` for machine-readable output and `--data-dir <folder>` to use a different data folder. Run `posta <command> --help` for details.
 
 ## Connecting an AI assistant (MCP)
 
 `posta-mcp` is a [Model Context Protocol](https://modelcontextprotocol.io) server that talks to the assistant over standard input and output. It works on the same data as the desktop app. The assistant can draft, check, schedule, edit, reschedule and delete posts; it never publishes by itself. Posts are only sent while the desktop app or `posta daemon` is running, and tool results say when neither is.
 
-It has 47 tools: channels and platform rules, checking, creating, editing, copying and deleting posts, finding and fixing failed or late posts, recurring posts, media (import, download, make pictures with your own image AI), statistics, your library, automation rules and the relay. The full list, with which ones need confirmation, is in [docs/guides/mcp.md](docs/guides/mcp.md). The desktop app runs the same server for its own assistant ([docs/guides/assistant.md](docs/guides/assistant.md)).
+It has 48 tools: channels and platform rules, checking, creating, editing, copying and deleting posts, finding and fixing failed or late posts, recurring posts, media (import, download, describe, choose a video's cover, make pictures with your own image AI), statistics, your library, automation rules and the relay. The full list, with which ones need confirmation, is in [docs/guides/mcp.md](docs/guides/mcp.md). The desktop app runs the same server for its own assistant ([docs/guides/assistant.md](docs/guides/assistant.md)).
 
 Rules the server enforces:
 

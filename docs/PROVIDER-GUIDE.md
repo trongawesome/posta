@@ -262,4 +262,5 @@ Simulated time: `env.clock.advance(..)` then `posta.tick()`. Retries wait on a `
 - [ ] Pending publishing if the platform processes posts.
 - [ ] `platform_scheduling` only if the platform really holds posts (today: Facebook Pages).
 - [ ] Error messages are sentences a person can act on.
+- [ ] It works for an AI agent and a script, not only in the app: a test through `posta-mcp` (`crates/posta-mcp/tests/stdio.rs`) and one through `posta` (`crates/posta-cli/tests/platform_settings.rs`) that see the platform's settings and their choices, check a post, schedule it, and change it. Both read `settings_fields` and `options_tool`, so most platforms need only the tests.
 - [ ] One test file against a wiremock server; `cargo test -p posta-core`, `cargo clippy -p posta-core --all-targets -- -D warnings`, `cargo fmt --check -p posta-core` pass.
