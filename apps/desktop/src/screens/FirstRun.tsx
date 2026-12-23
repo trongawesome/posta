@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import * as api from "../lib/api";
+import { listed } from "../lib/connectionMethods";
 import { useStore } from "../lib/store";
 import type { ProviderInfo } from "../lib/types";
 import { providerOf, type AiProvider, type AiSettingsInput, type FoundTool, type LocalServer } from "../lib/aiTypes";
@@ -34,7 +35,7 @@ export function FirstRun() {
           {t("firstRun.intro")}
         </p>
         <div className="mt-8">{providers ? <PlatformList providers={providers} /> : <Spinner />}</div>
-        <FirstRunNote providers={providers ?? []} />
+        <FirstRunNote providers={listed(providers ?? [])} />
       </div>
     </div>
   );
