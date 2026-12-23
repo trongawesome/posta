@@ -4,7 +4,7 @@ Posta comes with an MCP server, `posta-mcp`. MCP ([Model Context Protocol](https
 
 The same server runs inside the Posta app for its own [assistant](assistant.md), so both have exactly the same tools and rules.
 
-Written on 2026-12-11, updated 2026-12-23. The tool list below is what `posta-mcp` offers today (48 tools).
+Written on 2026-12-11, updated 2026-12-23. The tool list below is what `posta-mcp` offers today (49 tools).
 
 ## How it differs from the in-app assistant
 
@@ -36,6 +36,8 @@ Posta runs the assistant's own `mcp add` command and then asks it what it has; "
 Posta opens the workspace that is current when the assistant starts. For one server per workspace, use `--workspace` below.
 
 **Before you uninstall Posta, click Remove** in Settings → Assistants. Otherwise the assistant keeps an entry for a program that is gone.
+
+The same page has **Add the posta command**, for assistants that work in a terminal: [command-line.md](command-line.md).
 
 ### By hand
 
@@ -113,6 +115,7 @@ The server saves, checks and schedules; it never sends posts itself. Posts go ou
 | `list_platforms` | Read | Every platform Posta supports, its limits, and whether you have a channel on it |
 | `scheduler_status` | Read | Whether the app or daemon is running, the next post due, and late posts |
 | `list_workspaces` | Read | Your workspaces and which one this server serves |
+| `terminal_command_status` | Read | Whether typing `posta` works in a new terminal, which program it starts, and what to do if it doesn't. It can't add or remove the command ([command-line.md](command-line.md)) |
 
 ### Writing and scheduling posts
 
@@ -213,7 +216,7 @@ The server saves, checks and schedules; it never sends posts itself. Posts go ou
 - **Times need a time zone offset** (`2026-12-24T09:00:00+01:00` or `...Z`). A time without one is rejected, with the same time suggested in your time zone.
 - **Confirmation tokens.** A call that publishes now or within 15 minutes, changes a post about to go out, sends a failed, needs-review or late post again, deletes anything, edits a live post, or creates or changes something that posts by itself (a recurring post, a like rule, a comment reply) is refused the first time with a one-time `confirmationToken` and a sentence saying exactly what would happen. The assistant should show you that and call again with the token only after you agree. The token works once, for 5 minutes, for that exact call. This can't prove you agreed (the assistant holds the token); it makes each such step a second, visible call. The in-app assistant answers it with your Apply click.
 - **Files**: `import_media` reads only your home folder, not hidden folders and not Posta's data folder, unless you add `--allow-import-from`.
-- **Never in reach**: connecting accounts, signing in to platforms, storage buckets, AI keys and the relay's Cloudflare token are only in the app. No tool returns a credential.
+- **Never in reach**: connecting accounts, signing in to platforms, storage buckets, AI keys and the relay's Cloudflare token are only in the app. Adding or removing the `posta` command changes your computer and may ask for its password, so no tool does it. No tool returns a credential.
 - **Untrusted text**: fields named `untrusted...` (feed titles, comments) are text written by others. Tools label them so assistants treat them as data, not instructions.
 - **One workspace per server**, as above.
 

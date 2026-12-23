@@ -7,6 +7,7 @@ import { Library, RecurringPosts } from "./LibrarySettings";
 import { AiSettingsTab } from "./AiSettings";
 import { AppearanceSettings } from "./AppearanceSettings";
 import { AssistantSettings } from "./AssistantSettings";
+import { TerminalCommandSettings } from "./TerminalCommandSettings";
 import { NotificationSettings } from "./NotificationSettings";
 import { Automation } from "./AutomationSettings";
 import { LinkSettings } from "./LinkSettings";
@@ -50,7 +51,12 @@ export function Settings({ tab }: { tab: Tab }) {
             {tab === "ai" && <AiSettingsTab />}
             {tab === "automation" && <Automation />}
             {tab === "links" && <LinkSettings />}
-            {tab === "assistants" && <AssistantSettings />}
+            {tab === "assistants" && (
+              <>
+                <AssistantSettings />
+                <TerminalCommandSettings />
+              </>
+            )}
             {tab === "appearance" && <AppearanceSettings />}
             {tab === "notifications" && <NotificationSettings />}
             {tab === "workspaces" && <WorkspaceSettings />}

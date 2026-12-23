@@ -20,6 +20,8 @@ import type {
   AiThread,
   AppleStatus,
   AssistantSetup,
+  CommandReport,
+  CommandState,
   CliTool,
   ImageAiInput,
   LocalDetection,
@@ -290,6 +292,34 @@ const setups: AssistantSetup[] = [
   { tool: "codex", name: "Codex", place: setupScene === "none" ? null : "ChatGPT.app", setup: codexSetup },
 ];
 
+/** `?command=` shows a state of the `posta` command in Settings → Assistants: `added`, `password`, `moved`, `foreign`, `hidden`, `notOnPath`, `unchecked`, `broken`, `fails`, `notIncluded`, `moveToApplications`, `movedFromImage` or `appImage`. */
+const commandScene = typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("command") : null;
+const COMMAND = "/usr/local/bin/posta";
+const commandScenes: Record<string, CommandState> = {
+  added: { state: "added", path: COMMAND },
+  moved: { state: "moved", path: COMMAND, target: "/Users/you/Downloads/Posta.app/Contents/MacOS/posta" },
+  movedFromImage: { state: "moved", path: COMMAND, target: "/Users/you/Downloads/Posta.app/Contents/MacOS/posta" },
+  foreign: { state: "foreign", path: COMMAND, target: null, kept: "posta-old" },
+  hidden: { state: "foreign", path: "/opt/homebrew/bin/posta", target: null, kept: null },
+  notOnPath: { state: "notOnPath", path: COMMAND, line: 'export PATH="/usr/local/bin:$PATH"', file: "~/.zshrc" },
+  unchecked: { state: "unchecked", path: COMMAND },
+  broken: { state: "broken", path: COMMAND, message: "Bad CPU type in executable" },
+};
+let command: CommandState = commandScenes[commandScene ?? ""] ?? { state: "notAdded" };
+const commandReport = (): CommandReport => {
+  const noCommand = commandScene === "movedFromImage" ? "moveToApplications" : commandScene === "notIncluded" || commandScene === "moveToApplications" || commandScene === "appImage" ? commandScene : null;
+  const program = SERVER.replace("posta-mcp", "posta");
+  return {
+    program: noCommand ? null : program,
+    noCommand,
+    state: structuredClone(command),
+    place: "/usr/local/bin",
+    needsPassword: commandScene === "password" || commandScene === "fails",
+    removable: command.state !== "notAdded" && command.state !== "foreign",
+    byHand: command.state === "notAdded" && !noCommand ? `sudo ln -s ${program} ${COMMAND}` : null,
+  };
+};
+
 export function makeAiMock(deps: AiMockDeps) {
   return {
     /** The browser preview "finds" Ollama with two models, and Apple Intelligence. */
@@ -310,6 +340,23 @@ export function makeAiMock(deps: AiMockDeps) {
           },
         ],
       };
+    },
+
+    async terminal_command_status(): Promise<CommandReport> {
+      await delay(300);
+      return commandReport();
+    },
+    async terminal_command_add({ replace }: { replace: boolean }): Promise<CommandReport> {
+      await delay(600);
+      if (commandScene === "fails") throw new PostaError("invalid", "No password was given, so nothing was changed.", { code: "command_no_password", params: {} });
+      if (command.state === "foreign" && !replace) throw new PostaError("invalid", `There is already a command named posta that isn’t this app’s, so nothing was changed: ${command.path}`, { code: "command_not_ours", params: { path: command.path } });
+      command = { state: "added", path: COMMAND };
+      return commandReport();
+    },
+    async terminal_command_remove(): Promise<CommandReport> {
+      await delay(400);
+      command = { state: "notAdded" };
+      return commandReport();
     },
 
     async assistant_setup_status(): Promise<SetupReport> {

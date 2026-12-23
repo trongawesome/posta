@@ -31,6 +31,7 @@ mod posts;
 mod relay;
 mod replies;
 mod settings;
+mod terminal_command;
 mod workspaces;
 
 #[derive(Parser)]
@@ -115,6 +116,10 @@ enum Cmd {
     /// Separate workspaces: list, create, rename, delete, use.
     #[command(subcommand)]
     Workspaces(workspaces::WorkspacesCmd),
+    /// Make typing `posta` work in a terminal: status, add, remove. The
+    /// same as Settings → Assistants in the app.
+    #[command(subcommand)]
+    Command(terminal_command::CommandCmd),
     /// Repost or reply after likes, and other accounts acting on posts.
     #[command(subcommand)]
     Plugs(plugs::PlugsCmd),
@@ -711,6 +716,9 @@ async fn run(cli: Cli) -> Result<()> {
     if let Cmd::Workspaces(cmd) = cli.cmd {
         let root = cli.data_dir.unwrap_or_else(default_data_dir);
         return workspaces::run(&root, &out, cmd).await;
+    }
+    if let Cmd::Command(cmd) = cli.cmd {
+        return terminal_command::run(&out, cmd).await;
     }
     let dir = workspaces::data_dir(cli.data_dir, cli.workspace.as_deref())?;
     let posta = match Posta::open(&dir) {
@@ -1387,7 +1395,7 @@ async fn run(cli: Cli) -> Result<()> {
         Cmd::Relay(cmd) => relay::run(&posta, &out, cmd).await?,
         Cmd::Feeds(cmd) => automation::run_feeds(&posta, &out, cmd).await?,
         Cmd::Webhooks(cmd) => automation::run_webhooks(&posta, &out, cmd).await?,
-        Cmd::Workspaces(_) => unreachable!("handled above"),
+        Cmd::Workspaces(_) | Cmd::Command(_) => unreachable!("handled above"),
         Cmd::Plugs(cmd) => plugs::run(&posta, &out, cmd).await?,
         Cmd::Replies(cmd) => replies::run(&posta, &out, cmd).await?,
         Cmd::Daemon => {

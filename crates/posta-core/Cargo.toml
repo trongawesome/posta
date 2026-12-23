@@ -50,6 +50,12 @@ uuid = { version = "1", features = ["v4", "serde"] }
 # O_NONBLOCK, so opening a file to import never waits on a FIFO.
 libc = "0.2"
 
+[target.'cfg(windows)'.dependencies]
+# The person's own PATH, for the `posta` command, and telling Explorer that
+# it changed. Both already in the tree (reqwest, tokio).
+windows-registry = "0.101"
+windows-sys = { version = "0.101", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging"] }
+
 [dev-dependencies]
 tempfile = "3"
 wiremock = "0.6"

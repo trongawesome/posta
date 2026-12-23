@@ -151,6 +151,7 @@ Statistics need the channel to be connected with the statistics permission; the 
 | Check relay | Change | Tests the relay end to end (sends nothing to any platform) | "Check that the relay works" |
 | Update relay | Change | Updates the relay in your Cloudflare account | "Update the relay" |
 | Remove relay / Forget relay | Change | Takes posts back from the relay and removes it, or stops using one that can't be reached | "Remove the relay" |
+| posta command status | Read | Whether typing `posta` works in a new terminal, and what to do if it doesn't. Adding it is a button in Settings → Assistants | "Why does my terminal say command not found: posta?" |
 | List workspaces | Read | Your workspaces; the assistant works in the open one | "Which workspace is this?" |
 
 ## Real examples

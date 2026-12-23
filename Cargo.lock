@@ -3796,6 +3796,8 @@ dependencies = [
  "tracing",
  "unicode-segmentation",
  "uuid",
+ "windows-registry 0.101.0",
+ "windows-sys 0.101.0",
  "wiremock",
 ]
 

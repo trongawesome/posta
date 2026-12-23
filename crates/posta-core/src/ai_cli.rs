@@ -238,7 +238,7 @@ fn shell_vars() -> ShellVars {
         {
             return p.clone();
         }
-        let found = read_shell_vars().unwrap_or_default();
+        let found = read_shell_vars(None).unwrap_or_default();
         *cache.lock().unwrap_or_else(|e| e.into_inner()) =
             Some((std::time::Instant::now(), found.clone()));
         found
@@ -276,11 +276,16 @@ fn parse_shell_vars(out: &str) -> ShellVars {
     }
 }
 
+/// `start`: the `PATH` the shell starts from, instead of this program's.
 #[cfg(not(windows))]
-fn read_shell_vars() -> Option<ShellVars> {
+fn read_shell_vars(start: Option<&str>) -> Option<ShellVars> {
     use std::io::Read;
     let shell = std::env::var("SHELL").ok().filter(|s| s.starts_with('/'))?;
-    let mut child = std::process::Command::new(shell)
+    let mut command = std::process::Command::new(shell);
+    if let Some(path) = start {
+        command.env("PATH", path);
+    }
+    let mut child = command
         .args([
             "-ilc",
             "printf '\\nPOSTA_PATH=%s\\nPOSTA_CLAUDE_CONFIG_DIR=%s\\nPOSTA_CODEX_HOME=%s\\n' \"$PATH\" \"$CLAUDE_CONFIG_DIR\" \"$CODEX_HOME\"",
@@ -415,7 +420,7 @@ pub fn parse_version(out: &str) -> Option<String> {
         .map(str::to_string)
 }
 
-fn is_program(p: &Path) -> bool {
+pub(crate) fn is_program(p: &Path) -> bool {
     let Ok(m) = std::fs::metadata(p) else {
         return false;
     };
@@ -1018,6 +1023,9 @@ pub struct CliEnv {
     pub path: String,
     /// Folders with apps (`/Applications`, `~/Applications`).
     pub apps: Vec<PathBuf>,
+    /// Where the `posta` command may go, best first (`terminal_command`).
+    /// Only the person's own folder unless this is the real computer.
+    pub bins: Vec<PathBuf>,
     /// The environment the tools start from (before [`child_env`]).
     pub vars: Vec<(String, String)>,
     pub timeout: Duration,
@@ -1038,6 +1046,7 @@ impl CliEnv {
     ) -> Self {
         CliEnv {
             runner,
+            bins: vec![home.join(".local/bin")],
             home,
             path,
             apps: Vec::new(),
@@ -1059,10 +1068,21 @@ impl CliEnv {
         } else {
             Vec::new()
         };
+        // `/usr/local/bin` is in every new Mac's `PATH`; the others are
+        // used only when the person's own `PATH` has them.
+        let mut bins = vec![
+            PathBuf::from("/usr/local/bin"),
+            home.join(".local/bin"),
+            home.join("bin"),
+        ];
+        if cfg!(target_os = "macos") {
+            bins.push("/opt/homebrew/bin".into());
+        }
         CliEnv {
             runner: Arc::new(SystemRunner),
             path: child_path(),
             apps,
+            bins,
             vars: std::env::vars().collect(),
             home,
             timeout: TOOL_TIMEOUT,
@@ -1138,6 +1158,18 @@ impl CliEnv {
         args: Vec<String>,
         stdin: Option<String>,
     ) -> std::io::Result<Option<Output>> {
+        self.run_setup_for(program, args, stdin, CHECK_TIMEOUT)
+            .await
+    }
+
+    /// [`Self::run_setup`] with its own time limit.
+    pub(crate) async fn run_setup_for(
+        &self,
+        program: &Path,
+        args: Vec<String>,
+        stdin: Option<String>,
+        timeout: Duration,
+    ) -> std::io::Result<Option<Output>> {
         let cwd = TempCwd::new()?;
         let config = self.config_vars();
         let mut env = self.env();
@@ -1150,9 +1182,31 @@ impl CliEnv {
                 stdin,
                 cwd: Some(cwd.path().to_path_buf()),
                 env,
-                timeout: CHECK_TIMEOUT,
+                timeout,
             })
             .await
+    }
+
+    /// The `PATH` a new terminal has: the login shell's, read now rather
+    /// than remembered, without this program's own. `None` when the shell
+    /// didn't say.
+    #[cfg(not(windows))]
+    pub(crate) async fn terminal_path(&self) -> Option<String> {
+        if !self.system {
+            return Some(self.path.clone()).filter(|p| !p.is_empty());
+        }
+        // What the system starts a terminal with. This program's own `PATH`
+        // can have folders that only the terminal it runs in searches.
+        let start = if cfg!(target_os = "macos") {
+            "/usr/bin:/bin:/usr/sbin:/sbin"
+        } else {
+            "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+        };
+        tokio::task::spawn_blocking(move || read_shell_vars(Some(start)))
+            .await
+            .ok()
+            .flatten()?
+            .path
     }
 
     pub fn home(&self) -> &Path {

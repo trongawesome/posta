@@ -933,6 +933,19 @@ messages! {
     McpUnreadable { tool: String, error: String } = "mcp_unreadable" => "Posta couldn’t read the setup {tool} has now, so nothing was changed: {error}";
     McpFailed { tool: String, error: String } = "mcp_failed" => "{tool} didn’t make the change: {error}";
     McpEntryLost { tool: String, command: String, error: String } = "mcp_entry_lost" => "{tool} didn’t make the change, and the old posta entry could not be put back. It started {command}. {tool} said: {error}";
+
+    // ------------------------------------------------------------ the posta command in a terminal (terminal_command.rs)
+    CommandNotIncluded = "command_not_included" => "This build of Posta doesn’t include the posta command.";
+    CommandAppImage = "command_app_image" => "An AppImage can’t add the posta command. Use the posta program from the separate command-line download.";
+    CommandBroken { error: String } = "command_broken" => "The posta command didn’t start, so nothing was changed: {error}";
+    CommandNotOurs { path: String } = "command_not_ours" => "There is already a command named posta that isn’t this app’s, so nothing was changed: {path}";
+    CommandHidden { path: String } = "command_hidden" => "Another command named posta comes first, and Posta leaves it alone: {path}";
+    CommandPackaged { path: String } = "command_packaged" => "The posta command was installed together with Posta, and goes when you uninstall it: {path}";
+    CommandNoPassword = "command_no_password" => "No password was given, so nothing was changed.";
+    CommandNeedsAdmin { place: String } = "command_needs_admin" => "Only an administrator can change {place}, so nothing was changed.";
+    CommandFailed { error: String } = "command_failed" => "The posta command could not be changed: {error}";
+    CommandAsksToAdd { place: String } = "command_asks_to_add" => "Posta wants to add the posta command to {place}.";
+    CommandAsksToRemove { place: String } = "command_asks_to_remove" => "Posta wants to remove the posta command from {place}.";
 }
 
 impl Msg {

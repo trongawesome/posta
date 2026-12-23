@@ -115,11 +115,11 @@ If you have `make`, the same commands are available from the repository root: `m
 cargo build --release -p posta-cli -p posta-mcp
 ```
 
-This produces `target/release/posta` and `target/release/posta-mcp` (with `.exe` on Windows). Copy them somewhere on your `PATH` if you want to run them by name.
+This produces `target/release/posta` and `target/release/posta-mcp` (with `.exe` on Windows). Copy them somewhere on your `PATH` if you want to run them by name. With the desktop app installed you don't need this step for `posta`: see below.
 
 ## Using the command line
 
-`posta` works on the same data as the desktop app.
+`posta` works on the same data as the desktop app, and comes inside it. To run it by name, open **Settings → Assistants** in the app and click **Add the posta command**, then open a new terminal window. Details, and what to do when something else is called `posta`: [docs/guides/command-line.md](docs/guides/command-line.md).
 
 ```sh
 # Which platforms are available, and what each needs to connect
@@ -173,6 +173,9 @@ posta post delete <post-id>
 posta post list --status scheduled
 posta status
 
+# Does a new terminal find this copy of posta? Add it, or remove it
+posta command status
+
 # Posts that were missed by more than the catch-up window
 posta post late
 posta post resolve <post-id> send     # or: skip (turns it back into a draft)
@@ -193,7 +196,7 @@ Scripts and AI agents can use all of this: every command accepts `--json` for ma
 
 `posta-mcp` is a [Model Context Protocol](https://modelcontextprotocol.io) server that talks to the assistant over standard input and output. It works on the same data as the desktop app. The assistant can draft, check, schedule, edit, reschedule and delete posts; it never publishes by itself. Posts are only sent while the desktop app or `posta daemon` is running, and tool results say when neither is.
 
-It has 48 tools: channels and platform rules, checking, creating, editing, copying and deleting posts, finding and fixing failed or late posts, recurring posts, media (import, download, describe, choose a video's cover, make pictures with your own image AI), statistics, your library, automation rules and the relay. The full list, with which ones need confirmation, is in [docs/guides/mcp.md](docs/guides/mcp.md). The desktop app runs the same server for its own assistant ([docs/guides/assistant.md](docs/guides/assistant.md)).
+It has 49 tools: channels and platform rules, checking, creating, editing, copying and deleting posts, finding and fixing failed or late posts, recurring posts, media (import, download, describe, choose a video's cover, make pictures with your own image AI), statistics, your library, automation rules and the relay. The full list, with which ones need confirmation, is in [docs/guides/mcp.md](docs/guides/mcp.md). The desktop app runs the same server for its own assistant ([docs/guides/assistant.md](docs/guides/assistant.md)).
 
 Rules the server enforces:
 

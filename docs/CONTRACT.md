@@ -1000,7 +1000,16 @@ Meta facts used (read 2026-12-11; neither page shows a last-updated date):
 - **Verified only against stand-ins.** Nothing ran against Meta or Cloudflare. Whether Instagram fetches a `cover_url` from a `workers.dev` link with a query string (as for `video_url`, unverified since 0.20), whether it fetches the cover within the link's hour for a slow video, whether each story counts against the 100-a-day limit, and that `media_publish` with the same `creation_id` is not recognised (treated as not) are unknown.
 - Tests: Worker [`stories: a container per story, then each story published once, in order; the release is the last one`, `stories: an unclear or refused answer on the second story is unknown, the first counted; the third is never sent` (5xx, no answer, refusal, rate limit, no id; with and without the plan's catch-all rule), `stories: a refusal of the first story fails the post; nothing was published`, `stories: a crash at every storage write: each story at most once; done, or unknown with the ones before it counted`, `stories: double cron tick at every storage operation: each container and each story once`, `stories: twenty stories go over the run budget and on at the next run, each once`]; compiler [`tests/relay_plan.rs`: `instagram_story_sets_make_every_container_then_publish_each_story_once_in_order`, `instagram_reel_cover_picture_goes_to_the_bucket_and_instagram_fetches_it_from_the_relay`, both sign-in routes]; end to end with the real Worker under Node against a fake Instagram [`tests/relay_e2e.rs`: `an_instagram_story_set_goes_out_from_the_real_worker_one_story_at_a_time` (a relay recorded as version 2 takes it, three files in the bucket, two cron runs at once, three containers from the relay's links, three publishes in order, files deleted, the last story the release; then a set whose second publish answers 500: needs review with "published 1 of the 3 stories", the third never sent, nothing sent again here), `an_instagram_reel_with_a_chosen_cover_goes_out_from_the_real_worker` (the video and the cover in the bucket, the estimate counting both, Instagram fetching the cover as JPEG from the relay, no `thumb_offset`, one publish, both files deleted)].
 
-## Uploads in pieces and posts the platform holds (0.27)
+## The `posta` command in a terminal (0.27)
+
+- Core (`terminal_command.rs`): `status(env, app_exe)`, `add(env, app_exe, replace, words)`, `remove(env, app_exe, words)`, each `-> CommandReport {program?, noCommand?: "notIncluded"|"moveToApplications"|"appImage", state, place, needsPassword, removable, byHand?}`; `state` is tagged by `state`: `notAdded`, `added {path}`, `notOnPath {path, line, file}`, `unchecked {path}`, `moved {path, target}`, `foreign {path, target?, kept?}`, `broken {path, message}`. They need no data folder; `Posta::terminal_command_status/add/remove` are the same for the app. `words` translates the sentence in macOS's password window.
+- `added` = the first `posta` on a new terminal's `PATH` (the login shell's, read afresh; on Windows the registry's, computer first, then user) is this copy, and `--version` answered. Never set from a click.
+- macOS and Linux: a symlink in the first of `/usr/local/bin`, `~/.local/bin`, `~/bin`, `/opt/homebrew/bin` (macOS) that the `PATH` has and that is writable; else the first the `PATH` has; else `/usr/local/bin`. Every change is one `/bin/sh` script that checks again before it acts; on macOS, in a folder that isn't writable, it runs through `osascript` (`do shell script … with administrator privileges`, script and prompt passed as arguments). Linux: refused with `command_needs_admin`. Shell settings files are never written.
+- Windows: the install folder on `HKCU\Environment` `Path`, its other entries and its value type kept, then `WM_SETTINGCHANGE`.
+- Something else named `posta` is `foreign`. `add` refuses it (`command_not_ours`) without `replace`, and with it renames the old one to `kept` (`posta-old`, `posta-old-2`, …). `kept: null` (another folder; always on Windows): never touched (`command_hidden`).
+- Desktop commands: `terminal_command_status`, `terminal_command_add {replace}`, `terminal_command_remove`. CLI: `posta command status | add [--replace] | remove`. MCP: `terminal_command_status` only, read-only `{summary, command, note}`.
+
+## Uploads in pieces and posts the platform holds (0.28)
 
 A platform that takes a large file in pieces and publishes it at its time (YouTube) works through these; every trait method has a default, so other platforms are unchanged.
 
@@ -1017,7 +1026,7 @@ A platform that takes a large file in pieces and publishes it at its time (YouTu
 
 Tests: `crates/posta-core/tests/{held,youtube}.rs`, `crates/posta-cli/tests/uploads.rs`, `crates/posta-mcp/tests/stdio.rs` (`an_uploading_post_can_be_changed_and_deleted`).
 
-## Pinterest (0.27)
+## Pinterest (0.28)
 
 - Providers `pinterest` and `pinterest-sandbox` (connection group `pinterest`; each can use the app keys saved for the other). They differ in address, name and the video rule. Settings: `board` (required; the board's number), `title` (100), `link` (2,048). Tool `boards`: `[{value, label}]`.
 - Message codes: `pinterest_*` in `messages.rs`. Upload fields the relay passes on are the ones Pinterest documents; a missing one fails the post before a pin is made. Relay plans use version 3 or lower, so no relay needs an update.
@@ -1026,7 +1035,7 @@ Tests: `crates/posta-core/tests/{held,youtube}.rs`, `crates/posta-cli/tests/uplo
 
 Tests: `crates/posta-core/tests/{pinterest,relay_plan,relay_e2e}.rs`, `apps/desktop/tests/pinterest.test.mjs`.
 
-## Platform settings from the command line, and media details over MCP (0.27)
+## Platform settings from the command line, and media details over MCP (0.28)
 
 No change to the core.
 
