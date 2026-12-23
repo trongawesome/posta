@@ -24,7 +24,8 @@ The guides were written from each platform's official documentation on 2026-12-1
 |---|---|
 | Everything AI in Posta (writing tools, pictures, assistant, MCP) | [../AI.md](../AI.md) |
 | The assistant: chat with your own AI, every tool and real examples | [assistant.md](assistant.md) |
-| Use Posta from Claude Code, Codex, Cursor or Claude Desktop (MCP), all 47 tools | [mcp.md](mcp.md) |
+| Use Posta from Claude Code, Codex, Cursor or Claude Desktop (MCP), all 48 tools | [mcp.md](mcp.md) |
+| Type `posta` in a terminal, or let an AI agent run it | [command-line.md](command-line.md) |
 | Your own AI key (Anthropic, OpenAI and others), pictures | [ai-key.md](ai-key.md) |
 | A model on your computer (Ollama, LM Studio, Apple Intelligence) | [ai-local.md](ai-local.md) |
 

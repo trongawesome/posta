@@ -161,4 +161,6 @@ Notes:
 
 `externalBin` is deliberately kept out of `apps/desktop/src-tauri/tauri.conf.json`: Tauri's build script fails when an external binary is missing, so putting it there would break `cargo test`, `cargo clippy` and `pnpm tauri dev` for anyone who has not built the sidecars first.
 
-Where they end up: next to the app executable (`Posta.app/Contents/MacOS/` on macOS, the install folder on Windows, `/usr/bin` for `.deb` and `.rpm`). Settings → Assistants adds `posta-mcp` to Claude Code and Codex by that path, and shows the setup text for other assistants. Nothing puts the two programs on the user's `PATH` yet.
+Where they end up: next to the app executable (`Posta.app/Contents/MacOS/` on macOS, the install folder on Windows, `/usr/bin` for `.deb` and `.rpm`). Settings → Assistants adds `posta-mcp` to Claude Code and Codex by that path, and shows the setup text for other assistants.
+
+Installing doesn't put `posta` on the user's `PATH`, except with `.deb` and `.rpm` (`/usr/bin`). **Add the posta command** in Settings → Assistants does (`crates/posta-core/src/terminal_command.rs`, guide: [guides/command-line.md](guides/command-line.md)): a link in `/usr/local/bin` on macOS, the install folder on the user's own `PATH` on Windows. Both point at the installed program, so an update needs nothing. Uninstalling removes neither: the NSIS and MSI uninstallers don't clean the user's `PATH`, so the guide says to click Remove first. An AppImage can't add it. `posta-mcp` stays off the `PATH`: assistants start it by its full path.
