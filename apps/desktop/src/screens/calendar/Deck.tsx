@@ -2,7 +2,7 @@
 // peeking out above it. Weeks and Month use it; a time line under the deck
 // chooses which cover is in front.
 
-import { PostMenu, cantMoveReason } from "../../components/MovePost";
+import { PostMenu, useCantMove } from "../../components/MovePost";
 import { Cover } from "../../components/Cover";
 import { previewText } from "../../lib/text";
 import { groupMoveReason, type CoverGroup } from "../../lib/coverGroups";
@@ -28,6 +28,7 @@ export function Deck({ groups, front, ratio = "9/16", onCompose }: { groups: Cov
 function DeckCover({ group, visible, caption, onCompose }: { group: CoverGroup; visible: boolean; caption: boolean; onCompose: (r: ComposerRequest) => void }) {
   const drag = useDrag();
   const draggable = useDraggable(group);
+  const cantMove = useCantMove();
   return (
     <div
       {...(visible ? draggable.props : {})}
@@ -46,7 +47,7 @@ function DeckCover({ group, visible, caption, onCompose }: { group: CoverGroup; 
       {visible && (
         <PostMenu
           post={group.lead}
-          reason={groupMoveReason(group, cantMoveReason)}
+          reason={groupMoveReason(group, cantMove)}
           onOpen={() => onCompose({ postId: group.lead.id })}
           onMove={() => drag.moveTo(group)}
           className="absolute end-2 bottom-2 z-10 opacity-0 transition-opacity group-focus-within/card:opacity-100 group-hover/card:opacity-100"

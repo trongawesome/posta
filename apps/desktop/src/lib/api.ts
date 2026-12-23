@@ -27,6 +27,7 @@ import type {
   Webhook,
   WebhookDelivery,
   WebhookInput,
+  Held,
   LateAction,
   Media,
   MentionSearch,
@@ -113,6 +114,10 @@ export const addChannel = (provider: string, fields: Record<string, string>): Pr
  * (ProviderInfo.revokesAccess), Posta first asks it to end Posta's access;
  * the result says whether that worked.
  */
+/** The platform that already holds a scheduled post, or null. */
+export const heldBy = (postId: string): Promise<Held | null> => call("held_by", { id: postId });
+/** How many of a channel's scheduled posts its platform publishes even when the channel is removed. */
+export const heldCount = (channelId: string): Promise<number> => call("held_count", { id: channelId });
 export const removeChannel = (id: string): Promise<ChannelRemoval> => call("disconnect_channel", { id });
 
 export const createPost = (post: NewPost): Promise<Post[]> => call("create_post", post);
@@ -344,6 +349,10 @@ export const validatePost = (post: NewPost): Promise<void> => call("validate_pos
 const PROBLEM_FIELDS: Record<string, string> = {
   tiktok_choose_audience: "privacy_level",
   tiktok_title_too_long: "title",
+  youtube_title_characters: "title",
+  youtube_tags_too_long: "tags",
+  pinterest_link: "link",
+  pinterest_board_number: "board",
 };
 
 /** The DOM id of a channel's post setting, so a problem can point at it. */

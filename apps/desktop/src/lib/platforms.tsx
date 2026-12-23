@@ -5,6 +5,7 @@
 // choice, media hosting) comes from the core's ProviderInfo.
 
 import type { ReactNode } from "react";
+import { platformLabel } from "./pinterest";
 import type { ProviderInfo } from "./types";
 import { t, type MessageKey } from "../i18n";
 import { formatList } from "../i18n/format";
@@ -84,6 +85,20 @@ const META: Record<string, PlatformKeys> = {
     effort: "platform.effort.developerApp",
     ownKeysAdvanced: true,
   },
+  youtube: {
+    color: "#FF0033",
+    portal: { label: "console.cloud.google.com", url: "https://console.cloud.google.com/apis/dashboard" },
+    needs: "platform.youtube.needs",
+    appSettings: "platform.youtube.appSettings",
+    effort: "platform.effort.developerApp",
+  },
+  pinterest: {
+    color: "#E60023",
+    portal: { label: "developers.pinterest.com", url: "https://developers.pinterest.com/apps/" },
+    needs: "platform.pinterest.needs",
+    appSettings: "platform.pinterest.appSettings",
+    effort: "platform.effort.developerApp",
+  },
   bluesky: {
     color: "#1185FE",
     portal: { label: "bsky.app/settings", url: "https://bsky.app/settings/app-passwords" },
@@ -114,7 +129,7 @@ const META: Record<string, PlatformKeys> = {
 };
 
 /** Providers that are another way to connect the same platform (ProviderInfo.connectionMethod.group) look like it. */
-const SAME_AS: Record<string, string> = { "instagram-facebook": "instagram", "instagram-unified": "instagram" };
+const SAME_AS: Record<string, string> = { "instagram-facebook": "instagram", "instagram-unified": "instagram", "pinterest-sandbox": "pinterest" };
 
 /** The platform a provider belongs to, for its look: `instagram-facebook` is Instagram. */
 export function platformOf(id: string): string {
@@ -157,12 +172,13 @@ export function setupSteps(p: ProviderInfo): { text: string; fieldKey?: string }
  */
 export function oauthSteps(p: ProviderInfo): { text: string; redirect?: boolean }[] {
   const keys = p.fields.map((f) => f.label.toLowerCase());
+  const platform = platformLabel(p.id, p.name);
   const keyList = keys.length > 1 ? formatList(keys) : (keys[0] ?? t("platform.oauth.keys"));
   return [
-    { text: t("platform.oauth.createApp", { platform: p.name }) },
+    { text: t("platform.oauth.createApp", { platform }) },
     { text: t("platform.oauth.registerRedirect"), redirect: true },
     { text: keys.length > 1 ? t("platform.oauth.copyKeysMany", { keys: keyList }) : t("platform.oauth.copyKeysOne", { keys: keyList }) },
-    { text: p.accountSelection ? t("platform.oauth.signInChoose", { platform: p.name }) : t("platform.oauth.signIn", { platform: p.name }) },
+    { text: p.accountSelection ? t("platform.oauth.signInChoose", { platform }) : t("platform.oauth.signIn", { platform }) },
   ];
 }
 
@@ -204,6 +220,20 @@ function glyph(provider: string, color: string): ReactNode {
       );
     case "tiktok":
       return <path d="M13.4 3.5h2.7c.2 1.9 1.5 3.3 3.5 3.5v2.7c-1.3 0-2.5-.4-3.5-1v5.7a5.1 5.1 0 1 1-5.1-5.1h.3v2.8h-.3a2.3 2.3 0 1 0 2.4 2.3z" fill={color} />;
+    case "youtube":
+      return (
+        <>
+          <rect x="2" y="5.2" width="20" height="13.6" rx="4" fill={color} />
+          <path d="M10.1 8.9v6.2l5.3-3.1z" fill="#fff" />
+        </>
+      );
+    case "pinterest":
+      return (
+        <>
+          <circle cx="12" cy="12" r="9.6" fill={color} />
+          <path d="M9 13.3c-.9-.8-1.3-1.8-1.1-3C8.2 8 10 6.7 12.2 6.7c2.4 0 4 1.5 4 3.7 0 2.5-1.5 4.3-3.4 4.3-1 0-1.800-.5-2-1.200M12.1 9.9 10.2 18.3" stroke="#fff" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" fill="none" />
+        </>
+      );
     case "bluesky":
       return (
         <path

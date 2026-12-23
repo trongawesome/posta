@@ -6,14 +6,16 @@ import { defaultPostTime, isTodayZoned, isTomorrowZoned, nowZoned, unzoned, zone
 import { Add01Icon, Alert02Icon, ArrowDown01Icon, ArrowDown02Icon, ArrowUp02Icon, Cancel01Icon, ChartLineData01Icon, Copy01Icon, Delete02Icon, LaptopIcon, LinkSquare02Icon, RepeatIcon, SentIcon, Tick02Icon, Upload04Icon, Video01Icon } from "../components/icons";
 import * as api from "../lib/api";
 import { navigate, useStore } from "../lib/store";
-import type { Attempt, Channel, ChannelProblem, CopyKind, Media, MediaRef, NewPost, Post, PostMode, PostSet, ProviderInfo, Repeat, SendFrom, Series, SettingField, ThreadEdit } from "../lib/types";
+import type { Attempt, Channel, ChannelProblem, CopyKind, Held, Media, MediaRef, NewPost, Post, PostMode, PostSet, ProviderInfo, Repeat, SendFrom, Series, SettingField, ThreadEdit } from "../lib/types";
 import { LibraryInsert, SaveAsSet, useMenu, useMenuSide, RepeatDetails, RepeatPicker, TagsField, autoSignature } from "../components/Library";
 import { repeatPhrase, repeatProblem } from "../lib/repeat";
 import { PlatformMark } from "../lib/platforms";
+import { isTestArea, noBoards, platformLabel } from "../lib/pinterest";
+import { useChoices } from "../components/useChoices";
 import { countStored, isBlank, toEditorHtml, type MentionTarget } from "../lib/text";
 import { PostEditor, type MentionSetup } from "../components/PostEditor";
 import { PlatformPreview } from "../components/Previews";
-import { Avatar, Button, ErrorNote, IconButton, MediaThumb, Modal, ModalHeader, statusLabel, Segmented, Spinner, StatusDot, useToast } from "../components/ui";
+import { Avatar, Button, ErrorNote, IconButton, MediaThumb, Modal, ModalHeader, statusLabel, Segmented, Spinner, StatusDot, useToast, TestAreaTag } from "../components/ui";
 import type { ComposerRequest } from "./Calendar";
 import { NextFreeSlotButton } from "../components/ChannelOrg";
 import { DateTimePicker } from "../components/DateTimePicker";
@@ -26,6 +28,10 @@ import { SHORTEN_SETTING } from "../lib/composerTypes";
 import { PostPlugs, PostPlugsStatus } from "../components/PostPlugs";
 import { EditLivePost, PlatformPostsPanel } from "../components/PlatformPosts";
 import { shortWhen } from "../components/MovePost";
+import { UploadStatus, uploadLabel } from "../components/Upload";
+import { VideoKindLine } from "../components/VideoKind";
+import { isLocked } from "../lib/uploads";
+import { MAX_TAGS, tagsLength, uploadNote } from "../lib/youtube";
 import type { Editor } from "@tiptap/react";
 
 const SHARED = "__shared__";
@@ -137,12 +143,14 @@ export function Composer({ request, onClose, onOpen }: { request: ComposerReques
         loadedReplies.current = replySignature(rs);
         baseline.current = snapshotOf(p.content, {}, p.media.map((m) => m.id), rs, p.tags ?? []);
         if (p.settings && typeof p.settings === "object" && Object.keys(p.settings).length) setSettings({ [p.channelId]: p.settings as Settings });
-        setMode(p.status === "draft" ? "draft" : "schedule");
+        const ahead = !!p.publishAt && new Date(p.publishAt).getTime() > Date.now();
+        // Sent now and still uploading: a saved change goes out now too.
+        setMode(p.status === "draft" ? "draft" : p.status === "publishing" && !ahead ? "now" : "schedule");
         setTags(p.tags ?? []);
         loadedTags.current = JSON.stringify(p.tags ?? []);
         if (p.seriesId) api.getSeries(p.seriesId).then(setSeries).catch(() => setSeries(null));
         // A failed or missed post keeps its old time only if that is still ahead.
-        if (p.publishAt && new Date(p.publishAt).getTime() > Date.now()) setWhen(zoned(p.publishAt));
+        if (p.publishAt && ahead) setWhen(zoned(p.publishAt));
         else setWhen(defaultTime());
       })
       .catch((e: Error) => setLoadError(errorText(e)));
@@ -308,7 +316,27 @@ export function Composer({ request, onClose, onOpen }: { request: ComposerReques
   const previewId = previewChannel && selected.includes(previewChannel) ? previewChannel : tab !== SHARED ? tab : selected[0];
   const preview = selectedChannels.find((c) => c.id === previewId);
 
-  const readOnly = existing?.status === "published" || existing?.status === "publishing";
+  // The post as it is now: an upload moves on, and ends, while the window is open.
+  const current = chain.find((p) => p.id === existing?.id) ?? existing;
+  const readOnly = !!existing && isLocked(existing, current ?? existing);
+  const upload = current?.status === "publishing" ? current.upload : null;
+  // Whether the platform already has the post, and what deleting it does there.
+  const [held, setHeld] = useState<Held | null>(null);
+  const waitingId = current?.status === "scheduled" ? current.id : null;
+  useEffect(() => {
+    if (!waitingId) {
+      setHeld(null);
+      return;
+    }
+    let live = true;
+    api
+      .heldBy(waitingId)
+      .then((h) => live && setHeld(h))
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [waitingId, postsVersion]);
   // Statistics: a published first post on a platform that has post statistics.
   const [showStats, setShowStats] = useState(false);
   const statsChannel = existing ? channels?.find((c) => c.id === existing.channelId) : undefined;
@@ -408,7 +436,9 @@ export function Composer({ request, onClose, onOpen }: { request: ComposerReques
     .map((c) => ({ channel: c, problem: channelProblem(c) }))
     .filter((x): x is { channel: Channel; problem: ChannelProblem } => !!x.problem && x.problem.code !== "media_host_required");
 
-  const repeating = !editing && mode === "schedule" && !!repeat;
+  // YouTube refuses the same video twice, so a post that goes there can't repeat.
+  const noRepeat = selectedChannels.filter((c) => infoFor(c)?.repeats === false);
+  const repeating = !editing && mode === "schedule" && !!repeat && !noRepeat.length;
   let blocker: string | null = null;
   if (!selected.length) blocker = t("composer.blocker.noChannel");
   else if (empty) blocker = t("composer.blocker.empty");
@@ -629,8 +659,8 @@ export function Composer({ request, onClose, onOpen }: { request: ComposerReques
         <ModalHeader title={title} onClose={() => requestClose()}>
           {existing && (
             <span className="flex items-center gap-1.5 text-muted">
-              <StatusDot status={existing.status} />
-              {statusLabel(existing.status)}
+              <StatusDot status={(current ?? existing).status} />
+              {upload ? <span className="tabular-nums">{uploadLabel(upload)}</span> : statusLabel((current ?? existing).status)}
             </span>
           )}
           {!existing && keepsDraft && dirty && <span className="ms-auto text-[12px] text-muted">{t("composer.escKeepsDraft")}</span>}
@@ -648,7 +678,19 @@ export function Composer({ request, onClose, onOpen }: { request: ComposerReques
           <>
             <div className="flex min-h-0 flex-1">
               {/* ------------------------------------------------ editor */}
-              <div className="scroll-quiet flex min-w-0 flex-1 flex-col gap-5 overflow-y-auto px-6 py-5">
+              {/* A change to a post the platform has can take a while: nothing is typed into it meanwhile. */}
+              <div inert={saving && (!!upload || !!held?.deletedThere)} className="scroll-quiet flex min-w-0 flex-1 flex-col gap-5 overflow-y-auto px-6 py-5 transition-opacity inert:opacity-60">
+                {upload && (
+                  <div className="rounded-btn border border-line px-3 py-2.5">
+                    <UploadStatus upload={upload} />
+                    <p className="mt-1.5 text-[12px] text-muted">{t("upload.changing")}</p>
+                  </div>
+                )}
+                {current?.note && (
+                  <p role="note" className="rounded-btn border border-line bg-side px-3 py-2.5 text-ink-soft">
+                    {coreMessage(current.note, current.noteCoded)}
+                  </p>
+                )}
                 {existing && (existing.status === "failed" || existing.status === "needs_review") && <ProblemPanel post={existing} />}
                 {existing && ["needs_review", "failed", "draft", "scheduled"].includes(existing.status) && <PlatformPostsPanel post={existing} onChanged={platformChanged} />}
                 {readOnly && (
@@ -668,7 +710,7 @@ export function Composer({ request, onClose, onOpen }: { request: ComposerReques
                   </p>
                 )}
 
-                <ChannelPicker channels={(channels ?? []).filter((c) => inGroup(c) || selected.includes(c.id))} selected={selected} onToggle={toggleChannel} locked={editing} platformOf={platformOf} />
+                <ChannelPicker channels={(channels ?? []).filter((c) => inGroup(c) || selected.includes(c.id))} selected={selected} onToggle={toggleChannel} locked={editing} platformOf={(c) => platformLabel(c.provider, platformOf(c))} />
                 {shownProblems.length > 0 && (
                   <ul className="-mt-2 flex flex-col gap-1" aria-label={t("composer.problemsLabel")}>
                     {shownProblems.map(({ channel: c, problem }) => (
@@ -889,6 +931,7 @@ export function Composer({ request, onClose, onOpen }: { request: ComposerReques
                       value={settings[c.id] ?? {}}
                       onChange={(v) => setSettings((s) => ({ ...s, [c.id]: v }))}
                       disabled={readOnly}
+                      video={media[0]}
                     />
                   ) : null,
                 )}
@@ -969,10 +1012,15 @@ export function Composer({ request, onClose, onOpen }: { request: ComposerReques
                   )}
                 </>
               )}
+              {confirmDelete && held && (
+                <p role="alert" className="anim-fade order-first basis-full text-[12px] leading-[17px] text-danger-ink">
+                  {t(held.deletedThere ? "composer.deleteThere" : "composer.deleteStays", { platform: held.platform })}
+                </p>
+              )}
               {/* Where the post is sent from, on its own line above the buttons so it can be read whole. */}
               {mode !== "draft" && selectedChannels.length > 0 && (
                 <div className="anim-fade order-first min-w-0 basis-full">
-                  <SendFromLine channels={selectedChannels} existing={existing} predicted={predicted} mode={mode} when={when} repeating={!!repeat || !!series} tooSoon={tooSoon} empty={empty} />
+                  <SendFromLine channels={selectedChannels} settings={settings} existing={current} held={!!held && media[0]?.id === existing?.media[0]?.id} predicted={predicted} mode={mode} when={when} repeating={!!repeat || !!series} tooSoon={tooSoon} empty={empty} />
                 </div>
               )}
               {!readOnly && (
@@ -984,7 +1032,12 @@ export function Composer({ request, onClose, onOpen }: { request: ComposerReques
                     <div className="anim-reveal flex flex-wrap items-center justify-end gap-x-3 gap-y-2">
                       {!editing && <NextFreeSlotButton channelIds={selected} onPick={setWhen} />}
                       <DateTimePicker value={when} onChange={setWhen} invalid={past} />
-                      {!editing && <RepeatPicker value={repeat} onChange={setRepeat} first={when} />}
+                      {!editing &&
+                        (noRepeat.length ? (
+                          <span className="text-[12px] text-muted">{t("composer.repeatNotFor", { platforms: [...new Set(noRepeat.map(platformOf))].join(", ") })}</span>
+                        ) : (
+                          <RepeatPicker value={repeat} onChange={setRepeat} first={when} />
+                        ))}
                     </div>
                   )}
                   <Segmented
@@ -1132,6 +1185,7 @@ function ChannelChip({ channel: c, on, platform, locked, onToggle }: { channel: 
       </span>
       <span className={on ? "text-ink" : ""}>{c.name}</span>
       <span className="text-muted">{platform}</span>
+      <TestAreaTag provider={c.provider} />
       {note && (
         <span className={`text-[11px] ${c.needsReconnect ? "text-st-review" : "text-muted"}`}>
           {c.needsReconnect ? <Alert02Icon size={12} aria-label={note} /> : t("common.off")}
@@ -1208,6 +1262,7 @@ function MoreChannels({ channels, selected, onToggle, platformOf, count }: { cha
                 <Avatar channel={c} size={22} />
                 <span className="min-w-0 truncate">{c.name}</span>
                 <span className="shrink-0 text-muted">{platformOf(c)}</span>
+                <TestAreaTag provider={c.provider} />
                 <span className="flex-1" />
                 {c.needsReconnect && <Alert02Icon size={12} className="shrink-0 text-st-review" aria-label={t("composer.picker.needsReconnect")} />}
                 {off && <span className="text-[12px] text-muted">{t("common.off")}</span>}
@@ -1404,6 +1459,7 @@ function ChannelSettings({
   onChange,
   disabled,
   problem,
+  video,
 }: {
   channel: Channel;
   info?: ProviderInfo;
@@ -1413,6 +1469,8 @@ function ChannelSettings({
   disabled?: boolean;
   /** What the core said is wrong with this channel's post, shown in the box too. */
   problem?: ChannelProblem | null;
+  /** The post's first file: YouTube says what it will become. */
+  video?: MediaRef;
 }) {
   // Closed to one line until it matters: a problem opens it, and so does a
   // platform whose rules ask for the account facts to be on the screen (TikTok).
@@ -1473,6 +1531,7 @@ function ChannelSettings({
         <span className="flex-1" />
         <ArrowDown01Icon size={15} className={`text-muted transition-transform ${open ? "rotate-180" : ""}`} aria-hidden />
       </button>
+      {isTestArea(channel.provider) && <p className="ps-9 pe-3.5 pb-2.5 text-[12px] text-muted">{t("testArea.note")}</p>}
       {open && (
         <div id={bodyId} className="flex flex-col gap-3.5 ps-9 pe-3.5 pt-0.5 pb-4">
           {creator.enabled && <CreatorFacts state={creator} platform={info?.name ?? channel.provider} />}
@@ -1481,13 +1540,16 @@ function ChannelSettings({
               key={f.key}
               field={f}
               channelId={channel.id}
+              provider={channel.provider}
               value={lockedOff(f.key) ? false : value[f.key]}
               onChange={(v) => set(f.key, v)}
               disabled={disabled || lockedOff(f.key)}
               lockedNote={lockedOff(f.key) ? t("composer.settings.lockedNote", { platform: info?.name ?? t("composer.settings.platformFallback") }) : undefined}
               invalid={!!problem?.fields?.includes(f.key)}
+              counted={channel.provider === "youtube" && f.key === "tags" ? { n: tagsLength(String(value.tags ?? "")), max: MAX_TAGS } : undefined}
             />
           ))}
+          {channel.provider === "youtube" && <VideoKindLine media={video} />}
           {problem && problem.code !== "media_host_required" && (
             <p className="text-[12px] text-st-failed" role="alert">
               {coreText(problem.code, problem.message, problem.coded)}
@@ -1589,34 +1651,20 @@ function CreatorFacts({ state, platform }: { state: CreatorState; platform: stri
   );
 }
 
-/** Choices for a select whose list comes from the account (SettingField.optionsTool). */
-function useToolOptions(channelId: string, tool: string | null | undefined) {
-  const [state, setState] = useState<{ options: { value: string; label: string }[] | null; error: string | null }>({ options: null, error: null });
-  useEffect(() => {
-    if (!tool) return;
-    let live = true;
-    api
-      .settingOptions(channelId, tool)
-      .then((options) => live && setState({ options, error: null }))
-      .catch((e: Error) => live && setState({ options: [], error: errorText(e) }));
-    return () => {
-      live = false;
-    };
-  }, [channelId, tool]);
-  return state;
-}
-
 function SettingInput({
   field,
   channelId,
+  provider,
   value,
   onChange,
   disabled,
   lockedNote,
   invalid,
+  counted,
 }: {
   field: SettingField;
   channelId: string;
+  provider: string;
   value: unknown;
   onChange: (v: unknown) => void;
   disabled?: boolean;
@@ -1624,13 +1672,21 @@ function SettingInput({
   lockedNote?: string;
   /** The post's problem is about this field: outline it in red. */
   invalid?: boolean;
+  /** How much of the platform's room the text takes, where it isn't its length (YouTube tags). */
+  counted?: { n: number; max: number };
 }) {
   const id = api.settingDomId(channelId, field.key);
-  const tool = useToolOptions(channelId, field.kind === "select" ? field.optionsTool : null);
-  const hintText = tool.error ? t("composer.field.choicesFailed", { error: tool.error }) : (lockedNote ?? field.hint);
+  const tool = useChoices(channelId, field.kind === "select" ? field.optionsTool : null);
+  const boardless = field.optionsTool === "boards" && !tool.error && tool.options?.length === 0;
+  const hintText = tool.error ? t("composer.field.choicesFailed", { error: errorText(tool.error) }) : boardless ? t(noBoards(provider)) : (lockedNote ?? field.hint);
   const hint = hintText ? (
     <p id={`${id}-hint`} className={`mt-0.5 text-[12px] ${tool.error ? "text-st-failed" : "text-muted"}`}>
       {hintText}
+      {(!!tool.error || boardless) && (
+        <button type="button" onClick={tool.again} disabled={disabled} className="ms-1.5 text-ink underline underline-offset-2">
+          {t("common.tryAgain")}
+        </button>
+      )}
     </p>
   ) : null;
   const describedBy = hintText ? `${id}-hint` : undefined;
@@ -1669,7 +1725,7 @@ function SettingInput({
     control = (
       <select
         id={id}
-        value={text}
+        value={loading ? "" : text}
         disabled={disabled || loading}
         aria-describedby={describedBy}
         aria-required={field.required || undefined}
@@ -1682,6 +1738,8 @@ function SettingInput({
             {loading ? t("composer.field.loading") : field.required ? t("composer.field.choose") : t("composer.field.none")}
           </option>
         )}
+        {/* The saved choice stays chosen when the account's list no longer has it, or couldn't be read. */}
+        {!!field.optionsTool && !loading && text && !options.some((o) => o.value === text) && <option value={text}>{text}</option>}
         {options.map((o) => (
           <option key={o.value} value={o.value}>
             {o.label}
@@ -1724,10 +1782,17 @@ function SettingInput({
   }
   return (
     <div>
-      <label htmlFor={id} className="mb-1 block font-medium">
-        {field.label}
-        {field.required && <span className="text-muted">{t("composer.field.required")}</span>}
-      </label>
+      <div className="mb-1 flex items-baseline justify-between gap-3">
+        <label htmlFor={id} className="block font-medium">
+          {field.label}
+          {field.required && <span className="text-muted">{t("composer.field.required")}</span>}
+        </label>
+        {counted && counted.n > 0 && (
+          <span dir="ltr" className={`text-[12px] tabular-nums ${counted.n > counted.max ? "font-medium text-st-failed" : "text-muted"}`}>
+            {formatNumber(counted.n)}/{formatNumber(counted.max)}
+          </span>
+        )}
+      </div>
       {control}
       {hint}
     </div>
@@ -1928,6 +1993,7 @@ function MediaSection({
 
 function SendFromLine({
   channels,
+  settings,
   existing,
   predicted,
   mode,
@@ -1935,8 +2001,11 @@ function SendFromLine({
   repeating,
   tooSoon = [],
   empty,
+  held = false,
 }: {
   channels: Channel[];
+  /** Each channel's settings, as they are in the editor. */
+  settings: Record<string, Record<string, unknown>>;
   /** Nothing written or attached yet. The relay can't plan an empty post, so the
    * prediction would say "this computer" for channels it will take once there is
    * something to send: say nothing until then. */
@@ -1944,6 +2013,8 @@ function SendFromLine({
   /** Channels whose platform would hold the post if it were a few minutes later. */
   tooSoon?: Channel[];
   existing: Post | null;
+  /** The platform has the post, with this video. */
+  held?: boolean;
   /** A recurring post: its occurrences are sent from this computer, never the relay. */
   repeating?: boolean;
   /** From the core's predict_send_from; null while it is being asked. */
@@ -1954,7 +2025,7 @@ function SendFromLine({
   const { provider } = useStore();
   if (mode === "draft" || !channels.length || empty) return null;
   // A post already sent (or being sent, or waiting to be checked) needs nothing more from this computer.
-  if (existing && (existing.status === "published" || existing.status === "publishing" || existing.status === "needs_review")) return null;
+  if (existing && (existing.status === "published" || (existing.status === "publishing" && !existing.upload) || existing.status === "needs_review")) return null;
   const groups = new Map<SendFrom, Channel[]>();
   for (const c of channels) {
     // A post the relay holds stays the relay's whatever the prediction says.
@@ -1964,21 +2035,41 @@ function SendFromLine({
   }
   // Where a post goes from (platform, relay, cloud) is ours to know. The one thing
   // the person must act on is whether this computer has to be on, so that is all we say.
+  // A platform that takes a whole video first (YouTube) needs it on until the upload is done.
+  const uploads = mode === "schedule" ? (groups.get("platform") ?? []).filter((c) => provider(c.provider)?.managesHeld) : [];
+  const heldAs = held ? String((existing?.settings as Record<string, unknown> | undefined)?.privacy || "public") : null;
+  const notes = new Map<ReturnType<typeof uploadNote>, Channel[]>();
+  for (const c of uploads) {
+    const note = uploadNote(settings[c.id]?.privacy, heldAs);
+    notes.set(note, [...(notes.get(note) ?? []), c]);
+  }
   const local = mode === "schedule" ? groups.get("this_computer") ?? [] : [];
-  if (!local.length) return null;
+  if (!local.length && !uploads.length) return null;
   const names = [...new Set(local.map((c) => provider(c.provider)?.name ?? c.provider))].join(", ");
   return (
-    <p className="flex min-w-0 items-center gap-2 text-[12px] text-muted">
-      <LaptopIcon size={14} aria-hidden className="shrink-0" />
-      <span className="line-clamp-2 leading-[1.35]">
-        {t("composer.sendFrom.needsComputer", { platforms: names, when: whenLabel(when) })}
-        {tooSoon.length > 0 && t("composer.sendFrom.tooSoon", {
-          minutes: Math.max(...tooSoon.map((c) => provider(c.provider)?.platformScheduling?.minLeadMinutes ?? 0)),
-          platforms: [...new Set(tooSoon.map((c) => provider(c.provider)?.name ?? c.provider))].join(", "),
-        })}
-        {existing && <RelayReason post={existing} />}
-      </span>
-    </p>
+    <div className="flex flex-col gap-1">
+      {[...notes].map(([note, of]) => (
+        <p key={note} className="flex min-w-0 items-center gap-2 text-[12px] text-muted">
+          <PlatformMark provider={of[0].provider} size={14} className="shrink-0" />
+          <span className="leading-[1.35]">
+            {t(note, { platform: [...new Set(of.map((c) => provider(c.provider)?.name ?? c.provider))].join(", "), when: whenLabel(when) })}
+          </span>
+        </p>
+      ))}
+      {local.length > 0 && (
+        <p className="flex min-w-0 items-center gap-2 text-[12px] text-muted">
+          <LaptopIcon size={14} aria-hidden className="shrink-0" />
+          <span className="line-clamp-2 leading-[1.35]">
+            {t("composer.sendFrom.needsComputer", { platforms: names, when: whenLabel(when) })}
+            {tooSoon.length > 0 && t("composer.sendFrom.tooSoon", {
+              minutes: Math.max(...tooSoon.map((c) => provider(c.provider)?.platformScheduling?.minLeadMinutes ?? 0)),
+              platforms: [...new Set(tooSoon.map((c) => provider(c.provider)?.name ?? c.provider))].join(", "),
+            })}
+            {existing && <RelayReason post={existing} />}
+          </span>
+        </p>
+      )}
+    </div>
   );
 }
 

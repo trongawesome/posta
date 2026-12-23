@@ -617,7 +617,7 @@ Additive; no database or behaviour change, and every English text is byte for by
 - New optional JSON fields, omitted when there is no code: `Post.errorCoded`, `PostProblem.coded`, `SchedulerProblem.reasonCoded`, `ChannelAnalytics.reasonCoded` and `PostAnalytics.reasonCoded`, `PlugActivity.messageCoded`, `Feed.lastErrorCoded` and `Feed.noteCoded`, `WebhookDelivery.messageCoded`, the desktop's `Attempt.messageCoded`, and `CmdError.coded` (Tauri errors: `{code, message, coded?}`).
 - `apps/desktop/tests/core-messages.json` (code → English) is generated from `Msg` (`POSTA_WRITE_MESSAGES=1`); a core test fails when it is stale, and `pnpm test` checks that `en.json` has `coreMsg.<code>` with the same placeholders and English for every code, and no other `coreMsg` key. Plural forms in `coreMsg` are picked by `count`.
 - App: `coreMessage(text, coded)` and `coreText(code, message, coded)` in `src/i18n` show `coreMsg.<code>` with nested parameters translated; English shows the core's own text. The app never matches on the English.
-- Tray and notifications (`src-tauri/src/lang.rs`): the catalogues are embedded with `include_str!`; command `set_interface_language { language }` (a code or `"system"`) saves `interface-language` in the data folder root (`Workspaces::root`), sets the native side's language and rebuilds the tray menu; the window calls it at start and when the language changes. At start the saved choice is read before the window opens ("system" or no file: the OS locale through `sys-locale`), so the newer-version dialog, the tray menu (`tray.open`, `tray.quit`), the test notification (`notifications.test.*`) and every notification title and body (through `recognise`) are in that language.
+- Tray and notifications (`src-tauri/src/lang.rs`): the tray icon is on Windows and Linux only (on a Mac the Dock icon reopens the window and quits). The catalogues are embedded with `include_str!`; command `set_interface_language { language }` (a code or `"system"`) saves `interface-language` in the data folder root (`Workspaces::root`), sets the native side's language and rebuilds the tray menu; the window calls it at start and when the language changes. At start the saved choice is read before the window opens ("system" or no file: the OS locale through `sys-locale`), so the newer-version dialog, the tray menu (`tray.open`, `tray.quit`), the test notification (`notifications.test.*`) and every notification title and body (through `recognise`) are in that language.
 
 ## Security notes
 
@@ -1008,3 +1008,40 @@ Meta facts used (read 2026-12-11; neither page shows a last-updated date):
 - Windows: the install folder on `HKCU\Environment` `Path`, its other entries and its value type kept, then `WM_SETTINGCHANGE`.
 - Something else named `posta` is `foreign`. `add` refuses it (`command_not_ours`) without `replace`, and with it renames the old one to `kept` (`posta-old`, `posta-old-2`, …). `kept: null` (another folder; always on Windows): never touched (`command_hidden`).
 - Desktop commands: `terminal_command_status`, `terminal_command_add {replace}`, `terminal_command_remove`. CLI: `posta command status | add [--replace] | remove`. MCP: `terminal_command_status` only, read-only `{summary, command, note}`.
+
+## Uploads in pieces and posts the platform holds (0.28)
+
+A platform that takes a large file in pieces and publishes it at its time (YouTube) works through these; every trait method has a default, so other platforms are unchanged.
+
+- `Provider`: `upload_progress(pending) -> Option<UploadProgress {sent, total, may_exist}>`, `abandon_upload(ctx, secrets, pending) -> Abandoned {Nothing, AlreadyPublic(Release)}`, `manages_held() -> bool`, `change_held(ctx, secrets, release, post, publish_at: Option) -> HeldResult {Done, AlreadyPublic}` (`None`: publish now), `held_state(ctx, secrets, release) -> HeldState {Public, Held, Unscheduled, Gone, Rejected}`, `cancel_held(ctx, secrets, release) -> HeldResult`. `ProviderInfo.repeats` is false where a recurring post isn't possible.
+- `Post.upload {sent, total}` while a `publishing` post is being uploaded. Such a post can be edited, moved and deleted: the upload is stopped first. `Post.note` (and `noteCoded`): something to know about a sent post that is not an error.
+- An edit, a move or a deletion of a post the platform holds is made on the platform first, and saved here only when it worked. Errors: `held_change_failed` (nothing changed), `held_change_unclear` (the platform didn't say), `already_public`, `upload_not_stopped`.
+- `can_change_held(was, new) -> bool` (default: true): whether a held post's settings can change where it is. When not, it is taken back and handed over again (YouTube: an unlisted video for another audience).
+- YouTube has no publish time for unlisted and private videos. They are handed over like public ones, uploaded as they stay, and count as published at their time. An unlisted link works before that; the hint of the `privacy` field says so in the app, the CLI and MCP.
+- When its time comes, Posta asks the platform what became of the post, and records it: published, moved, no longer scheduled (`needs_review`), deleted or rejected (`failed`). A platform that can't be reached is asked again.
+- `held_by(post_id) -> confirm::HeldBy {Nobody, PlatformCancels(name), PlatformKeeps(name)}`, `held_count(channel_id)`, `uploads_ahead(post)`. `confirm::for_delete(post, held)` says what a deletion does. `ChannelRemoval.stillHeld`: scheduled posts the platform still publishes after the channel is removed.
+- `ProviderContext::uploaded(sent, total)`: a provider calls it after each part the platform took. The post's progress is saved and announced then, so "Uploading 40%" moves while one call to `finalize` is still running.
+- `ProviderInfo.managesHeld`: the platform's held posts can be edited, moved and deleted from Posta (`manages_held`). App commands `held_by {id} -> {platform, deletedThere} | null` and `held_count {id} -> number`.
+- CLI: `post create --now` keeps going until an upload is done and prints how far it is (not with `--json`).
+
+Tests: `crates/posta-core/tests/{held,youtube}.rs`, `crates/posta-cli/tests/uploads.rs`, `crates/posta-mcp/tests/stdio.rs` (`an_uploading_post_can_be_changed_and_deleted`).
+
+## Pinterest (0.28)
+
+- Providers `pinterest` and `pinterest-sandbox` (connection group `pinterest`; each can use the app keys saved for the other). They differ in address, name and the video rule. Settings: `board` (required; the board's number), `title` (100), `link` (2,048). Tool `boards`: `[{value, label}]`.
+- Message codes: `pinterest_*` in `messages.rs`. Upload fields the relay passes on are the ones Pinterest documents; a missing one fails the post before a pin is made. Relay plans use version 3 or lower, so no relay needs an update.
+- `Provider::renew_idle() -> Option<Duration>` (default `None`): the scheduler renews the sign-in of a channel nothing uses, once an hour at most, when less than this is left of its access token (`Posta::renew_idle_sign_ins`). Pinterest ends a sign-in after 60 days without a renewal. `OAuthSpec.extra_token_params`: extra fields of the code exchange.
+- App: a channel of `pinterest-sandbox` carries a "Test area" label. `GuideStep.copy`: text a guide step offers to copy.
+
+Tests: `crates/posta-core/tests/{pinterest,relay_plan,relay_e2e}.rs`, `apps/desktop/tests/pinterest.test.mjs`.
+
+## Platform settings from the command line, and media details over MCP (0.28)
+
+No change to the core.
+
+- CLI: `post create` takes `--set [<channel id>:]key=value` (typed by the field's kind; goes to every channel that has the field, the channel's own value wins; a field no channel has is refused), `--text-for <channel id>=<text>`, and a media id in place of a file for `--media`. Files imported for a post that is then refused are removed again. `--draft --at` keeps a planned time, as MCP does.
+- CLI: `post check` (create's options) prints `{ok, channels: [{channelId, ok, problems, characters}]}` and exits with 1 when there is a problem. `post show <id>` prints the post, with `thread` and `attempts` when there are any. `post edit <id>` takes `--text --set --unset --media --no-media --at --draft --schedule`; settings not named stay.
+- CLI: `channels settings <id> [key]` lists a platform's fields, or a field's choices (`[{value, label}]`). `media details <id>` takes `--alt --cover --cover-at --no-cover`.
+- MCP: tool `set_media_details {id, alt?, coverMediaId?, coverAtSeconds?, removeCover?}`. `list_media` and `get_post` show `alt`, `coverMediaId` and `coverAtSeconds` when set.
+
+Tests: `crates/posta-cli/tests/platform_settings.rs`, `crates/posta-mcp/tests/stdio.rs` (`youtube_and_pinterest_posts`).

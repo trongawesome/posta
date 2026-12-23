@@ -139,3 +139,73 @@ async fn a_result_the_database_refused_is_saved_at_the_next_turn() {
         .unwrap();
     assert_eq!(jobs, ("published".into(), 1));
 }
+
+/// A post being sent now is stopped to be saved as a draft. Until the draft
+/// is saved nobody may take the post, which is past its time, and send it.
+#[tokio::test]
+async fn stopped_upload_is_nobodys_until_the_edit_is_saved() {
+    let dir = tempfile::tempdir().unwrap();
+    let clock = MockClock::new(Utc::now());
+    let open = |dir: &std::path::Path, clock: &MockClock| {
+        let mut registry = ProviderRegistry::new();
+        registry.register(Arc::new(crate::providers::mock_upload::MockUpload));
+        Posta::open_with(
+            dir,
+            PostaOptions {
+                clock: Arc::new(clock.clone()),
+                secrets: Box::new(FileSecretStore::new(dir.join("secrets.json"))),
+                registry,
+                config: SchedulerConfig::default(),
+            },
+        )
+        .unwrap()
+    };
+    let p = open(dir.path(), &clock);
+    let mut f = crate::Fields::new();
+    f.insert("name".into(), serde_json::json!("A"));
+    f.insert("pieces".into(), serde_json::json!("50"));
+    let ch = p.add_channel("mock-upload", f).await.unwrap();
+    let post = p
+        .create_post(crate::NewPost {
+            channel_ids: vec![ch.id],
+            content: "Hello".into(),
+            mode: crate::PostMode::Now,
+            ..Default::default()
+        })
+        .await
+        .unwrap()
+        .remove(0);
+    for _ in 0..3 {
+        p.tick().await.unwrap();
+        clock.advance(chrono::Duration::seconds(2));
+    }
+    assert_eq!(
+        p.get_post(&post.id).await.unwrap().status,
+        PostStatus::Publishing
+    );
+    let (path, clock2) = (dir.path().to_path_buf(), clock.clone());
+    db::set_test_point(Some(Box::new(move |point| {
+        if point == "update:save" {
+            let other = open(&path, &clock2);
+            std::thread::spawn(move || {
+                let rt = tokio::runtime::Runtime::new().unwrap();
+                rt.block_on(other.tick()).unwrap();
+            })
+            .join()
+            .unwrap();
+        }
+    })));
+    let patch = crate::PostPatch {
+        status: Some(PostStatus::Draft),
+        ..Default::default()
+    };
+    let r = p.update_post(&post.id, patch).await;
+    db::set_test_point(None);
+    assert_eq!(r.unwrap().status, PostStatus::Draft);
+    clock.advance(chrono::Duration::seconds(5));
+    p.tick().await.unwrap();
+    assert_eq!(
+        p.get_post(&post.id).await.unwrap().status,
+        PostStatus::Draft
+    );
+}

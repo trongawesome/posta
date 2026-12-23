@@ -10,6 +10,7 @@ use posta_core::providers::Provider;
 use posta_core::providers::bluesky::Bluesky;
 use posta_core::providers::http::HttpClient;
 use posta_core::providers::mastodon::Mastodon;
+use posta_core::providers::pinterest::Pinterest;
 use posta_core::providers::x::X;
 use posta_core::relay::plan::*;
 use posta_core::*;
@@ -1359,4 +1360,160 @@ fn linkedin_carousels_text_links_and_big_videos_stay_on_this_computer_with_their
         li.relay_plan(&input(vec![post("a", "one", 0)], &s))
             .is_err()
     );
+}
+
+// ------------------------------------------------------------- Pinterest
+
+fn pinterest_plan(p: &Pinterest, mimes: &[&str], change: impl Fn(&mut RelayPost)) -> Plan {
+    let s = secrets(json!({
+        "accessToken": "at", "refreshToken": "rt",
+        "app": {"client_id": "cid", "client_secret": "csec"}
+    }));
+    let mut one = with_media(post("a", "Sour and soft.", 0), mimes);
+    one.settings = json!({"board": "9001", "title": "Lemon cake", "link": ""});
+    change(&mut one);
+    let plan = full(p.relay_plan(&input(vec![one], &s)).unwrap());
+    check(&plan).unwrap();
+    assert!(plan.v <= 3, "no relay update is needed: {}", plan.v);
+    plan
+}
+
+fn json_body(s: &Step) -> &Value {
+    match &s.request.body {
+        Body::Json { value } => value,
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn pinterest_picture_plan() {
+    let p = Pinterest::new(HttpClient::default());
+    let plan = pinterest_plan(&p, &["image/jpeg"], |_| ());
+    let steps = &plan.segments[0].steps;
+    assert_eq!(names(steps), ["pin"]);
+    assert_eq!(steps[0].effect, StepEffect::Publish);
+    assert_eq!(steps[0].request.url, "https://api.pinterest.com/v5/pins");
+    assert_eq!(
+        *json_body(&steps[0]),
+        json!({
+            "board_id": "9001", "title": "Lemon cake", "description": "Sour and soft.",
+            "alt_text": "alt",
+            "media_source": {"source_type": "image_url", "url": "{{media.0.url}}"}
+        })
+    );
+    assert_eq!(
+        plan.segments[0].release.url,
+        "https://www.pinterest.com/pin/{{v.id}}/"
+    );
+    // The app's secret goes in the header; the sign-in only in the lease.
+    let Auth::Lease { refresh, .. } = &plan.auth else {
+        panic!("Pinterest needs a lease")
+    };
+    assert_eq!(refresh.url, "https://api.pinterest.com/v5/oauth/token");
+    assert_eq!(
+        refresh.headers,
+        [("Authorization".into(), "Basic {{secret.basic}}".into())]
+    );
+    assert_eq!(plan.secrets["basic"], "Y2lkOmNzZWM=");
+    let text = serde_json::to_string(&plan).unwrap();
+    assert!(!text.contains("\"rt\"") && !text.contains("\"at\""));
+}
+
+#[test]
+fn pinterest_carousel_plan() {
+    let p = Pinterest::new(HttpClient::default());
+    let s = secrets(json!({
+        "accessToken": "at", "refreshToken": "rt",
+        "app": {"client_id": "cid", "client_secret": "csec"}
+    }));
+    let mut one = with_media(post("a", "x", 0), &["image/png", "image/webp"]);
+    one.settings = json!({"board": "9001"});
+    let parts = p.relay_plan(&input(vec![one], &s)).unwrap();
+    // Pinterest lists JPEG and PNG only.
+    let how: Vec<_> = parts.media.iter().map(|m| m.convert).collect();
+    assert_eq!(how, [MediaConvert::None, MediaConvert::Jpeg]);
+    let plan = full(parts);
+    check(&plan).unwrap();
+    assert!(plan.v <= 3);
+    assert_eq!(
+        json_body(&plan.segments[0].steps[0])["media_source"],
+        json!({
+            "source_type": "multiple_image_urls",
+            "items": [{"url": "{{media.0.url}}"}, {"url": "{{media.1.url}}"}]
+        })
+    );
+}
+
+#[test]
+fn pinterest_video_plan() {
+    let p = Pinterest::new(HttpClient::default());
+    let plan = pinterest_plan(&p, &["video/mp4"], |p| p.media[0].thumbnail_ms = Some(4200));
+    let steps = &plan.segments[0].steps;
+    assert_eq!(names(steps), ["register", "upload", "processed", "pin"]);
+    let safe = |s: &Step| s.effect == StepEffect::Safe;
+    assert!(steps[..3].iter().all(safe));
+    assert_eq!(steps[3].effect, StepEffect::Publish);
+    assert_eq!(steps[1].request.url, "{{v.upload_url}}");
+    assert!(steps[1].request.headers.is_empty(), "no sign-in");
+    let Body::Multipart { parts } = &steps[1].request.body else {
+        panic!()
+    };
+    let fields: Vec<_> = parts.iter().map(|p| &*p.name).collect();
+    assert_eq!(
+        fields,
+        [
+            "Content-Type",
+            "key",
+            "policy",
+            "x-amz-algorithm",
+            "x-amz-credential",
+            "x-amz-date",
+            "x-amz-security-token",
+            "x-amz-signature",
+            "file"
+        ]
+    );
+    assert_eq!(steps[2].poll.as_ref().unwrap().runs, 30);
+    assert_eq!(
+        json_body(&steps[3])["media_source"],
+        json!({
+            "source_type": "video_id", "media_id": "{{v.media_id}}",
+            "cover_image_key_frame_time": 4
+        })
+    );
+    // A picture chosen as the cover wins over the frame.
+    let plan = pinterest_plan(&p, &["video/mp4"], |p| {
+        p.media[0].cover = Some("image/png".into())
+    });
+    assert_eq!(
+        json_body(&plan.segments[0].steps[3])["media_source"],
+        json!({
+            "source_type": "video_id", "media_id": "{{v.media_id}}",
+            "cover_image_url": "{{media.1.url}}"
+        })
+    );
+}
+
+#[test]
+fn pinterest_video_over_40_mb_stays_here() {
+    let p = Pinterest::new(HttpClient::default());
+    let s = secrets(json!({
+        "accessToken": "at", "refreshToken": "rt",
+        "app": {"client_id": "cid", "client_secret": "csec"}
+    }));
+    let mut one = with_media(post("a", "x", 0), &["video/mp4"]);
+    one.settings = json!({"board": "9001"});
+    one.media[0].size = 40 * 1024 * 1024 + 1;
+    let e = p.relay_plan(&input(vec![one], &s)).unwrap_err();
+    assert!(e.contains("40 MB"), "{e}");
+}
+
+#[test]
+fn pinterest_test_area_plan_uses_the_test_address() {
+    let p = Pinterest::sandbox(HttpClient::default());
+    let plan = pinterest_plan(&p, &["image/jpeg"], |_| ());
+    let text = serde_json::to_string(&plan).unwrap();
+    assert!(text.contains("https://api-sandbox.pinterest.com/v5/oauth/token"));
+    assert!(text.contains("https://api-sandbox.pinterest.com/v5/pins"));
+    assert!(!text.contains("https://api.pinterest.com"));
 }

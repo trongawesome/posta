@@ -260,14 +260,42 @@ pub fn for_post_edit(
     (!why.is_empty()).then(|| why.join("; "))
 }
 
+/// Which platform, if any, already holds a scheduled post until its time
+/// (`Posta::held_by`), with its name.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum HeldBy {
+    Nobody,
+    /// Deleting the post deletes it on the platform too.
+    PlatformCancels(String),
+    /// The platform publishes it whatever happens here.
+    PlatformKeeps(String),
+}
+
 /// Deleting a post: always confirmed. Says what deleting it does.
-pub fn for_delete(post: &Post) -> String {
+pub fn for_delete(post: &Post, held: &HeldBy) -> String {
+    match held {
+        HeldBy::Nobody => {}
+        HeldBy::PlatformCancels(platform) => {
+            return format!(
+                "it deletes a scheduled post here and on {platform}, which is then not sent"
+            );
+        }
+        HeldBy::PlatformKeeps(platform) => {
+            return format!(
+                "it deletes Posta's record of a post {platform} already holds; {platform} still \
+                 publishes it at its time, unless you delete it there"
+            );
+        }
+    }
     match post.status {
         PostStatus::Published => {
             "it deletes Posta's record of a published post (the post stays live on the platform)"
                 .into()
         }
         PostStatus::Scheduled => "it deletes a scheduled post, which is then not sent".into(),
+        PostStatus::Publishing if post.upload.is_some() => {
+            "it stops the upload of a post and deletes it, so it is not sent".into()
+        }
         PostStatus::Publishing => "it deletes a post that is being sent".into(),
         s => format!("it deletes this {} post for good", s.as_str()),
     }
@@ -383,7 +411,39 @@ mod tests {
             tags: vec![],
             relay_state: None,
             relay_note: None,
+            upload: None,
+            note: None,
+            note_coded: None,
         }
+    }
+
+    #[test]
+    fn delete_wording_per_holder() {
+        let youtube = || "YouTube".to_string();
+        let p = post(PostStatus::Scheduled, Some(Utc::now()));
+        assert_eq!(
+            for_delete(&p, &HeldBy::Nobody),
+            "it deletes a scheduled post, which is then not sent"
+        );
+        assert_eq!(
+            for_delete(&p, &HeldBy::PlatformCancels(youtube())),
+            "it deletes a scheduled post here and on YouTube, which is then not sent"
+        );
+        assert_eq!(
+            for_delete(&p, &HeldBy::PlatformKeeps("Facebook".into())),
+            "it deletes Posta's record of a post Facebook already holds; Facebook still \
+             publishes it at its time, unless you delete it there"
+        );
+        let mut p = post(PostStatus::Publishing, None);
+        assert_eq!(
+            for_delete(&p, &HeldBy::Nobody),
+            "it deletes a post that is being sent"
+        );
+        p.upload = Some(crate::types::UploadView { sent: 1, total: 2 });
+        assert_eq!(
+            for_delete(&p, &HeldBy::Nobody),
+            "it stops the upload of a post and deletes it, so it is not sent"
+        );
     }
 
     #[test]

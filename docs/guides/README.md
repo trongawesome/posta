@@ -14,6 +14,8 @@ The guides were written from each platform's official documentation on 2026-12-1
 | Instagram, through Instagram | [instagram.md](instagram.md) (only if your app shows "API setup with Instagram login") | Varies | No fee in Meta's docs; needs a storage bucket | Posting to a professional account (carousels up to 20 items, comments), up to 100 posts in 24 hours | Images without a storage bucket; public visibility from an unreviewed app is not documented; posting while your computer is off |
 | Threads | [threads.md](threads.md) | Varies | No fee in Meta's docs; photos and videos need a storage bucket | Text posts, photos, videos and carousels (up to 20 items), thread replies, up to 250 posts and 1,000 replies in 24 hours | Photos and videos without a storage bucket; public visibility from an unreviewed app is not documented; more than 5 links in a post; posting while your computer is off |
 | TikTok | [tiktok.md](tiktok.md) | Varies | No fee in TikTok's docs | Private video and photo posts on an account set to private, or drafts sent to your TikTok inbox | Public posts; photos without a storage bucket on a verified address; library music, editing or deleting; posting while your computer is off |
+| YouTube | [youtube.md](youtube.md) | Varies | No fee in Google's docs | One video per post (Shorts and longer), scheduled up to a year ahead with your computer off, edited or deleted while YouTube holds it. Not yet tested live | Keeping an unlisted video's link closed until its time; repeats; changing a published video; more than 100 uploads a day |
+| Pinterest | [pinterest.md](pinterest.md) | Varies; Pinterest reviews the app twice | No fee in Pinterest's docs | A picture, a carousel of 2 to 5 pictures or a video on one of your boards, with a title, description and link; until Pinterest gives your app Standard access, pictures only, seen only by you. Not yet tested live | Public pins and video before Standard access; changing a published pin; GIFs |
 | Mastodon | [mastodon.md](mastodon.md) | About a minute | Free; no developer app (Posta registers itself on your server) | Posting to your account on your server (up to 4 pictures or videos, threads, visibility) | Servers that close app registration (use an access token instead); posting while your computer is off |
 | Relay (publish while your computer is off) | [relay.md](relay.md) | A few minutes | Free on Cloudflare's free plan | X text posts and threads, Bluesky text posts and threads, Mastodon threads, sent from your own Cloudflare account while your computer is off | Pictures and video, recurring posts, and LinkedIn, Threads, Instagram and TikTok posts (they stay on your computer) |
 | Storage bucket (Cloudflare R2) | [storage-bucket.md](storage-bucket.md) | Varies | Free tier: 10 GB-month storage, 1 million Class A and 10 million Class B operations a month; usage above is billed | Images for Instagram; photos and videos for Threads; photos for TikTok | Needs an R2 subscription in your Cloudflare account |
@@ -24,7 +26,7 @@ The guides were written from each platform's official documentation on 2026-12-1
 |---|---|
 | Everything AI in Posta (writing tools, pictures, assistant, MCP) | [../AI.md](../AI.md) |
 | The assistant: chat with your own AI, every tool and real examples | [assistant.md](assistant.md) |
-| Use Posta from Claude Code, Codex, Cursor or Claude Desktop (MCP), all 48 tools | [mcp.md](mcp.md) |
+| Use Posta from Claude Code, Codex, Cursor or Claude Desktop (MCP), all 49 tools | [mcp.md](mcp.md) |
 | Type `posta` in a terminal, or let an AI agent run it | [command-line.md](command-line.md) |
 | Your own AI key (Anthropic, OpenAI and others), pictures | [ai-key.md](ai-key.md) |
 | A model on your computer (Ollama, LM Studio, Apple Intelligence) | [ai-local.md](ai-local.md) |
@@ -41,5 +43,6 @@ Redirect addresses Posta shows, by platform:
 |---|---|
 | X | `http://127.0.0.1:8723/callback` |
 | TikTok | `http://127.0.0.1:*/callback/` (any port) |
+| YouTube | Nothing: Google's "Desktop app" clients accept any loopback port |
 | Mastodon | Nothing: Posta registers `http://127.0.0.1:8724/mastodon/callback` on your server itself |
-| LinkedIn, Facebook, Instagram (both methods), Threads | Posta's sign-in page, `https://posta.undivided.app/oauth/` unless changed in Posta (see [../bounce/README.md](../bounce/README.md)) |
+| LinkedIn, Facebook, Instagram (both methods), Threads, Pinterest | Posta's sign-in page, `https://posta.undivided.app/oauth/` unless changed in Posta (see [../bounce/README.md](../bounce/README.md)) |

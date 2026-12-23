@@ -198,6 +198,13 @@ pub struct ProviderInfo {
     /// other way. Addition (0.18).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub server_sign_in: Option<ServerSignInInfo>,
+    /// Posts can repeat (`Provider::repeats`; not on YouTube).
+    #[serde(default)]
+    pub repeats: bool,
+    /// A scheduled post the platform already holds can still be edited, moved
+    /// and deleted from here (`Provider::manages_held`; YouTube).
+    #[serde(default)]
+    pub manages_held: bool,
 }
 
 /// Listing an account's recent posts on a platform
@@ -615,6 +622,39 @@ pub struct Post {
     /// said), for the person. Addition (0.19).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub relay_note: Option<String>,
+    /// How far the upload is, while the post is being uploaded in pieces.
+    /// Such a post can still be edited and deleted.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub upload: Option<UploadView>,
+    /// Something the person should know about a sent post that isn't an
+    /// error (a refused thumbnail).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+    /// `note` as a coded message.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note_coded: Option<crate::messages::Coded>,
+}
+
+impl Post {
+    /// The post as a change starts from it: one that is being uploaded counts
+    /// as scheduled (the change stops the upload). `None`: it can't be changed.
+    pub fn to_change(mut self) -> Option<Post> {
+        match self.status {
+            PostStatus::Published => return None,
+            PostStatus::Publishing if self.upload.is_none() => return None,
+            PostStatus::Publishing => self.status = PostStatus::Scheduled,
+            _ => {}
+        }
+        Some(self)
+    }
+}
+
+/// Bytes of a post's upload.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct UploadView {
+    pub sent: u64,
+    pub total: u64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -789,6 +829,9 @@ pub struct ChannelRemoval {
     /// removed from Posta either way.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub revoke_error: Option<String>,
+    /// Scheduled posts the platform already held: it still publishes them.
+    #[serde(default)]
+    pub still_held: usize,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]

@@ -849,3 +849,315 @@ async fn an_instagram_reel_with_a_chosen_cover_goes_out_from_the_real_worker() {
         "not published again here"
     );
 }
+
+// ------------------------------------------------------------- Pinterest
+
+/// The real Worker and a `Posta` signed in to a fake Pinterest.
+struct PinRelay {
+    w: Worker,
+    pinterest: common::pinterest::Fake,
+    posta: Posta,
+    ch: Channel,
+    clock: MockClock,
+    dir: tempfile::TempDir,
+}
+
+impl PinRelay {
+    /// `None` without Node.
+    async fn new(seed: u8) -> Option<Self> {
+        if !node_ok() {
+            eprintln!(
+                "note: Node 18 or later is not installed; the relay end-to-end test is skipped"
+            );
+            return None;
+        }
+        let b64 = |b: &[u8]| base64::engine::general_purpose::STANDARD.encode(b);
+        let (auth, data) = (b64(&[seed; 32]), b64(&[seed + 1; 32]));
+        let w = start(&auth, &data);
+        let pinterest = common::pinterest::Fake::start().await;
+        pinterest.s().fetch = Some(fetch);
+        let dir = tempfile::tempdir().unwrap();
+        let clock = MockClock::new(common::t0());
+        let mut registry = ProviderRegistry::new();
+        registry.register(std::sync::Arc::new(
+            providers::pinterest::Pinterest::new(providers::http::HttpClient::default())
+                .api(&pinterest.api()),
+        ));
+        let posta = Posta::open_with(
+            dir.path(),
+            PostaOptions {
+                clock: std::sync::Arc::new(clock.clone()),
+                secrets: Box::new(FileSecretStore::new(dir.path().join("secrets.json"))),
+                registry,
+                config: SchedulerConfig::default(),
+            },
+        )
+        .unwrap();
+        let bucket = common::worker::r2_bucket();
+        posta.set_media_bucket(bucket.clone()).await.unwrap();
+        posta.set_media_host(Some(std::sync::Arc::new(WorkerBucket {
+            url: w.url.clone(),
+        })));
+        let mut app = Fields::new();
+        app.insert("client_id".into(), json!("app-1"));
+        app.insert("client_secret".into(), json!("app-secret"));
+        let begin = posta.begin_connect("pinterest", app).await.unwrap();
+        let q = common::platform::query_of(&begin.auth_url);
+        let p2 = posta.clone();
+        let sid = begin.session_id.clone();
+        let waiting = tokio::spawn(async move { p2.finish_connect(&sid).await });
+        common::platform::redirect(&q, &[("code", "good-code"), ("state", &q["state"])]).await;
+        let ch = match waiting.await.unwrap().unwrap() {
+            ConnectOutcome::Connected { channel, .. } => channel,
+            other => panic!("expected a channel, got {other:?}"),
+        };
+        posta.relay_attach(&w.url, &auth, &data).await.unwrap();
+        // Version 3 is enough: no relay has to be updated for Pinterest.
+        posta
+            .relay_record_old_deploy_for_tests(Some(&bucket.bucket), 3)
+            .unwrap();
+        let e = Self {
+            w,
+            pinterest,
+            posta,
+            ch,
+            clock,
+            dir,
+        };
+        e.set_time(common::t0()).await;
+        Some(e)
+    }
+
+    async fn set_time(&self, t: chrono::DateTime<chrono::Utc>) {
+        self.clock.set(t);
+        control(&self.w, "/__time", json!({ "ms": t.timestamp_millis() })).await;
+    }
+
+    /// The computer is off: only the relay runs, two runs at once each time.
+    async fn relay_runs(&self, from: chrono::DateTime<chrono::Utc>, minutes: i64) {
+        for m in 0..minutes {
+            self.set_time(from + Duration::seconds(30 + 65 * m)).await;
+            tokio::join!(
+                control(&self.w, "/__run", json!({})),
+                control(&self.w, "/__run", json!({}))
+            );
+        }
+    }
+
+    async fn picture(&self) -> String {
+        let p = common::platform::png(self.dir.path());
+        self.posta.import_media(p).await.unwrap().id
+    }
+
+    async fn video(&self) -> String {
+        let p = common::pinterest::mp4(self.dir.path(), "cake.mp4", 100_000);
+        self.posta.import_media(p).await.unwrap().id
+    }
+
+    /// A pin in an hour, handed to the relay.
+    async fn hand_over(&self, media: Vec<String>) -> String {
+        let post = NewPost {
+            channel_ids: vec![self.ch.id.clone()],
+            content: "from the relay".into(),
+            media,
+            per_channel: [(
+                self.ch.id.clone(),
+                ChannelOverride {
+                    content: None,
+                    settings: Some(json!({"board": "9001", "title": "Lemon cake"})),
+                },
+            )]
+            .into(),
+            publish_at: Some(self.at()),
+            mode: PostMode::Schedule,
+            ..Default::default()
+        };
+        let id = self.posta.create_post(post).await.unwrap()[0].id.clone();
+        let (_, why) = self.posta.relay_route(&id).await.unwrap();
+        assert_eq!(why, None, "nothing keeps it from the relay");
+        let r = self.posta.relay_sync().await.unwrap();
+        assert_eq!(r.handed, 1, "{r:?}");
+        id
+    }
+
+    fn at(&self) -> chrono::DateTime<chrono::Utc> {
+        common::t0() + Duration::hours(1)
+    }
+
+    /// The computer is back; it must not send the post either.
+    async fn back(&self, id: &str) -> Post {
+        self.posta.relay_sync().await.unwrap();
+        self.posta.tick().await.unwrap();
+        self.posta.get_post(id).await.unwrap()
+    }
+}
+
+#[tokio::test]
+async fn relay_sends_a_pinterest_picture() {
+    let Some(e) = PinRelay::new(41).await else {
+        return;
+    };
+    let id = e.hand_over(vec![e.picture().await]).await;
+    e.relay_runs(e.at(), 2).await;
+    let pins = e.pinterest.pins().await;
+    assert_eq!(pins.len(), 1);
+    assert_eq!(pins[0]["media_source"]["source_type"], "image_url");
+    {
+        let s = e.pinterest.s();
+        assert_eq!(s.fetched.len(), 1);
+        assert_eq!(s.fetched[0].0, 200, "the link answers");
+        assert_eq!(&s.fetched[0].1[1..4], b"PNG", "with the picture");
+    }
+    let p = e.back(&id).await;
+    assert_eq!(p.status, PostStatus::Published, "{:?}", p.error);
+    assert_eq!(
+        p.release_url.as_deref(),
+        Some("https://www.pinterest.com/pin/813744226420795884/")
+    );
+    assert_eq!(e.pinterest.pins().await.len(), 1);
+}
+
+#[tokio::test]
+async fn relay_sends_a_pinterest_video() {
+    let Some(e) = PinRelay::new(43).await else {
+        return;
+    };
+    let all = [
+        "Content-Type",
+        "key",
+        "policy",
+        "x-amz-algorithm",
+        "x-amz-credential",
+        "x-amz-date",
+        "x-amz-security-token",
+        "x-amz-signature",
+    ];
+    {
+        let mut s = e.pinterest.s();
+        s.parameters = all.map(|k| (k, "a value")).to_vec();
+        s.states = vec!["registered", "processing", "processing"];
+    }
+    let id = e.hand_over(vec![e.video().await]).await;
+    e.relay_runs(e.at(), 6).await;
+    let sent = e.pinterest.requests("POST", "/files").await;
+    assert_eq!(sent.len(), 1);
+    assert_eq!(common::pinterest::header(&sent[0], "authorization"), "");
+    let mut parts = common::pinterest::parts(&sent[0]);
+    let (name, bytes) = parts.pop().unwrap();
+    assert_eq!(name, "file");
+    assert!(bytes == std::fs::read(e.dir.path().join("cake.mp4")).unwrap());
+    let names: Vec<_> = parts.iter().map(|p| &*p.0).collect();
+    assert_eq!(names, all);
+    assert!(parts.iter().all(|p| p.1 == b"a value"));
+    assert_eq!(e.pinterest.pins().await.len(), 1);
+    let p = e.back(&id).await;
+    assert_eq!(p.status, PostStatus::Published, "{:?}", p.error);
+    assert_eq!(e.pinterest.pins().await.len(), 1);
+}
+
+/// The relay can only pass on the fields it knows. If Pinterest changes
+/// them, the post fails and nothing is pinned.
+#[tokio::test]
+async fn relay_upload_without_a_documented_field_fails_before_the_pin() {
+    let Some(e) = PinRelay::new(45).await else {
+        return;
+    };
+    let id = e.hand_over(vec![e.video().await]).await;
+    e.relay_runs(e.at(), 2).await;
+    assert!(e.pinterest.pins().await.is_empty());
+    let p = e.back(&id).await;
+    assert_eq!(p.status, PostStatus::Failed, "{:?}", p.error);
+}
+
+#[tokio::test]
+async fn relay_unclear_pinterest_create_needs_review() {
+    let Some(e) = PinRelay::new(47).await else {
+        return;
+    };
+    let id = e.hand_over(vec![e.picture().await]).await;
+    e.pinterest.s().refuse_pin = Some((500, 0, "x"));
+    e.relay_runs(e.at(), 4).await;
+    let p = e.back(&id).await;
+    assert_eq!(p.status, PostStatus::NeedsReview, "{:?}", p.error);
+    assert_eq!(e.pinterest.pins().await.len(), 1);
+}
+
+/// Pinterest couldn't fetch the picture this minute: no pin was made, so the
+/// relay asks again.
+#[tokio::test]
+async fn relay_asks_again_when_pinterest_cannot_fetch_the_picture() {
+    let Some(e) = PinRelay::new(57).await else {
+        return;
+    };
+    let id = e.hand_over(vec![e.picture().await]).await;
+    e.pinterest.s().refuse_pin = Some((400, 1, "Unable to reach the URL. Please try again."));
+    e.relay_runs(e.at(), 1).await;
+    e.pinterest.s().refuse_pin = None;
+    e.relay_runs(e.at() + Duration::minutes(2), 6).await;
+    let p = e.back(&id).await;
+    assert_eq!(p.status, PostStatus::Published, "{:?}", p.error);
+    assert_eq!(e.pinterest.pins().await.len(), 2, "refused once, made once");
+}
+
+/// What Pinterest refuses is explained as when this computer sends it.
+#[tokio::test]
+async fn relay_explains_a_pinterest_refusal() {
+    let Some(e) = PinRelay::new(49).await else {
+        return;
+    };
+    let id = e.hand_over(vec![e.picture().await]).await;
+    e.pinterest.s().refuse_pin = Some((404, 40, "Board not found."));
+    e.relay_runs(e.at(), 2).await;
+    let p = e.back(&id).await;
+    assert_eq!(p.status, PostStatus::Failed);
+    let why = p.error.unwrap();
+    assert!(why.contains("no longer there"), "{why}");
+}
+
+#[tokio::test]
+async fn relay_renewed_pinterest_sign_in_comes_back() {
+    let Some(e) = PinRelay::new(51).await else {
+        return;
+    };
+    let id = e.hand_over(vec![e.picture().await]).await;
+    // Pinterest no longer takes the access token; the renewal gives a new
+    // refresh token, and the old one is worth nothing.
+    e.pinterest.s().access = "withdrawn".into();
+    e.relay_runs(e.at(), 2).await;
+    let p = e.back(&id).await;
+    assert_eq!(p.status, PostStatus::Published, "{:?}", p.error);
+    let all: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(e.dir.path().join("secrets.json")).unwrap()).unwrap();
+    let kept = all[&e.ch.id]["refreshToken"].as_str().unwrap().to_string();
+    assert_eq!(kept, e.pinterest.s().refresh);
+    assert_ne!(kept, "refresh-1");
+}
+
+#[tokio::test]
+async fn edited_pin_goes_out_edited() {
+    let Some(e) = PinRelay::new(53).await else {
+        return;
+    };
+    let id = e.hand_over(vec![e.picture().await]).await;
+    let patch = PostPatch {
+        content: Some("changed".into()),
+        ..Default::default()
+    };
+    e.posta.update_post(&id, patch).await.unwrap();
+    e.posta.relay_sync().await.unwrap();
+    e.relay_runs(e.at(), 2).await;
+    let pins = e.pinterest.pins().await;
+    assert_eq!(pins.len(), 1);
+    assert_eq!(pins[0]["description"], "changed");
+}
+
+#[tokio::test]
+async fn deleted_pin_does_not_go_out() {
+    let Some(e) = PinRelay::new(55).await else {
+        return;
+    };
+    let id = e.hand_over(vec![e.picture().await]).await;
+    e.posta.delete_post(&id).await.unwrap();
+    e.relay_runs(e.at(), 2).await;
+    assert!(e.pinterest.pins().await.is_empty());
+}

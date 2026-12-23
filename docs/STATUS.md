@@ -6,7 +6,7 @@ Details live in: [PLATFORM-STATUS.md](PLATFORM-STATUS.md) (per platform, request
 
 ## In one paragraph
 
-Posta is a working desktop app (macOS build tested daily; Windows and Linux build in CI but haven't been tried by a person) with a Rust core, a command line and an MCP server. It publishes to nine platforms; four of them (Facebook Pages, Instagram, Threads, LinkedIn) have published real posts from real accounts. Version 1's feature list is almost entirely built; most features beyond plain posting are proven only against stand-in servers. The new assistant chat works with a real signed-in Codex. Not done: live tests of X, TikTok, Bluesky and Mastodon, an automatic live test run, code signing, and the paid "Connect with Posta" service.
+Posta is a working desktop app (macOS build tested daily; Windows and Linux build in CI but haven't been tried by a person) with a Rust core, a command line and an MCP server. It publishes to eleven platforms; four of them (Facebook Pages, Instagram, Threads, LinkedIn) have published real posts from real accounts. Version 1's feature list is almost entirely built; most features beyond plain posting are proven only against stand-in servers. The new assistant chat works with a real signed-in Codex. Not done: live tests of X, TikTok, Bluesky, Mastodon, YouTube and Pinterest, an automatic live test run, code signing, and the paid "Connect with Posta" service.
 
 ## Platforms: what's been tried for real
 
@@ -24,6 +24,8 @@ Posta is a working desktop app (macOS build tested daily; Windows and Linux buil
 | **TikTok** | No | No | Nothing yet | Everything |
 | **Bluesky** | No | No | Nothing yet | Everything |
 | **Mastodon** | No | No | Nothing yet | Everything |
+| **YouTube** (added 23 Dec) | No | No | Nothing yet | Everything (needs a Google app; see [guides/youtube.md](guides/youtube.md)) |
+| **Pinterest** (added 23 Dec) | No | No | Nothing yet | Everything. Until Pinterest approves the app, only pictures in its test area can be tried (see [guides/pinterest.md](guides/pinterest.md)) |
 
 Also tried live: the hosted sign-in page (`posta.undivided.app/oauth/`), the R2 storage bucket for Meta media, and one Instagram comment-reply flow (11 Dec).
 
@@ -40,7 +42,7 @@ Also tried live: the hosted sign-in page (`posta.undivided.app/oauth/`), the R2 
 | Relay (publishing while the computer is off, in your own Cloudflare) | Yes | — | Stand-ins and its own worker tests |
 | Notifications (desktop, email), dark mode, time zone, 15 languages, workspaces | Yes | Desktop UI | Email against a real mail server |
 | AI writing tools (rewrite, write, thread, pictures) | Yes | Codex for writing | Pictures need an OpenAI key with credit |
-| **Assistant chat** (your own AI, 48 tools, Apply cards) | Yes (11 Dec) | Real Codex turns: lookups, a scheduling card, the right time | Claude Code, Gemini CLI, local models, picture generation |
+| **Assistant chat** (your own AI, 49 tools, Apply cards) | Yes (11 Dec) | Real Codex turns: lookups, a scheduling card, the right time | Claude Code, Gemini CLI, local models, picture generation |
 | MCP server for Claude Code, Codex, Cursor | Yes | — | Its own test over stdio |
 | One-click setup in Settings → Assistants (Claude Code, Codex) | Yes (22 Dec) | — | Adding, repairing and removing from the installed app; putting an old Claude Code entry back after a failed Replace (`real_claude_code_round_trip`, run from a normal terminal); whether macOS asks about the keychain, unsigned and signed |
 | `posta` in a terminal: Settings → Assistants, `posta command`, `terminal_command_status` | Yes (23 Dec) | — | macOS's real password window (a script stood in for it); a clean Mac; anything on Windows (compiled and its rules tested on a Mac, never run); Linux |
@@ -62,7 +64,7 @@ Also tried live: the hosted sign-in page (`posta.undivided.app/oauth/`), the R2 
 
 | Gap | Why |
 |---|---|
-| ~25 more platforms (YouTube, Pinterest, Telegram, Discord, Reddit...) | After version 1 |
+| ~23 more platforms (Telegram, Discord, Reddit...) | After version 1 |
 | Teams, roles, client preview links, private messages to commenters, billing | Need a server: the future paid side |
 | AI video generation, YouTube clipping | Paid third-party services |
 | Design editor (Polotno) | Needs a commercial licence |

@@ -1738,6 +1738,7 @@ impl Posta {
             match checked {
                 Ok(PendingCheck::Completed(r)) => return Ok(Some(r.url)),
                 Ok(PendingCheck::Pending(d)) | Ok(PendingCheck::Ready(d)) => data = d,
+                Ok(PendingCheck::Failed(m)) => return Err(ProviderError::BadBody(m)),
                 Err(e @ ProviderError::BadBody(_)) => return Err(e),
                 Err(e) => return Err(ProviderError::Unknown(e.to_string())),
             }

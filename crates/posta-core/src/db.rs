@@ -54,6 +54,7 @@ pub(crate) const MIGRATIONS: &[Migration] = &[
     ),
     Migration::new("reply_relay", crate::relay::replies::REPLY_RELAY_MIGRATION),
     Migration::new("assistant", crate::assistant::ASSISTANT_MIGRATION),
+    Migration::new("held_posts", crate::scheduler::HELD_POSTS_MIGRATION),
 ];
 
 /// The first schema (0.1).
@@ -775,7 +776,9 @@ pub const POST_COLS: &str = "id, group_id, channel_id, parent_id, content, media
      publish_at, published_at, release_url, error, send_from, created_at, updated_at, delay_minutes, \
      series_id, source_post_id, source_kind, \
      (SELECT json_group_array(t.name) FROM post_tags pt JOIN tags t ON t.id = pt.tag_id \
-       WHERE pt.group_id = posts.group_id), relay_state, relay_note";
+       WHERE pt.group_id = posts.group_id), relay_state, relay_note, \
+     CASE WHEN status = 'publishing' THEN upload_sent END, upload_total, \
+     json_extract(release_meta, '$.note')";
 
 pub fn post_row(r: &Row) -> rusqlite::Result<Post> {
     let media: String = r.get(5)?;
@@ -813,6 +816,15 @@ pub fn post_row(r: &Row) -> rusqlite::Result<Post> {
         },
         relay_state: r.get(20)?,
         relay_note: r.get(21)?,
+        upload: match (r.get::<_, Option<i64>>(22)?, r.get::<_, Option<i64>>(23)?) {
+            (Some(sent), Some(total)) => Some(crate::types::UploadView {
+                sent: sent.max(0) as u64,
+                total: total.max(0) as u64,
+            }),
+            _ => None,
+        },
+        note_coded: crate::messages::recognise_opt(r.get::<_, Option<String>>(24)?.as_deref()),
+        note: r.get(24)?,
     })
 }
 
@@ -1241,6 +1253,7 @@ mod tests {
                 "comment_replies",
                 "reply_relay",
                 "assistant",
+                "held_posts",
             ]
         );
         let unique: std::collections::HashSet<_> = names.iter().collect();

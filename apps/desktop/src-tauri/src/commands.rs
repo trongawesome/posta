@@ -10,6 +10,7 @@
 use std::collections::HashMap;
 
 use chrono::{DateTime, Utc};
+use posta_core::confirm::HeldBy;
 use posta_core::{
     AppCredentialStatus, BucketConfig, Channel, ChannelAnalytics, ChannelCheck, ChannelRemoval,
     ConnectOutcome, ConnectStart, CopyPost, Fields, LateAction, Media, MentionSearch, NewPost,
@@ -30,6 +31,14 @@ pub struct NoArgs {}
 #[derive(Debug, Clone, Deserialize)]
 pub struct IdArgs {
     pub id: String,
+}
+
+/// See [`ops::held_by`].
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Held {
+    pub platform: String,
+    pub deleted_there: bool,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -621,6 +630,28 @@ pub mod ops {
         p.disconnect_channel(&a.id).await.map_err(message)
     }
 
+    /// The platform that already holds a scheduled post, and whether deleting
+    /// the post deletes it there. `null`: no platform holds it.
+    pub async fn held_by(p: &Posta, a: IdArgs) -> CmdResult<Option<Held>> {
+        Ok(match p.held_by(&a.id).await.map_err(message)? {
+            HeldBy::Nobody => None,
+            HeldBy::PlatformCancels(platform) => Some(Held {
+                platform,
+                deleted_there: true,
+            }),
+            HeldBy::PlatformKeeps(platform) => Some(Held {
+                platform,
+                deleted_there: false,
+            }),
+        })
+    }
+
+    /// How many of a channel's scheduled posts its platform publishes even
+    /// when the channel is removed.
+    pub async fn held_count(p: &Posta, a: IdArgs) -> CmdResult<usize> {
+        p.held_count(&a.id).await.map_err(message)
+    }
+
     // ------------------------------------------------------- sign-in page
 
     pub async fn sign_in_page_url(p: &Posta) -> CmdResult<Option<String>> {
@@ -1013,6 +1044,16 @@ pub async fn disconnect_channel(
     args: IdArgs,
 ) -> CmdResult<ChannelRemoval> {
     ops::disconnect_channel(&posta, args).await
+}
+
+#[tauri::command]
+pub async fn held_by(posta: State<'_, Posta>, args: IdArgs) -> CmdResult<Option<Held>> {
+    ops::held_by(&posta, args).await
+}
+
+#[tauri::command]
+pub async fn held_count(posta: State<'_, Posta>, args: IdArgs) -> CmdResult<usize> {
+    ops::held_count(&posta, args).await
 }
 
 #[tauri::command]

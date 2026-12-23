@@ -196,6 +196,8 @@ fn registry_lists_builtins_and_mocks_on_request() {
         .iter()
         .map(|m| m.replace('_', "-"))
         .collect();
+    // One module, two ways to connect.
+    expected.push("pinterest-sandbox".into());
     expected.sort();
     assert_eq!(ids(true), expected);
     let real: Vec<String> = expected

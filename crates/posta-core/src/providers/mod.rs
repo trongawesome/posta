@@ -30,18 +30,20 @@ use crate::types::{
 };
 
 /// Declares the built-in provider modules and registers them. Each module
-/// has `pub fn register(env: &ProviderEnv) -> Option<Arc<dyn Provider>>`.
+/// has `pub fn register(env: &ProviderEnv) -> Option<Arc<dyn Provider>>`
+/// (a `Vec` for one that connects in several ways).
 /// **Adding a provider is one line here.**
 macro_rules! providers {
     ($($m:ident),* $(,)?) => {
         $(pub mod $m;)*
         /// The provider modules in the `providers!` list, in order. A
-        /// module's provider id is its name with `_` written as `-`.
+        /// module's provider id is its name with `_` written as `-`
+        /// (`pinterest` also has `pinterest-sandbox`).
         pub const BUILTIN_MODULES: &[&str] = &[$(stringify!($m)),*];
 
         fn builtin(env: &ProviderEnv) -> Vec<Arc<dyn Provider>> {
             let mut v: Vec<Arc<dyn Provider>> = Vec::new();
-            $( if let Some(p) = $m::register(env) { v.push(p); } )*
+            $( v.extend($m::register(env)); )*
             v
         }
     };
@@ -58,8 +60,11 @@ providers! {
     facebook,
     mock,
     mock_oauth,
+    mock_upload,
     x,
     tiktok,
+    youtube,
+    pinterest,
 }
 
 /// What a provider's `register` function gets.
@@ -467,10 +472,65 @@ pub enum PendingCheck {
     Ready(Value),
     /// Published.
     Completed(Release),
+    /// The platform turned it down, or nothing of it can be there: it will
+    /// not go out. For an upload whose last piece may have been sent
+    /// ([`UploadProgress::may_exist`]) only this fails the post; a refused
+    /// request (`BadBody`) doesn't say what became of it.
+    Failed(String),
+}
+
+/// Where an upload stands ([`Provider::upload_progress`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct UploadProgress {
+    pub sent: u64,
+    pub total: u64,
+    /// The last piece may have been sent, so the post may exist on the
+    /// platform. While this is false, stopping leaves nothing behind.
+    pub may_exist: bool,
+}
+
+/// What was left of a stopped upload ([`Provider::abandon_upload`]).
+#[derive(Debug, Clone)]
+pub enum Abandoned {
+    /// Nothing is on the platform.
+    Nothing,
+    /// It landed and is public: the post was sent.
+    AlreadyPublic(Release),
+}
+
+/// What a platform says of a post it held ([`Provider::held_state`]).
+#[derive(Debug, Clone)]
+pub enum HeldState {
+    /// It went out, `at` when the platform says so. Also for one only some
+    /// people can see, which was there all along.
+    Public {
+        release: Release,
+        at: Option<DateTime<Utc>>,
+    },
+    /// Still held, until then.
+    Held(DateTime<Utc>),
+    /// There, but it will not go out by itself any more.
+    Unscheduled,
+    /// Deleted.
+    Gone,
+    /// The platform refused it: the reason, as a sentence for the person.
+    Rejected(String),
+}
+
+/// The result of changing or cancelling a post the platform holds.
+#[derive(Debug, Clone)]
+pub enum HeldResult {
+    Done(Release),
+    /// It was public before anything changed.
+    AlreadyPublic(Release),
 }
 
 /// Called with each key uploaded to the media host.
 pub(crate) type HostedHook = Arc<dyn Fn(&str) + Send + Sync>;
+/// Whether the person asked to stop this post's upload.
+pub(crate) type StopHook = Arc<dyn Fn() -> bool + Send + Sync>;
+/// Called with (sent, total) bytes after a piece of an upload arrived.
+pub(crate) type UploadedHook = Arc<dyn Fn(u64, u64) + Send + Sync>;
 
 /// Everything a provider call may need besides secrets and the post. Cheap to
 /// clone.
@@ -485,6 +545,8 @@ pub struct ProviderContext {
     hosted: Arc<Mutex<Vec<String>>>,
     on_hosted: Option<HostedHook>,
     temp_dir: Option<PathBuf>,
+    stop: Option<StopHook>,
+    on_uploaded: Option<UploadedHook>,
 }
 
 impl ProviderContext {
@@ -500,6 +562,30 @@ impl ProviderContext {
             hosted: Arc::new(Mutex::new(Vec::new())),
             on_hosted: None,
             temp_dir: None,
+            stop: None,
+            on_uploaded: None,
+        }
+    }
+    pub(crate) fn on_stop(mut self, f: StopHook) -> Self {
+        self.stop = Some(f);
+        self
+    }
+    /// The person edits or deletes this post while it is being uploaded: send
+    /// nothing more and return what `finalize` has so far. Ask before every
+    /// piece.
+    pub fn stop_requested(&self) -> bool {
+        self.stop.as_ref().is_some_and(|f| f())
+    }
+    pub(crate) fn on_uploaded(mut self, f: UploadedHook) -> Self {
+        self.on_uploaded = Some(f);
+        self
+    }
+    /// The platform has `sent` of the upload's `total` bytes. Call it after
+    /// every piece, so the person sees the upload move during a long
+    /// `finalize`.
+    pub fn uploaded(&self, sent: u64, total: u64) {
+        if let Some(f) = &self.on_uploaded {
+            f(sent, total);
         }
     }
     /// Where providers write temporary files (converted images): the
@@ -783,6 +869,11 @@ pub trait Provider: Send + Sync {
         self.platform_scheduling()
     }
 
+    /// Whether a post can repeat (`create_series`). Default: yes.
+    fn repeats(&self) -> bool {
+        true
+    }
+
     /// Media must be at a public URL (`ctx.public_url`). Used to tell the
     /// user to connect a bucket before scheduling.
     fn needs_media_host(&self) -> bool {
@@ -866,6 +957,13 @@ pub trait Provider: Send + Sync {
     /// `begin_connect` falls back to them for fields left empty. Default:
     /// `None`.
     fn shares_app_with(&self) -> Option<&'static str> {
+        None
+    }
+
+    /// For a platform that ends a sign-in nobody renews: how much of the
+    /// access token's life may be left when the scheduler renews the sign-in
+    /// of a channel that isn't used. Default: `None`, renewed only when used.
+    fn renew_idle(&self) -> Option<chrono::Duration> {
         None
     }
 
@@ -1049,6 +1147,80 @@ pub trait Provider: Send + Sync {
     /// The scheduler keeps it between 1 second and 5 minutes.
     fn pending_check_after(&self, _pending: &Value) -> Option<std::time::Duration> {
         None
+    }
+
+    /// How far the upload in this pending data is, for platforms that take a
+    /// file in pieces and can be asked where to go on (YouTube). `Some` gives
+    /// the post the upload rules: a lost connection is not counted as an
+    /// error, a held post keeps trying until its time, and one sent from this
+    /// computer stops after [`crate::scheduler::UPLOAD_PATIENCE`] without
+    /// progress. Read it from the data. Default: not an upload.
+    fn upload_progress(&self, _pending: &Value) -> Option<UploadProgress> {
+        None
+    }
+
+    /// Makes sure nothing of this upload is left on the platform, because the
+    /// person edits or deletes the post. Called only while nobody sends. A
+    /// video that landed is removed, unless it is already public.
+    async fn abandon_upload(
+        &self,
+        _ctx: &ProviderContext,
+        _secrets: &Secrets,
+        _pending: &Value,
+    ) -> Result<Abandoned, ProviderError> {
+        Ok(Abandoned::Nothing)
+    }
+
+    /// Whether a post this platform holds until its time can be changed,
+    /// cancelled and asked about there ([`Provider::change_held`],
+    /// [`Provider::cancel_held`]). Default: no, and Posta then refuses edits.
+    fn manages_held(&self) -> bool {
+        false
+    }
+
+    /// Whether a held post's settings can change from `was` to `new` where it
+    /// is. When not, it is taken back and handed over again. Default: yes.
+    fn can_change_held(&self, _was: &Value, _new: &Value) -> bool {
+        true
+    }
+
+    /// Changes a held post on the platform from `was` to `post`, publishing
+    /// at `publish_at`, or now when it is `None`. The media stay the same.
+    /// What is the same in both stays as the platform has it: the person may
+    /// have changed it there. Read
+    /// it first: when it is already public nothing may change
+    /// (`AlreadyPublic`). An unclear answer is settled by reading it again;
+    /// `Unknown` only when that fails too.
+    async fn change_held(
+        &self,
+        _ctx: &ProviderContext,
+        _secrets: &Secrets,
+        _release: &Release,
+        _was: &OutgoingPost,
+        _post: &OutgoingPost,
+        _publish_at: Option<DateTime<Utc>>,
+    ) -> Result<HeldResult, ProviderError> {
+        Err(ProviderError::BadBody("not supported".into()))
+    }
+
+    /// What became of a held post, asked at its time. Only read.
+    async fn held_state(
+        &self,
+        _ctx: &ProviderContext,
+        _secrets: &Secrets,
+        _release: &Release,
+    ) -> Result<HeldState, ProviderError> {
+        Err(ProviderError::BadBody("not supported".into()))
+    }
+
+    /// Removes a held post from the platform. Already gone is `Done`.
+    async fn cancel_held(
+        &self,
+        _ctx: &ProviderContext,
+        _secrets: &Secrets,
+        _release: &Release,
+    ) -> Result<HeldResult, ProviderError> {
+        Err(ProviderError::BadBody("not supported".into()))
     }
 
     // ---------------------------------------------------------- analytics
@@ -1452,6 +1624,8 @@ pub fn describe(p: &dyn Provider) -> ProviderInfo {
     });
     info.platform_posts = p.platform_posts();
     info.live_edit = p.live_edit();
+    info.repeats = p.repeats();
+    info.manages_held = p.manages_held();
     if let Some(spec) = p.oauth() {
         info.auth_kind = crate::types::AuthKind::Oauth;
         info.oauth = Some(spec.public_info());

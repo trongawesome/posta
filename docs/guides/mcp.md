@@ -4,7 +4,7 @@ Posta comes with an MCP server, `posta-mcp`. MCP ([Model Context Protocol](https
 
 The same server runs inside the Posta app for its own [assistant](assistant.md), so both have exactly the same tools and rules.
 
-Written on 2026-12-11. The tool list below is what `posta-mcp` offers today (48 tools).
+Written on 2026-12-11, updated 2026-12-23. The tool list below is what `posta-mcp` offers today (49 tools).
 
 ## How it differs from the in-app assistant
 
@@ -122,7 +122,7 @@ The server saves, checks and schedules; it never sends posts itself. Posts go ou
 | Tool | Kind | What it does |
 |---|---|---|
 | `validate_post` | Read | Checks a post without saving: every problem per channel, character counts as the platform counts them, and where it is sent from |
-| `get_setting_options` | Read | Valid choices for a per-post setting that depends on the account (for example TikTok privacy) |
+| `get_setting_options` | Read | Valid choices for a per-post setting that depends on the account (for example your Pinterest boards or TikTok privacy) |
 | `search_mentions` | Read | Finds accounts to @mention (X: exact username; Bluesky: search) |
 | `find_free_slot` | Read | The next free time among channels' preferred posting times |
 | `create_post` | Change | A draft, scheduled or immediate post on several channels, with per-channel text and settings, media, a thread with delays, tags and a repeat rule. Confirm: "now", a time within 15 minutes or past, and repeats |
@@ -164,6 +164,7 @@ The server saves, checks and schedules; it never sends posts itself. Posts go ou
 | `list_media` | Read | The media library, newest first, searchable by name |
 | `import_media` | Change | Copies a file from your computer into the library (home folder only, not hidden folders; images up to 50 MB, videos up to 1 GB) |
 | `upload_media_from_url` | Change | Downloads a public image or video into the library (up to 100 MB; private addresses are refused) |
+| `set_media_details` | Change | Describes a file for people who can't see it, or chooses a video's cover: a picture from the library, or a moment of the video |
 | `generate_image` | Change | Makes a picture with the image AI set up in Settings → AI (your key and credits) and adds it to the library. Sizes: `1024x1024`, `1024x1536`, `1536x1024` |
 
 ### Channels
@@ -227,6 +228,8 @@ Type these into Claude Code, Codex or Cursor once Posta is added:
 - "Draft a LinkedIn post about the changelog in CHANGELOG.md and schedule it for Tuesday 9am." (Claude Code can read your files and write the post from them.)
 - "Turn docs/launch.md into an X thread and a LinkedIn post, check both with validate_post, then save them as drafts."
 - "Import ~/Desktop/screenshot.png and post it on Threads at 6pm with a one-line caption."
+- "Upload ~/Movies/cake.mp4 to YouTube as private, title Lemon cake, with cake.png as the cover."
+- "Pin ~/Desktop/cake.png to my Recipes board tomorrow at 9."
 - "Why did my last Instagram post fail? Fix it if you can."
 - "Which of my Facebook posts got the most reach last month?"
 - "Every Monday at 9am, post our weekly tip on LinkedIn."
@@ -245,4 +248,6 @@ Type these into Claude Code, Codex or Cursor once Posta is added:
 
 ## Also from the command line
 
-The `posta` command-line tool does the same things without an assistant (`posta post`, `posta ai`, `posta relay`...). Run `posta --help`; see the [README](../../README.md).
+The `posta` command-line tool works on the same posts, for scripts and for agents that would rather run commands (`posta post`, `posta ai`, `posta relay`...). Add `--json` for output a program can read. Run `posta --help`; the [README](../../README.md#using-the-command-line) has examples, with the fields YouTube and Pinterest need.
+
+Unlike the MCP server, the command line does not ask to confirm: `posta post create --now` and `posta post delete` act at once. It can't write threads yet; use the app or MCP for those.

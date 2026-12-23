@@ -13,27 +13,26 @@ import { useStore } from "../lib/store";
 import type { Post } from "../lib/types";
 import { groupPosts, moveAllOrNone, wholeGroup } from "../lib/coverGroups";
 import { previewText } from "../lib/text";
+import { moveBlock } from "../lib/uploads";
 import { nowZoned, unzoned, zoned } from "../lib/zone";
 import { Button, IconButton, Modal, ModalHeader, useToast } from "./ui";
 
-/** Why a post can't move, in a few words, or null when it can. */
-export function cantMoveReason(p: Post): string | null {
-  if (p.parentId) return t("movePost.reasonReply");
-  switch (p.status) {
-    case "draft":
-      return null;
-    case "scheduled":
-      return p.releaseUrl ? t("movePost.reasonHeldByPlatform") : null;
-    case "publishing":
-      return t("movePost.reasonSending");
-    case "published":
-      return t("movePost.reasonPublished");
-    default:
-      return t("movePost.reasonOpenToResend");
-  }
-}
+const MOVE_REASON = {
+  reply: "movePost.reasonReply",
+  held: "movePost.reasonHeldByPlatform",
+  sending: "movePost.reasonSending",
+  published: "movePost.reasonPublished",
+  resend: "movePost.reasonOpenToResend",
+} as const;
 
-export const canMove = (p: Post) => cantMoveReason(p) === null;
+/** Tells why a post can't move, in a few words, or null when it can. */
+export function useCantMove(): (p: Post) => string | null {
+  const { channel, provider } = useStore();
+  return (p) => {
+    const why = moveBlock(p, !!provider(channel(p.channelId)?.provider ?? "")?.managesHeld);
+    return why && t(MOVE_REASON[why]);
+  };
+}
 
 /** "Thu 12 Dec, 14:30" (with the year when it is not this year). */
 export function shortWhen(d: Date): string {
@@ -130,7 +129,8 @@ export function PostMenu({ post, onOpen, onMove, reason: groupReason, className 
       document.removeEventListener("keydown", onKey);
     };
   }, [open]);
-  const reason = groupReason !== undefined ? groupReason : cantMoveReason(post);
+  const cantMove = useCantMove();
+  const reason = groupReason !== undefined ? groupReason : cantMove(post);
   const item = "flex min-h-8 w-full items-center gap-2 rounded-inner px-2 py-1.5 text-left hover:bg-hover focus:bg-hover focus:outline-none";
   return (
     // The caller places it (absolute on a card, relative in a row); the menu hangs from it.

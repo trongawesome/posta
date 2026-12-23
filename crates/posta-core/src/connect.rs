@@ -887,6 +887,40 @@ impl Posta {
         }
     }
 
+    /// Renews the sign-in of channels nothing uses, on platforms that would
+    /// end it (`Provider::renew_idle`). One that is refused marks the channel
+    /// for reconnecting; other trouble waits for the next time.
+    pub async fn renew_idle_sign_ins(&self) {
+        let channels = match self.channels().await {
+            Ok(c) => c,
+            Err(e) => return tracing::warn!("sign-ins: {e}"),
+        };
+        for ch in channels.into_iter().filter(|c| !c.needs_reconnect) {
+            let Ok(p) = self.provider(&ch.provider) else {
+                continue;
+            };
+            let Some(left) = p.renew_idle() else { continue };
+            let Ok(Some(secrets)) = self.inner.secrets.get(&ch.id) else {
+                continue;
+            };
+            // The relay renews what it holds: taken back only once expired.
+            let left = match self.relay_has_lease(&ch.id) {
+                Ok(false) => left,
+                _ => chrono::Duration::zero(),
+            };
+            if oauth::expires_at(&secrets).is_none_or(|at| at - left > self.now()) {
+                continue;
+            }
+            match self.refreshed_secrets(&p, &ch.id, &secrets).await {
+                Err(ProviderError::Disconnected(_)) => {
+                    let _ = self.mark_reconnect(&ch.id);
+                }
+                Err(e) => tracing::warn!("channel {}: the sign-in wasn't renewed: {e}", ch.id),
+                Ok(_) => {}
+            }
+        }
+    }
+
     /// Calls one of the provider's tools for a channel (Postiz integration
     /// functions), refreshing the sign-in if needed.
     pub async fn run_provider_tool(

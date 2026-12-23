@@ -200,7 +200,10 @@ impl Posta {
     /// recurring post is detached from later series edits. `at: None`
     /// takes the time off a draft (an undated draft).
     pub async fn move_post(&self, id: &str, at: Option<DateTime<Utc>>) -> Result<Post> {
-        let post = self.get_post(id).await?;
+        let mut post = self.get_post(id).await?;
+        if self.is_uploading(id)? {
+            post.status = PostStatus::Scheduled; // `update_post` stops it
+        }
         if post.parent_id.is_some() {
             return Err(Error::Invalid(
                 "a reply moves with its thread. Move the first post of the thread".into(),
