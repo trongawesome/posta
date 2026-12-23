@@ -1393,10 +1393,10 @@
   "youtube": {
     "limits": [
       "You can: Publish a video to your channel, with a title, description, tags, thumbnail and who can watch it.",
-      "You can: Schedule a public video up to a year ahead. YouTube holds it and publishes it at its time, so your computer can be off once the upload has finished.",
+      "You can: Schedule a video up to a year ahead, and turn your computer off once the upload has finished. YouTube publishes a public video at its time. A private or unlisted one is uploaded right away and stays as it is.",
       "You can: Edit, move or delete a scheduled video in Posta, also while YouTube holds it.",
       "You can: Post Shorts and longer videos. YouTube decides which it is: up to 3 minutes, square or vertical, is a Short.",
-      "You can't: Schedule an unlisted or private video with your computer off. YouTube only holds videos that become public.",
+      "You can't: Keep an unlisted video's link from working until its time. YouTube can only time public videos.",
       "You can't: Change or delete a video in Posta after it is published. Do that in YouTube Studio.",
       "You can't: Repeat a post. YouTube refuses the same video twice.",
       "You can't: Upload more than 100 videos a day. That is Google's limit for one project.",

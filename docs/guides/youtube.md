@@ -3,13 +3,13 @@
 ## What you'll be able to do
 
 - Publish a video to your channel from Posta, with a title, description, tags, thumbnail and who can watch it.
-- Schedule a public video up to a year ahead. YouTube holds it and publishes it at its time, so your computer can be off once the upload has finished.
+- Schedule a video up to a year ahead, at least 15 minutes from now, and turn your computer off once the upload has finished. YouTube publishes a public video at its time. A private or unlisted one is uploaded right away and stays as it is.
 - Edit, move or delete a scheduled video in Posta, also while YouTube holds it.
 - Post Shorts and longer videos. YouTube decides which it is: up to 3 minutes, square or vertical, is a Short. Posta tells you before you send it.
 
 ## What you won't
 
-- Schedule an unlisted or private video with your computer off. YouTube only holds videos that become public, so Posta sends the others itself at their time.
+- Keep an unlisted video's link from working until its time. YouTube can only time public videos, so anyone who has the link can watch as soon as the upload has finished.
 - Change or delete a video in Posta after it is published. Do that in YouTube Studio.
 - Repeat a post. YouTube refuses the same video twice.
 - Upload more than 100 videos a day. That is Google's limit for one project.

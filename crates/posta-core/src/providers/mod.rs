@@ -501,7 +501,8 @@ pub enum Abandoned {
 /// What a platform says of a post it held ([`Provider::held_state`]).
 #[derive(Debug, Clone)]
 pub enum HeldState {
-    /// It went out, `at` when the platform says so.
+    /// It went out, `at` when the platform says so. Also for one only some
+    /// people can see, which was there all along.
     Public {
         release: Release,
         at: Option<DateTime<Utc>>,
@@ -1175,6 +1176,12 @@ pub trait Provider: Send + Sync {
     /// [`Provider::cancel_held`]). Default: no, and Posta then refuses edits.
     fn manages_held(&self) -> bool {
         false
+    }
+
+    /// Whether a held post's settings can change from `was` to `new` where it
+    /// is. When not, it is taken back and handed over again. Default: yes.
+    fn can_change_held(&self, _was: &Value, _new: &Value) -> bool {
+        true
     }
 
     /// Changes a held post on the platform from `was` to `post`, publishing

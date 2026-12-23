@@ -754,8 +754,10 @@ async fn who_sends_it() {
     for (s, ahead, from) in [
         (&public, D::minutes(15), Platform),
         (&public, D::minutes(14), ThisComputer),
-        (&unlisted, D::days(1), ThisComputer),
-        (&private, D::days(1), ThisComputer),
+        (&unlisted, D::minutes(15), Platform),
+        (&private, D::minutes(15), Platform),
+        (&unlisted, D::minutes(14), ThisComputer),
+        (&private, D::minutes(14), ThisComputer),
         (&public, D::days(366), Platform),
     ] {
         let p = t.schedule(&ch.id, &v, s.clone(), t0() + ahead).await;
@@ -1461,4 +1463,170 @@ async fn only_what_was_changed_in_posta_is_sent() {
     let sent = t.yt().changes[1].clone();
     assert_eq!(sent["snippet"]["title"], "From Studio");
     assert_eq!(sent["snippet"]["description"], "Mine");
+}
+
+// ------------------------------------------- unlisted and private, ahead of time
+
+fn privacy(to: &str) -> PostPatch {
+    PostPatch {
+        settings: Some(with(json!({ "privacy": to }))),
+        ..Default::default()
+    }
+}
+
+/// A scheduled video on YouTube that only some can watch.
+async fn kept(privacy: &str) -> (T, Post) {
+    let t = T::new().await;
+    let ch = t.connect().await;
+    let v = t.video(1000).await;
+    let s = with(json!({ "privacy": privacy }));
+    let p = t.schedule(&ch.id, &v, s, t0() + D::hours(2)).await.unwrap();
+    let p = t.settle(&p.id).await;
+    assert_eq!(p.status, PostStatus::Scheduled, "{:?}", p.error);
+    (t, p)
+}
+
+/// YouTube times public videos only, so these are uploaded as they stay.
+#[tokio::test]
+async fn unlisted_and_private_go_up_ahead_of_time() {
+    for privacy in ["unlisted", "private"] {
+        let (t, p) = kept(privacy).await;
+        assert_eq!(p.send_from, SendFrom::Platform);
+        let status = t.yt().sessions[0].details["status"].clone();
+        assert_eq!(status["privacyStatus"], privacy);
+        assert!(status.get("publishAt").is_none(), "{status}");
+        // The computer was off at its time, and is on again much later.
+        t.clock.advance(D::hours(30));
+        t.posta.tick().await.unwrap();
+        let p = t.post(&p.id).await;
+        assert_eq!(p.status, PostStatus::Published, "{privacy} {:?}", p.error);
+        assert_eq!(p.published_at, Some(t0() + D::hours(2)));
+        assert!(p.release_url.unwrap().contains("vid1"));
+        assert_eq!(t.counts(|y| (y.sessions.len(), y.videos.len())), (1, 1));
+    }
+}
+
+#[tokio::test]
+async fn kept_video_that_is_gone_or_rejected_is_a_failure() {
+    for privacy in ["unlisted", "private"] {
+        for gone in [true, false] {
+            let (t, p) = kept(privacy).await;
+            if gone {
+                t.yt().videos.clear();
+            } else {
+                t.yt().videos.get_mut("vid1").unwrap()["status"]["uploadStatus"] =
+                    json!("rejected");
+            }
+            t.clock.advance(D::hours(3));
+            t.posta.tick().await.unwrap();
+            let p = t.post(&p.id).await;
+            assert_eq!(p.status, PostStatus::Failed, "{privacy} {gone}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn kept_video_is_edited_moved_and_deleted() {
+    for privacy in ["unlisted", "private"] {
+        let (t, p) = kept(privacy).await;
+        t.posta.update_post(&p.id, text("New text")).await.unwrap();
+        let at = t0() + D::days(3);
+        let moved = t.posta.move_post(&p.id, Some(at)).await.unwrap();
+        assert_eq!(moved.status, PostStatus::Scheduled);
+        assert_eq!(moved.publish_at, Some(at));
+        {
+            let yt = t.yt();
+            let v = &yt.videos["vid1"];
+            assert_eq!(v["snippet"]["description"], "New text");
+            assert_eq!(v["status"]["privacyStatus"], privacy);
+            assert!(v["status"]["publishAt"].is_null(), "{v}");
+            assert_eq!(yt.sessions.len(), 1);
+        }
+        t.posta.delete_post(&p.id).await.unwrap();
+        assert!(t.yt().videos.is_empty(), "{privacy}");
+        assert!(t.posta.get_post(&p.id).await.is_err());
+    }
+}
+
+#[tokio::test]
+async fn kept_video_can_be_sent_now() {
+    for privacy in ["unlisted", "private"] {
+        let (t, p) = kept(privacy).await;
+        let patch = PostPatch {
+            publish_at: Some(t.clock.now()),
+            ..Default::default()
+        };
+        let p = t.posta.update_post(&p.id, patch).await.unwrap();
+        assert_eq!(p.status, PostStatus::Published, "{:?}", p.error);
+        let s = t.yt().videos["vid1"]["status"].clone();
+        assert_eq!(s["privacyStatus"], privacy);
+    }
+}
+
+/// The same video, with another audience. What is asked of YouTube at its time
+/// has to follow.
+#[tokio::test]
+async fn who_can_watch_changes_on_youtube() {
+    for (from, to) in [
+        ("public", "unlisted"),
+        ("public", "private"),
+        ("private", "unlisted"),
+        ("private", "public"),
+    ] {
+        let (t, p) = kept(from).await;
+        let p = t.posta.update_post(&p.id, privacy(to)).await.unwrap();
+        assert_eq!(p.status, PostStatus::Scheduled, "{from} {to}");
+        let s = t.yt().videos["vid1"]["status"].clone();
+        let there = if to == "public" { "private" } else { to };
+        assert_eq!(s["privacyStatus"], there, "{from} {to}");
+        assert_eq!(s["publishAt"].is_string(), to == "public", "{from} {to}");
+        assert_eq!(t.yt().sessions.len(), 1, "not uploaded again");
+        // Still Posta's to change.
+        t.posta.update_post(&p.id, text("x")).await.unwrap();
+        t.clock.advance(D::hours(3));
+        if to == "public" {
+            t.yt().videos.get_mut("vid1").unwrap()["status"]["privacyStatus"] = json!("public");
+        }
+        t.posta.tick().await.unwrap();
+        let p = t.post(&p.id).await;
+        assert_eq!(p.status, PostStatus::Published, "{from} {to} {:?}", p.error);
+    }
+}
+
+/// YouTube takes a publish time only for a video nobody could watch before,
+/// and a link that was given out should stop working.
+#[tokio::test]
+async fn unlisted_video_that_changes_audience_is_uploaded_again() {
+    for to in ["public", "private"] {
+        let (t, p) = kept("unlisted").await;
+        t.posta.update_post(&p.id, privacy(to)).await.unwrap();
+        assert!(t.yt().videos.is_empty(), "{to}");
+        let p = t.settle(&p.id).await;
+        assert_eq!(p.status, PostStatus::Scheduled, "{to} {:?}", p.error);
+        assert_eq!(t.counts(|y| (y.sessions.len(), y.videos.len())), (2, 1));
+        let s = t.yt().sessions[1].details["status"].clone();
+        assert_eq!(s["privacyStatus"], "private");
+        assert_eq!(s["publishAt"].is_string(), to == "public");
+    }
+}
+
+/// Made public in YouTube Studio before its time: nothing is left to change.
+#[tokio::test]
+async fn made_public_by_hand_counts_as_out() {
+    let (t, p) = kept("private").await;
+    t.yt().videos.get_mut("vid1").unwrap()["status"]["privacyStatus"] = json!("public");
+    let e = t.posta.update_post(&p.id, text("Better")).await;
+    assert!(e.unwrap_err().to_string().contains("already public"));
+    assert_eq!(t.post(&p.id).await.status, PostStatus::Published);
+}
+
+/// The app, the command line and assistants all show the field's hint.
+#[tokio::test]
+async fn hint_says_when_an_unlisted_link_works() {
+    let t = T::new().await;
+    let all = t.posta.providers().await;
+    let yt = all.into_iter().find(|p| p.id == "youtube").unwrap();
+    let f = yt.settings_fields.iter().find(|f| f.key == "privacy");
+    let hint = f.unwrap().hint.clone().unwrap();
+    assert!(hint.contains("link works as soon as"), "{hint}");
 }

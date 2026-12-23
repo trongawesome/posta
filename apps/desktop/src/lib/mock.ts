@@ -521,7 +521,7 @@ const providers: ProviderInfo[] = [
     // Core youtube.rs settings_fields().
     settingsFields: [
       sf("title", "Title", "text", { required: true, maxLength: 100 }),
-      sf("privacy", "Who can watch", "select", { defaultValue: "public", options: opts(["public", "Public"], ["unlisted", "Unlisted"], ["private", "Private"]) }),
+      sf("privacy", "Who can watch", "select", { defaultValue: "public", options: opts(["public", "Public"], ["unlisted", "Unlisted"], ["private", "Private"]), hint: "YouTube can only time public videos. A scheduled unlisted video's link works as soon as Posta has uploaded it, before its time." }),
       sf("madeForKids", "Made for kids", "select", { required: true, options: opts(["no", "No"], ["yes", "Yes"]), hint: "YouTube asks this for every video. Say yes when children are the audience." }),
       sf("tags", "Tags", "text", { hint: "Separate tags with commas" }),
       sf("ai", "Altered or AI content that looks real", "checkbox", { defaultValue: false }),
@@ -712,7 +712,7 @@ const RELAYABLE = new Set(["x", "bluesky", "mastodon", "linkedin", "pinterest", 
 function planSendFrom(provider: string, publishAt: string | null | undefined, hasThread: boolean, settings: unknown = {}): SendFrom {
   const s = (settings ?? {}) as Record<string, unknown>;
   const flagged = (v: unknown) => v === true || v === "true";
-  const keptHere = (provider === "facebook" && (s.post_type === "story" || flagged(s.made_with_ai))) || (provider === "youtube" && !!s.privacy && s.privacy !== "public");
+  const keptHere = provider === "facebook" && (s.post_type === "story" || flagged(s.made_with_ai));
   const ps = keptHere ? null : infoOf(provider)?.platformScheduling;
   // A set-up relay takes scheduled posts of the platforms it can send (see RELAYABLE).
   const here: SendFrom = publishAt && relay && relayAuto && RELAYABLE.has(provider) ? "relay" : "this_computer";

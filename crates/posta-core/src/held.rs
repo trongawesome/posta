@@ -256,7 +256,11 @@ impl Posta {
             .platform_scheduling_for(&new.settings)
             .zip(new.publish_at)
             .is_some_and(|(ps, at)| at - now <= chrono::Duration::minutes(ps.max_lead_minutes));
-        if new.status != PostStatus::Scheduled || files(post) != files(&new) || !can_hold {
+        if new.status != PostStatus::Scheduled
+            || files(post) != files(&new)
+            || !can_hold
+            || !provider.can_change_held(&post.settings, &new.settings)
+        {
             self.cancel_there(post, &platform).await?;
             return Ok(HeldEdit {
                 what: Edited::TakenBack,

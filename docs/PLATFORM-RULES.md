@@ -26,7 +26,7 @@ Research by a subagent reading official developer documentation. Not tested agai
 
 ## Scheduling on the platform side
 
-Facebook Pages (`scheduled_publish_time`, 10 minutes to 30 days ahead) and YouTube (`status.publishAt`: the video is uploaded as private and becomes public at that time; not for unlisted or private videos). Instagram, Threads, TikTok, X, LinkedIn and Pinterest have none.
+Facebook Pages (`scheduled_publish_time`, 10 minutes to 30 days ahead) and YouTube (`status.publishAt`: the video is uploaded as private and becomes public at that time; it has no time for unlisted or private videos, so Posta uploads those ahead as they stay). Instagram, Threads, TikTok, X, LinkedIn and Pinterest have none.
 
 ## Review and limits
 

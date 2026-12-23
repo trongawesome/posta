@@ -31,7 +31,7 @@ import { shortWhen } from "../components/MovePost";
 import { UploadStatus, uploadLabel } from "../components/Upload";
 import { VideoKindLine } from "../components/VideoKind";
 import { isLocked } from "../lib/uploads";
-import { MAX_TAGS, tagsLength } from "../lib/youtube";
+import { MAX_TAGS, tagsLength, uploadNote } from "../lib/youtube";
 import type { Editor } from "@tiptap/react";
 
 const SHARED = "__shared__";
@@ -1020,7 +1020,7 @@ export function Composer({ request, onClose, onOpen }: { request: ComposerReques
               {/* Where the post is sent from, on its own line above the buttons so it can be read whole. */}
               {mode !== "draft" && selectedChannels.length > 0 && (
                 <div className="anim-fade order-first min-w-0 basis-full">
-                  <SendFromLine channels={selectedChannels} existing={current} held={!!held && media[0]?.id === existing?.media[0]?.id} predicted={predicted} mode={mode} when={when} repeating={!!repeat || !!series} tooSoon={tooSoon} empty={empty} />
+                  <SendFromLine channels={selectedChannels} settings={settings} existing={current} held={!!held && media[0]?.id === existing?.media[0]?.id} predicted={predicted} mode={mode} when={when} repeating={!!repeat || !!series} tooSoon={tooSoon} empty={empty} />
                 </div>
               )}
               {!readOnly && (
@@ -1993,6 +1993,7 @@ function MediaSection({
 
 function SendFromLine({
   channels,
+  settings,
   existing,
   predicted,
   mode,
@@ -2003,6 +2004,8 @@ function SendFromLine({
   held = false,
 }: {
   channels: Channel[];
+  /** Each channel's settings, as they are in the editor. */
+  settings: Record<string, Record<string, unknown>>;
   /** Nothing written or attached yet. The relay can't plan an empty post, so the
    * prediction would say "this computer" for channels it will take once there is
    * something to send: say nothing until then. */
@@ -2034,20 +2037,25 @@ function SendFromLine({
   // the person must act on is whether this computer has to be on, so that is all we say.
   // A platform that takes a whole video first (YouTube) needs it on until the upload is done.
   const uploads = mode === "schedule" ? (groups.get("platform") ?? []).filter((c) => provider(c.provider)?.managesHeld) : [];
-  const theirs = [...new Set(uploads.map((c) => provider(c.provider)?.name ?? c.provider))].join(", ");
+  const heldAs = held ? String((existing?.settings as Record<string, unknown> | undefined)?.privacy || "public") : null;
+  const notes = new Map<ReturnType<typeof uploadNote>, Channel[]>();
+  for (const c of uploads) {
+    const note = uploadNote(settings[c.id]?.privacy, heldAs);
+    notes.set(note, [...(notes.get(note) ?? []), c]);
+  }
   const local = mode === "schedule" ? groups.get("this_computer") ?? [] : [];
   if (!local.length && !uploads.length) return null;
   const names = [...new Set(local.map((c) => provider(c.provider)?.name ?? c.provider))].join(", ");
   return (
     <div className="flex flex-col gap-1">
-      {uploads.length > 0 && (
-        <p className="flex min-w-0 items-center gap-2 text-[12px] text-muted">
-          <PlatformMark provider={uploads[0].provider} size={14} className="shrink-0" />
+      {[...notes].map(([note, of]) => (
+        <p key={note} className="flex min-w-0 items-center gap-2 text-[12px] text-muted">
+          <PlatformMark provider={of[0].provider} size={14} className="shrink-0" />
           <span className="leading-[1.35]">
-            {t(held ? "composer.sendFrom.platformHolds" : "composer.sendFrom.platformUploads", { platform: theirs, when: whenLabel(when) })}
+            {t(note, { platform: [...new Set(of.map((c) => provider(c.provider)?.name ?? c.provider))].join(", "), when: whenLabel(when) })}
           </span>
         </p>
-      )}
+      ))}
       {local.length > 0 && (
         <p className="flex min-w-0 items-center gap-2 text-[12px] text-muted">
           <LaptopIcon size={14} aria-hidden className="shrink-0" />

@@ -23,3 +23,17 @@ export function tagsLength(text: string): number {
     .filter(Boolean);
   return tags.reduce((n, tag) => n + [...tag].length + (tag.includes(" ") ? 2 : 0), 0) + Math.max(0, tags.length - 1);
 }
+
+/**
+ * What to say of a scheduled video that Posta uploads ahead of its time.
+ * YouTube can only time public ones, so the others go up as they stay.
+ * `heldAs` is who can watch the video YouTube has already, or null. One that
+ * was unlisted is uploaded again for another audience (the core's
+ * can_change_held).
+ */
+export function uploadNote(privacy: unknown, heldAs: string | null) {
+  const there = heldAs !== null && (heldAs !== "unlisted" || privacy === "unlisted");
+  if (privacy === "private") return there ? "composer.sendFrom.holdsPrivate" : "composer.sendFrom.uploadsPrivate";
+  if (privacy === "unlisted") return there ? "composer.sendFrom.holdsUnlisted" : "composer.sendFrom.uploadsUnlisted";
+  return there ? "composer.sendFrom.platformHolds" : "composer.sendFrom.platformUploads";
+}

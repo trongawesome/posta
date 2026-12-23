@@ -119,6 +119,15 @@ impl Upload {
         let wait = chrono::Duration::minutes(PROCESSING_MINUTES);
         self.landed_at.is_some_and(|at| now >= at + wait)
     }
+    /// What to keep of the video, once it is there.
+    fn meta(&self, ctx: &ProviderContext) -> Value {
+        let mut meta = json!({});
+        if ctx.scheduled_for().is_some() && self.status["publishAt"].is_null() {
+            note_kept(&mut meta, self.status["privacyStatus"].as_str().unwrap_or(""));
+        }
+        meta
+    }
+
     fn landed(&mut self, id: String, now: DateTime<Utc>) {
         self.sent = self.size;
         self.video = Some(id);
@@ -599,9 +608,27 @@ fn time(v: &Value) -> Option<DateTime<Utc>> {
     v.as_str()?.parse().ok()
 }
 
-/// Anyone, or anyone with the link, can watch it.
-fn is_out(video: &Value) -> bool {
-    ["public", "unlisted"].contains(&video["status"]["privacyStatus"].as_str().unwrap_or(""))
+/// Whether the video is out before its time. `held` is what Posta keeps of
+/// it: an unlisted one is uploaded as it stays, so that alone says nothing.
+fn is_out(video: &Value, held: &Release) -> bool {
+    match video["status"]["privacyStatus"].as_str() {
+        Some("public") => true,
+        Some("unlisted") => held.meta[KEPT] != "unlisted",
+        _ => false,
+    }
+}
+
+/// In a held video's `meta`: `unlisted` or `private` when it was uploaded as
+/// it stays, so YouTube has no publish time for it.
+const KEPT: &str = "kept";
+
+fn note_kept(meta: &mut Value, privacy: &str) {
+    if let Some(m) = meta.as_object_mut() {
+        m.remove(KEPT);
+        if privacy != "public" {
+            m.insert(KEPT.into(), json!(privacy));
+        }
+    }
 }
 
 /// The cover chosen for the video.
@@ -621,7 +648,8 @@ fn status_of(settings: &Value, publish_at: Option<DateTime<Utc>>) -> Value {
         "selfDeclaredMadeForKids": settings["madeForKids"] == "yes",
         "containsSyntheticMedia": settings["ai"] == true,
     });
-    if let Some(at) = publish_at {
+    // YouTube makes a video public at its publish time, whatever it was.
+    if let Some(at) = publish_at.filter(|_| privacy(settings) == "public") {
         s["privacyStatus"] = json!("private");
         s["publishAt"] = json!(at.to_rfc3339_opts(SecondsFormat::Secs, true));
     }
@@ -714,7 +742,8 @@ impl Provider for Youtube {
                 .option("public", "Public")
                 .option("unlisted", "Unlisted")
                 .option("private", "Private")
-                .default_value(json!("public")),
+                .default_value(json!("public"))
+                .hint("YouTube can only time public videos. A scheduled unlisted video's link works as soon as Posta has uploaded it, before its time."),
             // A legal declaration, so there is no default.
             SettingField::new("madeForKids", "Made for kids", SettingKind::Select)
                 .required()
@@ -731,21 +760,15 @@ impl Provider for Youtube {
         ]
     }
 
-    /// YouTube holds a public video until its time. The 15 minutes leave
-    /// room for the upload.
+    /// YouTube holds a public video until its time. It has no time for the
+    /// others, so they are uploaded ahead as they stay: private is seen by
+    /// nobody, unlisted by whoever has the link. The 15 minutes leave room
+    /// for the upload.
     fn platform_scheduling(&self) -> Option<PlatformScheduling> {
         Some(PlatformScheduling {
             min_lead_minutes: 15,
             max_lead_minutes: 365 * 24 * 60,
         })
-    }
-
-    /// Only a private video can carry a publish time, and it becomes public:
-    /// unlisted and private videos are sent by this computer.
-    fn platform_scheduling_for(&self, settings: &Value) -> Option<PlatformScheduling> {
-        (privacy(settings) == "public")
-            .then(|| self.platform_scheduling())
-            .flatten()
     }
 
     /// YouTube's API could, but a published post stays as it is in Posta.
@@ -914,7 +937,7 @@ impl Provider for Youtube {
         }
         Ok(match up.thumbnail {
             Some(_) => PendingCheck::Ready(up.data()),
-            None => PendingCheck::Completed(release(&id, json!({}))),
+            None => PendingCheck::Completed(release(&id, up.meta(ctx))),
         })
     }
 
@@ -927,7 +950,7 @@ impl Provider for Youtube {
         let mut up = Upload::of(pending)?;
         let token = oauth::access_token(secrets)?;
         if let Some(id) = &up.video {
-            let mut meta = json!({});
+            let mut meta = up.meta(ctx);
             let cover = up.thumbnail.clone();
             match self.update_thumbnail(token, id, cover, &mut meta).await {
                 Ok(()) => {}
@@ -1003,6 +1026,12 @@ impl Provider for Youtube {
         true
     }
 
+    /// An unlisted video may have been watched, and YouTube takes a publish
+    /// time only for one that never was; its link should stop working too.
+    fn can_change_held(&self, was: &Value, new: &Value) -> bool {
+        privacy(was) != "unlisted" || privacy(new) == "unlisted"
+    }
+
     async fn change_held(
         &self,
         _ctx: &ProviderContext,
@@ -1021,12 +1050,13 @@ impl Provider for Youtube {
         if let Some(why) = turned_down(&video) {
             return Err(ProviderError::BadBody(why));
         }
-        if is_out(&video) {
+        if is_out(&video, held) {
             return Ok(HeldResult::AlreadyPublic(held.clone()));
         }
         let wanted = changed(&held.id, &video, was, post, publish_at);
         self.update_video(token, &wanted).await?;
         let mut meta = held.meta.clone();
+        note_kept(&mut meta, privacy(&post.settings));
         let cover = post.media.first().and_then(cover_of);
         match self
             .update_thumbnail(token, &held.id, cover, &mut meta)
@@ -1054,7 +1084,7 @@ impl Provider for Youtube {
         if let Some(why) = turned_down(&video) {
             return Ok(HeldState::Rejected(why));
         }
-        if is_out(&video) {
+        if is_out(&video, held) {
             return Ok(HeldState::Public {
                 release: held.clone(),
                 at: time(&video["snippet"]["publishedAt"]),
@@ -1062,6 +1092,10 @@ impl Provider for Youtube {
         }
         Ok(match time(&video["status"]["publishAt"]) {
             Some(at) => HeldState::Held(at),
+            None if held.meta[KEPT].is_string() => HeldState::Public {
+                release: held.clone(),
+                at: None,
+            },
             None => HeldState::Unscheduled,
         })
     }
@@ -1077,7 +1111,7 @@ impl Provider for Youtube {
         if video.is_null() {
             return Ok(HeldResult::Done(held.clone()));
         }
-        if is_out(&video) && turned_down(&video).is_none() {
+        if is_out(&video, held) && turned_down(&video).is_none() {
             return Ok(HeldResult::AlreadyPublic(held.clone()));
         }
         self.delete_video(token, &held.id).await?;
