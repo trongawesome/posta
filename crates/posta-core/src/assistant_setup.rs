@@ -41,6 +41,15 @@ fn beside(app_exe: &Path) -> PathBuf {
 
 /// `posta-mcp` next to the running app.
 pub fn server_path(app_exe: &Path, appimage: bool) -> std::result::Result<PathBuf, NoServer> {
+    lasting(app_exe, beside(app_exe), appimage)
+}
+
+/// `program`, which ships next to the app, when its path will last.
+pub(crate) fn lasting(
+    app_exe: &Path,
+    program: PathBuf,
+    appimage: bool,
+) -> std::result::Result<PathBuf, NoServer> {
     if appimage {
         return Err(NoServer::AppImage);
     }
@@ -50,9 +59,8 @@ pub fn server_path(app_exe: &Path, appimage: bool) -> std::result::Result<PathBu
     {
         return Err(NoServer::MoveToApplications);
     }
-    let server = beside(app_exe);
-    if server.is_file() {
-        Ok(server)
+    if program.is_file() {
+        Ok(program)
     } else {
         Err(NoServer::NotIncluded)
     }
@@ -289,7 +297,7 @@ fn parse_entry(tool: CliTool, out: &Output, spec: &ServerSpec) -> SetupState {
     }
 }
 
-fn same_file(a: &Path, b: &Path) -> bool {
+pub(crate) fn same_file(a: &Path, b: &Path) -> bool {
     let real = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
     a == b || real(a) == real(b)
 }

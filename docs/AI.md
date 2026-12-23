@@ -13,7 +13,7 @@ Written on 2026-12-11.
 | **The assistant** | A chat that looks at your posts, channels, media and statistics, writes posts, and prepares changes as cards you apply | The sparkle icon in the rail | [guides/assistant.md](guides/assistant.md) |
 | **Your own assistant (MCP)** | Claude Code, Codex, Cursor or Claude Desktop use Posta's tools directly | Outside Posta | [guides/mcp.md](guides/mcp.md) |
 
-The assistant and MCP share the same 47 tools and the same rules: the app runs Posta's MCP server inside itself for its assistant.
+The assistant and MCP share the same 48 tools and the same rules: the app runs Posta's MCP server inside itself for its assistant.
 
 There is also a command line, `posta ai ...`, for the writing tools and pictures (see [The command line](#the-command-line)).
 
@@ -67,7 +67,7 @@ Full guide with every tool and real examples: [guides/assistant.md](guides/assis
 
 Add `posta-mcp` to Claude Code, Codex, Cursor or Claude Desktop, and ask them to plan and schedule posts, for example from files in your project. Calls that publish, delete or post by themselves need a confirmation token the first time.
 
-Full guide with setup, all 47 tools and rules: [guides/mcp.md](guides/mcp.md).
+Full guide with setup, all 48 tools and rules: [guides/mcp.md](guides/mcp.md).
 
 ## The command line
 

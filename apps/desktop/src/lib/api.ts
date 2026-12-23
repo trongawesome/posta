@@ -69,7 +69,7 @@ import type {
 import type { EmailSettings, NotificationSettings, OpenTarget, Theme, TimeZoneSetting } from "./types";
 
 import type { AgentApplied, AgentInfo, AgentItem, AgentProgress, AgentThread, AgentThreadInfo } from "./agentTypes";
-import type { AiDraft, AiGenerate, AiImageRequest, AiRewrite, AiSettings, AiSettingsInput, AiSplit, AiTestResult, AiThread, AppleStatus, AssistantSetup, CliTool, ImageAiInput, LocalDetection, SetupReport, ToolDetection } from "./aiTypes";
+import type { AiDraft, AiGenerate, AiImageRequest, AiRewrite, AiSettings, AiSettingsInput, AiSplit, AiTestResult, AiThread, AppleStatus, AssistantSetup, CliTool, CommandReport, ImageAiInput, LocalDetection, SetupReport, ToolDetection } from "./aiTypes";
 
 export { PostaError, errorCode } from "./errors";
 import { coreText, t } from "../i18n";
@@ -751,6 +751,12 @@ export const assistantSetupStatus = (): Promise<SetupReport> => call("assistant_
 /** Adds Posta, or repairs an old entry. `replace`: also an entry named posta that isn't Posta's. */
 export const assistantSetupAdd = (tool: CliTool, replace: boolean): Promise<AssistantSetup> => call("assistant_setup_add", { tool, replace });
 export const assistantSetupRemove = (tool: CliTool): Promise<AssistantSetup> => call("assistant_setup_remove", { tool });
+
+/** Whether typing `posta` in a new terminal starts this copy of Posta. */
+export const terminalCommandStatus = (): Promise<CommandReport> => call("terminal_command_status");
+/** Adds the command, or repairs an old one. `replace`: also when another program has the name (it is kept beside it). */
+export const terminalCommandAdd = (replace: boolean): Promise<CommandReport> => call("terminal_command_add", { replace });
+export const terminalCommandRemove = (): Promise<CommandReport> => call("terminal_command_remove");
 
 // ---------------------------------------------------------------- Additions 0.12: appearance, notifications, time zone
 // Commands in src-tauri/src/app_commands.rs; browser versions in ./mockApp.ts.

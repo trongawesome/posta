@@ -394,6 +394,7 @@ async fn every_tool_over_stdio() {
             "set_post_tags",
             "set_time_slots",
             "stop_recurring_post",
+            "terminal_command_status",
             "update_post",
             "update_recurring_post",
             "upload_media_from_url",
@@ -424,6 +425,7 @@ async fn every_tool_over_stdio() {
         "find_platform_posts",
         "relay_status",
         "relay_setup_guide",
+        "terminal_command_status",
     ] {
         assert_eq!(
             find(&tools, name)["annotations"]["readOnlyHint"],
@@ -1793,5 +1795,25 @@ async fn relay_tools() {
     let (why, _) = c.refused("relay_forget", json!({})).await;
     assert!(why.contains("WITHOUT the relay confirming"), "{why}");
     assert!(why.contains("go out twice"), "{why}");
+    c.stop().await;
+}
+
+/// The assistant can say whether `posta` works in a terminal and what to do;
+/// it can't change the person's computer.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn terminal_command_status_only_looks() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = tempfile::Builder::new().prefix("home").tempdir().unwrap();
+    let bin = home.path().join(".local/bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    std::fs::write(bin.join("posta"), "mail").unwrap();
+    let mut c = Client::start_home(dir.path(), home.path(), &[]).await;
+    let s = c.call("terminal_command_status", json!({})).await;
+    assert!(s["command"]["state"]["state"].is_string(), "{s}");
+    assert!(!s["summary"].as_str().unwrap().is_empty(), "{s}");
+    let note = s["note"].as_str().unwrap();
+    assert!(note.contains("Settings → Assistants"), "{note}");
+    assert_eq!(std::fs::read_to_string(bin.join("posta")).unwrap(), "mail");
     c.stop().await;
 }

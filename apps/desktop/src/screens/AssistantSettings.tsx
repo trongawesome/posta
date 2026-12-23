@@ -19,7 +19,7 @@ const INSTALL: Partial<Record<CliTool, string>> = {
 
 const BY_HAND = { cursor: "Cursor", claudeDesktop: "Claude Desktop" } as const;
 
-function CopyBlock({ label, code }: { label: string; code: string }) {
+export function CopyBlock({ label, code }: { label: string; code: string }) {
   const [copied, setCopied] = useState(false);
   return (
     <div className="mt-2">
@@ -47,7 +47,7 @@ function CopyBlock({ label, code }: { label: string; code: string }) {
   );
 }
 
-const Path = ({ children }: { children: string }) => (
+export const Path = ({ children }: { children: string }) => (
   <code dir="ltr" className="font-mono text-[12px] break-all">
     {children}
   </code>

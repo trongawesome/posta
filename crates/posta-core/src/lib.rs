@@ -39,6 +39,7 @@ pub mod scheduler;
 pub mod scheduler_state;
 pub mod secrets;
 pub mod series;
+pub mod terminal_command;
 pub mod text;
 pub mod types;
 pub mod video_length;

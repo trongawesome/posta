@@ -15,6 +15,7 @@ pub mod notifier;
 pub mod plug_commands;
 pub mod relay_commands;
 pub mod reply_commands;
+pub mod terminal_command_commands;
 pub mod workspace_commands;
 
 use std::sync::Mutex;
@@ -248,6 +249,9 @@ pub fn run() {
             assistant_setup_commands::assistant_setup_status,
             assistant_setup_commands::assistant_setup_add,
             assistant_setup_commands::assistant_setup_remove,
+            terminal_command_commands::terminal_command_status,
+            terminal_command_commands::terminal_command_add,
+            terminal_command_commands::terminal_command_remove,
             app_commands::time_zone,
             app_commands::set_time_zone,
             app_commands::time_zones,

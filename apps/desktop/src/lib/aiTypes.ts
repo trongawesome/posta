@@ -72,6 +72,31 @@ export interface SetupReport {
   manual: ManualSetup[];
 }
 
+/** What typing `posta` in a new terminal does (`terminal_command_status`). */
+export type CommandState =
+  | { state: "notAdded" }
+  | { state: "added" | "unchecked"; path: string }
+  /** `line` goes in `file`, the shell's settings file. */
+  | { state: "notOnPath"; path: string; line: string; file: string }
+  | { state: "moved"; path: string; target: string }
+  /** `kept`: the name the other program would be kept under; null when Posta leaves it alone. */
+  | { state: "foreign"; path: string; target: string | null; kept: string | null }
+  | { state: "broken"; path: string; message: string };
+
+export interface CommandReport {
+  /** The program inside this copy of Posta. */
+  program: string | null;
+  noCommand: NoServer | null;
+  state: CommandState;
+  /** Where it is or would go, short: `/usr/local/bin`. */
+  place: string;
+  /** macOS asks for a password at the next change. */
+  needsPassword: boolean;
+  removable: boolean;
+  /** What to run in a terminal instead. */
+  byHand: string | null;
+}
+
 export interface AiModelChoice {
   id: string;
   label: string;

@@ -107,6 +107,7 @@ mod automation;
 mod plugs;
 mod relay;
 mod replies;
+mod terminal_command;
 mod workspaces;
 
 fn opt_time(field: &str, s: Option<&str>) -> Result<Option<DateTime<Utc>>, String> {
@@ -780,7 +781,8 @@ impl PostaServer {
                 + workspaces::router()
                 + plugs::router()
                 + replies::router()
-                + relay::router(),
+                + relay::router()
+                + terminal_command::router(),
             confirmations: Arc::new(Confirmations::default()),
             imports: Arc::new(imports),
         }
