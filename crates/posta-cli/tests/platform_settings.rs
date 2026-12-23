@@ -380,3 +380,17 @@ async fn settings_lists_the_fields_and_the_accounts_choices() {
     let said = t.refused(&["channels", "settings", YT, "title"]);
     assert!(said.contains("any text"), "{said}");
 }
+
+#[test]
+fn a_draft_can_have_a_planned_time() {
+    let t = T::new();
+    let (pic, at) = (t.picture(), soon());
+    let made = t.json(&create(PIN, s(&pic), &["--draft", "--at", &at]));
+    assert_eq!(made[0]["status"], "draft");
+    assert!(made[0]["publishAt"].is_string(), "{made}");
+    // Now is now: no other time, and not a draft.
+    t.refused(&create(PIN, s(&pic), &["--now", "--at", &at]));
+    t.refused(&create(PIN, s(&pic), &["--now", "--draft"]));
+    let weekly = ["--draft", "--at", &at, "--repeat", "weekly"];
+    t.refused(&create(PIN, s(&pic), &weekly));
+}

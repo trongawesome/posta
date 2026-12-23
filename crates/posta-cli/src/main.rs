@@ -286,15 +286,15 @@ enum PostCmd {
 }
 
 #[derive(Args)]
-#[command(group = clap::ArgGroup::new("when").args(["at", "now", "draft"]))]
 struct CreateArgs {
     #[command(flatten)]
     post: posts::DraftArgs,
     /// Publish right away (sends it before returning).
-    #[arg(long)]
+    #[arg(long, conflicts_with_all = ["at", "draft"])]
     now: bool,
-    /// Save as a draft (the default when no time is given).
-    #[arg(long)]
+    /// Save as a draft (the default when no time is given). With --at, the
+    /// time is only planned: a draft is not published.
+    #[arg(long, conflicts_with = "repeat")]
     draft: bool,
     /// Repeat the post (needs --at, the first time): daily, every:<days>,
     /// weekly, biweekly, monthly, or weekly:mon,thu.
