@@ -1595,7 +1595,7 @@
   "settings.general.lateSuffix": "넘게 늦으면 확인 요청",
   "settings.general.startUpTitle": "시작",
   "settings.general.openAtLogin": "로그인할 때 Posta 열기",
-  "settings.general.openAtLoginDescription": "예약된 게시물은 Posta가 실행 중일 때만 이 컴퓨터에서 게시됩니다. 창을 닫아도 Posta는 메뉴 막대(Windows와 Linux에서는 시스템 트레이)에서 계속 실행됩니다. 종료하려면 그곳에서 종료하세요.",
+  "settings.general.openAtLoginDescription": "예약된 게시물은 Posta가 실행 중일 때만 이 컴퓨터에서 게시됩니다. 창을 닫아도 Posta는 Dock(Windows와 Linux에서는 시스템 트레이)에서 계속 실행됩니다. 종료하려면 그곳에서 종료하세요.",
   "settings.signInPage.turnedOffToast": "로그인 페이지 꺼짐",
   "settings.signInPage.builtInToast": "기본 제공 로그인 페이지 사용 중",
   "settings.signInPage.savedToast": "로그인 페이지 저장됨",

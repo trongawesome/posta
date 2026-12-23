@@ -1595,7 +1595,7 @@
   "settings.general.lateSuffix": "so với giờ đăng",
   "settings.general.startUpTitle": "Khởi động",
   "settings.general.openAtLogin": "Mở Posta khi tôi đăng nhập",
-  "settings.general.openAtLoginDescription": "Bài đăng đã lên lịch chỉ được gửi từ máy tính này khi Posta đang chạy. Đóng cửa sổ vẫn giữ Posta chạy trên thanh menu (khay hệ thống trên Windows và Linux). Hãy thoát Posta từ đó.",
+  "settings.general.openAtLoginDescription": "Bài đăng đã lên lịch chỉ được gửi từ máy tính này khi Posta đang chạy. Đóng cửa sổ vẫn giữ Posta chạy trên Dock (khay hệ thống trên Windows và Linux). Hãy thoát Posta từ đó.",
   "settings.signInPage.turnedOffToast": "Đã tắt trang đăng nhập",
   "settings.signInPage.builtInToast": "Đang dùng trang đăng nhập có sẵn",
   "settings.signInPage.savedToast": "Đã lưu trang đăng nhập",

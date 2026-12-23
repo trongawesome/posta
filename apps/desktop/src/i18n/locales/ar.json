@@ -1885,7 +1885,7 @@
   "settings.general.lateSuffix": "عن موعده",
   "settings.general.startUpTitle": "بدء التشغيل",
   "settings.general.openAtLogin": "فتح Posta عند تسجيل الدخول",
-  "settings.general.openAtLoginDescription": "لا تُرسل المنشورات المجدولة من هذا الكمبيوتر إلا أثناء تشغيل Posta. إغلاق النافذة يُبقي Posta يعمل في شريط القوائم (علبة النظام في Windows وLinux). أنهِه من هناك.",
+  "settings.general.openAtLoginDescription": "لا تُرسل المنشورات المجدولة من هذا الكمبيوتر إلا أثناء تشغيل Posta. إغلاق النافذة يُبقي Posta يعمل في Dock (علبة النظام في Windows وLinux). أنهِه من هناك.",
   "settings.signInPage.turnedOffToast": "تم إيقاف صفحة تسجيل الدخول",
   "settings.signInPage.builtInToast": "استخدام صفحة تسجيل الدخول المدمجة",
   "settings.signInPage.savedToast": "تم حفظ صفحة تسجيل الدخول",

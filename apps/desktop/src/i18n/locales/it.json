@@ -1711,7 +1711,7 @@
   "settings.general.lateSuffix": "di ritardo",
   "settings.general.startUpTitle": "Avvio",
   "settings.general.openAtLogin": "Apri Posta quando accedo",
-  "settings.general.openAtLoginDescription": "I post programmati partono da questo computer solo mentre Posta è in esecuzione. Chiudendo la finestra Posta resta attivo nella barra dei menu (l’area di notifica su Windows e Linux). Puoi uscire da lì.",
+  "settings.general.openAtLoginDescription": "I post programmati partono da questo computer solo mentre Posta è in esecuzione. Chiudendo la finestra Posta resta attivo nel Dock (l’area di notifica su Windows e Linux). Puoi uscire da lì.",
   "settings.signInPage.turnedOffToast": "Pagina di accesso disattivata",
   "settings.signInPage.builtInToast": "Uso della pagina di accesso integrata",
   "settings.signInPage.savedToast": "Pagina di accesso salvata",

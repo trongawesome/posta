@@ -1652,7 +1652,7 @@
   "settings.general.lateSuffix": "late",
   "settings.general.startUpTitle": "Start up",
   "settings.general.openAtLogin": "Open Posta when I log in",
-  "settings.general.openAtLoginDescription": "Scheduled posts only go out from this computer while Posta is running. Closing the window keeps Posta running in the menu bar (the system tray on Windows and Linux). Quit it from there.",
+  "settings.general.openAtLoginDescription": "Scheduled posts only go out from this computer while Posta is running. Closing the window keeps Posta running in the Dock (the system tray on Windows and Linux). Quit it from there.",
   "settings.signInPage.turnedOffToast": "Sign-in page turned off",
   "settings.signInPage.builtInToast": "Using the built-in sign-in page",
   "settings.signInPage.savedToast": "Sign-in page saved",

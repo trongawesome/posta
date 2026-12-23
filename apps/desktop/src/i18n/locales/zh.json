@@ -1595,7 +1595,7 @@
   "settings.general.lateSuffix": "时询问我",
   "settings.general.startUpTitle": "启动",
   "settings.general.openAtLogin": "登录时打开 Posta",
-  "settings.general.openAtLoginDescription": "只有在 Posta 运行时，已排期的帖子才会从这台电脑发出。关闭窗口后，Posta 会继续在菜单栏（Windows 和 Linux 上为系统托盘）中运行。请从那里退出。",
+  "settings.general.openAtLoginDescription": "只有在 Posta 运行时，已排期的帖子才会从这台电脑发出。关闭窗口后，Posta 会继续在程序坞（Windows 和 Linux 上为系统托盘）中运行。请从那里退出。",
   "settings.signInPage.turnedOffToast": "登录页面已关闭",
   "settings.signInPage.builtInToast": "正在使用内置登录页面",
   "settings.signInPage.savedToast": "登录页面已保存",

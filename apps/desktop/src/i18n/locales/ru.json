@@ -1769,7 +1769,7 @@
   "settings.general.lateSuffix": "от запланированного времени",
   "settings.general.startUpTitle": "Запуск",
   "settings.general.openAtLogin": "Открывать Posta при входе в систему",
-  "settings.general.openAtLoginDescription": "Запланированные посты отправляются с этого компьютера, только пока Posta запущена. Если закрыть окно, Posta продолжит работать в строке меню (в системном трее на Windows и Linux). Выйти из неё можно оттуда.",
+  "settings.general.openAtLoginDescription": "Запланированные посты отправляются с этого компьютера, только пока Posta запущена. Если закрыть окно, Posta продолжит работать в Dock (в системном трее на Windows и Linux). Выйти из неё можно оттуда.",
   "settings.signInPage.turnedOffToast": "Страница входа выключена",
   "settings.signInPage.builtInToast": "Используется встроенная страница входа",
   "settings.signInPage.savedToast": "Страница входа сохранена",

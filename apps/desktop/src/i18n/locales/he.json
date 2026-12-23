@@ -1711,7 +1711,7 @@
   "settings.general.lateSuffix": "מהמועד",
   "settings.general.startUpTitle": "הפעלה",
   "settings.general.openAtLogin": "פתיחת Posta בכניסה למחשב",
-  "settings.general.openAtLoginDescription": "פוסטים מתוזמנים יוצאים מהמחשב הזה רק כש-Posta פועלת. סגירת החלון משאירה את Posta פועלת בשורת התפריטים (במגש המערכת ב-Windows וב-Linux). אפשר לצאת ממנה משם.",
+  "settings.general.openAtLoginDescription": "פוסטים מתוזמנים יוצאים מהמחשב הזה רק כש-Posta פועלת. סגירת החלון משאירה את Posta פועלת ב-Dock (במגש המערכת ב-Windows וב-Linux). אפשר לצאת ממנה משם.",
   "settings.signInPage.turnedOffToast": "דף ההתחברות כובה",
   "settings.signInPage.builtInToast": "בשימוש דף ההתחברות המובנה",
   "settings.signInPage.savedToast": "דף ההתחברות נשמר",

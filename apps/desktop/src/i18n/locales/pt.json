@@ -1711,7 +1711,7 @@
   "settings.general.lateSuffix": "atrasado",
   "settings.general.startUpTitle": "Inicialização",
   "settings.general.openAtLogin": "Abrir o Posta quando eu iniciar a sessão",
-  "settings.general.openAtLoginDescription": "Os posts agendados só saem deste computador enquanto o Posta estiver em execução. Fechar a janela mantém o Posta em execução na barra de menus (na bandeja do sistema no Windows e no Linux). Encerre-o por lá.",
+  "settings.general.openAtLoginDescription": "Os posts agendados só saem deste computador enquanto o Posta estiver em execução. Fechar a janela mantém o Posta em execução no Dock (na bandeja do sistema no Windows e no Linux). Encerre-o por lá.",
   "settings.signInPage.turnedOffToast": "Página de login desativada",
   "settings.signInPage.builtInToast": "Usando a página de login integrada",
   "settings.signInPage.savedToast": "Página de login salva",

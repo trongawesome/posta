@@ -1595,7 +1595,7 @@
   "settings.general.lateSuffix": "を超えたら確認する",
   "settings.general.startUpTitle": "起動",
   "settings.general.openAtLogin": "ログイン時にPostaを開く",
-  "settings.general.openAtLoginDescription": "予約した投稿は、Postaの実行中にのみこのコンピューターから送信されます。ウィンドウを閉じても、Postaはメニューバー（WindowsとLinuxではシステムトレイ）で実行を続けます。終了するにはそこから行ってください。",
+  "settings.general.openAtLoginDescription": "予約した投稿は、Postaの実行中にのみこのコンピューターから送信されます。ウィンドウを閉じても、PostaはDock（WindowsとLinuxではシステムトレイ）で実行を続けます。終了するにはそこから行ってください。",
   "settings.signInPage.turnedOffToast": "サインインページをオフにしました",
   "settings.signInPage.builtInToast": "組み込みのサインインページを使用しています",
   "settings.signInPage.savedToast": "サインインページを保存しました",

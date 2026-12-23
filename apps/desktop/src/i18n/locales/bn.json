@@ -1653,7 +1653,7 @@
   "settings.general.lateSuffix": "দেরি",
   "settings.general.startUpTitle": "চালু হওয়া",
   "settings.general.openAtLogin": "লগ ইন করলে Posta খুলুন",
-  "settings.general.openAtLoginDescription": "Posta চলার সময়েই কেবল এই কম্পিউটার থেকে নির্ধারিত পোস্টগুলো যায়। উইন্ডো বন্ধ করলেও Posta মেনু বারে (Windows ও Linux-এ সিস্টেম ট্রেতে) চলতে থাকে। সেখান থেকে এটি বন্ধ করুন।",
+  "settings.general.openAtLoginDescription": "Posta চলার সময়েই কেবল এই কম্পিউটার থেকে নির্ধারিত পোস্টগুলো যায়। উইন্ডো বন্ধ করলেও Posta Dock-এ (Windows ও Linux-এ সিস্টেম ট্রেতে) চলতে থাকে। সেখান থেকে এটি বন্ধ করুন।",
   "settings.signInPage.turnedOffToast": "সাইন-ইন পেজ বন্ধ করা হয়েছে",
   "settings.signInPage.builtInToast": "বিল্ট-ইন সাইন-ইন পেজ ব্যবহার হচ্ছে",
   "settings.signInPage.savedToast": "সাইন-ইন পেজ সেভ হয়েছে",

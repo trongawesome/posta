@@ -1711,7 +1711,7 @@
   "settings.general.lateSuffix": "de retard",
   "settings.general.startUpTitle": "Démarrage",
   "settings.general.openAtLogin": "Ouvrir Posta à l’ouverture de session",
-  "settings.general.openAtLoginDescription": "Les posts programmés ne partent de cet ordinateur que lorsque Posta est lancé. Fermer la fenêtre laisse Posta actif dans la barre des menus (la zone de notification sous Windows et Linux). Quittez-le depuis là.",
+  "settings.general.openAtLoginDescription": "Les posts programmés ne partent de cet ordinateur que lorsque Posta est lancé. Fermer la fenêtre laisse Posta actif dans le Dock (la zone de notification sous Windows et Linux). Quittez-le depuis là.",
   "settings.signInPage.turnedOffToast": "Page de connexion désactivée",
   "settings.signInPage.builtInToast": "Utilisation de la page de connexion intégrée",
   "settings.signInPage.savedToast": "Page de connexion enregistrée",

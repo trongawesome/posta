@@ -1653,7 +1653,7 @@
   "settings.general.lateSuffix": "gecikme",
   "settings.general.startUpTitle": "Başlangıç",
   "settings.general.openAtLogin": "Oturum açtığımda Posta’yı aç",
-  "settings.general.openAtLoginDescription": "Planlanmış gönderiler bu bilgisayardan yalnızca Posta çalışırken çıkar. Pencereyi kapatmak Posta’yı menü çubuğunda (Windows ve Linux’ta sistem tepsisinde) çalışır durumda tutar. Oradan çıkış yapabilirsiniz.",
+  "settings.general.openAtLoginDescription": "Planlanmış gönderiler bu bilgisayardan yalnızca Posta çalışırken çıkar. Pencereyi kapatmak Posta’yı Dock’ta (Windows ve Linux’ta sistem tepsisinde) çalışır durumda tutar. Oradan çıkış yapabilirsiniz.",
   "settings.signInPage.turnedOffToast": "Oturum açma sayfası kapatıldı",
   "settings.signInPage.builtInToast": "Yerleşik oturum açma sayfası kullanılıyor",
   "settings.signInPage.savedToast": "Oturum açma sayfası kaydedildi",

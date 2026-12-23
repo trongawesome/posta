@@ -1711,7 +1711,7 @@
   "settings.general.lateSuffix": "de retraso",
   "settings.general.startUpTitle": "Inicio",
   "settings.general.openAtLogin": "Abrir Posta al iniciar sesión",
-  "settings.general.openAtLoginDescription": "Las publicaciones programadas solo salen desde esta computadora mientras Posta está abierto. Al cerrar la ventana, Posta sigue funcionando en la barra de menús (la bandeja del sistema en Windows y Linux). Ciérralo desde allí.",
+  "settings.general.openAtLoginDescription": "Las publicaciones programadas solo salen desde esta computadora mientras Posta está abierto. Al cerrar la ventana, Posta sigue funcionando en el Dock (la bandeja del sistema en Windows y Linux). Ciérralo desde allí.",
   "settings.signInPage.turnedOffToast": "Página de inicio de sesión desactivada",
   "settings.signInPage.builtInToast": "Se usa la página de inicio de sesión integrada",
   "settings.signInPage.savedToast": "Página de inicio de sesión guardada",

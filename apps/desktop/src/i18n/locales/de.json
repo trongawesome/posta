@@ -1653,7 +1653,7 @@
   "settings.general.lateSuffix": "verspätet ist",
   "settings.general.startUpTitle": "Start",
   "settings.general.openAtLogin": "Posta beim Anmelden öffnen",
-  "settings.general.openAtLoginDescription": "Geplante Beiträge werden nur von diesem Computer gesendet, solange Posta läuft. Wenn Sie das Fenster schließen, läuft Posta in der Menüleiste weiter (unter Windows und Linux im Infobereich). Beenden Sie es dort.",
+  "settings.general.openAtLoginDescription": "Geplante Beiträge werden nur von diesem Computer gesendet, solange Posta läuft. Wenn Sie das Fenster schließen, läuft Posta im Dock weiter (unter Windows und Linux im Infobereich). Beenden Sie es dort.",
   "settings.signInPage.turnedOffToast": "Anmeldeseite ausgeschaltet",
   "settings.signInPage.builtInToast": "Integrierte Anmeldeseite wird genutzt",
   "settings.signInPage.savedToast": "Anmeldeseite gespeichert",
