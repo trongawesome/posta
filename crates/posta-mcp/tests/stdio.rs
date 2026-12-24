@@ -391,9 +391,11 @@ async fn every_tool_over_stdio() {
             "search_mentions",
             "set_channel_group",
             "set_comment_replies_at_relay",
+            "set_media_details",
             "set_post_tags",
             "set_time_slots",
             "stop_recurring_post",
+            "terminal_command_status",
             "update_post",
             "update_recurring_post",
             "upload_media_from_url",
@@ -424,6 +426,7 @@ async fn every_tool_over_stdio() {
         "find_platform_posts",
         "relay_status",
         "relay_setup_guide",
+        "terminal_command_status",
     ] {
         assert_eq!(
             find(&tools, name)["annotations"]["readOnlyHint"],
@@ -439,6 +442,7 @@ async fn every_tool_over_stdio() {
         "create_post",
         "update_post",
         "import_media",
+        "set_media_details",
         "resolve_late_post",
         "set_time_slots",
         "rename_channel",
@@ -1793,5 +1797,178 @@ async fn relay_tools() {
     let (why, _) = c.refused("relay_forget", json!({})).await;
     assert!(why.contains("WITHOUT the relay confirming"), "{why}");
     assert!(why.contains("go out twice"), "{why}");
+    c.stop().await;
+}
+
+/// A post that is being uploaded can still be changed and deleted, and the
+/// tools say what deleting does.
+#[tokio::test]
+async fn an_uploading_post_can_be_changed_and_deleted() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut registry = ProviderRegistry::new();
+    registry.register(Arc::new(posta_core::providers::mock_upload::MockUpload));
+    let posta = Posta::open_with(
+        dir.path(),
+        PostaOptions {
+            clock: Arc::new(posta_core::SystemClock),
+            secrets: Box::new(FileSecretStore::new(dir.path().join("secrets.json"))),
+            registry,
+            config: SchedulerConfig::default(),
+        },
+    )
+    .unwrap();
+    let fields = json!({ "name": "V", "pieces": "3" });
+    let fields = fields.as_object().unwrap().clone();
+    let ch = posta.add_channel("mock-upload", fields).await.unwrap();
+    let new = NewPost {
+        channel_ids: vec![ch.id.clone()],
+        content: "first".into(),
+        publish_at: Some(Utc::now() + Span::hours(5)),
+        mode: PostMode::Schedule,
+        ..Default::default()
+    };
+    let id = posta.create_post(new).await.unwrap().remove(0).id;
+    posta.tick().await.unwrap();
+    assert!(posta.get_post(&id).await.unwrap().upload.is_some());
+
+    let mut c = Client::start(dir.path()).await;
+    let (err, text) = c.tool("get_post", json!({ "id": id })).await;
+    assert!(!err, "{text}");
+    assert!(text.contains("Being uploaded"), "{text}");
+    let (err, text) = c.tool("delete_post", json!({ "id": id })).await;
+    assert!(err, "needs confirming first");
+    assert!(text.contains("stops the upload"), "{text}");
+    let edit = json!({ "id": id, "content": "second" });
+    let (err, text) = c.tool("update_post", edit).await;
+    assert!(!err, "{text}");
+    let p = posta.get_post(&id).await.unwrap();
+    assert_eq!(p.content, "second");
+    assert_eq!(p.status, posta_core::PostStatus::Scheduled);
+}
+
+/// YouTube and Pinterest from an assistant: it sees their fields, is told
+/// what is missing, schedules, gives the video a cover and changes the post.
+/// The channels are put in the database directly; nothing goes online.
+#[tokio::test]
+async fn youtube_and_pinterest_posts() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = tempfile::Builder::new().prefix("home").tempdir().unwrap();
+    drop(Posta::open(dir.path()).unwrap()); // makes the database
+    let db = posta_core::db::open(&dir.path().join("posta.db")).unwrap();
+    for p in ["youtube", "pinterest"] {
+        db.execute(
+            "INSERT INTO channels (id, provider, external_id, name, created_at) \
+             VALUES (?1, ?1, ?1, ?1, '2026-12-01T00:00:00Z')",
+            [p],
+        )
+        .unwrap();
+    }
+    let mut c = Client::start_home(dir.path(), home.path(), &[]).await;
+
+    let look = c.call("list_channels", json!({})).await.to_string();
+    for part in ["madeForKids", "privacy", "board", "get_setting_options"] {
+        assert!(look.contains(part), "{part} in {look}");
+    }
+
+    let mut mp4 = vec![0, 0, 0, 24];
+    mp4.extend(b"ftypisom\0\0\x02\0isomiso2");
+    mp4.resize(5000, 7);
+    std::fs::write(home.path().join("cake.mp4"), mp4).unwrap();
+    std::fs::write(home.path().join("cake.png"), PNG).unwrap();
+    let mut ids = Vec::new();
+    for f in ["cake.mp4", "cake.png"] {
+        let m = c
+            .call("import_media", json!({ "path": home.path().join(f) }))
+            .await;
+        ids.push(m["id"].clone());
+    }
+    let (video, picture) = (ids[0].clone(), ids[1].clone());
+
+    let cover = json!({ "id": video, "coverMediaId": picture, "alt": "A cake" });
+    let m = c.call("set_media_details", cover).await;
+    assert_eq!(
+        (&m["coverMediaId"], &m["alt"]),
+        (&picture, &json!("A cake"))
+    );
+    let two = json!({ "id": video, "coverMediaId": picture, "coverAtSeconds": 1 });
+    let e = c.fail("set_media_details", two).await;
+    assert!(e.contains("not both"), "{e}");
+    let e = c.fail("set_media_details", json!({ "id": video })).await;
+    assert!(e.contains("Nothing to change"), "{e}");
+    let e = c
+        .fail(
+            "set_media_details",
+            json!({ "id": picture, "coverAtSeconds": 1 }),
+        )
+        .await;
+    assert!(e.contains("Only a video"), "{e}");
+
+    let mut post = json!({
+        "channelIds": ["youtube", "pinterest"], "content": "Sour", "mediaIds": [video],
+        "publishAt": (Utc::now() + Span::days(2)).to_rfc3339(),
+    });
+    let v = c.call("validate_post", post.clone()).await;
+    assert_eq!(v["ok"], false);
+    let said = v.to_string();
+    assert!(said.contains("Title") && said.contains("Board"), "{said}");
+
+    post["perChannel"] = json!({
+        "youtube": { "settings": { "title": "Lemon", "madeForKids": "no", "privacy": "private" } },
+        "pinterest": { "settings": { "board": "987654" } },
+    });
+    assert_eq!(c.call("validate_post", post.clone()).await["ok"], true);
+    post["mode"] = json!("schedule");
+    let made = c.call("create_post", post).await;
+    let posts = made["posts"].as_array().unwrap();
+    assert_eq!(posts.len(), 2, "{made}");
+
+    let id = posts[0]["id"].clone();
+    let p = c.call("get_post", json!({ "id": id })).await;
+    assert_eq!(p["settings"]["privacy"], "private", "{p}");
+    assert_eq!(p["media"][0]["coverMediaId"], picture, "{p}");
+    let new = json!({ "title": "Lemon cake", "madeForKids": "no" });
+    let p = c
+        .call("update_post", json!({ "id": id, "settings": new }))
+        .await;
+    assert_eq!(p["post"]["settings"], new, "{p}");
+
+    // The other cover, and none.
+    let m = c
+        .call(
+            "set_media_details",
+            json!({ "id": video, "coverAtSeconds": 1.5 }),
+        )
+        .await;
+    assert_eq!(
+        (&m["coverAtSeconds"], &m["alt"]),
+        (&json!(1.5), &json!("A cake"))
+    );
+    assert!(m.get("coverMediaId").is_none(), "{m}");
+    let m = c
+        .call(
+            "set_media_details",
+            json!({ "id": video, "removeCover": true }),
+        )
+        .await;
+    assert!(m.get("coverAtSeconds").is_none(), "{m}");
+}
+
+/// The assistant can say whether `posta` works in a terminal and what to do;
+/// it can't change the person's computer.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn terminal_command_status_only_looks() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = tempfile::Builder::new().prefix("home").tempdir().unwrap();
+    let bin = home.path().join(".local/bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    std::fs::write(bin.join("posta"), "mail").unwrap();
+    let mut c = Client::start_home(dir.path(), home.path(), &[]).await;
+    let s = c.call("terminal_command_status", json!({})).await;
+    assert!(s["command"]["state"]["state"].is_string(), "{s}");
+    assert!(!s["summary"].as_str().unwrap().is_empty(), "{s}");
+    let note = s["note"].as_str().unwrap();
+    assert!(note.contains("Settings → Assistants"), "{note}");
+    assert_eq!(std::fs::read_to_string(bin.join("posta")).unwrap(), "mail");
     c.stop().await;
 }

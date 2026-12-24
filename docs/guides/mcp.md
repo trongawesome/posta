@@ -4,7 +4,7 @@ Posta comes with an MCP server, `posta-mcp`. MCP ([Model Context Protocol](https
 
 The same server runs inside the Posta app for its own [assistant](assistant.md), so both have exactly the same tools and rules.
 
-Written on 2026-12-11. The tool list below is what `posta-mcp` offers today (47 tools).
+Written on 2026-12-11, updated 2026-12-23. The tool list below is what `posta-mcp` offers today (49 tools).
 
 ## How it differs from the in-app assistant
 
@@ -18,7 +18,32 @@ Written on 2026-12-11. The tool list below is what `posta-mcp` offers today (47 
 
 ## Set it up
 
-You need the `posta-mcp` program. It is inside the desktop app; when you build from source it is at `target/release/posta-mcp` (`make build`).
+### Claude Code and Codex: one click
+
+1. On a Mac, move Posta to your Applications folder and open it from there. The assistant remembers where Posta is, so it can't be added from the disk image.
+2. Open **Settings → Assistants** and click **Add Posta** next to Claude Code or Codex.
+3. Start a new session in that assistant and ask "list my Posta channels".
+
+Posta runs the assistant's own `mcp add` command and then asks it what it has; "Added" means the assistant confirmed it. It adds one entry, named `posta`, for all your projects, and doesn't approve any of Posta's tools for you: the assistant still asks as it normally does.
+
+| You see | What to do |
+|---|---|
+| Points to a different copy of Posta | You moved Posta, or have two copies. Click **Repair** to use the one that is open |
+| You already have a server named posta | The entry isn't this app's. **Replace** asks once more before changing it |
+| Not found on this computer | Install the assistant, then **Check again** |
+| Couldn't read the setup | The assistant's own message says why. Nothing was changed. Updating the assistant may help; the command to run yourself is shown too, for when it has no `posta` entry yet |
+
+Posta opens the workspace that is current when the assistant starts. For one server per workspace, use `--workspace` below.
+
+**Before you uninstall Posta, click Remove** in Settings → Assistants. Otherwise the assistant keeps an entry for a program that is gone.
+
+The same page has **Add the posta command**, for assistants that work in a terminal: [command-line.md](command-line.md).
+
+### By hand
+
+For Cursor and Claude Desktop, **Set up another assistant by hand** in Settings → Assistants has the text to copy. The Linux AppImage can't add itself: use the `posta-mcp` program from the separate command-line download.
+
+You can also ask the `posta-mcp` program. It is inside the desktop app; when you build from source it is at `target/release/posta-mcp` (`make build`).
 
 Ask it for the exact setup for your assistant. It prints commands with the full path to the program you ran:
 
@@ -66,8 +91,6 @@ args = []
 
 Then ask your assistant "list my Posta channels" to check it works.
 
-In the app, Settings → Assistants shows these commands too. One-click setup is planned.
-
 ### Options
 
 | Option | What it does |
@@ -92,13 +115,14 @@ The server saves, checks and schedules; it never sends posts itself. Posts go ou
 | `list_platforms` | Read | Every platform Posta supports, its limits, and whether you have a channel on it |
 | `scheduler_status` | Read | Whether the app or daemon is running, the next post due, and late posts |
 | `list_workspaces` | Read | Your workspaces and which one this server serves |
+| `terminal_command_status` | Read | Whether typing `posta` works in a new terminal, which program it starts, and what to do if it doesn't. It can't add or remove the command ([command-line.md](command-line.md)) |
 
 ### Writing and scheduling posts
 
 | Tool | Kind | What it does |
 |---|---|---|
 | `validate_post` | Read | Checks a post without saving: every problem per channel, character counts as the platform counts them, and where it is sent from |
-| `get_setting_options` | Read | Valid choices for a per-post setting that depends on the account (for example TikTok privacy) |
+| `get_setting_options` | Read | Valid choices for a per-post setting that depends on the account (for example your Pinterest boards or TikTok privacy) |
 | `search_mentions` | Read | Finds accounts to @mention (X: exact username; Bluesky: search) |
 | `find_free_slot` | Read | The next free time among channels' preferred posting times |
 | `create_post` | Change | A draft, scheduled or immediate post on several channels, with per-channel text and settings, media, a thread with delays, tags and a repeat rule. Confirm: "now", a time within 15 minutes or past, and repeats |
@@ -140,6 +164,7 @@ The server saves, checks and schedules; it never sends posts itself. Posts go ou
 | `list_media` | Read | The media library, newest first, searchable by name |
 | `import_media` | Change | Copies a file from your computer into the library (home folder only, not hidden folders; images up to 50 MB, videos up to 1 GB) |
 | `upload_media_from_url` | Change | Downloads a public image or video into the library (up to 100 MB; private addresses are refused) |
+| `set_media_details` | Change | Describes a file for people who can't see it, or chooses a video's cover: a picture from the library, or a moment of the video |
 | `generate_image` | Change | Makes a picture with the image AI set up in Settings → AI (your key and credits) and adds it to the library. Sizes: `1024x1024`, `1024x1536`, `1536x1024` |
 
 ### Channels
@@ -191,7 +216,7 @@ The server saves, checks and schedules; it never sends posts itself. Posts go ou
 - **Times need a time zone offset** (`2026-12-24T09:00:00+01:00` or `...Z`). A time without one is rejected, with the same time suggested in your time zone.
 - **Confirmation tokens.** A call that publishes now or within 15 minutes, changes a post about to go out, sends a failed, needs-review or late post again, deletes anything, edits a live post, or creates or changes something that posts by itself (a recurring post, a like rule, a comment reply) is refused the first time with a one-time `confirmationToken` and a sentence saying exactly what would happen. The assistant should show you that and call again with the token only after you agree. The token works once, for 5 minutes, for that exact call. This can't prove you agreed (the assistant holds the token); it makes each such step a second, visible call. The in-app assistant answers it with your Apply click.
 - **Files**: `import_media` reads only your home folder, not hidden folders and not Posta's data folder, unless you add `--allow-import-from`.
-- **Never in reach**: connecting accounts, signing in to platforms, storage buckets, AI keys and the relay's Cloudflare token are only in the app. No tool returns a credential.
+- **Never in reach**: connecting accounts, signing in to platforms, storage buckets, AI keys and the relay's Cloudflare token are only in the app. Adding or removing the `posta` command changes your computer and may ask for its password, so no tool does it. No tool returns a credential.
 - **Untrusted text**: fields named `untrusted...` (feed titles, comments) are text written by others. Tools label them so assistants treat them as data, not instructions.
 - **One workspace per server**, as above.
 
@@ -203,6 +228,8 @@ Type these into Claude Code, Codex or Cursor once Posta is added:
 - "Draft a LinkedIn post about the changelog in CHANGELOG.md and schedule it for Tuesday 9am." (Claude Code can read your files and write the post from them.)
 - "Turn docs/launch.md into an X thread and a LinkedIn post, check both with validate_post, then save them as drafts."
 - "Import ~/Desktop/screenshot.png and post it on Threads at 6pm with a one-line caption."
+- "Upload ~/Movies/cake.mp4 to YouTube as private, title Lemon cake, with cake.png as the cover."
+- "Pin ~/Desktop/cake.png to my Recipes board tomorrow at 9."
 - "Why did my last Instagram post fail? Fix it if you can."
 - "Which of my Facebook posts got the most reach last month?"
 - "Every Monday at 9am, post our weekly tip on LinkedIn."
@@ -221,4 +248,6 @@ Type these into Claude Code, Codex or Cursor once Posta is added:
 
 ## Also from the command line
 
-The `posta` command-line tool does the same things without an assistant (`posta post`, `posta ai`, `posta relay`...). Run `posta --help`; see the [README](../../README.md).
+The `posta` command-line tool works on the same posts, for scripts and for agents that would rather run commands (`posta post`, `posta ai`, `posta relay`...). Add `--json` for output a program can read. Run `posta --help`; the [README](../../README.md#using-the-command-line) has examples, with the fields YouTube and Pinterest need.
+
+Unlike the MCP server, the command line does not ask to confirm: `posta post create --now` and `posta post delete` act at once. It can't write threads yet; use the app or MCP for those.

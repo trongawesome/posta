@@ -627,8 +627,18 @@ messages! {
     PickChannel = "pick_channel" => "pick at least one channel";
     NeedsPublishAt = "needs_publish_at" => "a scheduled post needs publishAt";
     PublishAtPast = "publish_at_past" => "publishAt is in the past";
+    UploadNoProgress = "upload_no_progress" => "the upload made no progress for 30 minutes. Check the internet connection and try again";
+    UploadUnsettled = "upload_unsettled" => "the upload was almost done when the connection was lost, so the video may be there";
+    UploadNotStopped { detail: Detail } = "upload_not_stopped" => "nothing was changed: the upload is almost done and Posta couldn't check it ({detail}). Try again when it is finished";
+    UploadEnded = "upload_ended" => "nothing was changed: the upload ended just now. Look at the post first, it says how";
+    AlreadyPublic = "already_public" => "the post is already public, so it can't be changed or deleted from Posta";
+    HeldChangeFailed { platform: String, detail: Detail } = "held_change_failed" => "nothing was changed: {platform} holds this post and the change could not be made there ({detail})";
+    HeldChangeUnclear { platform: String } = "held_change_unclear" => "{platform} did not say whether it made the change, so nothing was saved in Posta. Look at the post on {platform}, then save again";
+    HeldUnscheduled { platform: String } = "held_unscheduled" => "this post is on {platform} but no longer scheduled there, so it did not go out. Publish it on {platform}, or send it again from here";
+    HeldGone { platform: String } = "held_gone" => "this post was deleted on {platform}, so it did not go out";
     PostBeingSent = "post_being_sent" => "the post is being sent right now";
     AlreadyScheduledOnPlatform = "already_scheduled_on_platform" => "this post is already scheduled on the platform. Change it there, or delete it there and here and create a new one";
+    NoRepeats { platform: String } = "no_repeats" => "{platform} posts can't repeat: every repeat would upload the same video again";
     NoThreads { platform: String } = "no_threads" => "{platform} does not support threads";
     NoMedia { platform: String } = "no_media" => "{platform} does not support media";
     PostsTooLong { platform: String, max: usize, count: usize } = "posts_too_long" => "{platform} posts can be at most {max} characters (this one has {count})";
@@ -650,6 +660,48 @@ messages! {
     XPicturesOrVideo = "x_pictures_or_video" => "X posts can have up to 4 pictures or one video, not both";
     XTooManyPictures = "x_too_many_pictures" => "X posts can have at most 4 pictures";
     XCommunityUrl = "x_community_url" => "Invalid X community URL. It should be in the format: https://x.com/i/communities/1493446837214187523";
+    // YouTube
+    YoutubeNoEdit = "youtube_no_edit" => "Posta can't change a video after it is published; change it in YouTube Studio";
+    YoutubeNeedsVideo = "youtube_needs_video" => "a YouTube post is one MP4 video";
+    YoutubeTitleCharacters = "youtube_title_characters" => "the title can't contain < or > (YouTube doesn't allow them)";
+    YoutubeTextCharacters = "youtube_text_characters" => "the description can't contain < or > (YouTube doesn't allow them)";
+    YoutubeTagsTooLong { count: usize } = "youtube_tags_too_long" => "YouTube takes at most 500 characters of tags in total (these are {count})";
+    YoutubeCoverType = "youtube_cover_type" => "the thumbnail must be a JPEG or PNG picture";
+    YoutubeNoChannel = "youtube_no_channel" => "this Google account has no YouTube channel. Create a channel at youtube.com first, then connect again";
+    YoutubeApiOff = "youtube_api_off" => "YouTube Data API v3 is turned off in your Google project. Turn it on in the Google Cloud console, wait a few minutes and try again";
+    YoutubeSignInEnded = "youtube_sign_in_ended" => "the YouTube sign-in has ended; reconnect the channel. If this happens every 7 days, your Google app is still in \"Testing\": publish it in the Google Cloud console";
+    YoutubeDailyLimit = "youtube_daily_limit" => "your Google project has used up YouTube's daily limit. It resets at midnight Pacific time; send the post again after that";
+    YoutubeChannelLimit = "youtube_channel_limit" => "this channel has uploaded as many videos as YouTube allows for now. Try again in 24 hours";
+    YoutubeFileChanged { file: String } = "youtube_file_changed" => "the video file {file} changed during the upload, so Posta stopped. Add the video again";
+    YoutubeFileGone { file: String } = "youtube_file_gone" => "the video file {file} can't be read any more. Add the video again";
+    YoutubeUnreadable = "youtube_unreadable" => "YouTube can't read this video file. Export it again as MP4 (H.264 and AAC) and add it again";
+    YoutubeBrokeOff = "youtube_broke_off" => "YouTube says the upload was cut off. Send the post again";
+    YoutubeDuplicate = "youtube_duplicate" => "YouTube rejected this video: the same video is already on YouTube";
+    YoutubeTooLong = "youtube_too_long" => "YouTube rejected this video because it is too long. Videos over 15 minutes need a channel verified by phone: youtube.com/verify";
+    YoutubeCopyright = "youtube_copyright" => "YouTube rejected this video because of a copyright or trademark claim. YouTube Studio has the details";
+    YoutubeRules = "youtube_rules" => "YouTube rejected this video because it breaks YouTube's rules. YouTube Studio has the details";
+    YoutubeAccountClosed = "youtube_account_closed" => "YouTube rejected this video because the channel is closed or suspended";
+    YoutubeRejected { reason: String } = "youtube_rejected" => "YouTube did not accept this video ({reason}). YouTube Studio may have the details";
+    YoutubeThumbnailRefused { detail: Detail } = "youtube_thumbnail_refused" => "the video is on YouTube, but its thumbnail could not be set ({detail}). Set it in YouTube Studio. Custom thumbnails need a channel verified by phone: youtube.com/verify";
+    YoutubeSessionGone = "youtube_session_gone" => "YouTube no longer knows this upload, and its last part had been sent, so the video may be on YouTube";
+    // Pinterest
+    PinterestNeedsMedia = "pinterest_needs_media" => "add a picture or a video: a pin needs one";
+    PinterestPicturesOrVideo = "pinterest_pictures_or_video" => "a pin is 1 to 5 pictures or one video, not both";
+    PinterestOneVideo = "pinterest_one_video" => "a pin can have only one video";
+    PinterestTooManyPictures { max: usize, count: usize } = "pinterest_too_many_pictures" => "a pin can have at most {max} pictures (this one has {count})";
+    PinterestNoGif = "pinterest_no_gif" => "Pinterest doesn't take GIF pictures from apps; use JPEG, PNG or WebP";
+    PinterestSizes { first: String, n: usize, other: String } = "pinterest_sizes" => "all pictures of a pin must have the same size: picture 1 is {first}, picture {n} is {other}";
+    PinterestLink = "pinterest_link" => "the link must be a web address that starts with https:// or http://";
+    PinterestBoardNumber = "pinterest_board_number" => "the board must be the number of one of your boards, not its name; choose it from the list of boards";
+    PinterestNoTestVideo = "pinterest_no_test_video" => "Pinterest's test area takes pictures only, no video. For video, Pinterest has to give your app Standard access";
+    PinterestTrialApp = "pinterest_trial_app" => "Pinterest hasn't given this app Standard access yet, so it can't post public pins. Until it does, connect Pinterest again with \"My app has Trial access\"";
+    PinterestBoardGone = "pinterest_board_gone" => "the board is no longer there on Pinterest; choose another one";
+    PinterestBoardNotAllowed = "pinterest_board_not_allowed" => "this Pinterest account may not add pins to this board; choose one of your own boards";
+    PinterestLinkBlocked = "pinterest_link_blocked" => "Pinterest blocked the link of this pin because it may lead to spam. Check the link, or ask Pinterest about your website";
+    PinterestNotProcessed = "pinterest_not_processed" => "Pinterest could not process the video. Try another file: MP4 with H.264 video works best";
+    PinterestFileRefused { detail: Detail } = "pinterest_file_refused" => "Pinterest did not take the video file: {detail}";
+    PinterestMaybePosted = "pinterest_maybe_posted" => "Posta was stopped while the pin was being created, so it may be on Pinterest already";
+    PinterestNeedsBusiness = "pinterest_needs_business" => "Pinterest doesn't let this app read the account's boards. New apps can need a business account for that: switch your Pinterest account to a business account (it is free), then try again";
     // TikTok
     TiktokNoThreads = "tiktok_no_threads" => "TikTok does not support threads";
     TiktokNeedsMedia = "tiktok_needs_media" => "add a video or at least one photo: a TikTok post needs media";
@@ -688,6 +740,8 @@ messages! {
     InstagramCommentPermission { permission: String } = "instagram_comment_permission" => "first comments need the {permission} permission, which this channel was connected without. Add it to your Meta app's Instagram use case, then reconnect the channel in Channels with \"Comments: post and reply\" turned on, or remove the replies";
     // Threads, Bluesky, Mastodon
     ThreadsNeedsText = "threads_needs_text" => "a Threads post without photos or videos needs text";
+    VideoTooLarge { platform: String, max: u64, size: u64 } = "video_too_large" => "{platform} takes videos of up to {max} MB (this one is {size} MB). Export a smaller file";
+    VideoTooLong { platform: String, max: u64, length: String } = "video_too_long" => "{platform} takes videos of up to {max} min here (this one is {length}). Use a shorter one";
     ThreadsTooManyItems { max: usize, count: usize } = "threads_too_many_items" => "Threads takes at most {max} photos or videos in one post (this one has {count})";
     ThreadsFileType { mime: String } = "threads_file_type" => "Threads takes JPEG and PNG photos and MP4 or MOV videos, not {mime}";
     ThreadsTooManyLinks { max: usize, count: usize } = "threads_too_many_links" => "Threads allows at most {max} links in one post (this one has {count})";
@@ -867,6 +921,31 @@ messages! {
     AiToolUnreadable { tool: String } = "ai_tool_unreadable" => "Posta couldn’t read {tool}’s answer. Updating {tool} may fix this.";
     AiToolFailed { tool: String, error: String } = "ai_tool_failed" => "{tool} answered with an error: {error}";
     AiToolWorks { tool: String } = "ai_tool_works" => "It works: {tool} answered with your own sign-in.";
+
+    // ------------------------------------------------------------ adding Posta to an assistant (assistant_setup.rs)
+    McpMoveApp = "mcp_move_app" => "Move Posta to your Applications folder first, then open it from there.";
+    McpNotIncluded = "mcp_not_included" => "This build of Posta doesn’t include the MCP server.";
+    McpAppImage = "mcp_app_image" => "Posta can’t add itself from an AppImage. Set the assistant up by hand.";
+    McpServerBroken { error: String } = "mcp_server_broken" => "Posta’s MCP server didn’t start, so nothing was changed: {error}";
+    McpToolNotFound { tool: String } = "mcp_tool_not_found" => "Posta couldn’t find {tool} on this computer.";
+    McpNotOurs { tool: String, command: String } = "mcp_not_ours" => "{tool} already has a server named posta that isn’t this app’s: {command}";
+    McpCannotKeep { tool: String } = "mcp_cannot_keep" => "Posta can’t keep a copy of the posta entry {tool} has now, so it won’t replace it. Change it in {tool} by hand.";
+    McpUnreadable { tool: String, error: String } = "mcp_unreadable" => "Posta couldn’t read the setup {tool} has now, so nothing was changed: {error}";
+    McpFailed { tool: String, error: String } = "mcp_failed" => "{tool} didn’t make the change: {error}";
+    McpEntryLost { tool: String, command: String, error: String } = "mcp_entry_lost" => "{tool} didn’t make the change, and the old posta entry could not be put back. It started {command}. {tool} said: {error}";
+
+    // ------------------------------------------------------------ the posta command in a terminal (terminal_command.rs)
+    CommandNotIncluded = "command_not_included" => "This build of Posta doesn’t include the posta command.";
+    CommandAppImage = "command_app_image" => "An AppImage can’t add the posta command. Use the posta program from the separate command-line download.";
+    CommandBroken { error: String } = "command_broken" => "The posta command didn’t start, so nothing was changed: {error}";
+    CommandNotOurs { path: String } = "command_not_ours" => "There is already a command named posta that isn’t this app’s, so nothing was changed: {path}";
+    CommandHidden { path: String } = "command_hidden" => "Another command named posta comes first, and Posta leaves it alone: {path}";
+    CommandPackaged { path: String } = "command_packaged" => "The posta command was installed together with Posta, and goes when you uninstall it: {path}";
+    CommandNoPassword = "command_no_password" => "No password was given, so nothing was changed.";
+    CommandNeedsAdmin { place: String } = "command_needs_admin" => "Only an administrator can change {place}, so nothing was changed.";
+    CommandFailed { error: String } = "command_failed" => "The posta command could not be changed: {error}";
+    CommandAsksToAdd { place: String } = "command_asks_to_add" => "Posta wants to add the posta command to {place}.";
+    CommandAsksToRemove { place: String } = "command_asks_to_remove" => "Posta wants to remove the posta command from {place}.";
 }
 
 impl Msg {

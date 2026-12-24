@@ -37,6 +37,7 @@ use serde_json::{Value, json};
 
 use super::http::{Classified, Effect, HttpClient};
 use super::{
+    ValidationContext, VideoLimits, 
     AccountDetails, Connected, Editor, MediaFile, MentionFormat, OutgoingPost, PendingCheck,
     Provider, ProviderContext, ProviderEnv, ProviderError, PublishResult, Release, ReplyTo,
     Secrets,
@@ -977,6 +978,15 @@ impl Provider for Linkedin {
 
     /// Postiz `checkValidity` (linkedin.provider.ts:88-112), plus the length
     /// and the documented image count.
+    /// "Three seconds to 30 minutes". The size isn't checked: the same page
+    /// says both 500 MB and 5 GB (videos-api, 2026-12-22).
+    fn video_limits(&self, _ctx: &ValidationContext, _post: &OutgoingPost) -> VideoLimits {
+        VideoLimits {
+            bytes: None,
+            minutes: Some(30),
+        }
+    }
+
     fn validate(&self, post: &OutgoingPost, is_reply: bool) -> Result<(), String> {
         if is_reply && !post.media.is_empty() {
             return Err(crate::messages::Msg::LinkedinCommentsText.into());

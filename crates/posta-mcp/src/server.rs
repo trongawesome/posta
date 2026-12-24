@@ -107,6 +107,7 @@ mod automation;
 mod plugs;
 mod relay;
 mod replies;
+mod terminal_command;
 mod workspaces;
 
 fn opt_time(field: &str, s: Option<&str>) -> Result<Option<DateTime<Utc>>, String> {
@@ -456,6 +457,26 @@ pub struct ImportMediaArgs {
     pub path: String,
 }
 
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct MediaDetailsArgs {
+    /// Media id (from import_media or list_media).
+    pub id: String,
+    /// Description for people who can't see it; "" removes it.
+    #[serde(default)]
+    pub alt: Option<String>,
+    /// For a video: the media id of a JPEG or PNG to use as its cover.
+    #[serde(default)]
+    pub cover_media_id: Option<String>,
+    /// For a video: the moment to use as its cover, in seconds from the start.
+    #[serde(default)]
+    #[schemars(range(min = 0, max = 86400))]
+    pub cover_at_seconds: Option<f64>,
+    /// For a video: remove the chosen cover.
+    #[serde(default)]
+    pub remove_cover: bool,
+}
+
 fn default_media_limit() -> usize {
     20
 }
@@ -780,7 +801,8 @@ impl PostaServer {
                 + workspaces::router()
                 + plugs::router()
                 + replies::router()
-                + relay::router(),
+                + relay::router()
+                + terminal_command::router(),
             confirmations: Arc::new(Confirmations::default()),
             imports: Arc::new(imports),
         }
@@ -1728,16 +1750,13 @@ impl PostaServer {
     async fn update_post(&self, Parameters(args): Parameters<UpdatePostArgs>) -> ToolResult {
         let publish_at = check!(opt_time("publishAt", args.publish_at.as_deref()));
         let current = core!(self.posta.get_post(&args.id).await);
-        if matches!(
-            current.status,
-            PostStatus::Published | PostStatus::Publishing
-        ) {
+        let (is, next) = (current.status.as_str(), view::next_step(&current));
+        let Some(current) = current.to_change() else {
             return tool_error(format!(
-                "This post is {} and can't be changed here. {}",
-                current.status.as_str(),
-                view::next_step(&current).unwrap_or_default()
+                "This post is {is} and can't be changed here. {}",
+                next.unwrap_or_default()
             ));
-        }
+        };
         let status = args.status.map(|s| match s {
             NewStatusArg::Draft => PostStatus::Draft,
             NewStatusArg::Scheduled => PostStatus::Scheduled,
@@ -1842,7 +1861,8 @@ impl PostaServer {
     }
 
     /// Delete a post and the rest of its thread from Posta. Cannot be undone. Deleting a
-    /// scheduled post cancels it; deleting a published post only removes Posta's record (it
+    /// scheduled post cancels it, except one that Facebook or Mastodon already holds: that one
+    /// still goes out unless it is deleted there (the refusal says so); deleting a published post only removes Posta's record (it
     /// stays live on the platform). Always needs confirmation: the first call is refused with
     /// a confirmationToken and nothing is deleted; show the user which post (channel, time,
     /// text) and call again with the token only after they agree.
@@ -1867,7 +1887,7 @@ impl PostaServer {
             .unwrap_or_default();
         let reason = format!(
             "{} (the {} post{when} on {label}: \"{}\")",
-            confirm::for_delete(&post),
+            confirm::for_delete(&post, &core!(self.posta.held_by(&args.id).await)),
             post.status.as_str(),
             view::preview(&post.content, 80)
         );
@@ -1943,7 +1963,7 @@ impl PostaServer {
             .items
             .iter()
             .map(|m| {
-                json!({
+                let v = json!({
                     "id": m.id,
                     "name": m.name,
                     "mime": m.mime,
@@ -1951,7 +1971,8 @@ impl PostaServer {
                     "width": m.width,
                     "height": m.height,
                     "importedAt": time::utc(m.created_at),
-                })
+                });
+                view::media_details(v, &m.alt, &m.thumbnail_id, m.thumbnail_ms)
             })
             .collect();
         let mut out = json!({ "total": page.total, "offset": args.offset, "media": items });
@@ -1959,6 +1980,63 @@ impl PostaServer {
             out["nextOffset"] = json!(args.offset + limit);
         }
         json_result(&out)
+    }
+
+    /// Describe a file in the media library for people who can't see it (alt), or choose the
+    /// cover (thumbnail) of a video: a JPEG or PNG from the library (coverMediaId; YouTube,
+    /// Pinterest, Instagram Reels) or a moment of the video (coverAtSeconds; Pinterest,
+    /// Instagram, TikTok). A new cover replaces the old one; what is left out stays. Do this
+    /// before create_post: a post takes these over when it is saved, so for a post that exists
+    /// already, call update_post afterwards with the same mediaIds.
+    #[tool(annotations(
+        title = "Set media description and cover",
+        read_only_hint = false,
+        destructive_hint = false,
+        idempotent_hint = true,
+        open_world_hint = false
+    ))]
+    async fn set_media_details(
+        &self,
+        Parameters(args): Parameters<MediaDetailsArgs>,
+    ) -> ToolResult {
+        let covers = [
+            args.cover_media_id.is_some(),
+            args.cover_at_seconds.is_some(),
+            args.remove_cover,
+        ];
+        let cover = match covers.iter().filter(|c| **c).count() {
+            0 => false,
+            1 => true,
+            _ => {
+                return tool_error(
+                    "Pass only one of coverMediaId, coverAtSeconds and removeCover, not both.",
+                );
+            }
+        };
+        if !cover && args.alt.is_none() {
+            return tool_error(
+                "Nothing to change: pass alt, coverMediaId, coverAtSeconds or removeCover.",
+            );
+        }
+        let ms = match args.cover_at_seconds {
+            Some(s) if !(0.0..=86_400.0).contains(&s) => {
+                return tool_error("coverAtSeconds is a number of seconds from the start.");
+            }
+            s => s.map(|s| (s * 1000.0).round() as u64),
+        };
+        let input = posta_core::MediaDetailsInput {
+            alt: args.alt,
+            thumbnail_id: cover.then_some(args.cover_media_id),
+            thumbnail_ms: cover.then_some(ms),
+        };
+        let m = core!(self.posta.set_media_details(&args.id, input).await);
+        let v = json!({ "id": m.id, "name": m.name, "mime": m.mime });
+        json_result(&view::media_details(
+            v,
+            &m.alt,
+            &m.thumbnail_id,
+            m.thumbnail_ms,
+        ))
     }
 
     /// Whether a Posta scheduler (the desktop app or `posta daemon`) is running, when the next

@@ -221,15 +221,16 @@ impl Drop for GroupGuard {
 // ------------------------------------------------------------------ finding the programs
 
 /// The login shell's `PATH` (the app, started from the Dock, has a short
-/// one): `$SHELL -ilc` once, 4 s at most, kept for a minute. Not on Windows.
-fn shell_path() -> Option<String> {
+/// one) and config folders: `$SHELL -ilc` once, 4 s at most, kept for a
+/// minute. Not on Windows.
+fn shell_vars() -> ShellVars {
     #[cfg(windows)]
     {
-        None
+        ShellVars::default()
     }
     #[cfg(not(windows))]
     {
-        type Cached = Mutex<Option<(std::time::Instant, Option<String>)>>;
+        type Cached = Mutex<Option<(std::time::Instant, ShellVars)>>;
         static CACHE: OnceLock<Cached> = OnceLock::new();
         let cache = CACHE.get_or_init(Default::default);
         if let Some((at, p)) = &*cache.lock().unwrap_or_else(|e| e.into_inner())
@@ -237,19 +238,58 @@ fn shell_path() -> Option<String> {
         {
             return p.clone();
         }
-        let found = read_shell_path();
+        let found = read_shell_vars(None).unwrap_or_default();
         *cache.lock().unwrap_or_else(|e| e.into_inner()) =
             Some((std::time::Instant::now(), found.clone()));
         found
     }
 }
 
+/// What the login shell sets that the app, started from the Dock, lacks.
+#[derive(Debug, Clone, Default)]
+struct ShellVars {
+    path: Option<String>,
+    /// [`CONFIG_VARS`] that are set.
+    config: Vec<(String, String)>,
+}
+
+/// Where Claude Code and Codex keep their config, when not in the home
+/// folder.
+const CONFIG_VARS: [&str; 2] = ["CLAUDE_CONFIG_DIR", "CODEX_HOME"];
+
 #[cfg(not(windows))]
-fn read_shell_path() -> Option<String> {
+fn parse_shell_vars(out: &str) -> ShellVars {
+    let value = |name: &str| {
+        let start = format!("POSTA_{name}=");
+        out.lines()
+            .rev()
+            .find_map(|l| l.strip_prefix(start.as_str()))
+            .map(str::to_string)
+            .filter(|v| !v.is_empty())
+    };
+    ShellVars {
+        path: value("PATH"),
+        config: CONFIG_VARS
+            .iter()
+            .filter_map(|n| Some((n.to_string(), value(n)?)))
+            .collect(),
+    }
+}
+
+/// `start`: the `PATH` the shell starts from, instead of this program's.
+#[cfg(not(windows))]
+fn read_shell_vars(start: Option<&str>) -> Option<ShellVars> {
     use std::io::Read;
     let shell = std::env::var("SHELL").ok().filter(|s| s.starts_with('/'))?;
-    let mut child = std::process::Command::new(shell)
-        .args(["-ilc", "printf '\\nPOSTA_PATH=%s\\n' \"$PATH\""])
+    let mut command = std::process::Command::new(shell);
+    if let Some(path) = start {
+        command.env("PATH", path);
+    }
+    let mut child = command
+        .args([
+            "-ilc",
+            "printf '\\nPOSTA_PATH=%s\\nPOSTA_CLAUDE_CONFIG_DIR=%s\\nPOSTA_CODEX_HOME=%s\\n' \"$PATH\" \"$CLAUDE_CONFIG_DIR\" \"$CODEX_HOME\"",
+        ])
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::null())
@@ -266,18 +306,14 @@ fn read_shell_path() -> Option<String> {
     let got = rx.recv_timeout(SHELL_PATH_TIMEOUT).ok();
     let _ = child.kill();
     let _ = child.wait();
-    got?.lines()
-        .rev()
-        .find_map(|l| l.strip_prefix("POSTA_PATH="))
-        .map(str::to_string)
-        .filter(|p| !p.is_empty())
+    got.map(|out| parse_shell_vars(&out))
 }
 
 /// The `PATH` a tool runs with: the login shell's, then this program's.
 pub fn child_path() -> String {
     let own = std::env::var("PATH").unwrap_or_default();
     let sep = if cfg!(windows) { ";" } else { ":" };
-    match shell_path() {
+    match shell_vars().path {
         Some(p) if !own.is_empty() => format!("{p}{sep}{own}"),
         Some(p) => p,
         None => own,
@@ -384,7 +420,7 @@ pub fn parse_version(out: &str) -> Option<String> {
         .map(str::to_string)
 }
 
-fn is_program(p: &Path) -> bool {
+pub(crate) fn is_program(p: &Path) -> bool {
     let Ok(m) = std::fs::metadata(p) else {
         return false;
     };
@@ -987,6 +1023,9 @@ pub struct CliEnv {
     pub path: String,
     /// Folders with apps (`/Applications`, `~/Applications`).
     pub apps: Vec<PathBuf>,
+    /// Where the `posta` command may go, best first (`terminal_command`).
+    /// Only the person's own folder unless this is the real computer.
+    pub bins: Vec<PathBuf>,
     /// The environment the tools start from (before [`child_env`]).
     pub vars: Vec<(String, String)>,
     pub timeout: Duration,
@@ -1007,6 +1046,7 @@ impl CliEnv {
     ) -> Self {
         CliEnv {
             runner,
+            bins: vec![home.join(".local/bin")],
             home,
             path,
             apps: Vec::new(),
@@ -1028,10 +1068,21 @@ impl CliEnv {
         } else {
             Vec::new()
         };
+        // `/usr/local/bin` is in every new Mac's `PATH`; the others are
+        // used only when the person's own `PATH` has them.
+        let mut bins = vec![
+            PathBuf::from("/usr/local/bin"),
+            home.join(".local/bin"),
+            home.join("bin"),
+        ];
+        if cfg!(target_os = "macos") {
+            bins.push("/opt/homebrew/bin".into());
+        }
         CliEnv {
             runner: Arc::new(SystemRunner),
             path: child_path(),
             apps,
+            bins,
             vars: std::env::vars().collect(),
             home,
             timeout: TOOL_TIMEOUT,
@@ -1077,6 +1128,89 @@ impl CliEnv {
         .await
         .ok()
         .flatten()
+    }
+
+    /// The config folders the person chose, from this program's environment
+    /// or the login shell's. Ordinary requests don't get them.
+    pub(crate) fn config_vars(&self) -> Vec<(String, String)> {
+        let shell = if self.system {
+            shell_vars().config
+        } else {
+            Vec::new()
+        };
+        CONFIG_VARS
+            .iter()
+            .filter_map(|n| {
+                self.vars
+                    .iter()
+                    .chain(&shell)
+                    .find(|(k, v)| k == n && !v.is_empty())
+                    .cloned()
+            })
+            .collect()
+    }
+
+    /// Runs one of the tool's own setup commands (`mcp ...`) in an empty
+    /// folder, on the config the person uses.
+    pub async fn run_setup(
+        &self,
+        program: &Path,
+        args: Vec<String>,
+        stdin: Option<String>,
+    ) -> std::io::Result<Option<Output>> {
+        self.run_setup_for(program, args, stdin, CHECK_TIMEOUT)
+            .await
+    }
+
+    /// [`Self::run_setup`] with its own time limit.
+    pub(crate) async fn run_setup_for(
+        &self,
+        program: &Path,
+        args: Vec<String>,
+        stdin: Option<String>,
+        timeout: Duration,
+    ) -> std::io::Result<Option<Output>> {
+        let cwd = TempCwd::new()?;
+        let config = self.config_vars();
+        let mut env = self.env();
+        env.retain(|(k, _)| !config.iter().any(|(c, _)| c == k));
+        env.extend(config);
+        self.runner
+            .run(Run {
+                program: program.to_path_buf(),
+                args,
+                stdin,
+                cwd: Some(cwd.path().to_path_buf()),
+                env,
+                timeout,
+            })
+            .await
+    }
+
+    /// The `PATH` a new terminal has: the login shell's, read now rather
+    /// than remembered, without this program's own. `None` when the shell
+    /// didn't say.
+    #[cfg(not(windows))]
+    pub(crate) async fn terminal_path(&self) -> Option<String> {
+        if !self.system {
+            return Some(self.path.clone()).filter(|p| !p.is_empty());
+        }
+        // What the system starts a terminal with. This program's own `PATH`
+        // can have folders that only the terminal it runs in searches.
+        let start = if cfg!(target_os = "macos") {
+            "/usr/bin:/bin:/usr/sbin:/sbin"
+        } else {
+            "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+        };
+        tokio::task::spawn_blocking(move || read_shell_vars(Some(start)))
+            .await
+            .ok()
+            .flatten()?
+            .path
+    }
+
+    pub fn home(&self) -> &Path {
+        &self.home
     }
 
     /// The flags `program [sub] --help` lists, read once per program file.
@@ -1424,6 +1558,20 @@ mod tests {
         assert_eq!(
             claude_stdin(&old, "Be brief.", "Hello"),
             "Be brief.\n\nHello"
+        );
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn the_login_shell_gives_path_and_config_folders() {
+        // A profile may print before the answer.
+        let v = parse_shell_vars(
+            "Welcome!\nPOSTA_PATH=/a:/b\nPOSTA_CLAUDE_CONFIG_DIR=/my cfg\nPOSTA_CODEX_HOME=\n",
+        );
+        assert_eq!(v.path.as_deref(), Some("/a:/b"));
+        assert_eq!(
+            v.config,
+            [("CLAUDE_CONFIG_DIR".to_string(), "/my cfg".to_string())]
         );
     }
 

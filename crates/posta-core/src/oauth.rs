@@ -157,6 +157,8 @@ pub struct OAuthSpec {
     pub token_auth: TokenAuth,
     /// Extra query parameters for the authorize URL.
     pub extra_auth_params: Vec<(String, String)>,
+    /// Extra fields of the code exchange.
+    pub extra_token_params: Vec<(String, String)>,
     /// Permissions asked for only when the person chooses them
     /// (`Posta::begin_connect_with`).
     pub optional_scopes: Vec<crate::types::ScopeOption>,
@@ -181,6 +183,7 @@ impl OAuthSpec {
             client_id_param: "client_id".into(),
             token_auth: TokenAuth::Body,
             extra_auth_params: Vec::new(),
+            extra_token_params: Vec::new(),
             optional_scopes: Vec::new(),
         }
     }
@@ -470,6 +473,8 @@ pub async fn exchange_code(
     if let Some(v) = code_verifier {
         pairs.push(("code_verifier", v));
     }
+    let extra = spec.extra_token_params.iter();
+    pairs.extend(extra.map(|(k, v)| (k.as_str(), v.as_str())));
     token_request(http, spec, app, pairs).await
 }
 

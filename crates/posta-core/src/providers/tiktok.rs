@@ -42,7 +42,7 @@ use crate::analytics::{Aggregation, AnalyticsError, AnalyticsMetric, AnalyticsSu
 use super::{
     AccountDetails, Connected, GRANTED_SCOPES, MediaFile, OutgoingPost, PROVISIONAL, PendingCheck,
     Provider, ProviderContext, ProviderEnv, ProviderError, PublishResult, Release, ReleaseCheck,
-    RemotePost, Secrets, ValidationContext, is_provisional, parse_time,
+    RemotePost, Secrets, ValidationContext, VideoLimits, is_provisional, parse_time,
 };
 use crate::oauth::{self, AppCredentials, OAuthSpec, Pkce, RedirectStyle, TokenSet};
 use crate::types::{
@@ -722,7 +722,7 @@ fn photo_host_error(e: ProviderError) -> ProviderError {
 }
 
 /// The photo's width and height as stored, or read from the file.
-fn photo_dims(m: &MediaFile) -> Option<(u32, u32)> {
+pub(crate) fn photo_dims(m: &MediaFile) -> Option<(u32, u32)> {
     match (m.width, m.height) {
         (Some(w), Some(h)) => Some((w, h)),
         _ => image::image_dimensions(&m.path).ok(),
@@ -1199,6 +1199,16 @@ impl Provider for TikTok {
                 "The privacy choices this account allows, as {value, label}",
             ),
         ]
+    }
+
+    /// "<= 10 minutes"; an account may be allowed less, which TikTok says
+    /// when the post is sent. Its 4 GB is more than Posta takes in
+    /// (content-posting-api-media-requirements, 2026-12-22).
+    fn video_limits(&self, _ctx: &ValidationContext, _post: &OutgoingPost) -> VideoLimits {
+        VideoLimits {
+            bytes: None,
+            minutes: Some(10),
+        }
     }
 
     fn validate(&self, post: &OutgoingPost, is_reply: bool) -> Result<(), String> {

@@ -24,6 +24,7 @@ use chrono::{DateTime, Datelike, Duration, Months, NaiveDate, TimeZone, Utc};
 use rusqlite::{Connection, OptionalExtension, params};
 
 use crate::db::{self, POST_COLS, ts};
+use crate::messages::Msg;
 use crate::types::*;
 use crate::{Error, Posta, Result};
 
@@ -277,6 +278,18 @@ impl Posta {
         })
     }
 
+    /// Refuses channels whose posts can't repeat (YouTube).
+    async fn check_can_repeat(&self, new: &NewPost) -> Result<()> {
+        for id in &new.channel_ids {
+            let p = self.provider(&self.get_channel(id).await?.provider)?;
+            if !p.repeats() {
+                let platform = p.info().name;
+                return Err(Error::Invalid(Msg::NoRepeats { platform }.into()));
+            }
+        }
+        Ok(())
+    }
+
     /// Creates a recurring post: `new` must be scheduled (`mode` schedule
     /// with `publishAt`, the first time). The first occurrence is created
     /// and checked like any `create_post`; later ones are created as their
@@ -288,6 +301,7 @@ impl Posta {
         tags: Vec<String>,
     ) -> Result<SeriesCreated> {
         let repeat = check_repeat(&repeat)?;
+        self.check_can_repeat(&new).await?;
         if new.mode != PostMode::Schedule || new.publish_at.is_none() {
             return Err(Error::Invalid(
                 "a repeating post needs its first time: schedule it with publishAt".into(),
@@ -371,6 +385,7 @@ impl Posta {
             return Err(Error::Invalid("the next time must be in the future".into()));
         }
         template.mode = PostMode::Schedule;
+        self.check_can_repeat(&template).await?;
         // Check the new post as it will be sent.
         let check_at = new_anchor
             .or_else(|| next_slot(&rule, s.anchor, now, &self.zone()))

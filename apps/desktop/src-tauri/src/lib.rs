@@ -3,6 +3,7 @@
 pub mod agent_commands;
 pub mod ai_commands;
 pub mod app_commands;
+pub mod assistant_setup_commands;
 pub mod automation_commands;
 pub mod calendar_commands;
 pub mod changes;
@@ -14,6 +15,7 @@ pub mod notifier;
 pub mod plug_commands;
 pub mod relay_commands;
 pub mod reply_commands;
+pub mod terminal_command_commands;
 pub mod workspace_commands;
 
 use std::sync::Mutex;
@@ -46,7 +48,8 @@ pub fn run() {
         ))
         .plugin(tauri_plugin_notification::init())
         // Closing the window hides it: the scheduler keeps running and the
-        // tray icon brings the window back or quits.
+        // Dock icon (the tray icon on Windows and Linux) brings the window
+        // back or quits.
         .on_window_event(|window, event| {
             if let WindowEvent::CloseRequested { api, .. } = event {
                 api.prevent_close();
@@ -134,7 +137,10 @@ pub fn run() {
             // The window in the saved theme's colours before the page paints.
             app_commands::apply_theme(app.handle(), posta.theme().unwrap_or_default());
 
-            create_tray(app.handle())?;
+            // On a Mac the Dock icon does all of this already.
+            if cfg!(not(target_os = "macos")) {
+                create_tray(app.handle())?;
+            }
 
             app.manage(agent_commands::AgentState::new(dir.clone()));
             app.manage(posta);
@@ -190,6 +196,8 @@ pub fn run() {
             commands::save_thread,
             commands::post_family,
             commands::disconnect_channel,
+            commands::held_by,
+            commands::held_count,
             commands::sign_in_page_url,
             commands::set_sign_in_page_url,
             commands::channel_analytics,
@@ -244,6 +252,12 @@ pub fn run() {
             agent_commands::save_agent_thread,
             agent_commands::delete_agent_thread,
             ai_commands::detect_ai_tools,
+            assistant_setup_commands::assistant_setup_status,
+            assistant_setup_commands::assistant_setup_add,
+            assistant_setup_commands::assistant_setup_remove,
+            terminal_command_commands::terminal_command_status,
+            terminal_command_commands::terminal_command_add,
+            terminal_command_commands::terminal_command_remove,
             app_commands::time_zone,
             app_commands::set_time_zone,
             app_commands::time_zones,
@@ -324,21 +338,23 @@ pub fn run() {
     });
 }
 
-/// The tray (menu bar) icon with Open and Quit.
-/// The tray menu in the current interface language.
+/// The tray menu, Open and Quit, in the current interface language.
 fn tray_menu<R: tauri::Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
     let open = MenuItem::with_id(app, "open", lang::t("tray.open", &[]), true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", lang::t("tray.quit", &[]), true, None::<&str>)?;
     Menu::with_items(app, &[&open, &PredefinedMenuItem::separator(app)?, &quit])
 }
 
-/// Rebuilds the tray menu after the interface language changed.
+/// Rebuilds the tray menu, where there is one, after the interface language
+/// changed.
 pub fn retranslate_tray<R: tauri::Runtime>(app: &AppHandle<R>) {
     if let (Some(tray), Ok(menu)) = (app.tray_by_id("posta"), tray_menu(app)) {
         let _ = tray.set_menu(Some(menu));
     }
 }
 
+/// The tray icon of Windows and Linux: the only way back to a closed window
+/// there.
 fn create_tray(app: &AppHandle) -> tauri::Result<()> {
     let menu = tray_menu(app)?;
     let mut tray = TrayIconBuilder::with_id("posta")

@@ -8,7 +8,7 @@
 
 **Tech Stack:** Rust (posta-core, rusqlite, tokio, reqwest), new crate `aes-gcm` 0.10; TypeScript relay Worker (`crates/posta-core/relay/worker.ts`, tests under Node with `node:test`); Tauri commands; React settings screen.
 
-**Spec:** `docs/superpowers/specs/2026-12-17-multi-device-sync-design.md` (approved 2026-12-17). Read it before any task; section numbers below refer to it.
+**Spec:** `docs/superpowers/specs/2026-12-17-multi-device-sync-design.md` (approved 2026-12-17; its section "Check against the code, 2026-12-22", points A to F, approved 2026-12-22). Read it before any task; section numbers below refer to it. This plan was updated for A to F on 2026-12-22.
 
 ## Global Constraints
 
@@ -23,6 +23,9 @@
 - Media at `posta/sync/<sync id>/<sha-256 hex>` in the relay-bound R2 bucket, encrypted; unused 30 days → deleted (spec §4).
 - Every new relay storage key carries the sync id (spec §10). Sync requires the new `RELAY_VERSION` (current + 1); older relays get "Update relay".
 - Copy: "Changed on <computer name> at <time>", "See previous version", "Sending from <computer name>", "Waiting to sync N changes" (spec §3, §7). All user text goes through the i18n catalogue.
+- Every automatic action (feed post, like rule, other account's action, comment reply, next copy of a series) takes a relay claim first. Refused = already done, skip. Unknown outcome = never repeated. No relay = no automatic action (spec A).
+- Every record carries `format`; a computer that meets a newer one stops syncing and sending and says "Update Posta on this computer to keep syncing" (spec C).
+- Assistant conversations (`assistant_threads`) stay local (spec D).
 - Commits use the repo's configured email; end commit messages with the Co-Authored-By line the session gives.
 
 ## Review Focus
@@ -94,7 +97,7 @@
 - Consumes: `posta_stamp()` (Task 1).
 - Produces:
   - Tables: `sync_outbox(kind TEXT, id TEXT, stamp TEXT, PRIMARY KEY(kind,id))` (latest stamp wins on re-queue); `sync_versions(kind, id, stamp, deleted INTEGER, PRIMARY KEY(kind,id))` (the stamp each local record is at); `sync_previous(kind, id, stamp, device_name, body TEXT, kept_at TEXT)`; `sync_state(key TEXT PRIMARY KEY, value TEXT)` (pull position, sync id, enabled flag).
-  - `pub enum Kind { Channel, PostContent, PostSending, Media, Setting, Template, Signature, Set, Tag, PostTag, Series, Customer, ShortLink, ChannelOrg, Secret }` with `as_str()` and the record id rule: posts are keyed by `group_id` (one content and one sending record per group, spec §3).
+  - `pub enum Kind { Channel, PostContent, PostSending, Media, Setting, Template, Signature, Set, Tag, PostTag, Series, Customer, ShortLink, ChannelOrg, Secret, Feed, Webhook, PlugRule, ReplyRule, AutoAction }` with `as_str()` and the record id rule: posts are keyed by `group_id` (one content and one sending record per group, spec §3).
   - `pub const SYNCED_SETTINGS: &[&str]` and `pub const LOCAL_SETTINGS: &[&str]` (spec §2 rule: AI choice/keys, local API, theme, window, scheduler heartbeat, `sync.*` are local).
   - Triggers `AFTER INSERT/UPDATE/DELETE` on each synced table that upsert `(kind, id, posta_stamp())` into `sync_outbox` **unless** `(SELECT value FROM sync_state WHERE key='applying') = '1'`. Post triggers enqueue `PostContent` when content columns change and `PostSending` when status/result columns change (compare `OLD`/`NEW` column lists in the trigger's `WHEN`).
 - [ ] **Step 1: Write the failing tests:**
@@ -102,7 +105,10 @@
   - `publishing_queues_only_the_sending_record` (update status → outbox gains `post_sending`, not a newer `post_content`).
   - `local_settings_are_not_queued` (`set_setting("ai.provider", …)` → nothing queued; `set_setting("timezone", …)` → queued).
   - `writes_while_applying_are_not_queued` (set `applying=1`, write, outbox empty).
-  - `jobs_and_mention_cache_are_never_queued`.
+  - `jobs_and_mention_cache_are_never_queued`; `assistant_threads_are_never_queued`.
+  - `automation_rules_are_queued_but_their_bookkeeping_is_not` (spec B): changing a feed's `template`, a webhook's `url`, a like rule's `likes` or a reply rule's `reply` queues a record; changing `feeds.etag`, `checked_at`, `next_check_at`, `failures`, `last_error`, or adding a `webhook_deliveries` row, queues nothing.
+  - `a_finished_action_is_queued`: a new `feed_items` row, and `plug_watch`, `plug_jobs` and `reply_jobs` rows reaching a final state, each queue an `AutoAction` keyed by its claim key (Task 8).
+  - `an_mcp_server_from_before_the_update_cannot_write_past_the_queue` (spec F): a connection without `posta_stamp()` fails its write and the row is unchanged; the core turns that error into "Restart your assistant" where it can.
   - In `tests/migrations.rs`: extend `shipped_migrations_keep_their_names_and_order` with `"sync"`.
 - [ ] **Step 2:** Run → FAIL.
 - [ ] **Step 3:** Write `SYNC_MIGRATION` and `records.rs` registry. Builder chooses the exact column lists per table from `db.rs` using spec §2's rule; record them in a doc comment table at the top of `records.rs`.
@@ -114,7 +120,7 @@
 **Files:** Modify `sync/records.rs`; Test `tests/sync.rs`
 
 **Interfaces:**
-- Produces: `pub fn export(conn: &Connection, kind: Kind, id: &str) -> Result<Option<serde_json::Value>>` (`None` = deleted). A `PostContent` record is the group's rows (all channels, thread order) with content columns only; `PostSending` is the same rows' status/result columns keyed by post id. `Secret` exports a keychain entry through `SecretStore` (value) — never via SQL.
+- Produces: `pub fn export(conn: &Connection, kind: Kind, id: &str) -> Result<Option<serde_json::Value>>` (`None` = deleted). A `PostContent` record is the group's rows (all channels, thread order) with content columns only; `PostSending` is the same rows' status/result columns keyed by post id. `Secret` exports a keychain entry through `SecretStore` (value) — never via SQL. Every body carries `"format": SYNC_FORMAT` (`pub const SYNC_FORMAT: u32 = 1`), raised whenever a synced field is added.
 - [ ] **Step 1: Tests:** `a_thread_exports_as_one_content_record` (group of 2 channels × 2 thread posts → 4 rows ordered by channel, thread_index); `content_export_has_no_status_fields`; `a_deleted_group_exports_as_none`; `a_channel_secret_exports_from_the_keychain` (memory `SecretStore`).
 - [ ] **Step 2:** Run → FAIL. **Step 3:** Implement. **Step 4:** Run → PASS.
 - [ ] **Step 5:** Commit "Sync: export synced records".
@@ -125,13 +131,15 @@
 
 **Interfaces:**
 - Consumes: `export`, `sync_versions`, `sync_outbox`.
-- Produces: `pub enum Applied { Taken, Stale, KeptLocalAsPrevious, RefusedSentPost }` and `pub fn apply(tx: &Transaction, kind: Kind, id: &str, body: Option<&Value>, stamp: &Stamp, from_device_name: &str) -> Result<Applied>`. Sets `applying=1` for its writes. Rules (spec §3):
+- Produces: `pub enum Applied { Taken, Stale, KeptLocalAsPrevious, RefusedSentPost, NewerFormat }` and `pub fn apply(tx: &Transaction, kind: Kind, id: &str, body: Option<&Value>, stamp: &Stamp, from_device_name: &str) -> Result<Applied>`. Sets `applying=1` for its writes. Rules (spec §3):
   - `stamp <= sync_versions.stamp` → `Stale`.
   - Local record is in `sync_outbox` (unpushed) and remote is newer → save local export into `sync_previous`, apply remote, drop it from the outbox → `KeptLocalAsPrevious`.
   - `PostContent` for a group whose any post status is `publishing`/`published` → save remote into `sync_previous`, do not apply → `RefusedSentPost`.
   - `PostSending`: per post, apply only forward moves (rank: scheduled 0, publishing 1, published/failed/needs_review 2); an explicit back-move carries `"reset": true` in the body and applies.
   - Deleting a channel: posts that would cascade are exported into `sync_previous` first.
   - `Secret` writes through `SecretStore`.
+  - `format` above `SYNC_FORMAT` → write nothing, return `NewerFormat` (spec C).
+  - `AutoAction` only adds or finishes the matching local row (`feed_items`, `plug_watch`, `plug_jobs`, `reply_jobs`); it never reopens one.
 - Also: `pub fn previous_versions(conn, kind, id) -> Result<Vec<Previous>>`, `pub fn restore_previous(tx, previous_id) -> Result<()>` (writes as a normal edit, so it is queued), and cleanup `DELETE FROM sync_previous WHERE kept_at < now - 30 days` called from Task 6's loop.
 - [ ] **Step 1: Tests:**
   - `a_newer_remote_edit_replaces_the_local_one`; `an_older_remote_edit_is_ignored`.
@@ -140,7 +148,7 @@
   - `sending_state_only_moves_forward` (remote `scheduled` over local `published` → ignored; with `reset:true` → applied).
   - `deleting_a_channel_keeps_its_scheduled_posts_as_previous_versions` (Review Focus 4).
   - `restoring_a_previous_version_queues_it_as_a_new_edit`.
-  - `applying_queues_nothing`.
+  - `applying_queues_nothing`; `a_newer_format_changes_nothing`; `a_finished_action_from_another_computer_is_never_done_again`.
 - [ ] **Step 2:** Run → FAIL. **Step 3:** Implement. **Step 4:** Run → PASS.
 - [ ] **Step 5:** Commit "Sync: apply records with later-wins and forward-only sending".
 
@@ -171,6 +179,7 @@
   - `an_edit_on_one_computer_appears_on_the_other` (cores A and B, same sync id/key, two temp data dirs).
   - `offline_edits_on_both_keep_the_later_and_save_the_earlier` (both edit the same post with pushes blocked, then push A, push B, pull both: both show B's text; A has a previous version with B's device name).
   - `a_computer_away_longer_than_90_days_resyncs`.
+  - `a_newer_posta_pauses_the_older_one` (spec C): after `NewerFormat` the pull position doesn't move, pushing and sending stop, and `SyncStatus.problem` holds the update message; after an update it carries on with nothing lost.
   - `nothing_readable_reaches_the_relay`: scan Worker storage for the post text → absent.
 - [ ] **Step 2:** Run `cargo test -p posta-core --test sync_e2e` → FAIL. **Step 3:** Implement. **Step 4:** PASS.
 - [ ] **Step 5:** Commit "Sync: push and pull through the relay".
@@ -192,8 +201,11 @@
 
 **Interfaces:**
 - Relay: `/v1/claims/take {syncId, groupId, version, holder}` → `{result: "ok" | "held", holder}`; `/v1/claims/release {syncId, groupId, version, holder, started: bool}`; `/v1/sender/renew {syncId, deviceId}` → `{sender: deviceId}` (granted when free or last renewal > 3 min ago); `/v1/claims/list {syncId}` for "Sending from". A `/v1/hold` for a synced workspace requires the claim held by `relay` for that version (take-and-hold in one handler: `hold` with `claim: {groupId, version}`).
+- Automatic actions (spec A): `/v1/claims/auto {syncId, key, holder}` → `{result: "ok" | "held"}`. One claim per key, never handed on when the sender changes. Keys: `feed:<feed id>:<item key>`, `plug:<post id>:<plug>:<channel id>`, `reply:<comment id>`, `series:<series id>:<date>`. Kept 400 days, then dropped by the alarm; count the rows in the usage estimate. Item keys and comment ids are SHA-256 hashed so the relay can't read them.
+- Core: `pub async fn sync_claim_auto(&self, key: &AutoKey) -> Result<bool>`, `true` at once when sync is off.
 - Core: `pub async fn sync_is_sender(&self) -> bool`; `pub async fn sync_claim(&self, group_id: &str, version: &Stamp) -> Result<bool>`; `pub async fn sync_sending_from(&self) -> Result<HashMap<String, String>>` (group → computer name). Claims are taken only by the sender (computer sends) or at hand-over (relay sends). No relay reachable → no send (post follows the existing late rule).
 - [ ] **Step 1: Tests:**
+  - Worker: `an automatic claim is granted once, even after the sender changes`.
   - Worker: `a second claim for the same version is held`; `hold without the relay's claim is refused for a synced workspace`; `the sender role moves after 3 minutes without renewal`.
   - E2E: `a_post_goes_out_once_with_two_computers_running` (both schedulers ticking; platform fake counts 1 publish); `a_handed_over_post_is_not_sent_by_the_sender`; `a_sleeping_sender_is_replaced_and_its_unstarted_claim_released` (Review Focus 3: sender A claims, never sends, stops; after 3 min B becomes sender, claim released because `started=false`, B sends once); `a_claim_whose_send_started_becomes_needs_review_not_a_resend`; `offline_computer_sends_nothing`.
 - [ ] **Step 2–4:** FAIL → implement → PASS.
@@ -205,7 +217,8 @@
 
 **Interfaces:**
 - Produces: `fn background_allowed(&self) -> bool` = sync off, or this computer is the sender. Gated: `run_feeds`, `run_plugs`, webhook/email/notification sends for publish events, `materialize_series`. `run_replies` keeps the one-answerer rule with `answerer = device:<id> | relay` (extend `reply_relay.answerer` values). Applying a result twice is a no-op (forward-only rule).
-- [ ] **Step 1: Tests:** Worker `results stay until every device has read them`; E2E `a_relay_result_reaches_both_computers`; `a_post_edited_on_b_while_a_sends_it_is_not_resent` (Review Focus 2, end to end); `only_the_sender_reads_feeds_and_fires_webhooks` (two cores, one feed item, one webhook call); `a_recurring_post_gets_one_next_occurrence`.
+- Each gated action calls `sync_claim_auto` just before it acts (spec A). A computer that becomes a channel's comment answerer first marks existing comments as seen (clear `reply_channels.primed_at`).
+- [ ] **Step 1: Tests:** Worker `results stay until every device has read them`; E2E `a_relay_result_reaches_both_computers`; `a_post_edited_on_b_while_a_sends_it_is_not_resent` (Review Focus 2, end to end); `only_the_sender_reads_feeds_and_fires_webhooks` (two cores, one feed item, one webhook call); `a_recurring_post_gets_one_next_occurrence`; `a_new_sender_does_not_repeat_what_the_old_one_did` (Spec A: A imports a feed item, reposts and answers a comment, then stops before pushing; B takes over after 3 minutes; the platform fake counts one of each).
 - [ ] **Step 2–4:** FAIL → implement → PASS.
 - [ ] **Step 5:** Commit "Sync: results for every computer; background work on the sender only".
 

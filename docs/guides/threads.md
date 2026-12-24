@@ -81,7 +81,7 @@ For **Also read statistics (Analytics)** (CLI: `--option analytics`). Posta read
 | "Matching code was not found or was already used" | The sign-in code was used or expired (it lasts 1 hour, once). Start the sign-in again from Posta. |
 | Sign-in fails and you used the App ID from App settings | That is the Facebook App ID. Use the Threads app ID and Threads app secret from the use case's Settings. |
 | The first post works but the replies of a thread fail | `threads_manage_replies` is missing. Go back to step 6, add it, then sign in again from Posta and approve every permission. |
-| Posta cannot post a photo or video | Check your storage bucket in Posta. Photos must be JPEG or PNG, videos MP4 or MOV, at most 5 minutes. |
+| Posta cannot post a photo or video | Check your storage bucket in Posta. Photos must be JPEG or PNG, videos MP4 or MOV, at most 5 minutes and 1 GB (1,000 MB). |
 | Analytics says statistics need one more permission | The channel was connected without "Also read statistics (Analytics)". Add `threads_manage_insights` to your app (step 7), then reconnect the channel in Posta with that choice turned on. |
 | Posta says to sign in again after about two months | Threads sign-ins last 60 days unless Posta renews them. Sign in again from Posta. |
 | "access_denied" | You cancelled the Threads screen. Start again and approve. |

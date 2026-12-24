@@ -71,7 +71,7 @@ The Rust core (`crates/posta-core`) writes its user-facing sentences through one
 
 ## Tray menu and notifications
 
-The native side (`apps/desktop/src-tauri/src/lang.rs`) embeds the same catalogues at build time. The window saves its choice in the data folder (`interface-language`: a code or `system`) whenever it starts or the language changes; the tray menu is rebuilt then, and notifications are translated through their codes. "Match system" reads the computer's languages in Rust. Keys: `tray.open`, `tray.quit`, `notifications.test.*`, and the `coreMsg.notice_*` messages.
+The native side (`apps/desktop/src-tauri/src/lang.rs`) embeds the same catalogues at build time. The window saves its choice in the data folder (`interface-language`: a code or `system`) whenever it starts or the language changes; the tray menu (Windows and Linux; a Mac has the Dock icon) is rebuilt then, and notifications are translated through their codes. "Match system" reads the computer's languages in Rust. Keys: `tray.open`, `tray.quit`, `notifications.test.*`, and the `coreMsg.notice_*` messages.
 
 ## What stays in English
 

@@ -66,6 +66,16 @@ Repository secrets read by `release.yml`:
 
 When `APPLE_CERTIFICATE` and `APPLE_SIGNING_IDENTITY` are present, the Tauri CLI signs the app; when notarisation credentials are also present it notarises and staples it. When they are absent the step prints "skipped" and the build continues unsigned.
 
+#### Signing your own builds
+
+`make package` signs with a Developer ID certificate from your login keychain when you name it once on that computer:
+
+```sh
+git config --local posta.signingIdentity "Developer ID Application: Name (TEAMID)"
+```
+
+Without it macOS sees every build as a new program, so the keychain asks for permission again after each install. These builds are signed but not notarised: fine on your own Mac, not for giving to others. The name stays in this copy's `.git/config`.
+
 Not covered yet: the standalone `posta` and `posta-mcp` binaries in the CLI archives are not signed or notarised. Downloaded with a browser, macOS will block them too. They need `codesign --options runtime` with the same Developer ID certificate and a `notarytool submit` of the zip, added to the `binaries` job. If they are shipped inside the app bundle instead (see "Bundling the CLI and MCP server" below), Tauri signs them with the app.
 
 ### Windows: code signing
@@ -146,9 +156,11 @@ Notes:
 
 `release.yml` and `make package` put `posta` and `posta-mcp` inside the desktop app with Tauri's `bundle.externalBin`, so `posta-mcp --print-config` can point assistants at a stable path that is signed together with the app:
 
-1. `node scripts/prepare-sidecars.mjs [target-triple]` builds both programs in release mode and copies them to `target/sidecars/posta-<triple>` and `target/sidecars/posta-mcp-<triple>` (`.exe` on Windows), the names Tauri expects.
+1. `node scripts/prepare-sidecars.mjs [target-triple]` builds both programs in release mode and copies them to `target/sidecars/posta-<triple>` and `target/sidecars/posta-mcp-<triple>` (`.exe` on Windows), the names Tauri expects. On Windows it also builds the Visual C++ runtime into them and stops if a program still needs `VCRUNTIME140.dll`, which a clean Windows does not have. The standalone programs are built the same way.
 2. `pnpm tauri build --config ../../scripts/tauri.sidecars.conf.json` merges `externalBin` into the configuration for that build only.
 
 `externalBin` is deliberately kept out of `apps/desktop/src-tauri/tauri.conf.json`: Tauri's build script fails when an external binary is missing, so putting it there would break `cargo test`, `cargo clippy` and `pnpm tauri dev` for anyone who has not built the sidecars first.
 
-Where they end up: next to the app executable (`Posta.app/Contents/MacOS/` on macOS, the install folder on Windows, `/usr/bin` for `.deb` and `.rpm`). Nothing puts them on the user's `PATH` yet, and the app does not yet show the user the `--print-config` output; both are interface work still to do.
+Where they end up: next to the app executable (`Posta.app/Contents/MacOS/` on macOS, the install folder on Windows, `/usr/bin` for `.deb` and `.rpm`). Settings → Assistants adds `posta-mcp` to Claude Code and Codex by that path, and shows the setup text for other assistants.
+
+Installing doesn't put `posta` on the user's `PATH`, except with `.deb` and `.rpm` (`/usr/bin`). **Add the posta command** in Settings → Assistants does (`crates/posta-core/src/terminal_command.rs`, guide: [guides/command-line.md](guides/command-line.md)): a link in `/usr/local/bin` on macOS, the install folder on the user's own `PATH` on Windows. Both point at the installed program, so an update needs nothing. Uninstalling removes neither: the NSIS and MSI uninstallers don't clean the user's `PATH`, so the guide says to click Remove first. An AppImage can't add it. `posta-mcp` stays off the `PATH`: assistants start it by its full path.

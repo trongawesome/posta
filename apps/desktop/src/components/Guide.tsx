@@ -156,6 +156,7 @@ export function GuideSteps({
             <GuideText text={s.body} values={values} />
           </p>
         )}
+        {s.copy && <CopyBox value={s.copy} label={t("common.copy")} />}
         {s.check && <StepCheck check={s.check} bucket={bucket} />}
         {s.link && (
           <a href={s.link} target="_blank" rel="noreferrer" className="mt-1.5 inline-flex items-center gap-1 text-[12px] text-ink underline underline-offset-2">

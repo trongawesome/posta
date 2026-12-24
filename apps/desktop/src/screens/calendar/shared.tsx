@@ -3,7 +3,7 @@
 
 import { createContext, useContext, useState, type DragEvent } from "react";
 import { isSameDay } from "date-fns";
-import { canMove } from "../../components/MovePost";
+import { useCantMove } from "../../components/MovePost";
 import { groupMovable, statusCounts, type CoverGroup, type StatusCounts } from "../../lib/coverGroups";
 import { unzoned, zoned } from "../../lib/zone";
 import { t } from "../../i18n";
@@ -62,7 +62,8 @@ export function useDropTarget(day: Date, hour: number | null) {
 /** Props that let a cover be dragged, when every channel's post can move. */
 export function useDraggable(g: CoverGroup) {
   const drag = useDrag();
-  const movable = groupMovable(g, canMove);
+  const cantMove = useCantMove();
+  const movable = groupMovable(g, (p) => cantMove(p) === null);
   return {
     dragging: drag.dragging?.key === g.key,
     movable,

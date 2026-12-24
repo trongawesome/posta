@@ -60,7 +60,7 @@ use crate::error::{Error, Result};
 use crate::messages::Msg;
 use crate::providers::{
     MediaFile, OutgoingPost, PendingCheck, Provider, ProviderContext, ProviderError, PublishResult,
-    Release, ReplyTo, Secrets,
+    Release, ReplyTo, Secrets, UploadProgress,
 };
 use crate::types::{LateAction, MediaRef, Post, PostStatus, SchedulerStatus, SendFrom};
 
@@ -72,13 +72,25 @@ const HEARTBEAT_KEY: &str = "scheduler_heartbeat";
 pub(crate) const CLAIM_OWNER_MIGRATION: &str = "ALTER TABLE posts ADD COLUMN claim_owner TEXT;
 ALTER TABLE posts ADD COLUMN claimed_at TEXT;";
 
+/// Uploads in pieces, and posts a platform holds: how far the upload is, a
+/// request to stop it, and when to ask the platform about a held post next.
+pub(crate) const HELD_POSTS_MIGRATION: &str = "ALTER TABLE posts ADD COLUMN upload_sent INTEGER;
+ALTER TABLE posts ADD COLUMN upload_total INTEGER;
+ALTER TABLE posts ADD COLUMN stop_requested INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE posts ADD COLUMN held_next_at TEXT;";
+
+/// How long an upload sent from this computer may go without progress.
+pub const UPLOAD_PATIENCE: chrono::Duration = chrono::Duration::minutes(30);
+/// The wait after an upload lost its connection.
+const UPLOAD_RETRY: chrono::Duration = chrono::Duration::seconds(30);
+
 /// How often a process confirms the claims it holds.
 pub const CLAIM_HEARTBEAT: Duration = Duration::from_secs(30);
 /// A claim not confirmed for this long belongs to a process that stopped.
 pub const CLAIM_STALE: Duration = Duration::from_secs(120);
 
 /// Confirms a claim every [`CLAIM_HEARTBEAT`] until dropped.
-struct ClaimHeartbeat(JoinHandle<()>);
+pub(crate) struct ClaimHeartbeat(JoinHandle<()>);
 impl Drop for ClaimHeartbeat {
     fn drop(&mut self) {
         self.0.abort();
@@ -236,6 +248,22 @@ pub(crate) enum Outcome {
     Disconnected(String),
     Retry(String),
     NeedsReview(String),
+    /// A held post's upload was still unfinished long after its time: it is
+    /// stopped, and the person decides (as any late post).
+    Late,
+}
+
+impl Outcome {
+    /// Its words, when it has any.
+    pub(crate) fn message(&self) -> Option<&str> {
+        match self {
+            Outcome::Failed(m)
+            | Outcome::Disconnected(m)
+            | Outcome::Retry(m)
+            | Outcome::NeedsReview(m) => Some(m),
+            _ => None,
+        }
+    }
 }
 
 /// A send's result that could not be saved yet (see `finish`).
@@ -482,6 +510,16 @@ impl Posta {
                 }
             })
         };
+        // Channels nothing uses keep their sign-in.
+        let idle = {
+            let this = self.clone();
+            tokio::spawn(async move {
+                loop {
+                    this.renew_idle_sign_ins().await;
+                    tokio::time::sleep(Duration::from_secs(3600)).await;
+                }
+            })
+        };
         tokio::pin!(shutdown);
         let mut running: Vec<JoinHandle<()>> = Vec::new();
         loop {
@@ -507,6 +545,7 @@ impl Posta {
         plugs.abort();
         replies.abort();
         relay.abort();
+        idle.abort();
         // Let sends in progress finish so they are not left unconfirmed.
         let _ = tokio::time::timeout(Duration::from_secs(30), async {
             for h in running {
@@ -524,7 +563,7 @@ impl Posta {
                 "SELECT MIN(t) FROM ( \
                    SELECT COALESCE(retry_at, handoff_at, publish_at) AS t FROM posts \
                      WHERE status = 'scheduled' AND handed_off = 0 \
-                   UNION ALL SELECT publish_at FROM posts \
+                   UNION ALL SELECT COALESCE(held_next_at, publish_at) FROM posts \
                      WHERE status = 'scheduled' AND handed_off = 1 \
                    UNION ALL SELECT pending_next_at FROM posts \
                      WHERE status = 'publishing' AND pending_next_at IS NOT NULL \
@@ -612,26 +651,35 @@ impl Posta {
         }
         let now = self.now();
         let window = chrono::Duration::minutes(self.late_window_minutes().await?);
+        // Posts a platform held until now. One that can be asked is asked
+        // (`held::check_held`); the others are taken as gone out.
+        let due: Vec<(String, String)> = self.db(|c| {
+            let mut st = c.prepare(
+                "SELECT p.id, ch.provider FROM posts p JOIN channels ch ON ch.id = p.channel_id \
+                 WHERE p.status = 'scheduled' AND p.handed_off = 1 \
+                   AND COALESCE(p.held_next_at, p.publish_at) <= ?1",
+            )?;
+            let rows = st.query_map(params![ts(now)], |r| Ok((r.get(0)?, r.get(1)?)))?;
+            Ok(rows.collect::<rusqlite::Result<_>>()?)
+        })?;
+        let (to_ask, ids): (Vec<_>, Vec<_>) = due.into_iter().partition(|(_, provider)| {
+            self.inner
+                .registry
+                .get(provider)
+                .is_some_and(|p| p.manages_held())
+        });
         let went_out: Vec<String> = self.db(|c| {
-            let ids: Vec<String> = {
-                let mut st = c.prepare(
-                    "SELECT id FROM posts WHERE status = 'scheduled' AND handed_off = 1 \
-                     AND publish_at <= ?1",
-                )?;
-                let rows = st.query_map(params![ts(now)], |r| r.get(0))?;
-                rows.collect::<rusqlite::Result<_>>()?
-            };
             // Only the posts this call moved: another program moving the
             // same post at once sends its webhook itself.
             let mut moved = Vec::new();
-            for id in ids {
+            for (id, _) in &ids {
                 let n = c.execute(
                     "UPDATE posts SET status = 'published', published_at = publish_at, \
                      updated_at = ?2 WHERE id = ?1 AND status = 'scheduled' AND handed_off = 1",
                     params![id, ts(now)],
                 )?;
                 if n == 1 {
-                    moved.push(id);
+                    moved.push(id.clone());
                 }
             }
             Ok(moved)
@@ -643,6 +691,18 @@ impl Posta {
             self.post_event(id, WebhookEvent::PostPublished);
         }
         let mut handles = Vec::new();
+        for (id, _) in to_ask {
+            if !self.inner.in_flight.lock().unwrap().insert(id.clone()) {
+                continue;
+            }
+            let this = self.clone();
+            handles.push(tokio::spawn(async move {
+                if let Err(e) = this.check_held(&id).await {
+                    tracing::error!("scheduler: held post {id}: {e}");
+                }
+                this.inner.in_flight.lock().unwrap().remove(&id);
+            }));
+        }
         for c in self.candidates(Some(now))? {
             if !c.late_ok && c.late_ref < now - window {
                 continue; // late: waits for resolve_late
@@ -766,8 +826,11 @@ impl Posta {
                 Ok(a)
             })?;
 
-        let outcome = self.attempt(id, provider, scheduled_for).await;
+        let outcome = self.attempt(id, provider.clone(), scheduled_for).await;
         let pending = matches!(outcome, Outcome::Pending(..));
+        if let (Outcome::Pending(data, _), Some(p)) = (&outcome, &provider) {
+            self.record_progress(id, p.upload_progress(data));
+        }
         self.finish(id, attempt, outcome)?;
         if !pending {
             self.cleanup_hosted(Some(id)).await;
@@ -777,10 +840,18 @@ impl Posta {
 
     /// The context for one publish: uploads to the bucket are recorded
     /// against the post at once, so they are deleted even after a crash.
-    fn publish_ctx(&self, p: &dyn Provider, post_id: &str) -> ProviderContext {
+    pub(crate) fn publish_ctx(&self, p: &dyn Provider, post_id: &str) -> ProviderContext {
         let this = self.clone();
         let pid = post_id.to_string();
-        self.provider_ctx(p).with_post_id(post_id).on_hosted(Arc::new(move |key: &str| {
+        let (stop, stop_id) = (self.clone(), post_id.to_string());
+        let (up, up_id) = (self.clone(), post_id.to_string());
+        self.provider_ctx(p)
+            .with_post_id(post_id)
+            .on_stop(Arc::new(move || stop.stop_requested(&stop_id)))
+            .on_uploaded(Arc::new(move |sent, total| {
+                up.record_upload(&up_id, sent, total);
+            }))
+            .on_hosted(Arc::new(move |key: &str| {
             let _ = this.db(|c| {
                 c.execute(
                     "INSERT OR IGNORE INTO hosted_media (key, post_id, created_at) VALUES (?1, ?2, ?3)",
@@ -930,6 +1001,47 @@ impl Posta {
         };
         let post = self.get_post(id).await.map_err(retry)?;
         let (channel, secrets) = self.channel_secrets(&post.channel_id).await?;
+        let reply = match &post.parent_id {
+            None => None,
+            Some(parent_id) => {
+                let parent = self.release_of(parent_id).map_err(retry)?;
+                let root = self
+                    .db(|c| {
+                        Ok(c.query_row(
+                            "SELECT id FROM posts WHERE group_id = ?1 AND channel_id = ?2 \
+                             AND parent_id IS NULL",
+                            params![post.group_id, post.channel_id],
+                            |r| r.get::<_, String>(0),
+                        )?)
+                    })
+                    .map_err(retry)?;
+                let root = self.release_of(&root).map_err(retry)?;
+                match (root, parent) {
+                    (Some(root), Some(parent)) => Some(ReplyTo { root, parent }),
+                    _ => {
+                        return Err(Outcome::Failed(Msg::ReplyParentNoAddress.into()));
+                    }
+                }
+            }
+        };
+        let post = self.outgoing(post, provider, reply.is_none()).await?;
+        Ok(Prepared {
+            channel_id: channel.id,
+            channel_name: channel.name,
+            secrets,
+            post,
+            reply,
+        })
+    }
+
+    /// What the provider gets of a post: its text converted for the
+    /// platform, its files with their size and cover, its settings.
+    pub(crate) async fn outgoing(
+        &self,
+        post: Post,
+        provider: &dyn Provider,
+        first: bool,
+    ) -> std::result::Result<OutgoingPost, Outcome> {
         let mut media = Vec::new();
         for m in &post.media {
             if !std::path::Path::new(&m.path).exists() {
@@ -956,43 +1068,13 @@ impl Posta {
                 thumbnail_ms,
             });
         }
-        let reply = match &post.parent_id {
-            None => None,
-            Some(parent_id) => {
-                let parent = self.release_of(parent_id).map_err(retry)?;
-                let root = self
-                    .db(|c| {
-                        Ok(c.query_row(
-                            "SELECT id FROM posts WHERE group_id = ?1 AND channel_id = ?2 \
-                             AND parent_id IS NULL",
-                            params![post.group_id, post.channel_id],
-                            |r| r.get::<_, String>(0),
-                        )?)
-                    })
-                    .map_err(retry)?;
-                let root = self.release_of(&root).map_err(retry)?;
-                match (root, parent) {
-                    (Some(root), Some(parent)) => Some(ReplyTo { root, parent }),
-                    _ => {
-                        return Err(Outcome::Failed(Msg::ReplyParentNoAddress.into()));
-                    }
-                }
-            }
-        };
-        let content =
-            crate::text::for_provider(provider, &post.content, &post.settings, reply.is_none());
+        let content = crate::text::for_provider(provider, &post.content, &post.settings, first);
         let content = self.with_short_links(&post, content).await;
-        Ok(Prepared {
-            channel_id: channel.id,
-            channel_name: channel.name,
-            secrets,
-            post: OutgoingPost {
-                post_id: post.id,
-                content,
-                media,
-                settings: post.settings,
-            },
-            reply,
+        Ok(OutgoingPost {
+            post_id: post.id,
+            content,
+            media,
+            settings: post.settings,
         })
     }
 
@@ -1037,8 +1119,9 @@ impl Posta {
             Ok(c.execute(
                 "UPDATE posts SET pending_next_at = NULL, claim_owner = ?3, claimed_at = ?2 \
                  WHERE id = ?1 AND status = 'publishing' \
-                 AND pending_data IS NOT NULL AND pending_next_at IS NOT NULL AND pending_next_at <= ?2",
-                params![id, now, self.inner.owner],
+                 AND pending_data IS NOT NULL AND pending_next_at IS NOT NULL AND pending_next_at <= ?2 \
+                 AND stop_requested <= ?4",
+                params![id, now, self.inner.owner, self.stop_stale()],
             )?)
         })?;
         if claimed == 0 {
@@ -1064,7 +1147,7 @@ impl Posta {
     }
 
     /// Confirms the claim on `id` while the returned guard lives.
-    fn claim_heartbeat(&self, id: &str) -> ClaimHeartbeat {
+    pub(crate) fn claim_heartbeat(&self, id: &str) -> ClaimHeartbeat {
         let this = self.clone();
         let id = id.to_string();
         ClaimHeartbeat(tokio::spawn(async move {
@@ -1101,7 +1184,12 @@ impl Posta {
         };
         let result = self.check_once(id, provider_id, data, so_far).await;
         match result {
-            Ok(next) => self.reschedule_check(id, next),
+            Ok(next) => {
+                if let Some(p) = self.inner.registry.get(provider_id) {
+                    self.record_progress(id, p.upload_progress(&next.data));
+                }
+                self.reschedule_check(id, next)
+            }
             Err(outcome) => {
                 self.finish(id, attempt, outcome)?;
                 self.cleanup_hosted(Some(id)).await;
@@ -1152,10 +1240,58 @@ impl Posta {
         {
             secrets = s;
         }
-        let ctx = self.publish_ctx(provider.as_ref(), id);
+        let scheduled_for = self.held_until(id).map_err(|e| {
+            review(
+                &Msg::PostUnreadable {
+                    detail: e.to_string().into(),
+                }
+                .to_string(),
+            )
+        })?;
+        let ctx = self
+            .publish_ctx(provider.as_ref(), id)
+            .with_scheduled_for(scheduled_for);
+        let window = chrono::Duration::minutes(self.late_window_minutes().await.unwrap_or(0));
+        let overdue = scheduled_for.is_some_and(|at| self.now() > at + window);
+        let sent_before = provider.upload_progress(&data).map(|p| p.sent);
+        // An upload goes on for as long as it makes progress, whatever the
+        // connection does. Its waiting starts again with every piece.
+        let keep_uploading = |data: Value,
+                              up: UploadProgress,
+                              delay: chrono::Duration|
+         -> std::result::Result<NextCheck, Outcome> {
+            let waited = if sent_before == Some(up.sent) {
+                waited_ms
+            } else {
+                0
+            };
+            if scheduled_for.is_some() {
+                // Nothing can be there yet, so nothing has to be asked first.
+                if overdue && !up.may_exist {
+                    return Err(Outcome::Late);
+                }
+            } else if waited >= UPLOAD_PATIENCE.num_milliseconds() {
+                return Err(if up.may_exist {
+                    review(&Msg::UploadUnsettled.to_string())
+                } else {
+                    Outcome::Failed(Msg::UploadNoProgress.into())
+                });
+            }
+            Ok(NextCheck {
+                data,
+                checks: checks + 1,
+                errors: 0,
+                delay,
+                waited_ms: waited.saturating_add(delay.num_milliseconds()),
+            })
+        };
         // The budget counts the waiting the scheduler asked for, not the
         // time the app was closed.
         let next = |data: Value, errors: i64| -> std::result::Result<NextCheck, Outcome> {
+            if let Some(up) = provider.upload_progress(&data) {
+                let delay = pending_delay(cfg, provider.pending_check_after(&data), checks + 1);
+                return keep_uploading(data, up, delay);
+            }
             if waited_ms >= pending_budget_ms(cfg) {
                 return Err(review(
                     &Msg::StillProcessing { count: checks + 1 }.to_string(),
@@ -1179,6 +1315,16 @@ impl Posta {
                 ))
                 .await;
             let checked = match checked {
+                // The platform says the upload is incomplete, and its time has
+                // passed by more than the person's window: ask before going on.
+                Ok(PendingCheck::Ready(d))
+                    if overdue
+                        && provider
+                            .upload_progress(&d)
+                            .is_some_and(|p| p.sent < p.total) =>
+                {
+                    return Err(Outcome::Late);
+                }
                 Ok(PendingCheck::Ready(d)) => {
                     // Store what the check authorized before running the
                     // mutation, so an interrupted finalize is detectable.
@@ -1196,9 +1342,15 @@ impl Posta {
                 }
                 other => other,
             };
+            let upload = provider.upload_progress(&data);
             return match checked {
+                // Held: the check at its time says when it went out.
+                Ok(PendingCheck::Completed(r)) if scheduled_for.is_some() => {
+                    Err(Outcome::HandedOff(r))
+                }
                 Ok(PendingCheck::Completed(r)) => Err(Outcome::Published(r)),
                 Ok(PendingCheck::Pending(d)) | Ok(PendingCheck::Ready(d)) => next(d, 0),
+                Ok(PendingCheck::Failed(m)) => Err(Outcome::Failed(m)),
                 Err(CallError::Provider(ProviderError::RefreshToken)) if !refreshed => {
                     refreshed = true;
                     match self
@@ -1209,6 +1361,17 @@ impl Posta {
                             secrets = new;
                             continue;
                         }
+                        Err(ProviderError::Retryable(_)) if upload.is_some() => {
+                            keep_uploading(data, upload.expect("checked"), UPLOAD_RETRY)
+                        }
+                        Err(e) if upload.is_some() => self.upload_signed_out(
+                            &post.channel_id,
+                            scheduled_for.is_some(),
+                            upload.expect("checked"),
+                            &e.to_string(),
+                            &review,
+                            || keep_uploading(data, upload.expect("checked"), UPLOAD_RETRY),
+                        ),
                         Err(e) => Err(review(
                             &Msg::SignInExpiredCheckingBecause {
                                 detail: e.to_string().into(),
@@ -1217,9 +1380,35 @@ impl Posta {
                         )),
                     }
                 }
+                // The question was refused, not the post, which may be on the
+                // platform: asked again. "Failed" would invite the person to
+                // send it a second time.
+                Err(CallError::Provider(ProviderError::BadBody(m)))
+                    if upload.is_some_and(|up| up.may_exist) =>
+                {
+                    let up = upload.expect("checked");
+                    match keep_uploading(data, up, UPLOAD_RETRY) {
+                        Ok(_) if overdue => Err(review(&m)),
+                        Err(_) => Err(review(&m)),
+                        next => next,
+                    }
+                }
                 Err(CallError::Provider(ProviderError::BadBody(m)))
                 | Err(CallError::Provider(ProviderError::MediaHostRequired(m))) => {
                     Err(Outcome::Failed(m))
+                }
+                Err(CallError::Provider(
+                    e @ (ProviderError::Disconnected(_) | ProviderError::RefreshToken),
+                )) if upload.is_some() => {
+                    let up = upload.expect("checked");
+                    self.upload_signed_out(
+                        &post.channel_id,
+                        scheduled_for.is_some(),
+                        up,
+                        &e.to_string(),
+                        &review,
+                        || keep_uploading(data, up, UPLOAD_RETRY),
+                    )
                 }
                 Err(CallError::Provider(ProviderError::Disconnected(m))) => {
                     let _ = self.mark_reconnect(&post.channel_id);
@@ -1233,6 +1422,10 @@ impl Posta {
                 // A finalize that may have published (a 5xx, a broken
                 // connection) is settled now, not retried at the next check.
                 Err(CallError::Provider(ProviderError::Unknown(m))) => Err(review(&m)),
+                // No connection: an upload waits and goes on where it stopped.
+                Err(_) if upload.is_some() => {
+                    keep_uploading(data, upload.expect("checked"), UPLOAD_RETRY)
+                }
                 Err(e) => {
                     let detail = match e {
                         CallError::Timeout => Msg::CheckNoAnswer.to_string(),
@@ -1251,6 +1444,72 @@ impl Posta {
                     }
                 }
             };
+        }
+    }
+
+    /// When the platform is to publish this post, if it was handed over.
+    fn held_until(&self, id: &str) -> Result<Option<DateTime<Utc>>> {
+        let at: Option<String> = self.db(|c| {
+            Ok(c.query_row(
+                "SELECT publish_at FROM posts WHERE id = ?1 AND send_from = 'platform' \
+                 AND handoff_at IS NOT NULL",
+                params![id],
+                |r| r.get(0),
+            )
+            .optional()?
+            .flatten())
+        })?;
+        Ok(at
+            .and_then(|s| DateTime::parse_from_rfc3339(&s).ok())
+            .map(|d| d.with_timezone(&Utc)))
+    }
+
+    /// The sign-in was refused in the middle of an upload. A held post waits
+    /// for the person to reconnect; one sent from this computer fails.
+    fn upload_signed_out(
+        &self,
+        channel_id: &str,
+        held: bool,
+        up: UploadProgress,
+        detail: &str,
+        review: &dyn Fn(&str) -> Outcome,
+        wait: impl FnOnce() -> std::result::Result<NextCheck, Outcome>,
+    ) -> std::result::Result<NextCheck, Outcome> {
+        let _ = self.mark_reconnect(channel_id);
+        if held {
+            wait()
+        } else if up.may_exist {
+            Err(review(
+                &Msg::DisconnectedChecking {
+                    detail: detail.into(),
+                }
+                .to_string(),
+            ))
+        } else {
+            Err(Outcome::Disconnected(detail.to_string()))
+        }
+    }
+
+    /// Keeps how far an upload is with its post, for the app. Only shown, so
+    /// a busy database here never gets in the way of the send's own result.
+    fn record_progress(&self, id: &str, p: Option<UploadProgress>) {
+        if let Some(p) = p {
+            self.record_upload(id, p.sent, p.total);
+        }
+    }
+
+    fn record_upload(&self, id: &str, sent: u64, total: u64) {
+        let saved = self.db(|c| {
+            c.execute(
+                "UPDATE posts SET upload_sent = ?2, upload_total = ?3 \
+                 WHERE id = ?1 AND status = 'publishing'",
+                params![id, sent as i64, total as i64],
+            )?;
+            Ok(())
+        });
+        match saved {
+            Ok(()) => self.changed(),
+            Err(e) => tracing::warn!("post {id}: its upload progress was not saved: {e}"),
         }
     }
 
@@ -1315,7 +1574,7 @@ impl Posta {
         }
     }
 
-    fn release_of(&self, id: &str) -> Result<Option<Release>> {
+    pub(crate) fn release_of(&self, id: &str) -> Result<Option<Release>> {
         self.db(|c| {
             let row: Option<(Option<String>, Option<String>, Option<String>)> = c
                 .query_row(
@@ -1336,7 +1595,7 @@ impl Posta {
         })
     }
 
-    fn finish(&self, id: &str, attempt: i64, outcome: Outcome) -> Result<()> {
+    pub(crate) fn finish(&self, id: &str, attempt: i64, outcome: Outcome) -> Result<()> {
         self.finish_with(id, attempt, outcome, &db::RECORD_RETRY_WAITS)
     }
 
@@ -1418,6 +1677,13 @@ impl Posta {
                 "UPDATE posts SET claim_owner = NULL, claimed_at = NULL WHERE id = ?1",
                 params![id],
             )?;
+            if !matches!(outcome, Outcome::Pending(..)) {
+                tx.execute(
+                    "UPDATE posts SET upload_sent = NULL, upload_total = NULL, stop_requested = 0 \
+                     WHERE id = ?1",
+                    params![id],
+                )?;
+            }
             let (job_outcome, msg): (&str, Option<String>) = match outcome.clone() {
                 Outcome::Published(r) => {
                     tx.execute(
@@ -1455,10 +1721,21 @@ impl Posta {
                     tx.execute(
                         "UPDATE posts SET status = 'scheduled', handed_off = 1, release_id = ?2, \
                          release_url = ?3, release_meta = ?4, error = NULL, retry_at = NULL, \
+                         pending_data = NULL, pending_next_at = NULL, held_next_at = NULL, \
                          updated_at = ?5 WHERE id = ?1",
                         params![id, r.id, r.url, r.meta.to_string(), now],
                     )?;
                     ("handed_off", None)
+                }
+                Outcome::Late => {
+                    tx.execute(
+                        "UPDATE posts SET status = 'scheduled', send_from = 'this_computer', \
+                         handoff_at = NULL, late_ok = 0, error = NULL, retry_at = NULL, \
+                         pending_data = NULL, pending_next_at = NULL, updated_at = ?2 \
+                         WHERE id = ?1",
+                        params![id, now],
+                    )?;
+                    ("late", None)
                 }
                 Outcome::Pending(data, delay) => {
                     tx.execute(
@@ -1593,6 +1870,7 @@ fn outcome_word(o: &Outcome) -> &'static str {
         Outcome::Failed(_) | Outcome::Disconnected(_) => "failed",
         Outcome::Retry(_) => "retry",
         Outcome::NeedsReview(_) => "needs review",
+        Outcome::Late => "late",
     }
 }
 

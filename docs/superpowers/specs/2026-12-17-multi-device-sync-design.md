@@ -1,6 +1,6 @@
 # One workspace on several computers: live sync through the relay
 
-Status: approved by the owner (2026-12-17). Nothing here is built.
+Status: approved by the owner (2026-12-17; the section "Check against the code, 2026-12-22" on 2026-12-22). Nothing here is built.
 
 ## Why
 
@@ -176,3 +176,52 @@ Not part of this build; a small piece on top of it (owner, 2026-12-17):
 - The pairing code's format and QR encoding.
 - How the relay stores changes within the Durable Object's SQLite.
 - Tests: two or three Posta cores against the relay Worker under Node (as the relay's tests run today), covering offline edits on both, the sender going to sleep mid-send, lease hand-over for X, a lost computer, and a 90-day-stale computer.
+
+## Check against the code, 2026-12-22 (approved by the owner 2026-12-22)
+
+The approved design above still fits: no sync code exists, no database step was added since the plan, and the relay is still version 8. The check found gaps between this design, its plan and the code. The first can cause double posting and must be settled before building.
+
+### A. Automation could act twice when the sender changes
+
+Section 5 runs feeds, like rules and recurring posts on the sender only, and the sender role moves after 3 minutes. What stops Posta doing something twice is kept in local tables: `feed_items` (feed items already used), `plug_watch` and `plug_jobs` (reposts and replies already made), `reply_jobs` (comments already answered). Section 2 and the plan's list of synced kinds include none of them. A new sender would import the same feed items and repost the same posts again.
+
+Syncing those tables alone isn't enough: a computer can act, then sleep before it pushes.
+
+**Proposal**: every automatic action takes a claim at the relay before it happens, as posts do.
+
+| Action | Claim key |
+|---|---|
+| Post made from a feed item | feed id + item key |
+| Like rule, or another account's repost or comment | post id + action + acting channel |
+| Reply to an Instagram comment | comment id |
+| Next copy of a recurring post | series id + date |
+
+- A refused claim means it was already done, so skip it. A claim whose outcome is unknown is never repeated.
+- No connection to the relay means no automatic action.
+- Finished-action records also sync, so every computer shows the same activity.
+- Claims are kept at least as long as the item can come up again. The builder sets the period for each kind and adds the rows to the free-plan budget in section 9.
+- A computer that becomes a channel's comment answerer first marks existing comments as seen. Comments made during the change may go unanswered, but none is answered twice.
+
+### B. Rules missing from the plan's synced kinds
+
+Section 2 lists feeds, webhooks and comment-reply rules as settings, but they are tables of their own, and like rules aren't listed at all. **Proposal**: add `Feed`, `Webhook`, `PlugRule` and `ReplyRule`. Fetch times, error counts and webhook delivery logs stay local; a webhook retry waiting on a computer stays with that computer.
+
+### C. Computers on different Posta versions
+
+Neither document covers it. An older Posta could drop fields it doesn't know and send the record back without them. **Proposal**: each record carries a format number. A computer that meets a newer one stops syncing and sending, and says "Update Posta on this computer to keep syncing".
+
+### D. Assistant conversations
+
+They aren't mentioned, and can be 2 MB each. **Proposal**: they stay on each computer, like the AI settings.
+
+### E. Connect with Posta (parked)
+
+Channels signed in through Posta's own app can't be handed to the relay, so the sender posts them. Their licence key joins the synced secrets when that feature is taken up.
+
+### F. MCP servers left running during an update
+
+An assistant may keep an old `posta-mcp` open while the app updates the database. Its writes must then fail with "Restart your assistant", never skip the sync queue.
+
+### Effect on the plan
+
+A changes tasks 4, 8 and 9; B changes tasks 2 to 4; C changes tasks 3 to 6. The plan has not been changed. Update it after the owner approves this section.

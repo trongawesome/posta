@@ -914,19 +914,14 @@ impl Ctx {
     async fn update_post(&self, id: &str, b: UpdateBody, body: Value) -> Resp {
         let p = &self.posta;
         let current = core!(p.get_post(id).await);
-        if matches!(
-            current.status,
-            PostStatus::Published | PostStatus::Publishing
-        ) {
+        let is = current.status.as_str();
+        let Some(current) = current.to_change() else {
             return fail(
                 StatusCode::CONFLICT,
                 "cannot_change",
-                format!(
-                    "this post is {} and can't be changed",
-                    current.status.as_str()
-                ),
+                format!("this post is {is} and can't be changed"),
             );
-        }
+        };
         let status = b.status.map(|s| match s {
             NewStatus::Draft => PostStatus::Draft,
             NewStatus::Scheduled => PostStatus::Scheduled,
@@ -977,7 +972,7 @@ impl Ctx {
             &format!("DELETE /v1/posts/{id}"),
             &json!({}),
             token.as_deref(),
-            Some(confirm::for_delete(&post)),
+            Some(confirm::for_delete(&post, &core!(p.held_by(id).await))),
         ) {
             return refusal;
         }

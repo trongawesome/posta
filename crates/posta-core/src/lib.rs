@@ -9,6 +9,7 @@ pub mod ai_local;
 pub mod analytics;
 pub mod appearance;
 pub mod assistant;
+pub mod assistant_setup;
 pub mod automation;
 pub mod broker;
 pub mod calendar;
@@ -21,6 +22,7 @@ pub mod db;
 pub mod email;
 pub mod error;
 mod extras;
+mod held;
 mod library;
 pub mod links;
 pub mod media;
@@ -38,8 +40,10 @@ pub mod scheduler;
 pub mod scheduler_state;
 pub mod secrets;
 pub mod series;
+pub mod terminal_command;
 pub mod text;
 pub mod types;
+pub mod video_length;
 pub mod workspace;
 pub mod zone;
 
@@ -958,8 +962,14 @@ impl Posta {
     /// Edits a post that has not been sent. Setting `status` to `scheduled`
     /// on a `failed` or `needs_review` post queues it again (the user's
     /// explicit decision); the change applies to the rest of its thread.
-    pub async fn update_post(&self, id: &str, patch: PostPatch) -> Result<Post> {
-        let post = self.get_post(id).await?;
+    pub async fn update_post(&self, id: &str, mut patch: PostPatch) -> Result<Post> {
+        let mut post = self.get_post(id).await?;
+        // A post being uploaded is stopped first, once the change is known
+        // to be valid; until then it counts as scheduled.
+        let uploading = self.is_uploading(id)?;
+        if uploading {
+            post.status = PostStatus::Scheduled;
+        }
         if matches!(post.status, PostStatus::Publishing | PostStatus::Published) {
             return Err(Error::Invalid(format!(
                 "a {} post can't be edited",
@@ -969,7 +979,7 @@ impl Posta {
         // A post the relay holds comes back first (refused when the relay
         // started it or can't be reached).
         self.relay_take_back(id).await?;
-        if self.is_handed_off(id)? {
+        if self.is_handed_off(id)? && !self.holds_for_us(&post).await? {
             return Err(crate::messages::Msg::AlreadyScheduledOnPlatform.into());
         }
         if let Some(s) = patch.status
@@ -1016,27 +1026,73 @@ impl Posta {
             self.check_one(p.as_ref(), &base, &content, &media_refs, &settings, reply)?;
         }
         let has_thread = self.db(|c| Ok(!scheduler::descendants(c, id)?.is_empty()))?;
-        let (send_from, handoff_at) =
-            if new_status == PostStatus::Scheduled && post.parent_id.is_none() {
-                plan_send_from(
-                    p.as_ref(),
-                    patch.settings.as_ref().unwrap_or(&post.settings),
-                    publish_at,
-                    has_thread,
-                    self.now(),
-                )
-            } else {
-                (SendFrom::ThisComputer, None)
-            };
+        let mut publish_at = publish_at;
+        let mut stopped = None;
+        if uploading {
+            match self.stop_upload(id).await? {
+                held::StopResult::Stopped(s) => stopped = Some(s),
+                held::StopResult::Ended(p) => post = *p,
+            }
+            // It was going out already: it goes out again at once, however
+            // long the upload took.
+            if new_status == PostStatus::Scheduled && publish_at.is_some_and(|t| t <= self.now()) {
+                publish_at = Some(self.now());
+                patch.publish_at = publish_at;
+            }
+        }
+        // A post the platform holds is changed there first. Nothing is saved
+        // here unless that worked.
+        let held = if self.is_handed_off(id)? {
+            let mut new = post.clone();
+            new.status = new_status;
+            new.publish_at = publish_at;
+            if let Some(t) = &patch.content {
+                new.content = t.clone();
+            }
+            if let Some(s) = &patch.settings {
+                new.settings = s.clone();
+            }
+            if let Some(m) = &media {
+                new.media = m.clone();
+            }
+            Some(self.edit_held(&post, new).await?)
+        } else {
+            None
+        };
+        let (send_from, handoff_at) = if held.as_ref().is_some_and(|h| h.stays()) {
+            (SendFrom::Platform, None) // as it was
+        } else if new_status == PostStatus::Scheduled && post.parent_id.is_none() {
+            plan_send_from(
+                p.as_ref(),
+                patch.settings.as_ref().unwrap_or(&post.settings),
+                publish_at,
+                has_thread,
+                self.now(),
+            )
+        } else {
+            (SendFrom::ThisComputer, None)
+        };
         let now = ts(self.now());
-        self.db(|c| {
+        crate::db::test_point("update:save");
+        let save = |c: &rusqlite::Connection| {
             let tx = crate::db::write_tx(c)?;
-            tx.execute(
-                "UPDATE posts SET send_from = ?2, handoff_at = ?3 WHERE id = ?1",
-                params![id, send_from.as_str(), handoff_at.map(ts)],
-            )?;
+            if let Some(s) = &stopped {
+                s.save(&tx, &now)?;
+            }
+            if !held.as_ref().is_some_and(|h| h.stays()) {
+                tx.execute(
+                    "UPDATE posts SET send_from = ?2, handoff_at = ?3 WHERE id = ?1",
+                    params![id, send_from.as_str(), handoff_at.map(ts)],
+                )?;
+            }
+            if let Some(h) = &held {
+                h.save(&tx, id, &now)?;
+            }
             if let Some(content) = &patch.content {
-                tx.execute("UPDATE posts SET content = ?2 WHERE id = ?1", params![id, content])?;
+                tx.execute(
+                    "UPDATE posts SET content = ?2 WHERE id = ?1",
+                    params![id, content],
+                )?;
             }
             if let Some(s) = &patch.settings {
                 tx.execute(
@@ -1068,11 +1124,35 @@ impl Posta {
                     )?;
                 }
             }
-            tx.execute("UPDATE posts SET updated_at = ?2 WHERE id = ?1", params![id, now])?;
+            tx.execute(
+                "UPDATE posts SET updated_at = ?2 WHERE id = ?1",
+                params![id, now],
+            )?;
             series::detach(&tx, id)?;
             tx.commit()?;
             Ok(())
-        })?;
+        };
+        match held {
+            // The platform has the change already: a busy database is waited
+            // for, as with a send's result.
+            Some(ref h) => {
+                self.db_record(&format!("post {id}: its change on the platform"), save)?;
+                if h.published() {
+                    self.post_event(id, crate::automation::WebhookEvent::PostPublished);
+                }
+            }
+            // Its upload is stopped already: as above.
+            None if stopped.is_some() => {
+                self.db_record(&format!("post {id}: the edit of its upload"), save)?;
+            }
+            None => self.db(save)?,
+        }
+        if let Some(h) = held {
+            h.settled();
+        }
+        if let Some(s) = stopped {
+            s.settled();
+        }
         self.changed();
         self.shorten_scheduled(&[id.to_string()]).await;
         self.inner.notify.notify_one();
@@ -1152,10 +1232,17 @@ impl Posta {
     /// Deletes a post and the rest of its thread (local records only).
     pub async fn delete_post(&self, id: &str) -> Result<()> {
         let post = self.get_post(id).await?;
-        if post.status == PostStatus::Publishing {
+        // Kept until the post is gone.
+        let mut _stopped = None;
+        if self.is_uploading(id)? {
+            _stopped = Some(self.stop_upload(id).await?);
+        } else if post.status == PostStatus::Publishing {
             return Err(crate::messages::Msg::PostBeingSent.into());
         }
         self.relay_take_back(id).await?;
+        if self.is_handed_off(id)? && self.holds_for_us(&post).await? {
+            self.cancel_held_post(&post).await?;
+        }
         self.db(|c| Ok(c.execute("DELETE FROM posts WHERE id = ?1", params![id])?))?;
         self.changed();
         Ok(())

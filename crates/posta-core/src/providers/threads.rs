@@ -60,7 +60,7 @@ use super::http::{Classified, Effect, HttpClient, platform_message};
 use super::{
     AccountDetails, Connected, Editor, MediaFile, OutgoingPost, PendingCheck, Provider,
     ProviderContext, ProviderEnv, ProviderError, PublishResult, Release, RemotePost, ReplyTo,
-    Secrets, ValidationContext, parse_time,
+    Secrets, ValidationContext, VideoLimits, parse_time,
 };
 use crate::oauth::{self, AppCredentials, OAuthSpec, Pkce, RedirectStyle, TokenSet};
 use super::insights;
@@ -496,6 +496,15 @@ impl Provider for Threads {
                 .hint("Threads shows the \"AI info\" label")
                 .default_value(json!(false)),
         ]
+    }
+
+    /// "File Size: 1 GB maximum", "300 seconds (5 minutes) maximum"
+    /// (developers.facebook.com/docs/threads/overview, 2026-12-22).
+    fn video_limits(&self, _ctx: &ValidationContext, _post: &OutgoingPost) -> VideoLimits {
+        VideoLimits {
+            bytes: Some(1_000_000_000),
+            minutes: Some(5),
+        }
     }
 
     fn validate(&self, post: &OutgoingPost, _is_reply: bool) -> Result<(), String> {

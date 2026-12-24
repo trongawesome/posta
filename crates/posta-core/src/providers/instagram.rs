@@ -52,7 +52,7 @@ use crate::analytics::{AnalyticsError, AnalyticsMetric, AnalyticsSupport};
 use super::{
     AccountDetails, Connected, Editor, GRANTED_SCOPES, MediaFile, OutgoingPost, PendingCheck,
     Provider, ProviderContext, ProviderEnv, ProviderError, PublishResult, Release, RemotePost,
-    ReplyTo, Secrets, ValidationContext, lacks_permission, parse_time,
+    ReplyTo, Secrets, ValidationContext, VideoLimits, lacks_permission, parse_time,
 };
 use crate::oauth::{self, AppCredentials, OAuthSpec, Pkce, RedirectStyle, TokenSet};
 use crate::types::{
@@ -1085,6 +1085,23 @@ fn flag(settings: &Value, key: &str) -> bool {
     }
 }
 
+/// Reels: "300MB maximum", "15 mins maximum". Stories: "100MB maximum",
+/// "60 seconds maximum". Videos in a carousel have no published limit
+/// (instagram-graph-api/reference/ig-user/media, 2026-12-22).
+pub(crate) fn video_limits(post: &OutgoingPost) -> VideoLimits {
+    let (bytes, minutes) = if post.settings["post_type"].as_str() == Some("story") {
+        (100_000_000, 1)
+    } else if post.media.len() == 1 {
+        (300_000_000, 15)
+    } else {
+        return VideoLimits::default();
+    };
+    VideoLimits {
+        bytes: Some(bytes),
+        minutes: Some(minutes),
+    }
+}
+
 /// The post rules of both sign-in routes (Postiz `checkValidity`).
 pub(crate) fn validate_post(post: &OutgoingPost, is_reply: bool) -> Result<(), String> {
     // Caption and comment length (MAX_CAPTION) is checked by the core.
@@ -1194,6 +1211,10 @@ impl Provider for Instagram {
             return Err(crate::messages::Msg::RepliesNeedCommentPermission.into());
         }
         self.validate(post, ctx.is_reply)
+    }
+
+    fn video_limits(&self, _ctx: &ValidationContext, post: &OutgoingPost) -> VideoLimits {
+        video_limits(post)
     }
 
     fn validate(&self, post: &OutgoingPost, is_reply: bool) -> Result<(), String> {

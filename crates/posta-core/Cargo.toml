@@ -35,7 +35,7 @@ posta-text = { path = "../posta-text" }
 lettre = { version = "0.11", default-features = false, features = ["builder", "hostname", "smtp-transport", "tokio1-rustls", "aws-lc-rs", "rustls-platform-verifier"] }
 keyring = { version = "3", features = ["apple-native", "windows-native", "sync-secret-service", "crypto-rust", "vendored"] }
 regex = "1"
-reqwest = { version = "0.13", features = ["json", "multipart", "query"] }
+reqwest = { version = "0.13", features = ["json", "multipart", "query", "stream"] }
 rusqlite = { version = "0.37", features = ["bundled", "functions"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -49,6 +49,12 @@ uuid = { version = "1", features = ["v4", "serde"] }
 [target.'cfg(unix)'.dependencies]
 # O_NONBLOCK, so opening a file to import never waits on a FIFO.
 libc = "0.2"
+
+[target.'cfg(windows)'.dependencies]
+# The person's own PATH, for the `posta` command, and telling Explorer that
+# it changed. Both already in the tree (reqwest, tokio).
+windows-registry = "0.101"
+windows-sys = { version = "0.101", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging"] }
 
 [dev-dependencies]
 tempfile = "3"

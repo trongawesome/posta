@@ -19,8 +19,14 @@ import type {
   AiTestResult,
   AiThread,
   AppleStatus,
+  AssistantSetup,
+  CommandReport,
+  CommandState,
+  CliTool,
   ImageAiInput,
   LocalDetection,
+  SetupReport,
+  SetupState,
   ToolDetection,
 } from "./aiTypes";
 import { toolOf } from "./aiTypes";
@@ -266,6 +272,54 @@ export interface AiMockDeps {
  */
 const aiScene = typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("ai") : null;
 
+/** `?setup=` shows a state of Settings → Assistants: `none`, `moved`, `foreign`, `unreadable`, `fails`, `notIncluded`, `moveToApplications` or `appImage`. */
+const setupScene = typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("setup") : null;
+const SERVER = "/Applications/Posta.app/Contents/MacOS/posta-mcp";
+const codexSetup: SetupState =
+  setupScene === "none"
+    ? { state: "notFound" }
+    : setupScene === "moved"
+      ? { state: "moved", command: "/Users/you/Downloads/Posta.app/Contents/MacOS/posta-mcp" }
+      : setupScene === "foreign"
+        ? { state: "foreign", command: "/usr/local/bin/node" }
+        : setupScene === "unreadable"
+          ? { state: "unreadable", message: "config.toml: expected a value at line 4" }
+          : { state: "notAdded" };
+const setups: AssistantSetup[] = [
+  setupScene === "none"
+    ? { tool: "claude", name: "Claude Code", place: null, setup: { state: "notFound" } }
+    : { tool: "claude", name: "Claude Code", place: "~/.local/bin", setup: { state: "added" } },
+  { tool: "codex", name: "Codex", place: setupScene === "none" ? null : "ChatGPT.app", setup: codexSetup },
+];
+
+/** `?command=` shows a state of the `posta` command in Settings → Assistants: `added`, `password`, `moved`, `foreign`, `hidden`, `notOnPath`, `unchecked`, `broken`, `fails`, `notIncluded`, `moveToApplications`, `movedFromImage` or `appImage`. */
+const commandScene = typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("command") : null;
+const COMMAND = "/usr/local/bin/posta";
+const commandScenes: Record<string, CommandState> = {
+  added: { state: "added", path: COMMAND },
+  moved: { state: "moved", path: COMMAND, target: "/Users/you/Downloads/Posta.app/Contents/MacOS/posta" },
+  movedFromImage: { state: "moved", path: COMMAND, target: "/Users/you/Downloads/Posta.app/Contents/MacOS/posta" },
+  foreign: { state: "foreign", path: COMMAND, target: null, kept: "posta-old" },
+  hidden: { state: "foreign", path: "/opt/homebrew/bin/posta", target: null, kept: null },
+  notOnPath: { state: "notOnPath", path: COMMAND, line: 'export PATH="/usr/local/bin:$PATH"', file: "~/.zshrc" },
+  unchecked: { state: "unchecked", path: COMMAND },
+  broken: { state: "broken", path: COMMAND, message: "Bad CPU type in executable" },
+};
+let command: CommandState = commandScenes[commandScene ?? ""] ?? { state: "notAdded" };
+const commandReport = (): CommandReport => {
+  const noCommand = commandScene === "movedFromImage" ? "moveToApplications" : commandScene === "notIncluded" || commandScene === "moveToApplications" || commandScene === "appImage" ? commandScene : null;
+  const program = SERVER.replace("posta-mcp", "posta");
+  return {
+    program: noCommand ? null : program,
+    noCommand,
+    state: structuredClone(command),
+    place: "/usr/local/bin",
+    needsPassword: commandScene === "password" || commandScene === "fails",
+    removable: command.state !== "notAdded" && command.state !== "foreign",
+    byHand: command.state === "notAdded" && !noCommand ? `sudo ln -s ${program} ${COMMAND}` : null,
+  };
+};
+
 export function makeAiMock(deps: AiMockDeps) {
   return {
     /** The browser preview "finds" Ollama with two models, and Apple Intelligence. */
@@ -286,6 +340,56 @@ export function makeAiMock(deps: AiMockDeps) {
           },
         ],
       };
+    },
+
+    async terminal_command_status(): Promise<CommandReport> {
+      await delay(300);
+      return commandReport();
+    },
+    async terminal_command_add({ replace }: { replace: boolean }): Promise<CommandReport> {
+      await delay(600);
+      if (commandScene === "fails") throw new PostaError("invalid", "No password was given, so nothing was changed.", { code: "command_no_password", params: {} });
+      if (command.state === "foreign" && !replace) throw new PostaError("invalid", `There is already a command named posta that isn’t this app’s, so nothing was changed: ${command.path}`, { code: "command_not_ours", params: { path: command.path } });
+      command = { state: "added", path: COMMAND };
+      return commandReport();
+    },
+    async terminal_command_remove(): Promise<CommandReport> {
+      await delay(400);
+      command = { state: "notAdded" };
+      return commandReport();
+    },
+
+    async assistant_setup_status(): Promise<SetupReport> {
+      await delay(300);
+      const noServer = setupScene === "notIncluded" || setupScene === "moveToApplications" || setupScene === "appImage" ? setupScene : null;
+      const json = JSON.stringify({ mcpServers: { posta: { type: "stdio", command: SERVER, args: [] } } }, null, 2);
+      return {
+        server: noServer ? null : SERVER,
+        noServer,
+        tools: structuredClone(setups),
+        manual:
+          noServer && noServer !== "appImage"
+            ? []
+            : [
+                { client: "claude", text: `claude mcp add --scope user --transport stdio posta -- ${SERVER}` },
+                { client: "codex", text: `codex mcp add posta -- ${SERVER}` },
+                { client: "cursor", text: json },
+                { client: "claudeDesktop", text: json },
+              ],
+      };
+    },
+    async assistant_setup_add({ tool }: { tool: CliTool; replace: boolean }): Promise<AssistantSetup> {
+      await delay(600);
+      const s = setups.find((x) => x.tool === tool)!;
+      if (setupScene === "fails") throw new PostaError("invalid", `${s.name} didn’t make the change: disk is full`, { code: "mcp_failed", params: { tool: s.name, error: "disk is full" } });
+      s.setup = { state: "added" };
+      return structuredClone(s);
+    },
+    async assistant_setup_remove({ tool }: { tool: CliTool }): Promise<AssistantSetup> {
+      await delay(400);
+      const s = setups.find((x) => x.tool === tool)!;
+      s.setup = { state: "notAdded" };
+      return structuredClone(s);
     },
 
     /** The browser preview "finds" Claude Code (signed in) and Codex (sign-in unknown). */

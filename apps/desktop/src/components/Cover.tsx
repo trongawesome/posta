@@ -9,17 +9,23 @@ import { useStore } from "../lib/store";
 import type { Post, PostStatus } from "../lib/types";
 import { isOverdue } from "./MovePost";
 import { PlatformMark } from "../lib/platforms";
+import { onlyTestArea } from "../lib/pinterest";
 import { previewText } from "../lib/text";
 import { zoned } from "../lib/zone";
 import { coverKind, failedCount, type CoverGroup } from "../lib/coverGroups";
 import { MediaThumb, StatusDot, statusLabel } from "./ui";
+import { UploadBar, uploadLabel } from "./Upload";
 import { t } from "../i18n";
 import { formatDate } from "../i18n/format";
+
+/** The upload of a group's post that is going up now, if any. */
+const uploadOf = (g: CoverGroup) => g.posts.find((p) => p.upload)?.upload ?? null;
 
 /** A cover's status as shown: a scheduled post whose time passed shows as late, as in the late notice. */
 export function shownStatus(g: CoverGroup): { status: PostStatus; label: string } {
   if (g.status === "scheduled" && g.posts.some(isOverdue)) return { status: "needs_review", label: t("postList.late") };
-  return { status: g.status, label: statusLabel(g.status) };
+  const upload = g.status === "publishing" ? uploadOf(g) : null;
+  return { status: g.status, label: upload ? uploadLabel(upload) : statusLabel(g.status) };
 }
 
 /** "09:00" for a group, on the chosen time zone's clock. */
@@ -46,6 +52,7 @@ export function Cover({
   const kind = coverKind(p);
   const text = previewText(p.content);
   const bad = failedCount(group);
+  const upload = uploadOf(group);
   const provider = channel(p.channelId)?.provider;
   const shape = ratio === "fill" ? "h-full w-full" : ratio === "9/16" ? "aspect-[9/16] w-full" : "aspect-[3/4] w-full";
   const chip =
@@ -61,7 +68,22 @@ export function Cover({
         <StatusDot status={group.status} />
         {statusLabel(group.status)}
       </CoverChip>
+    ) : upload ? (
+      <CoverChip title={`${uploadLabel(upload)}. ${t("upload.keepOn")}`}>
+        <StatusDot status="publishing" />
+        <span className="tabular-nums">{uploadLabel(upload)}</span>
+      </CoverChip>
     ) : null;
+
+  const chips =
+    badges && onlyTestArea(group.posts.map((x) => channel(x.channelId)?.provider)) ? (
+      <span className="flex flex-col items-start gap-1">
+        {chip}
+        <CoverChip title={t("testArea.note")}>{t("testArea.label")}</CoverChip>
+      </span>
+    ) : (
+      chip
+    );
 
   if (kind === "text" && !badges) {
     // Too small for words: the platform's mark stands for them.
@@ -79,7 +101,8 @@ export function Cover({
         <span dir="auto" className={`font-medium tracking-[-0.01em] text-pretty wrap-anywhere ${size}`}>
           {text}
         </span>
-        {chip && <span className="mt-auto self-start">{chip}</span>}
+        {chips && <span className="mt-auto self-start">{chips}</span>}
+        {upload && badges && <UploadBar upload={upload} />}
       </span>
     );
   }
@@ -102,7 +125,8 @@ export function Cover({
           )}
         </span>
       )}
-      {chip && <span className="absolute start-2 top-2">{chip}</span>}
+      {chips && <span className="absolute start-2 top-2">{chips}</span>}
+      {upload && badges && <UploadBar upload={upload} className="absolute inset-x-2 bottom-1.5 z-10" />}
       {caption && text && (
         <span className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/60 to-transparent px-2.5 pt-9 pb-2.5 text-start text-[12px] leading-4 font-medium text-white">
           <span dir="auto" className="line-clamp-3">
@@ -114,9 +138,10 @@ export function Cover({
   );
 }
 
-function CoverChip({ tone, children }: { tone?: "failed"; children: ReactNode }) {
+function CoverChip({ tone, title, children }: { tone?: "failed"; title?: string; children: ReactNode }) {
   return (
     <span
+      title={title}
       className={`inline-flex h-[22px] items-center gap-1.5 rounded-full bg-elevated px-2 text-[11px] font-medium whitespace-nowrap shadow-control ${tone === "failed" ? "text-danger-ink" : "text-ink"}`}
     >
       {children}
@@ -197,6 +222,7 @@ export function TimeLine({
         ) : (
           <span className="shrink-0 tabular-nums">{time}</span>
         )}
+        {group.status === "publishing" && uploadOf(group) && <span className="hidden min-w-0 truncate text-[12px] text-muted tabular-nums @[170px]/times:inline">{shown.label}</span>}
         {group.mixed && bad > 0 && <span className="hidden min-w-0 truncate text-[12px] text-danger-ink @[170px]/times:inline">{t("cover.failedCount", { count: bad })}</span>}
       </span>
       {group.posts.length > 1 && onOpenPost ? (

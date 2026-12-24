@@ -4,9 +4,11 @@ import * as api from "../lib/api";
 import { navigate, routeHref, useStore } from "../lib/store";
 import type { Channel, DeclinedOption, PickableAccount, ProviderInfo, ScopeOption, SignInSession } from "../lib/types";
 import { PlatformMark, oauthSteps, platformMeta, setupSteps } from "../lib/platforms";
+import { listed, methodsOf } from "../lib/connectionMethods";
+import { startingWay, isTestArea, platformLabel } from "../lib/pinterest";
 import { guideFor, SITE_VALUES, visibleSteps, type Guide } from "../lib/guides";
 import { CopyBox, GuideBefore, GuideLimits, GuideSteps, GuideTroubleshooting, StepList, type GuideValues } from "../components/Guide";
-import { Avatar, Button, EmptyState, ErrorNote, PageHeader, Spinner, TextField, useToast } from "../components/ui";
+import { Avatar, Button, EmptyState, ErrorNote, PageHeader, Spinner, TextField, useToast, TestAreaTag } from "../components/ui";
 import { ChannelMenu, GroupsSection, byGroup, useDismiss } from "../components/ChannelOrg";
 import { coreMessage, currentLanguage, errorText, t, tr, type MessageKey } from "../i18n";
 import { PostaError } from "../lib/errors";
@@ -141,12 +143,27 @@ function ChannelRow({ channel }: { channel: Channel }) {
   const info = provider(channel.provider);
 
   const platform = info?.name ?? channel.provider;
+  const label = platformLabel(channel.provider, platform);
   const where = platformMeta(channel.provider).appSettings;
   const removeNote = info?.revokesAccess
     ? t("channels.removeNote.revokes", { platform })
     : where
       ? t("channels.removeNote.notToldWhere", { platform, where })
       : t("channels.removeNote.notTold", { platform });
+
+  // Posts the platform already has go out whatever happens here: said before, not after.
+  const [heldPosts, setHeldPosts] = useState(0);
+  useEffect(() => {
+    if (!confirm) return;
+    let live = true;
+    api
+      .heldCount(channel.id)
+      .then((n) => live && setHeldPosts(n))
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [confirm, channel.id]);
 
   const remove = async () => {
     setBusy("remove");
@@ -203,9 +220,10 @@ function ChannelRow({ channel }: { channel: Channel }) {
           <span className="font-medium">{channel.name}</span>
           <span className="text-muted">
             {" · "}
-            {channel.customName ? t("channels.row.platformNameOn", { name: channel.platformName ?? "", platform }) : platform}
+            {channel.customName ? t("channels.row.platformNameOn", { name: channel.platformName ?? "", platform: label }) : label}
             {channel.username && ` · ${channel.username}`}
           </span>
+          <TestAreaTag provider={channel.provider} className="ms-2 align-[1px]" />
         </p>
         <span className="hidden w-[180px] shrink-0 truncate text-[12px] text-faint @3xl:block" title={t("channels.row.added", { date: formatDate(new Date(channel.createdAt), "d MMM yyyy") })}>
           {channel.timeSlots.length ? t("channels.row.timeSlots", { slots: channel.timeSlots.map(api.formatSlot).join(", ") }) : t("channels.row.noTimeSlots")}
@@ -233,7 +251,10 @@ function ChannelRow({ channel }: { channel: Channel }) {
       {error && <p className="basis-full pb-2 ps-[42px] text-st-failed">{error}</p>}
       {confirm && (
         <div className="mb-2 flex basis-full flex-wrap items-center gap-3 rounded-btn bg-danger-bg px-3 py-2 ms-[42px]" role="alertdialog" aria-label={t("common.remove")}>
-          <p className="min-w-0 flex-1 text-[12px] text-ink">{removeNote}</p>
+          <p className="min-w-0 flex-1 text-[12px] text-ink">
+            {removeNote}
+            {heldPosts > 0 && <> {t("channels.removeNote.held", { platform, count: heldPosts })}</>}
+          </p>
           <div className="flex items-center gap-1">
             <Button size="sm" variant="ghost" onClick={() => setConfirm(false)}>
               {t("channels.row.keep")}
@@ -246,27 +267,6 @@ function ChannelRow({ channel }: { channel: Channel }) {
       )}
     </li>
   );
-}
-
-/**
- * The providers that are ways to connect the same platform as `info`
- * (ProviderInfo.connectionMethod.group), lowest rank first. Just `info` when
- * it is the only way.
- */
-function methodsOf(info: ProviderInfo, providers: ProviderInfo[]): ProviderInfo[] {
-  const group = info.connectionMethod?.group;
-  if (!group) return [info];
-  return providers.filter((p) => p.connectionMethod?.group === group).sort((a, b) => (a.connectionMethod?.rank ?? 0) - (b.connectionMethod?.rank ?? 0));
-}
-
-/** One entry per platform: of several ways to connect one, the entry is the provider with the platform's own id, if there is one. */
-function listed(providers: ProviderInfo[]): ProviderInfo[] {
-  return providers.filter((p) => {
-    const group = p.connectionMethod?.group;
-    if (!group || group === p.id) return true;
-    if (providers.some((q) => q.id === group)) return false;
-    return methodsOf(p, providers)[0]?.id === p.id;
-  });
 }
 
 export function PlatformList({ providers }: { providers: ProviderInfo[] }) {
@@ -310,7 +310,9 @@ export function ChannelSetup({ providerId, reconnect, options }: { providerId: s
   const [methodId, setMethodId] = useState<string | null>(null);
   const fromList = info?.connectionMethod?.group === info?.id;
   const inUse = useMethodInUse(fromList && !reconnecting ? methods : [], channels ?? []);
-  const chosen = methods.find((m) => m.id === (methodId ?? inUse)) ?? (fromList ? methods[0] : info) ?? info;
+  const [startWay] = useState(startingWay);
+  const pinterestWay = info?.id === "pinterest" && !reconnecting ? startWay(channels?.map((c) => c.provider) ?? null) : null;
+  const chosen = methods.find((m) => m.id === (methodId ?? pinterestWay ?? inUse)) ?? (fromList ? methods[0] : info) ?? info;
 
   if (!providers) {
     return (
@@ -387,54 +389,35 @@ function useMethodInUse(methods: ProviderInfo[], channels: Channel[]): string | 
 }
 
 /**
- * A platform with more than one way to connect (Instagram). The first way
- * is shown; a link under it opens the other one, for the people it is for.
+ * A platform with more than one way to connect (Instagram, Pinterest): a list
+ * to pick from, with what each way is for.
  */
 function MethodChoice({ name, methods, chosen, onChoose }: { name: string; methods: ProviderInfo[]; chosen: string; onChoose: (id: string) => void }) {
   const first = methods[0];
   const current = methods.find((m) => m.id === chosen) ?? first;
-  // Two ways: the chosen one, and a link to the other. More: a list to pick from.
-  if (methods.length > 2)
-    return (
-      <div>
-        <h2 className="mb-2 font-medium">{t("channels.setup.howToConnect", { platform: name })}</h2>
-        <div role="radiogroup" aria-label={t("channels.setup.howToConnect", { platform: name })} className="flex flex-col gap-2">
-          {methods.map((m) => (
-            <button
-              key={m.id}
-              type="button"
-              role="radio"
-              aria-checked={m.id === current.id}
-              onClick={() => onChoose(m.id)}
-              className={`flex items-start gap-3 rounded-item border px-4 py-3.5 text-start transition-colors ${m.id === current.id ? "border-accent bg-accent-tint/40" : "border-line hover:bg-subtle"}`}
-            >
-              <span className={`mt-[3px] flex h-4 w-4 shrink-0 items-center justify-center rounded-full border ${m.id === current.id ? "border-accent" : "border-line-strong"}`} aria-hidden>
-                {m.id === current.id && <span className="h-2 w-2 rounded-full bg-accent" />}
-              </span>
-              <span>
-                <span className="block font-medium">{m.connectionMethod?.label ?? m.name}</span>
-                {m.connectionMethod?.description && <span className="mt-0.5 block text-muted">{m.connectionMethod.description}</span>}
-              </span>
-            </button>
-          ))}
-        </div>
-      </div>
-    );
-  const other = current.id === first.id ? methods[1] : first;
   return (
     <div>
       <h2 className="mb-2 font-medium">{t("channels.setup.howToConnect", { platform: name })}</h2>
-      <div className="rounded-btn border border-line px-4 py-3.5">
-        <p className="font-medium">{current.connectionMethod?.label ?? current.name}</p>
-        {current.connectionMethod?.description && <p className="mt-0.5 text-muted">{current.connectionMethod.description}</p>}
+      <div role="radiogroup" aria-label={t("channels.setup.howToConnect", { platform: name })} className="flex flex-col gap-2">
+        {methods.map((m) => (
+          <button
+            key={m.id}
+            type="button"
+            role="radio"
+            aria-checked={m.id === current.id}
+            onClick={() => onChoose(m.id)}
+            className={`flex items-start gap-3 rounded-item border px-4 py-3.5 text-start transition-colors ${m.id === current.id ? "border-accent bg-accent-tint/40" : "border-line hover:bg-subtle"}`}
+          >
+            <span className={`mt-[3px] flex h-4 w-4 shrink-0 items-center justify-center rounded-full border ${m.id === current.id ? "border-accent" : "border-line-strong"}`} aria-hidden>
+              {m.id === current.id && <span className="h-2 w-2 rounded-full bg-accent" />}
+            </span>
+            <span>
+              <span className="block font-medium">{m.connectionMethod?.label ?? m.name}</span>
+              {m.connectionMethod?.description && <span className="mt-0.5 block text-muted">{m.connectionMethod.description}</span>}
+            </span>
+          </button>
+        ))}
       </div>
-      <button
-        type="button"
-        onClick={() => onChoose(other.id)}
-        className="mt-2 rounded-[4px] px-1 text-[12px] text-muted underline underline-offset-2 hover:text-ink"
-      >
-        {current.id === first.id ? t("channels.setup.methodOther") : t("channels.setup.methodBack")}
-      </button>
     </div>
   );
 }
@@ -758,11 +741,11 @@ function ServerSignInSetup({ info, reconnecting }: { info: ProviderInfo; reconne
 // ---------------------------------------------------------------- OAuth platforms
 
 /** Where the sign-in happens: Instagram through Facebook signs in on Facebook. */
-const signInSite = (info: ProviderInfo) => (info.id === "facebook" || info.sharesAppWith === "facebook" ? "Facebook" : info.name);
+const signInSite = (info: ProviderInfo) => (info.id === "facebook" || info.sharesAppWith === "facebook" ? "Facebook" : platformLabel(info.id, info.name));
 
 /** Who the keys and sign-in go to: Meta for its platforms. */
 const META = ["facebook", "instagram", "instagram-facebook", "instagram-unified", "threads"];
-const keysGoTo = (info: ProviderInfo) => (META.includes(info.id) ? "Meta" : info.name);
+const keysGoTo = (info: ProviderInfo) => (META.includes(info.id) ? "Meta" : platformLabel(info.id, info.name));
 
 /**
  * Whether an error is about the app keys themselves (so the key fields are
@@ -1629,6 +1612,9 @@ function ConfirmAccount({ info, channel, error, onAnswer }: { info: ProviderInfo
 
 function Connected({ info, channels, reconnected, declined = [] }: { info: ProviderInfo; channels: Channel[]; reconnected: boolean; declined?: DeclinedOption[] }) {
   const first = channels[0];
+  // Approved by Pinterest after trying the test area: the test channel is still there, with its pins.
+  const { channels: all } = useStore();
+  const testAreaStays = info.id === "pinterest" && !reconnected && !!all?.some((c) => isTestArea(c.provider));
   return (
     <div className="flex flex-col items-center gap-3 px-6 py-10 text-center" role="status">
       <span className="flex h-10 w-10 items-center justify-center rounded-full bg-ok-bg text-st-published">
@@ -1651,6 +1637,7 @@ function Connected({ info, channels, reconnected, declined = [] }: { info: Provi
           {coreMessage(d.message, d.messageCoded)}
         </p>
       ))}
+      {testAreaStays && <p className="max-w-[420px] text-pretty text-muted">{t("channels.connected.testAreaStays")}</p>}
       <div className="mt-2 flex gap-2">
         <Button variant="primary" onClick={() => navigate({ name: "calendar" })}>
           {t("channels.connected.goToCalendar")}

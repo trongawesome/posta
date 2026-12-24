@@ -27,6 +27,7 @@ import type {
   Webhook,
   WebhookDelivery,
   WebhookInput,
+  Held,
   LateAction,
   Media,
   MentionSearch,
@@ -69,7 +70,7 @@ import type {
 import type { EmailSettings, NotificationSettings, OpenTarget, Theme, TimeZoneSetting } from "./types";
 
 import type { AgentApplied, AgentInfo, AgentItem, AgentProgress, AgentThread, AgentThreadInfo } from "./agentTypes";
-import type { AiDraft, AiGenerate, AiImageRequest, AiRewrite, AiSettings, AiSettingsInput, AiSplit, AiTestResult, AiThread, AppleStatus, ImageAiInput, LocalDetection, ToolDetection } from "./aiTypes";
+import type { AiDraft, AiGenerate, AiImageRequest, AiRewrite, AiSettings, AiSettingsInput, AiSplit, AiTestResult, AiThread, AppleStatus, AssistantSetup, CliTool, CommandReport, ImageAiInput, LocalDetection, SetupReport, ToolDetection } from "./aiTypes";
 
 export { PostaError, errorCode } from "./errors";
 import { coreText, t } from "../i18n";
@@ -113,6 +114,10 @@ export const addChannel = (provider: string, fields: Record<string, string>): Pr
  * (ProviderInfo.revokesAccess), Posta first asks it to end Posta's access;
  * the result says whether that worked.
  */
+/** The platform that already holds a scheduled post, or null. */
+export const heldBy = (postId: string): Promise<Held | null> => call("held_by", { id: postId });
+/** How many of a channel's scheduled posts its platform publishes even when the channel is removed. */
+export const heldCount = (channelId: string): Promise<number> => call("held_count", { id: channelId });
 export const removeChannel = (id: string): Promise<ChannelRemoval> => call("disconnect_channel", { id });
 
 export const createPost = (post: NewPost): Promise<Post[]> => call("create_post", post);
@@ -344,6 +349,10 @@ export const validatePost = (post: NewPost): Promise<void> => call("validate_pos
 const PROBLEM_FIELDS: Record<string, string> = {
   tiktok_choose_audience: "privacy_level",
   tiktok_title_too_long: "title",
+  youtube_title_characters: "title",
+  youtube_tags_too_long: "tags",
+  pinterest_link: "link",
+  pinterest_board_number: "board",
 };
 
 /** The DOM id of a channel's post setting, so a problem can point at it. */
@@ -745,6 +754,18 @@ export const detectLocalAi = (): Promise<LocalDetection> => call("detect_local_a
 export const appleAiStatus = (): Promise<AppleStatus> => call("apple_ai_status");
 /** Finds Claude Code, Codex and Gemini CLI on this computer, with sign-in state and plan usage (no sign-in is read). */
 export const detectAiTools = (): Promise<ToolDetection> => call("detect_ai_tools");
+
+/** Whether Posta's MCP server is added to Claude Code and Codex, and what to copy for other assistants. */
+export const assistantSetupStatus = (): Promise<SetupReport> => call("assistant_setup_status");
+/** Adds Posta, or repairs an old entry. `replace`: also an entry named posta that isn't Posta's. */
+export const assistantSetupAdd = (tool: CliTool, replace: boolean): Promise<AssistantSetup> => call("assistant_setup_add", { tool, replace });
+export const assistantSetupRemove = (tool: CliTool): Promise<AssistantSetup> => call("assistant_setup_remove", { tool });
+
+/** Whether typing `posta` in a new terminal starts this copy of Posta. */
+export const terminalCommandStatus = (): Promise<CommandReport> => call("terminal_command_status");
+/** Adds the command, or repairs an old one. `replace`: also when another program has the name (it is kept beside it). */
+export const terminalCommandAdd = (replace: boolean): Promise<CommandReport> => call("terminal_command_add", { replace });
+export const terminalCommandRemove = (): Promise<CommandReport> => call("terminal_command_remove");
 
 // ---------------------------------------------------------------- Additions 0.12: appearance, notifications, time zone
 // Commands in src-tauri/src/app_commands.rs; browser versions in ./mockApp.ts.

@@ -283,7 +283,7 @@ jobs:
         with:
           shared-key: binaries-${{ matrix.target }}
       - name: Build posta and posta-mcp
-        run: cargo build --release --locked -p posta-cli -p posta-mcp --target ${{ matrix.target }}
+        run: node scripts/prepare-sidecars.mjs ${{ matrix.target }}
 
       # The standalone binaries are not code-signed here. On macOS that means
       # Gatekeeper blocks them when downloaded with a browser; see

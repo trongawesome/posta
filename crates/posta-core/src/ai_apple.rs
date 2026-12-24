@@ -135,6 +135,13 @@ pub fn apple_max_tokens(user: &str) -> u32 {
     ((user.len() / 3) as u32 + 256).clamp(512, 2048)
 }
 
+/// The helper next to a program: the program itself, not the link that
+/// `posta` is often started through (`terminal_command`).
+fn beside(exe: &std::path::Path) -> PathBuf {
+    let real = std::fs::canonicalize(exe).unwrap_or_else(|_| exe.to_path_buf());
+    real.with_file_name(HELPER_NAME)
+}
+
 /// The real bridge: the helper program.
 pub struct HelperBridge {
     path: Option<PathBuf>,
@@ -146,11 +153,7 @@ impl HelperBridge {
     pub fn locate() -> Self {
         let path = std::env::var_os(HELPER_ENV)
             .map(PathBuf::from)
-            .or_else(|| {
-                std::env::current_exe()
-                    .ok()
-                    .and_then(|e| e.parent().map(|d| d.join(HELPER_NAME)))
-            })
+            .or_else(|| std::env::current_exe().ok().map(|exe| beside(&exe)))
             .filter(|p| p.is_file());
         Self { path }
     }
@@ -371,6 +374,18 @@ mod tests {
             "ai_apple_failed"
         );
         assert_eq!(code(json!({"text": "  "})), "ai_apple_failed");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_helper_is_found_through_a_link_to_the_program() {
+        let dir = tempfile::tempdir().unwrap();
+        let app = dir.path().canonicalize().unwrap().join("app");
+        std::fs::create_dir(&app).unwrap();
+        std::fs::write(app.join("posta"), "").unwrap();
+        let link = dir.path().join("posta");
+        std::os::unix::fs::symlink(app.join("posta"), &link).unwrap();
+        assert_eq!(beside(&link), app.join(HELPER_NAME));
     }
 
     #[test]

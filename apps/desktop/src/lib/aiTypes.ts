@@ -43,6 +43,60 @@ export interface ToolDetection {
   missing: string[];
 }
 
+/** What an assistant has under the name `posta` (`assistant_setup_status`). */
+export type SetupState =
+  | { state: "notFound" | "notAdded" | "added" }
+  | { state: "moved" | "foreign"; command: string }
+  | { state: "unreadable"; message: string };
+
+export interface AssistantSetup {
+  tool: CliTool;
+  name: string;
+  /** Short: `~/.local/bin`, `ChatGPT.app`. */
+  place: string | null;
+  setup: SetupState;
+}
+
+export type NoServer = "notIncluded" | "moveToApplications" | "appImage";
+
+export interface ManualSetup {
+  client: "claude" | "codex" | "cursor" | "claudeDesktop";
+  text: string;
+}
+
+export interface SetupReport {
+  server: string | null;
+  /** Why this copy of Posta can't be added to an assistant. */
+  noServer: NoServer | null;
+  tools: AssistantSetup[];
+  manual: ManualSetup[];
+}
+
+/** What typing `posta` in a new terminal does (`terminal_command_status`). */
+export type CommandState =
+  | { state: "notAdded" }
+  | { state: "added" | "unchecked"; path: string }
+  /** `line` goes in `file`, the shell's settings file. */
+  | { state: "notOnPath"; path: string; line: string; file: string }
+  | { state: "moved"; path: string; target: string }
+  /** `kept`: the name the other program would be kept under; null when Posta leaves it alone. */
+  | { state: "foreign"; path: string; target: string | null; kept: string | null }
+  | { state: "broken"; path: string; message: string };
+
+export interface CommandReport {
+  /** The program inside this copy of Posta. */
+  program: string | null;
+  noCommand: NoServer | null;
+  state: CommandState;
+  /** Where it is or would go, short: `/usr/local/bin`. */
+  place: string;
+  /** macOS asks for a password at the next change. */
+  needsPassword: boolean;
+  removable: boolean;
+  /** What to run in a terminal instead. */
+  byHand: string | null;
+}
+
 export interface AiModelChoice {
   id: string;
   label: string;

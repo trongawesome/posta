@@ -182,6 +182,25 @@ pub fn send_from_note(s: SendFrom, platform: &str) -> String {
     }
 }
 
+/// Adds a file's description and a video's chosen cover, where there are any.
+pub fn media_details(
+    mut v: Value,
+    alt: &Option<String>,
+    cover: &Option<String>,
+    cover_ms: Option<u64>,
+) -> Value {
+    if let Some(a) = alt {
+        v["alt"] = json!(a);
+    }
+    if let Some(id) = cover {
+        v["coverMediaId"] = json!(id);
+    }
+    if let Some(ms) = cover_ms {
+        v["coverAtSeconds"] = json!(ms as f64 / 1000.0);
+    }
+    v
+}
+
 /// A post. `full` includes the whole text and settings; otherwise a preview.
 pub fn post_view(p: &Post, channels: &HashMap<String, Channel>, full: bool) -> Value {
     let mut v = Map::new();
@@ -207,7 +226,10 @@ pub fn post_view(p: &Post, channels: &HashMap<String, Channel>, full: bool) -> V
                 json!(
                     p.media
                         .iter()
-                        .map(|m| json!({ "id": m.id, "mime": m.mime }))
+                        .map(|m| {
+                            let v = json!({ "id": m.id, "mime": m.mime });
+                            media_details(v, &m.alt, &m.thumbnail_id, m.thumbnail_ms)
+                        })
                         .collect::<Vec<_>>()
                 ),
             );
@@ -259,6 +281,9 @@ pub fn next_step(p: &Post) -> Option<&'static str> {
         ),
         PostStatus::NeedsReview => Some(
             "Posta could not confirm whether this was published. Ask the user to check the account on the platform. If it is not there, update_post with status \"scheduled\" sends it again; if it is, delete_post (after confirmation) removes Posta's record.",
+        ),
+        PostStatus::Publishing if p.upload.is_some() => Some(
+            "Being uploaded. Changing it stops the upload and starts again; deleting it stops the upload.",
         ),
         PostStatus::Publishing => {
             Some("Being sent right now; it can't be edited or deleted until that finishes.")
