@@ -1,12 +1,12 @@
 # Where Posta stands
 
-One page: what's built, what has been tested on real accounts, what has only been tested against stand-ins, and how Posta compares with Postiz. Updated 2026-12-11.
+One page: what's built, what has been tested on real accounts, what has only been tested against stand-ins, and how Posta compares with Postiz. Updated 2026-12-18 (live results read from the owner's Posta database).
 
 Details live in: [PLATFORM-STATUS.md](PLATFORM-STATUS.md) (per platform, request by request), [POSTIZ-GAP.md](POSTIZ-GAP.md) (feature by feature), [TESTING.md](TESTING.md) (how it's tested), [AI.md](AI.md) (AI features), [PLAN.md](PLAN.md) (the original plan).
 
 ## In one paragraph
 
-Posta is a working desktop app (macOS build tested daily; Windows and Linux build in CI but haven't been tried by a person) with a Rust core, a command line and an MCP server. It publishes to eleven platforms; four of them (Facebook Pages, Instagram, Threads, LinkedIn) have published real posts from real accounts. Version 1's feature list is almost entirely built; most features beyond plain posting are proven only against stand-in servers. The new assistant chat works with a real signed-in Codex. Not done: live tests of X, TikTok, Bluesky, Mastodon, YouTube and Pinterest, an automatic live test run, code signing, and the paid "Connect with Posta" service.
+Posta is a working desktop app (macOS build tested daily; Windows and Linux build in CI but haven't been tried by a person) with a Rust core, a command line and an MCP server. It publishes to eleven platforms; six of them (Facebook Pages, Instagram, Threads, LinkedIn, X, TikTok) have published real posts from real accounts. The relay is deployed to the owner's Cloudflare account and has published TikTok and LinkedIn posts with the computer off. Version 1's feature list is almost entirely built; most features beyond plain posting are proven only against stand-in servers. The new assistant chat works with a real signed-in Codex. Not done: live tests of Bluesky, Mastodon, YouTube and Pinterest, an automatic live test run, release signing (Apple Developer ID), and the paid "Connect with Posta" service (the sign-in broker is built and parked).
 
 ## Platforms: what's been tried for real
 
@@ -18,16 +18,16 @@ Posta is a working desktop app (macOS build tested daily; Windows and Linux buil
 | **Instagram, through Facebook** | Yes, 1 account (10 Dec) | 1 post | Sign-in (with the empty Page list workaround), an image post | Reels, carousels, Stories, first comments, statistics |
 | **Instagram, Unified login** (no Facebook Page) | Yes, 3 accounts (11 Dec) | Not yet | Sign-in with a configuration ID, account list from the business portfolio | Any post, how long the sign-in lasts, whether `/me/permissions` answers |
 | **Instagram, through Instagram** | Not possible | n/a | n/a | Meta no longer offers it to new apps; kept for older apps |
-| **Threads** | Yes, 2 accounts (10 and 11 Dec) | 8 posts | Sign-in, text, reply chains, image posts through the storage bucket | Video, carousels, statistics |
-| **LinkedIn** (personal profile) | Yes, 1 profile (10 Dec) | 3 posts | Sign-in, text with a link, an image | Link preview cards, PDF carousels, video, comments, statistics |
-| **X** | No | No | Nothing yet | Everything (needs X API credit) |
-| **TikTok** | No | No | Nothing yet | Everything |
+| **Threads** | Yes, 2 accounts (10 and 11 Dec) | 9 posts (last 18 Dec) | Sign-in, text, reply chains, image posts through the storage bucket | Video, carousels, statistics, the relay |
+| **LinkedIn** (personal profile) | Yes, 1 profile (10 Dec) | 5 posts | Sign-in, text with a link, an image; through the relay with the computer off (16 Dec): a picture post and a video post | Link preview cards, PDF carousels, comments, statistics |
+| **X** | Yes, 1 account (18 Dec) | 1 post | Sign-in, a text post | Pictures, threads, video, mention search, statistics, the relay |
+| **TikTok** | Yes, 1 account (12 Dec) | 3 posts, all private ("Only me"): TikTok lets an app it hasn't audited post only privately | Sign-in, a video and a photo post from this computer; a photo post through the relay (12 Dec) | Public posting (needs TikTok's audit), sending to the TikTok inbox as a draft, video through the relay, statistics |
 | **Bluesky** | No | No | Nothing yet | Everything |
 | **Mastodon** | No | No | Nothing yet | Everything |
 | **YouTube** (added 23 Dec) | No | No | Nothing yet | Everything (needs a Google app; see [guides/youtube.md](guides/youtube.md)) |
 | **Pinterest** (added 23 Dec) | No | No | Nothing yet | Everything. Until Pinterest approves the app, only pictures in its test area can be tried (see [guides/pinterest.md](guides/pinterest.md)) |
 
-Also tried live: the hosted sign-in page (`posta.undivided.app/oauth/`), the R2 storage bucket for Meta media, and one Instagram comment-reply flow (11 Dec).
+Also tried live: the hosted sign-in page (`posta.undivided.app/oauth/`), the R2 storage bucket for Meta media, one Instagram comment-reply flow (11 Dec), and the relay: deployed to the owner's Cloudflare account and updated to relay version 8 (16 Dec), in contact with the app since.
 
 ## Features: built, and how far each is proven
 
@@ -39,7 +39,7 @@ Also tried live: the hosted sign-in page (`posta.undivided.app/oauth/`), the R2 
 | Analytics (channel and per post) | Yes | — | Stand-ins; Facebook blocked by the app's permissions |
 | Link shortening (Dub, Short.io, Kutt), LinkedIn link cards | Yes | — | Stand-ins |
 | Like rules, other accounts reposting, Instagram keyword replies, RSS, webhooks, local HTTP API | Yes | Instagram replies once | Mostly stand-ins |
-| Relay (publishing while the computer is off, in your own Cloudflare) | Yes | — | Stand-ins and its own worker tests |
+| Relay (publishing while the computer is off, in your own Cloudflare) | Yes | Deployed to the owner's Cloudflare; a TikTok photo post (12 Dec), LinkedIn picture and video posts (16 Dec) | Instagram, Threads, X, Bluesky and Mastodon through the relay; TikTok video; Instagram comment replies through the relay |
 | Notifications (desktop, email), dark mode, time zone, 15 languages, workspaces | Yes | Desktop UI | Email against a real mail server |
 | AI writing tools (rewrite, write, thread, pictures) | Yes | Codex for writing | Pictures need an OpenAI key with credit |
 | **Assistant chat** (your own AI, 49 tools, Apply cards) | Yes (11 Dec) | Real Codex turns: lookups, a scheduling card, the right time | Claude Code, Gemini CLI, local models, picture generation |
@@ -80,8 +80,9 @@ Full list: [POSTIZ-GAP.md](POSTIZ-GAP.md).
 
 ## What's next
 
-1. **Live tests for the untested platforms**: X, TikTok, Bluesky, Mastodon; Instagram Unified login posting; video and carousels everywhere.
-2. **The assistant**: web research tools, routines ("every Monday, draft...").
-3. **Release prep**: Apple Developer ID signing (decided: when we're ready to release), the `main` branch after your test pass, installers for Windows and Linux.
-4. **"Connect with Posta"**: reviewed apps so people don't need their own developer apps (paid).
-5. **An automatic live test run** on private test accounts, and frontend tests.
+1. **Live tests for the untested platforms**: Bluesky, Mastodon, YouTube, Pinterest; Instagram Unified login posting; X pictures and threads; video and carousels everywhere; the relay for Instagram and Threads (they also use the storage bucket).
+2. **Recurring posts through the relay**: today they still need the computer on.
+3. **The assistant**: web research tools, routines ("every Monday, draft...").
+4. **Release prep**: Apple Developer ID signing (decided: when we're ready to release), installers for Windows and Linux.
+5. **"Connect with Posta"**: reviewed apps so people don't need their own developer apps (paid); the sign-in broker is built and parked.
+6. **An automatic live test run** on private test accounts, and frontend tests.

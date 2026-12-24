@@ -14,7 +14,7 @@ Your relay runs in your own free Cloudflare account, not on a Posta server, and 
   - X: text posts and threads, with pictures up to 5 MB.
   - Bluesky: text posts and threads, with links, hashtags, mentions and pictures.
   - Mastodon: threads, with pictures and video. Single Mastodon posts are held by Mastodon itself, as Facebook holds Facebook posts.
-  - LinkedIn: text posts, with mentions, and threads (each later post a comment on the first). Your relay needs to be updated to this version first: Settings offers **Update relay**.
+  - LinkedIn: text posts, with mentions, and threads (each later post a comment on the first), and posts with up to 20 pictures or one video up to 500 MB. Your relay needs to be updated to this version first: Settings offers **Update relay**.
   - TikTok: videos up to 1 GB (the largest video Posta takes), posted directly or sent to your TikTok inbox as a draft. The relay sends the file to TikTok itself, a large one in parts over a few minutes, then checks until TikTok has finished with it. Videos over 64 MB need a relay updated to this version: Settings offers **Update relay**.
   - TikTok photo posts (slideshows), when your media bucket has a public address on your own domain and that domain is verified with TikTok (see the TikTok guide, "Let TikTok fetch your photos"). Posta puts the photos in the bucket when it hands the post over, and at its time the relay asks TikTok to fetch them from your domain.
   - Pinterest: pictures, carousels, and videos up to 40 MB. Larger videos stay on your computer. Not yet tried with a real account.
@@ -25,7 +25,7 @@ Your relay runs in your own free Cloudflare account, not on a Posta server, and 
 
 ## What you won't
 
-- Send these through the relay yet: video or GIFs to X or Bluesky, recurring posts, LinkedIn posts with pictures, video or documents, LinkedIn posts with a link (Posta reads the linked page for LinkedIn's preview when it sends the post), and TikTok photo posts while your bucket's public address is r2.dev or missing. They stay on your computer, and the composer says why. TikTok takes photos only from a web address on a domain verified with TikTok, and an r2.dev address or the relay's own can't be verified.
+- Send these through the relay yet: video or GIFs to X or Bluesky, recurring posts, LinkedIn image carousels (sent as a PDF document), LinkedIn posts with a link (Posta reads the linked page for LinkedIn's preview when it sends the post), and TikTok photo posts while your bucket's public address is r2.dev or missing. They stay on your computer, and the composer says why. TikTok takes photos only from a web address on a domain verified with TikTok, and an r2.dev address or the relay's own can't be verified.
 - Make a TikTok app that is not yet approved by TikTok post publicly. Until TikTok approves your app, it posts only to private accounts, seen only by you, whether the relay or your computer sends the post. TikTok's refusal is shown on the post.
 - Send pictures or video through the relay from a bucket other than the connected R2 bucket.
 - Change a post while the relay is sending it, or while Posta can't reach the relay. Posta refuses the change instead of risking a post going out twice. Try again in a minute.
